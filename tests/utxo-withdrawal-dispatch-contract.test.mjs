@@ -70,6 +70,8 @@ test("database schema and both request/claim RPCs keep UTXO withdrawals disabled
   assert.match(migration, /WHEN v_asset IN \('BTC', 'LTC'\) THEN 8/);
   assert.match(migration, /w\.network = 'BTC'/);
   assert.match(migration, /w\.network = 'LTC'/);
+  assert.match(migration, /pg_catalog\.strpos\(/);
+  assert.doesNotMatch(migration, /pg_catalog\.position\(/);
 });
 
 test("UTXO provider defaults are public and HTTPS-host allowlisted", () => {
