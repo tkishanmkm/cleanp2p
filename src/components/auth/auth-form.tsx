@@ -70,7 +70,11 @@ export function AuthForm({ mode }: AuthFormProps) {
   // accounts receive a short-lived server permit bound to the email typed here.
   const handleOAuthSignIn = async (provider: 'google' | 'discord') => {
     const cleanOAuthEmail = email.trim().toLowerCase();
-    if (!cleanOAuthEmail) {
+    // Existing-account OAuth sign-in does not need the user to type an email first:
+    // Google/Discord supplies the verified identity during the provider callback.
+    // New OAuth registrations still require the typed email so the server can issue
+    // a short-lived, email-bound registration permit before Supabase creates the user.
+    if (mode === 'signup' && !cleanOAuthEmail) {
       setErrorMsg('Enter the email address that belongs to your Google or Discord account first.');
       return;
     }
@@ -88,15 +92,20 @@ export function AuthForm({ mode }: AuthFormProps) {
     setLoadingOAuth(provider);
 
     try {
-      const authorizeResponse = await fetch('/api/auth/authorize-oauth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: cleanOAuthEmail, captchaToken }),
-        cache: 'no-store',
-      });
-      const authorizeData = await authorizeResponse.json().catch(() => null);
-      if (!authorizeResponse.ok || authorizeData?.success !== true) {
-        throw new Error(authorizeData?.error || 'OAuth security verification failed. Please retry.');
+      // Only signup needs a pre-auth permit: the Auth trigger consumes this
+      // email-bound hCaptcha authorization atomically when a new OAuth user is created.
+      // Existing-account login can proceed directly; provider identity is verified by Supabase.
+      if (mode === 'signup') {
+        const authorizeResponse = await fetch('/api/auth/authorize-oauth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: cleanOAuthEmail, captchaToken }),
+          cache: 'no-store',
+        });
+        const authorizeData = await authorizeResponse.json().catch(() => null);
+        if (!authorizeResponse.ok || authorizeData?.success !== true) {
+          throw new Error(authorizeData?.error || 'OAuth security verification failed. Please retry.');
+        }
       }
 
       setCaptchaToken('');
