@@ -656,7 +656,14 @@ export function signUtxoWithdrawalPlan(plan: UtxoWithdrawalPlan): SignedUtxoWith
       });
     }
 
-    psbt.signAllInputs(wallet.keyPair);
+    // ECPair v3's Buffer generic types differ from bitcoinjs-lib v6's
+    // Signer declaration even though the runtime interface is compatible.
+    // Adapt explicitly and normalize both byte arrays to Node Buffers.
+    const signer: bitcoin.Signer = {
+      publicKey: Buffer.from(wallet.keyPair.publicKey),
+      sign: (hash: Buffer) => Buffer.from(wallet.keyPair.sign(hash)),
+    };
+    psbt.signAllInputs(signer);
     if (!psbt.validateSignaturesOfAllInputs((publicKey, messageHash, signature) =>
       ecc.verify(messageHash, publicKey, signature))) {
       throw new Error('UTXO transaction signature validation failed.');
