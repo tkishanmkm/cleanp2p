@@ -20,10 +20,10 @@ const tradeDetailApi = readFileSync(
 );
 
 
-assert.match(uploadRoute, /\.from\('trade_files'\)[\\s\\S]*?\.select\('id'\)[\\s\\S]*?\.maybeSingle\(\)/, 'new upload path must capture the metadata row for compensating rollback');
-assert.match(uploadRoute, /\.from\('trade_messages'\)[\\s\\S]*?media_url: proxyUrl[\\s\\S]*?media_type: mediaType/, 'new upload path must create the chat row required by the private media proxy');
+assert.match(uploadRoute, /\.from\('trade_files'\)[\s\S]*?\.select\('id'\)[\s\S]*?\.maybeSingle\(\)/, 'new upload path must capture the metadata row for compensating rollback');
+assert.match(uploadRoute, /\.from\('trade_messages'\)[\s\S]*?media_url: proxyUrl[\s\S]*?media_type: mediaType/, 'new upload path must create the chat row required by the private media proxy');
 assert.match(uploadRoute, /visibility: visibility === 'moderator_only' \? 'moderator_only' : 'participants'/, 'requested evidence visibility must be persisted in the chat row');
-assert.match(uploadRoute, /if \(chatMessageError\)[\\s\\S]*?\.from\('trade_files'\)[\\s\\S]*?\.delete\(\)[\\s\\S]*?deleteFromB2\(key\)/, 'failed chat insertion must compensate by deleting metadata and the encrypted B2 object');
+assert.match(uploadRoute, /if \(chatMessageError\)[\s\S]*?\.from\('trade_files'\)[\s\S]*?\.delete\(\)[\s\S]*?deleteFromB2\(key\)/, 'failed chat insertion must compensate by deleting metadata and the encrypted B2 object');
 
 assert.match(component, /m\.visibility !== 'moderator_only' \|\| isAdmin \|\| m\.sender_id === currentUserId/);
 assert.match(component, /raw\.visibility === 'moderator_only'[\s\S]{0,180}!isAdmin[\s\S]{0,100}raw\.sender_id !== currentUserId/);
