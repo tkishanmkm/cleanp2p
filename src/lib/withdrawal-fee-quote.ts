@@ -360,7 +360,7 @@ export async function resolveAuthoritativeWithdrawalFee(
     baseNetworkFeeNative: nativeQuote.feeNative,
     nativeAsset: nativeQuote.nativeAsset,
     multiplier,
-    gasLimit: nativeQuote.gasLimit?.toString(),
-    feePerGas: nativeQuote.feePerGas?.toString(),
+    gasLimit: 'gasLimit' in nativeQuote ? nativeQuote.gasLimit?.toString() : undefined,
+    feePerGas: 'feePerGas' in nativeQuote ? nativeQuote.feePerGas?.toString() : undefined,
   };
 }
