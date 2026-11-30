@@ -119,21 +119,62 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Advertisement identifier is invalid.', code: 'INVALID_ADVERTISEMENT_ID' }, { status: 400 });
     }
 
-    // Resolve only the canonical public.ads record. p2p_ads is a mirror with a
-    // separately generated UUID; passing that mirror ID to the escrow RPC makes
-    // the RPC fail to resolve the canonical advertisement.
-    const { data: ad, error: adLookupError } = await supabase
-      .from('ads')
-      .select('*')
-      .or(`id.eq.${cleanAdId},public_ad_id.eq.${cleanAdId},public_id.eq.${cleanAdId}`)
-      .maybeSingle();
+    const isIdUUID = isValidUUID(cleanAdId);
 
-    if (adLookupError) {
-      console.error('[Trade Creation] Canonical advertisement lookup failed:', adLookupError.code || 'UNKNOWN');
-      return NextResponse.json(
-        { error: 'Advertisement details are temporarily unavailable. Please retry.', code: 'ADVERTISEMENT_LOOKUP_UNAVAILABLE' },
-        { status: 503 }
-      );
+    // Resolve canonical ads first. The p2p_ads row is only a mirror and its
+    // UUID is independently generated; it must never be passed to escrow.
+    let ad: any = null;
+    for (const column of ['id', 'public_ad_id', 'public_id'] as const) {
+      const { data, error } = await supabase
+        .from('ads')
+        .select('*')
+        .eq(column, cleanAdId)
+        .maybeSingle();
+      if (error) {
+        console.error('[Trade Creation] Canonical advertisement lookup failed:', error.code || 'UNKNOWN');
+        return NextResponse.json(
+          { error: 'Advertisement details are temporarily unavailable. Please retry.', code: 'ADVERTISEMENT_LOOKUP_UNAVAILABLE' },
+          { status: 503 }
+        );
+      }
+      if (data) {
+        ad = data;
+        break;
+      }
+    }
+
+    // Older marketplace links can contain the mirror UUID. Resolve only its
+    // stable public_ad_id, then fetch the authoritative ads row by that key.
+    if (!ad) {
+      let mirrorQuery = supabase.from('p2p_ads').select('public_ad_id');
+      mirrorQuery = isIdUUID
+        ? mirrorQuery.eq('id', cleanAdId)
+        : mirrorQuery.eq('public_ad_id', cleanAdId);
+      const { data: mirror, error: mirrorError } = await mirrorQuery.maybeSingle();
+
+      if (mirrorError) {
+        console.error('[Trade Creation] Advertisement mirror lookup failed:', mirrorError.code || 'UNKNOWN');
+        return NextResponse.json(
+          { error: 'Advertisement details are temporarily unavailable. Please retry.', code: 'ADVERTISEMENT_LOOKUP_UNAVAILABLE' },
+          { status: 503 }
+        );
+      }
+
+      if (mirror?.public_ad_id) {
+        const { data: linkedAd, error: linkedAdError } = await supabase
+          .from('ads')
+          .select('*')
+          .eq('public_ad_id', mirror.public_ad_id)
+          .maybeSingle();
+        if (linkedAdError) {
+          console.error('[Trade Creation] Linked canonical advertisement lookup failed:', linkedAdError.code || 'UNKNOWN');
+          return NextResponse.json(
+            { error: 'Advertisement details are temporarily unavailable. Please retry.', code: 'ADVERTISEMENT_LOOKUP_UNAVAILABLE' },
+            { status: 503 }
+          );
+        }
+        ad = linkedAd;
+      }
     }
 
     if (!ad) {
