@@ -24,7 +24,11 @@ export function isTier2User(profile: any): boolean {
   if (!profile) return false;
 
   const rawStatus = String(profile?.kyc_status || '').toLowerCase().trim();
-  return rawStatus === 'approved' || rawStatus === 'verified';
+  // Tier 2 requires the provider decision and both server-managed verification
+  // flags. This matches the Settings API and the canonical database RPC.
+  return (rawStatus === 'approved' || rawStatus === 'verified') &&
+    profile?.is_verified === true &&
+    profile?.id_verified === true;
 }
 
 /** Returns the numeric KYC tier (1 or 2). */
