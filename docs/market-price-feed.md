@@ -11,8 +11,8 @@ The Edge Function is not a public data endpoint. It requires the private `x-wayo
 - Binance public spot ticker and CoinGecko public simple-price API must agree within 2% for BTC, ETH and LTC.
 - Every CoinGecko crypto quote must include a last-updated timestamp no older than 15 minutes; the USDT/USD observation must also remain between $0.995 and $1.005.
 - USD FX rates come from ExchangeRate-API Open Access, with Frankfurter as the fallback. FX observations older than 48 hours are rejected.
-- All source data is validated before any row is written. If one required source is missing, stale or inconsistent, the update fails and existing quotes remain unchanged.
-- The worker updates only BTC, ETH, LTC and USDT rows. It does not touch balances, wallet ledgers, deposits, withdrawals, escrow, or broadcasts.
+- CoinGecko crypto observations must be no older than 15 minutes. All 27 fiat currencies offered in the create-ad form must be present in the validated FX response. If any required source is missing, stale or inconsistent, the update fails and existing quotes remain unchanged.
+- The complete BTC/ETH/LTC/USDT by fiat matrix is upserted in one PostgREST statement so database failure cannot leave a partial refresh. The worker does not touch balances, wallet ledgers, deposits, withdrawals, escrow, or broadcasts.
 
 ## Cost and attribution
 
