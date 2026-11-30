@@ -11,6 +11,7 @@ import {
 import { getTronWeb, parseUnitsTron, TRON_CONFIG } from '@/lib/blockchain/tron';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { getWithdrawalAmountDecimals, normalizeWithdrawalNetwork } from '@/lib/withdrawal-validation';
+import { estimateUtxoWithdrawalFee } from '@/lib/blockchain/utxo-withdrawal';
 
 export async function calculateWithdrawalUsdEquivalent(asset: string, amount: string): Promise<number> {
   const numericAmount = Number(amount);
@@ -86,7 +87,9 @@ export async function getLiveUsdPrice(asset: string): Promise<number> {
   if (normalized === 'USDT') return 1;
 
   const coinGeckoId: Record<string, string> = {
+    BTC: 'bitcoin',
     ETH: 'ethereum',
+    LTC: 'litecoin',
     TRX: 'tron',
     BNB: 'binancecoin',
   };
@@ -291,7 +294,8 @@ export async function resolveAuthoritativeWithdrawalFee(
   if (!asset || !network || !destination || !amountText) {
     throw new Error('Withdrawal fee quote requires an asset, network, destination and exact amount.');
   }
-  if (asset !== 'USDT' && asset !== 'ETH') {
+  const isUtxoWithdrawal = (asset === 'BTC' && network === 'BTC') || (asset === 'LTC' && network === 'LTC');
+  if (asset !== 'USDT' && asset !== 'ETH' && !isUtxoWithdrawal) {
     throw new Error(`Withdrawal fee is not configured for ${asset}.`);
   }
   if (
@@ -303,9 +307,11 @@ export async function resolveAuthoritativeWithdrawalFee(
 
   const [multiplier, nativeQuote] = await Promise.all([
     getWithdrawalFeeMultiplier(),
-    network === 'TRC20'
-      ? estimateTronWithdrawalFee(destination, amountText)
-      : estimateEvmWithdrawalFee(asset, network, destination, amountText),
+    isUtxoWithdrawal
+      ? estimateUtxoWithdrawalFee(network as 'BTC' | 'LTC')
+      : network === 'TRC20'
+        ? estimateTronWithdrawalFee(destination, amountText)
+        : estimateEvmWithdrawalFee(asset, network, destination, amountText),
   ]);
 
   const [nativePrice, withdrawalAssetPrice] = await Promise.all([
