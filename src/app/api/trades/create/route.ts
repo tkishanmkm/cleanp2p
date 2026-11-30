@@ -107,28 +107,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Trade reference is invalid.', code: 'INVALID_TRADE_REFERENCE' }, { status: 400 });
     }
 
-    const isIdUUID = isValidUUID(cleanAdId);
+    // Resolve only the canonical public.ads record. p2p_ads is a mirror with a
+    // separately generated UUID; passing that mirror ID to the escrow RPC makes
+    // the RPC fail to resolve the canonical advertisement.
+    const { data: ad, error: adLookupError } = await supabase
+      .from('ads')
+      .select('*')
+      .or(`id.eq.${cleanAdId},public_ad_id.eq.${id},public_id.eq.${id}`)
+      .maybeSingle();
 
-    // 1. Fetch Ad safely to read metadata & parameters
-    let ad: any = null;
-    let p2pQuery = supabase.from('p2p_ads').select('*');
-    if (isIdUUID) {
-      p2pQuery = p2pQuery.or(`id.eq.${cleanAdId},public_ad_id.eq.${cleanAdId}`);
-    } else {
-      p2pQuery = p2pQuery.or(`public_ad_id.eq.${cleanAdId},id.eq.${cleanAdId}`);
-    }
-    const { data: p2pAd } = await p2pQuery.maybeSingle();
-
-    if (p2pAd) {
-      ad = p2pAd;
-    } else {
-      if (isIdUUID) {
-        const { data: primaryAd } = await supabase.from('ads').select('*').eq('id', cleanAdId).maybeSingle();
-        if (primaryAd) ad = primaryAd;
-      } else {
-        const { data: primaryAd } = await supabase.from('ads').select('*').or(`public_ad_id.eq.${cleanAdId},id.eq.${cleanAdId}`).maybeSingle();
-        if (primaryAd) ad = primaryAd;
-      }
+    if (adLookupError) {
+      console.error('[Trade Creation] Canonical advertisement lookup failed:', adLookupError.code || 'UNKNOWN');
+      return NextResponse.json(
+        { error: 'Advertisement details are temporarily unavailable. Please retry.', code: 'ADVERTISEMENT_LOOKUP_UNAVAILABLE' },
+        { status: 503 }
+      );
     }
 
     if (!ad) {
