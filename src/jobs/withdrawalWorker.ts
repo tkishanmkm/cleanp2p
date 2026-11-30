@@ -26,7 +26,20 @@ import {
 import { verifyTronSignedWithdrawalPayload } from '@/lib/blockchain/verify-tron-withdrawal';
 
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { hasRequiredConfirmations, verifyBitcoinLikePayoutEvidence, verifyUtxoMerkleInclusionProof } from '@/lib/blockchain/utxo-withdrawal-validation';
+import {
+  hasRequiredConfirmations,
+  verifyBitcoinLikePayoutEvidence,
+  verifyBitcoinLikeSignedIntent,
+  verifyUtxoMerkleInclusionProof,
+  type SignedUtxoIntent,
+} from '@/lib/blockchain/utxo-withdrawal-validation';
+import {
+  broadcastSignedUtxoWithdrawal,
+  getUtxoWithdrawalHotWalletAddress,
+  hashSignedUtxoBytes,
+  prepareUtxoWithdrawalPlan,
+  signUtxoWithdrawalPlan,
+} from '@/lib/blockchain/utxo-withdrawal';
 export { supabaseAdmin };
 
 export interface WithdrawalProcessResult {
@@ -199,6 +212,114 @@ async function verifyDurableTronWithdrawalPayload(
   }
 }
 
+async function verifyDurableUtxoWithdrawalPayload(
+  withdrawal: {
+    id: string;
+    network?: string | null;
+    asset_symbol?: string | null;
+    to_address?: string | null;
+    amount: string | number;
+  },
+  durable: {
+    network?: string | null;
+    signed_tx?: string | null;
+    tx_hash?: string | null;
+    status?: string | null;
+    signed_tx_sha256?: string | null;
+    payout_intent_hash?: string | null;
+    signed_utxo_intent?: unknown;
+    signed_utxo_intent_sha256?: string | null;
+  },
+): Promise<{ verified: true; intent: SignedUtxoIntent } | { verified: false; reason: string }> {
+  try {
+    const network = normalizeNetworkCode(String(withdrawal.network || ''));
+    const asset = String(withdrawal.asset_symbol || '').toUpperCase();
+    const rawTransactionHex = String(durable.signed_tx || '').toLowerCase();
+    const txid = String(durable.tx_hash || '').toLowerCase();
+    if (
+      !['BTC', 'LTC'].includes(network) ||
+      asset !== network ||
+      network !== asset ||
+      !withdrawal.to_address ||
+      normalizeNetworkCode(String(durable.network || '')) !== network ||
+      !['READY_TO_BROADCAST', 'RECOVERY_REQUIRED', 'BROADCASTED'].includes(String(durable.status || '').toUpperCase()) ||
+      !/^[0-9a-f]{64}$/.test(txid) ||
+      !/^[0-9a-f]+$/.test(rawTransactionHex) ||
+      rawTransactionHex.length % 2 !== 0 ||
+      !/^[0-9a-f]{64}$/.test(String(durable.signed_tx_sha256 || '').toLowerCase()) ||
+      !/^[0-9a-f]{64}$/.test(String(durable.payout_intent_hash || '').toLowerCase()) ||
+      !/^[0-9a-f]{64}$/.test(String(durable.signed_utxo_intent_sha256 || '').toLowerCase())
+    ) {
+      return { verified: false, reason: 'DURABLE_UTXO_BROADCAST_IDENTITY_INVALID' };
+    }
+
+    if (hashSignedUtxoBytes(rawTransactionHex) !== String(durable.signed_tx_sha256).toLowerCase()) {
+      return { verified: false, reason: 'DURABLE_UTXO_SIGNED_BYTES_HASH_MISMATCH' };
+    }
+    const intent = durable.signed_utxo_intent as SignedUtxoIntent | null;
+    if (!intent || typeof intent !== 'object' || intent.network !== network) {
+      return { verified: false, reason: 'DURABLE_UTXO_MANIFEST_MISSING_OR_INVALID' };
+    }
+    const changeAddress = intent.outputs.some((output) => output?.role === 'change')
+      ? getUtxoWithdrawalHotWalletAddress(network as 'BTC' | 'LTC')
+      : null;
+    const manifestEvidence = verifyBitcoinLikeSignedIntent({
+      rawTransactionHex,
+      expectedTxHash: txid,
+      intent,
+      expectedChangeAddress: changeAddress,
+    });
+    if (!manifestEvidence.verified) {
+      return { verified: false, reason: manifestEvidence.reason };
+    }
+    const payoutEvidence = verifyBitcoinLikePayoutEvidence(
+      rawTransactionHex,
+      txid,
+      String(withdrawal.to_address),
+      String(withdrawal.amount),
+      network as 'BTC' | 'LTC',
+    );
+    if (!payoutEvidence.verified) return { verified: false, reason: payoutEvidence.reason };
+
+    const { data: reservations, error: reservationError } = await supabaseAdmin
+      .from('utxo_reservations')
+      .select('txid,vout,value_sat,network,status')
+      .eq('withdrawal_id', withdrawal.id);
+    if (reservationError || !Array.isArray(reservations)) {
+      return { verified: false, reason: 'DURABLE_UTXO_RESERVATIONS_UNAVAILABLE' };
+    }
+    const acceptableStates = String(durable.status).toUpperCase() === 'READY_TO_BROADCAST'
+      ? new Set(['SIGNED'])
+      : String(durable.status).toUpperCase() === 'RECOVERY_REQUIRED'
+        ? new Set(['RECOVERY_REQUIRED'])
+        : new Set(['BROADCASTED']);
+    if (reservations.length !== intent.inputs.length) {
+      return { verified: false, reason: 'DURABLE_UTXO_RESERVATION_COUNT_MISMATCH' };
+    }
+    const reservationMap = new Map(
+      reservations.map((row: any) => [
+        String(row.txid).toLowerCase() + ':' + String(row.vout),
+        row,
+      ]),
+    );
+    for (const input of intent.inputs) {
+      const row = reservationMap.get(input.txid.toLowerCase() + ':' + Number(input.vout)) as any;
+      if (
+        !row ||
+        String(row.value_sat) !== input.value_sat ||
+        String(row.network).toUpperCase() !== network ||
+        !acceptableStates.has(String(row.status).toUpperCase())
+      ) {
+        return { verified: false, reason: 'DURABLE_UTXO_RESERVATION_MANIFEST_MISMATCH' };
+      }
+    }
+
+    return { verified: true, intent };
+  } catch {
+    return { verified: false, reason: 'DURABLE_UTXO_VERIFICATION_UNAVAILABLE' };
+  }
+}
+
 function verifyPersistedEvmWithdrawalPayload(input: {
   signedBytes: string;
   txHash: string;
@@ -364,7 +485,7 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
     // Never sign a replacement when a durable payload already exists for this withdrawal.
     const { data: existingBroadcast, error: existingBroadcastError } = await supabaseAdmin
       .from('onchain_withdrawal_broadcasts')
-      .select('network, signed_tx, tx_hash, nonce, status, signed_tx_sha256, payout_intent_hash')
+      .select('network, signed_tx, tx_hash, nonce, status, signed_tx_sha256, payout_intent_hash, signed_utxo_intent, signed_utxo_intent_sha256')
       .eq('withdrawal_id', withdrawal.id)
       .maybeSingle();
 
@@ -403,6 +524,22 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
         const rebroadcast = await broadcastSignedTrc20Transfer(signedTron);
         if (rebroadcast.txHash.toLowerCase() !== persistedHash.toLowerCase()) {
           throw new Error('Rebroadcast TRON transaction ID does not match the persisted payload');
+        }
+      } else if (expectedNetwork === 'BTC' || expectedNetwork === 'LTC') {
+        if (process.env.ENABLE_UTXO_WITHDRAWALS !== 'true') {
+          throw new Error('UTXO_WITHDRAWALS_RELEASE_INTERLOCK_DISABLED');
+        }
+        const payloadCheck = await verifyDurableUtxoWithdrawalPayload(withdrawal, existingBroadcast);
+        if (!payloadCheck.verified) {
+          throw new Error(`Persisted UTXO payload failed payout-identity verification: ${payloadCheck.reason}`);
+        }
+        const rebroadcast = await broadcastSignedUtxoWithdrawal({
+          network: expectedNetwork,
+          rawTransactionHex: persistedBytes.toLowerCase(),
+          expectedTxid: persistedHash.toLowerCase(),
+        });
+        if (rebroadcast.txid.toLowerCase() !== persistedHash.toLowerCase()) {
+          throw new Error('Rebroadcast UTXO transaction ID does not match the persisted payload');
         }
       } else {
         const { provider, address } = getEvmHotWalletSigner(network);
@@ -508,8 +645,140 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
       };
     }
 
-    // BRANCH B: EVM Networks (ERC20, BEP20)
+    // BRANCH B: BTC/LTC UTXO withdrawals. Inputs are independently confirmed
+    // by two providers, parent bytes are compared/verified, shared reservations
+    // are committed before signing, and only immutable persisted bytes are broadcast.
     const normNet = normalizeNetworkCode(network);
+    if (normNet === 'BTC' || normNet === 'LTC') {
+      if (
+        process.env.ENABLE_UTXO_WITHDRAWALS !== 'true' ||
+        assetSymbol !== normNet
+      ) {
+        throw new Error('UTXO withdrawal pair or release interlock is not enabled.');
+      }
+      const utxoNetwork = normNet as 'BTC' | 'LTC';
+      const { data: currentReservations, error: currentReservationError } = await supabaseAdmin
+        .from('utxo_reservations')
+        .select('txid,vout,value_sat,status,network')
+        .eq('withdrawal_id', withdrawal.id);
+
+      if (currentReservationError || !Array.isArray(currentReservations)) {
+        throw new Error('Unable to inspect existing shared UTXO reservations; no signing attempted.');
+      }
+      if (currentReservations.some((row: any) =>
+        String(row.network).toUpperCase() !== utxoNetwork ||
+        !['RESERVED'].includes(String(row.status).toUpperCase())
+      )) {
+        isLocalCheckStage = false;
+        throw new Error('Existing UTXO reservations are no longer in unsigned RESERVED state; operator reconciliation required.');
+      }
+
+      const plan = await prepareUtxoWithdrawalPlan({
+        network: utxoNetwork,
+        destinationAddress: destination,
+        amount: amountStr,
+        maximumFee: String(withdrawal.fee ?? '0'),
+        existingReservations: currentReservations.length
+          ? currentReservations.map((row: any) => ({
+              txid: String(row.txid).toLowerCase(),
+              vout: Number(row.vout),
+              value_sat: String(row.value_sat),
+            }))
+          : undefined,
+      });
+
+      // A reservation RPC can commit even when its response is lost. From this
+      // point all failures preserve the wallet lock; automatic refund is forbidden.
+      isLocalCheckStage = false;
+      const { data: reservationResult, error: reservationError } = await supabaseAdmin.rpc(
+        'reserve_utxos_for_withdrawal',
+        {
+          p_withdrawal_id: withdrawal.id,
+          p_worker_id: workerId,
+          p_network: utxoNetwork,
+          p_utxos: plan.inputs.map((input) => ({
+            txid: input.txid,
+            vout: input.vout,
+            value_sat: input.value_sat,
+          })),
+          p_lease_seconds: 300,
+        },
+      );
+      if (
+        reservationError ||
+        !reservationResult ||
+        reservationResult.success !== true ||
+        Number(reservationResult.count) !== plan.inputs.length
+      ) {
+        throw new Error('Shared UTXO input reservations were not durably confirmed: ' +
+          (reservationError?.message || JSON.stringify(reservationResult)));
+      }
+
+      const signed = signUtxoWithdrawalPlan(plan);
+      broadcastTxHash = signed.txid;
+      const { data: persisted, error: persistError } = await supabaseAdmin.rpc(
+        'persist_signed_utxo_withdrawal',
+        {
+          p_withdrawal_id: withdrawal.id,
+          p_worker_id: workerId,
+          p_network: utxoNetwork,
+          p_signed_tx: signed.rawTransactionHex,
+          p_tx_hash: signed.txid,
+          p_signed_utxo_intent: signed.intent,
+        },
+      );
+      if (persistError || !persisted || persisted.success !== true) {
+        throw new Error('UTXO signed transaction and manifest were not durably confirmed: ' +
+          (persistError?.message || JSON.stringify(persisted)));
+      }
+
+      const { data: durableUtxo, error: durableUtxoError } = await supabaseAdmin
+        .from('onchain_withdrawal_broadcasts')
+        .select('network,signed_tx,tx_hash,nonce,status,signed_tx_sha256,payout_intent_hash,signed_utxo_intent,signed_utxo_intent_sha256')
+        .eq('withdrawal_id', withdrawal.id)
+        .maybeSingle();
+      if (
+        durableUtxoError ||
+        !durableUtxo ||
+        String(durableUtxo.network).toUpperCase() !== utxoNetwork ||
+        String(durableUtxo.signed_tx || '').toLowerCase() !== signed.rawTransactionHex ||
+        String(durableUtxo.tx_hash || '').toLowerCase() !== signed.txid ||
+        String(durableUtxo.status || '').toUpperCase() !== 'READY_TO_BROADCAST' ||
+        durableUtxo.nonce !== null
+      ) {
+        throw new Error('Persisted UTXO transaction does not exactly match the locally signed bytes.');
+      }
+      const payloadCheck = await verifyDurableUtxoWithdrawalPayload(withdrawal, durableUtxo);
+      if (!payloadCheck.verified) {
+        throw new Error('Newly persisted UTXO payload failed independent verification: ' + payloadCheck.reason);
+      }
+
+      const sent = await broadcastSignedUtxoWithdrawal({
+        network: utxoNetwork,
+        rawTransactionHex: String(durableUtxo.signed_tx).toLowerCase(),
+        expectedTxid: String(durableUtxo.tx_hash).toLowerCase(),
+      });
+      if (sent.txid.toLowerCase() !== signed.txid.toLowerCase()) {
+        throw new Error('UTXO broadcast returned a different transaction ID than the durable signed payload.');
+      }
+      const { data: recorded, error: recordError } = await supabaseAdmin.rpc('record_onchain_withdrawal_broadcast', {
+        p_withdrawal_id: withdrawal.id,
+        p_worker_id: workerId,
+        p_tx_hash: signed.txid,
+      });
+      if (recordError || !recorded || recorded.success !== true) {
+        throw new Error('UTXO transaction was broadcast but its database transition was not confirmed: ' +
+          (recordError?.message || JSON.stringify(recorded)));
+      }
+      return {
+        processed: true,
+        withdrawalId: withdrawal.id,
+        txHash: signed.txid,
+        status: 'BROADCASTED',
+      };
+    }
+
+    // BRANCH C: EVM Networks (ERC20, BEP20)
     const chainConfig = SUPPORTED_EVM_CHAINS[normNet];
     if (!chainConfig || !['USDT', 'ETH'].includes(assetSymbol)) {
       throw new Error(`Unsupported canonical withdrawal pair ${assetSymbol}/${network}`);
