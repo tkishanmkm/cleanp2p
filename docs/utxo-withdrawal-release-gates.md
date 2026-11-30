@@ -4,7 +4,7 @@
 
 - BTC and LTC are recognized as withdrawal pairs with 8-decimal satoshi precision and chain-specific address parsing.
 - The signing implementation is deliberately limited to native-SegWit P2WPKH hot-wallet inputs. The configured WIF must derive exactly the configured hot-wallet address.
-- UTXO inputs must be confirmed and independently present at two providers with exactly matching values. Both providers must return byte-identical parent transactions; each selected output is checked against the txid, vout, satoshi value and hot-wallet script.
+- UTXO inputs must have at least two independently computed confirmations and be present at two providers with exactly matching values. Both providers must return byte-identical parent transactions; each selected output is checked against the txid, vout, satoshi value and hot-wallet script.
 - The worker reserves the exact selected outpoints in the existing shared `utxo_reservations` table before signing. Conflicting or stale reservations fail closed.
 - The raw signed transaction and input/output/fee manifest are persisted through `persist_signed_utxo_withdrawal` before broadcast. Recovery rebroadcasts only the exact immutable stored bytes.
 - The worker verifies the transaction hash, payout, change address, fee accounting, reservation ownership and durable payload hashes before broadcast/recording.
