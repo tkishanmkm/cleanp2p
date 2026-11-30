@@ -14,7 +14,7 @@ bitcoin.initEccLib(ecc);
 
 const ECPair = ECPairFactory(ecc);
 const MAX_INPUTS = 10;
-const MIN_INPUT_CONFIRMATIONS = 1;
+const MIN_INPUT_CONFIRMATIONS = 2;
 const DUST_THRESHOLD_SAT = 294n;
 const MAX_FEE_RATE_SAT_VB = 1000;
 const MIN_FEE_RATE_SAT_VB = 1;
@@ -184,8 +184,10 @@ async function readJson(response: Response, maxBytes = 1_000_000): Promise<unkno
   }
 }
 
-function normalizeMempoolUtxos(raw: unknown): ProviderUtxo[] {
-  if (!Array.isArray(raw)) throw new Error('UTXO provider returned an invalid list.');
+function normalizeMempoolUtxos(raw: unknown, tipHeight: number): ProviderUtxo[] {
+  if (!Array.isArray(raw) || !Number.isSafeInteger(tipHeight) || tipHeight <= 0) {
+    throw new Error('UTXO provider returned an invalid list or chain tip.');
+  }
   const result: ProviderUtxo[] = [];
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
@@ -196,12 +198,18 @@ function normalizeMempoolUtxos(raw: unknown): ProviderUtxo[] {
     const valueSat = typeof record.value === 'number' && Number.isSafeInteger(record.value)
       ? BigInt(record.value)
       : -1n;
+    const blockHeight = status.block_height;
+    const confirmations = Number.isSafeInteger(blockHeight) && Number(blockHeight) > 0
+      && Number(blockHeight) <= tipHeight
+      ? tipHeight - Number(blockHeight) + 1
+      : 0;
     if (
       typeof record.txid !== 'string' ||
       !/^[0-9a-f]{64}$/i.test(record.txid) ||
       !Number.isSafeInteger(record.vout) ||
       Number(record.vout) < 0 ||
       status.confirmed !== true ||
+      confirmations < MIN_INPUT_CONFIRMATIONS ||
       valueSat <= 0n ||
       valueSat > MAX_UTXO_VALUE_SAT
     ) continue;
@@ -209,7 +217,7 @@ function normalizeMempoolUtxos(raw: unknown): ProviderUtxo[] {
       txid: record.txid.toLowerCase(),
       vout: Number(record.vout),
       valueSat,
-      confirmations: MIN_INPUT_CONFIRMATIONS,
+      confirmations,
     });
   }
   return result;
@@ -260,11 +268,19 @@ async function fetchProviderUtxos(
     return normalizeBlockCypherUtxos(await readJson(response));
   }
 
-  const response = await fetchWithTimeout(
-    provider.baseUrl + '/address/' + encodeURIComponent(address) + '/utxo',
-    { headers: { accept: 'application/json' } },
-  );
-  return normalizeMempoolUtxos(await readJson(response));
+  const [response, tipResponse] = await Promise.all([
+    fetchWithTimeout(
+      provider.baseUrl + '/address/' + encodeURIComponent(address) + '/utxo',
+      { headers: { accept: 'application/json' } },
+    ),
+    fetchWithTimeout(provider.baseUrl + '/blocks/tip/height', {
+      headers: { accept: 'text/plain' },
+    }),
+  ]);
+  if (!tipResponse.ok) throw new Error('UTXO provider tip-height lookup failed.');
+  const tipText = (await tipResponse.text()).trim();
+  if (!/^\\d+$/.test(tipText)) throw new Error('UTXO provider returned an invalid tip height.');
+  return normalizeMempoolUtxos(await readJson(response), Number(tipText));
 }
 
 async function fetchRawTransaction(
