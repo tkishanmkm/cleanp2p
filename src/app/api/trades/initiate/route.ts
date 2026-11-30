@@ -244,7 +244,7 @@ export async function POST(req: Request) {
 
     // Fiat currency also comes from the stored advertisement, not request input.
     const resolvedFiatCurrency = ad.fiat_currency || ad.fiat || 'USD';
-    const adIdentifier = String(ad.id || ad.public_ad_id || adId);
+    const adIdentifier = String(ad.id || ad.public_ad_id || cleanAdId);
     const availabilityResponse = await checkAdOwnerAvailability(supabase, adIdentifier, idempotencyKey);
     if (availabilityResponse) return availabilityResponse;
 
