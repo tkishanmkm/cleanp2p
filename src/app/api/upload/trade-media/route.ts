@@ -199,7 +199,7 @@ export async function POST(req: NextRequest) {
     // trade_files INSERT policy intentionally does not allow clients to create
     // arbitrary attachment metadata.
     const adminSupabase = getSupabaseAdminClient();
-    const { error: fileRecordError } = await adminSupabase
+    const { data: fileRecord, error: fileRecordError } = await adminSupabase
       .from('trade_files')
       .insert({
         trade_id: actualTradeId,
@@ -211,10 +211,12 @@ export async function POST(req: NextRequest) {
         mime_type: finalContentType,
         is_external_link: false,
         external_url: null,
-      });
+      })
+      .select('id')
+      .maybeSingle();
 
-    if (fileRecordError) {
-      console.error('[Trade media] Attachment metadata insert failed:', fileRecordError.code || 'unknown');
+    if (fileRecordError || !fileRecord) {
+      console.error('[Trade media] Attachment metadata insert failed:', fileRecordError?.code || 'no_record_returned');
       const deleted = await deleteFromB2(key);
       if (!deleted) {
         console.error('[Trade media] Orphaned encrypted B2 object cleanup is required.');
@@ -225,8 +227,49 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Provide only the authenticated application proxy URL; never expose B2 links.
+    // The media proxy authorizes downloads from the canonical chat row as well
+    // as trade_files. Persist both records or compensate by deleting the file
+    // metadata and encrypted B2 object; never report a detached upload as success.
     const proxyUrl = `/api/trade/media?key=${encodeURIComponent(key)}`;
+    const { error: chatMessageError } = await adminSupabase
+      .from('trade_messages')
+      .insert({
+        trade_id: actualTradeId,
+        sender_id: senderId,
+        message: `📎 Uploaded trade attachment: ${sanitizedName}`,
+        media_url: proxyUrl,
+        media_type: mediaType,
+        file_name: sanitizedName,
+        file_size: finalBuffer.length,
+        is_moderator: false,
+        visibility: visibility === 'moderator_only' ? 'moderator_only' : 'participants',
+      });
+
+    if (chatMessageError) {
+      console.error('[Trade media] Chat message insert failed:', chatMessageError.code || 'unknown');
+      const [{ error: rollbackError }, objectDeleted] = await Promise.all([
+        adminSupabase
+          .from('trade_files')
+          .delete()
+          .eq('id', fileRecord.id)
+          .eq('trade_id', actualTradeId)
+          .eq('uploaded_by', senderId),
+        deleteFromB2(key),
+      ]);
+      if (rollbackError) {
+        console.error('[Trade media] Attachment metadata rollback failed:', rollbackError.code || 'unknown');
+      }
+      if (!objectDeleted) {
+        console.error('[Trade media] Encrypted B2 object cleanup is required after chat insert failure.');
+      }
+      return NextResponse.json(
+        {
+          error: 'The attachment could not be posted to trade chat. Please retry.',
+          code: chatMessageError.code === 'P0001' ? 'TRADE_CHAT_LIMIT_REACHED' : 'TRADE_CHAT_INSERT_FAILED',
+        },
+        { status: chatMessageError.code === 'P0001' ? 429 : 503 }
+      );
+    }
 
     return NextResponse.json({
       success: true,
