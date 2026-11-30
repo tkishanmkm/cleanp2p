@@ -19,8 +19,8 @@ import {
   getSupportedWithdrawalNetworks,
 } from '@/lib/withdrawal-validation';
 
-// BTC/LTC, USDC and other deposit-enabled assets remain unavailable for
-// custodial withdrawal until their entire reservation-to-finality lifecycle is certified.
+// BTC/LTC request creation remains independently gated by ENABLE_UTXO_WITHDRAWALS
+// and the database's utxo_withdrawals_enabled control.
 
 export interface WithdrawalRequestInput {
   asset?: string;
@@ -310,6 +310,16 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
       error: `Unsupported network ${networkCode} for ${assetSymbol}. Supported: ${supportedNetworks.join(', ')}.`,
       message: 'Unsupported network',
       statusCode: 400,
+    };
+  }
+
+  if ((assetSymbol === 'BTC' || assetSymbol === 'LTC') && process.env.ENABLE_UTXO_WITHDRAWALS !== 'true') {
+    return {
+      success: false,
+      status: 'UTXO_WITHDRAWALS_DISABLED',
+      error: 'BTC/LTC external withdrawals are disabled until the UTXO reservation and signing release is explicitly enabled.',
+      message: 'BTC/LTC withdrawals are temporarily unavailable.',
+      statusCode: 503,
     };
   }
 
