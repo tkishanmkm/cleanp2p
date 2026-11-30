@@ -18,7 +18,7 @@
     "test:reconcile": "tsx tests/reconciliation.test.ts",
     "test:security": "tsx tests/security-verification.test.ts",
     "test:auth-hardening": "tsx tests/auth-hardening.test.ts",
-    "test:all": "tsx tests/p2p-trade-flow.test.ts && tsx tests/blockchain-worker.test.ts && tsx tests/reconciliation.test.ts && tsx tests/security-verification.test.ts && tsx tests/2fa-session-edge.test.ts && tsx tests/auth-hardening.test.ts && tsx tests/moderator-only-media-privacy.test.ts && node --test tests/kyc-tier-fail-closed.test.mjs tests/market-prices-public-read.test.mjs tests/ad-payment-catalog-ui-parity.test.mjs tests/trade-initiation-canonical-ad-resolution.test.mjs",
+    "test:all": "tsx tests/p2p-trade-flow.test.ts && tsx tests/blockchain-worker.test.ts && tsx tests/reconciliation.test.ts && tsx tests/security-verification.test.ts && tsx tests/2fa-session-edge.test.ts && tsx tests/auth-hardening.test.ts && tsx tests/moderator-only-media-privacy.test.ts && node --test tests/kyc-tier-fail-closed.test.mjs tests/market-prices-public-read.test.mjs tests/ad-payment-catalog-ui-parity.test.mjs tests/trade-initiation-canonical-ad-resolution.test.mjs tests/ad-market-price-freshness.test.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {

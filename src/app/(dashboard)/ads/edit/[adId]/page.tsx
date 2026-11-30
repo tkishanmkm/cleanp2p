@@ -464,8 +464,17 @@ export default function EditAdPage() {
             const data = await res.json();
             if (data.prices && Array.isArray(data.prices)) {
               const matched = data.prices.find((p: any) => p.asset_symbol?.toUpperCase() === crypto?.toUpperCase());
-              if (matched && typeof matched.price_in_fiat === 'number' && matched.price_in_fiat > 0) {
-                fetchedPrice = matched.price_in_fiat;
+              const ageSeconds = Number(matched?.age_seconds);
+              if (
+                matched &&
+                matched.is_stale !== true &&
+                Number.isFinite(ageSeconds) &&
+                ageSeconds >= -60 &&
+                ageSeconds <= 10 * 60 &&
+                Number.isFinite(Number(matched.price_in_fiat)) &&
+                Number(matched.price_in_fiat) > 0
+              ) {
+                fetchedPrice = Number(matched.price_in_fiat);
               }
             }
           }

@@ -53,17 +53,25 @@ export async function GET(request: Request) {
 
     const now = Date.now();
     const formattedPrices = prices.map((p) => {
-      const updatedAtMs = p.updated_at ? new Date(p.updated_at).getTime() : 0;
+      const updatedAtMs = p.updated_at ? new Date(p.updated_at).getTime() : Number.NaN;
       const ageMs = now - updatedAtMs;
-      const isStale = ageMs > PRICE_FRESHNESS_TTL_MS;
+      const price = Number(p.price_in_fiat);
+      const hasValidTimestamp = Number.isFinite(updatedAtMs);
+      const hasValidPrice = Number.isFinite(price) && price > 0;
+      // Reject malformed timestamps, materially future-dated quotes and stale rows.
+      const isStale =
+        !hasValidTimestamp ||
+        ageMs < -60_000 ||
+        ageMs > PRICE_FRESHNESS_TTL_MS ||
+        !hasValidPrice;
 
       return {
         asset_symbol: p.asset_symbol,
         fiat_symbol: p.fiat_symbol,
-        price_in_fiat: Number(p.price_in_fiat),
+        price_in_fiat: hasValidPrice ? price : null,
         updated_at: p.updated_at,
         is_stale: isStale,
-        age_seconds: Math.round(ageMs / 1000),
+        age_seconds: Number.isFinite(ageMs) ? Math.round(ageMs / 1000) : null,
       };
     });
 

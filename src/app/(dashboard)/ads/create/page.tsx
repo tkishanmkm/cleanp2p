@@ -452,8 +452,17 @@ export default function CreateP2PAdPage() {
             const data = await res.json();
             if (data.prices && Array.isArray(data.prices)) {
               const matched = data.prices.find((p: any) => p.asset_symbol?.toUpperCase() === crypto?.toUpperCase());
-              if (matched && typeof matched.price_in_fiat === 'number' && matched.price_in_fiat > 0) {
-                fetchedPrice = matched.price_in_fiat;
+              const ageSeconds = Number(matched?.age_seconds);
+              if (
+                matched &&
+                matched.is_stale !== true &&
+                Number.isFinite(ageSeconds) &&
+                ageSeconds >= -60 &&
+                ageSeconds <= 10 * 60 &&
+                Number.isFinite(Number(matched.price_in_fiat)) &&
+                Number(matched.price_in_fiat) > 0
+              ) {
+                fetchedPrice = Number(matched.price_in_fiat);
               }
             }
           }
@@ -464,13 +473,19 @@ export default function CreateP2PAdPage() {
           try {
             const { data } = await supabase
               .from('crypto_market_prices')
-              .select('price')
-              .eq('coin', crypto || 'USDT')
-              .eq('fiat', fiat.code || 'USD')
+              .select('price_in_fiat, updated_at')
+              .eq('asset_symbol', crypto || 'USDT')
+              .eq('fiat_symbol', fiat.code || 'USD')
               .maybeSingle();
 
-            if (data && typeof data.price === 'number' && data.price > 0) {
-              fetchedPrice = data.price;
+            const fallbackPrice = Number(data?.price_in_fiat);
+            const updatedAtMs = data?.updated_at ? Date.parse(data.updated_at) : Number.NaN;
+            const ageMs = Date.now() - updatedAtMs;
+            if (
+              Number.isFinite(fallbackPrice) && fallbackPrice > 0 &&
+              Number.isFinite(updatedAtMs) && ageMs >= -60_000 && ageMs <= 10 * 60_000
+            ) {
+              fetchedPrice = fallbackPrice;
             }
           } catch {}
         }
