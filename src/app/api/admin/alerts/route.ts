@@ -23,14 +23,19 @@ export async function GET(req: NextRequest) {
       .order('created_at', { ascending: false });
 
     if (error) {
-      // If table doesn't exist yet or is empty
-      console.warn('[Admin Alerts] Fetch warning:', error.message);
-      return NextResponse.json({ success: true, alerts: [] });
+      // A failed read is not equivalent to an empty alert queue. Returning an
+      // empty list here can hide active security incidents from administrators.
+      console.error('[Admin Alerts] Fetch failed:', error.code || 'unknown');
+      return NextResponse.json(
+        { success: false, error: 'System alerts are temporarily unavailable.' },
+        { status: 503 }
+      );
     }
 
     return NextResponse.json({ success: true, alerts: alerts || [] });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('[Admin Alerts] GET failed:', err instanceof Error ? err.name : 'UnknownError');
+    return NextResponse.json({ success: false, error: 'System alerts are temporarily unavailable.' }, { status: 500 });
   }
 }
 
@@ -47,10 +52,26 @@ export async function POST(req: NextRequest) {
 
     const adminUserId = auth.adminId;
 
-    const body = await req.json().catch(() => ({}));
-    const alertId = body.alertId;
-    if (!alertId) {
-      return NextResponse.json({ error: 'Alert ID required' }, { status: 400 });
+    const contentLength = Number(req.headers.get('content-length') || 0);
+    if (Number.isFinite(contentLength) && contentLength > 4 * 1024) {
+      return NextResponse.json({ success: false, error: 'Alert request is too large.' }, { status: 413 });
+    }
+    const rawBody = await req.text();
+    if (new TextEncoder().encode(rawBody).byteLength > 4 * 1024) {
+      return NextResponse.json({ success: false, error: 'Alert request is too large.' }, { status: 413 });
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return NextResponse.json({ success: false, error: 'Malformed alert request.' }, { status: 400 });
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ success: false, error: 'Invalid alert request.' }, { status: 400 });
+    }
+    const alertId = (body as Record<string, unknown>).alertId;
+    if (typeof alertId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(alertId)) {
+      return NextResponse.json({ success: false, error: 'A valid alert ID is required.' }, { status: 400 });
     }
 
     // The canonical RPC validates the administrator actor and writes the
@@ -71,6 +92,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, message: 'Alert resolved and audited' });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('[Admin Alerts] POST failed:', err instanceof Error ? err.name : 'UnknownError');
+    return NextResponse.json({ success: false, error: 'The alert could not be resolved.' }, { status: 500 });
   }
 }
