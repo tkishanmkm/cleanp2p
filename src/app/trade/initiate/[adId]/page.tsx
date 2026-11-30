@@ -16,6 +16,7 @@ export default function TradeInitiationPage() {
   const [ad, setAd] = useState<any>(null);
   const [fiatAmount, setFiatAmount] = useState<string>('');
   const [cryptoAmount, setCryptoAmount] = useState<string>('');
+  const [paymentMethod, setPaymentMethod] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'FIAT' | 'CRYPTO'>('FIAT');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -30,6 +31,24 @@ export default function TradeInitiationPage() {
         const adData = data.ad || (data.id ? data : null);
         if (adData) {
           setAd(adData);
+          const rawMethods = Array.isArray(adData.payment_methods)
+            ? adData.payment_methods
+            : typeof adData.payment_methods === 'string'
+              ? (() => {
+                  try {
+                    const parsed = JSON.parse(adData.payment_methods);
+                    return Array.isArray(parsed) ? parsed : [adData.payment_methods];
+                  } catch {
+                    return [adData.payment_methods];
+                  }
+                })()
+              : typeof adData.payment_method === 'string'
+                ? [adData.payment_method]
+                : [];
+          const validMethods = rawMethods.filter((method: unknown): method is string =>
+            typeof method === 'string' && method.trim().length > 0
+          ).map((method: string) => method.trim());
+          setPaymentMethod(validMethods.length === 1 ? validMethods[0] : '');
           // Default to min limit
           const minLim = adData.min_limit ?? 100;
           const price = adData.price || 1;
@@ -74,6 +93,18 @@ export default function TradeInitiationPage() {
       setErrorMsg('Enter valid fiat and crypto amounts with supported precision.');
       return;
     }
+    const availablePaymentMethods = Array.isArray(ad.payment_methods)
+      ? ad.payment_methods.filter((method: unknown): method is string => typeof method === 'string' && method.trim().length > 0)
+      : [];
+    if (availablePaymentMethods.length === 0) {
+      setErrorMsg('This advertisement has no valid payment method configured.');
+      return;
+    }
+    if (!paymentMethod || !availablePaymentMethods.some((method: string) => method.trim().toLowerCase() === paymentMethod.trim().toLowerCase())) {
+      setErrorMsg('Select a payment method supported by this advertisement.');
+      return;
+    }
+
     const fiatNum = exactFiatAmount.value;
 
     if (fiatNum < ad.min_limit || fiatNum > ad.max_limit) {
@@ -103,6 +134,7 @@ export default function TradeInitiationPage() {
           ad_id: ad.id,
           fiat_amount: exactFiatAmount.decimal,
           crypto_amount: exactCryptoAmount.decimal,
+          payment_method: paymentMethod,
           idempotency_key: idempotencyKey,
         }),
       });
@@ -128,6 +160,9 @@ export default function TradeInitiationPage() {
   if (!ad) return <div className="p-8 text-center text-rose-400">Ad not found or inactive.</div>;
 
   const isBuy = (ad.type || '').toUpperCase() === 'SELL'; // Ad is SELL -> Viewer is Buying
+  const availablePaymentMethods: string[] = Array.isArray(ad.payment_methods)
+    ? ad.payment_methods.filter((method: unknown): method is string => typeof method === 'string' && method.trim().length > 0)
+    : [];
 
   return (
     <div className="max-w-2xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
@@ -219,6 +254,32 @@ export default function TradeInitiationPage() {
           </div>
         </div>
 
+        {/* Payment method is selected from the advertisement's allowlist only. */}
+        <div className="space-y-2">
+          <label htmlFor="trade-payment-method" className="text-xs font-semibold text-slate-300">
+            Payment method
+          </label>
+          {availablePaymentMethods.length > 1 ? (
+            <select
+              id="trade-payment-method"
+              value={paymentMethod}
+              onChange={(event) => setPaymentMethod(event.target.value)}
+              className="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500"
+            >
+              <option value="">Select a payment method</option>
+              {availablePaymentMethods.map((method) => (
+                <option key={method} value={method}>{method}</option>
+              ))}
+            </select>
+          ) : availablePaymentMethods.length === 1 ? (
+            <div className="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm">
+              {availablePaymentMethods[0]}
+            </div>
+          ) : (
+            <p className="text-xs text-rose-400">No valid payment methods are available for this advertisement.</p>
+          )}
+        </div>
+
         {errorMsg && (
           <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-2">
             <AlertCircle className="h-4 w-4 flex-shrink-0" />
@@ -228,7 +289,7 @@ export default function TradeInitiationPage() {
 
         <button
           onClick={handleInitiateTrade}
-          disabled={submitting || isNaN(parseFloat(fiatAmount)) || parseFloat(fiatAmount) < (ad.min_limit || 0) || parseFloat(fiatAmount) > (ad.max_limit || Infinity)}
+          disabled={submitting || availablePaymentMethods.length === 0 || !paymentMethod || !availablePaymentMethods.some((method) => method.trim().toLowerCase() === paymentMethod.trim().toLowerCase()) || isNaN(parseFloat(fiatAmount)) || parseFloat(fiatAmount) < (ad.min_limit || 0) || parseFloat(fiatAmount) > (ad.max_limit || Infinity)}
           className={`w-full py-4 rounded-xl font-bold text-sm shadow-xl transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
             isBuy 
               ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white hover:from-emerald-500 hover:to-teal-500 shadow-emerald-600/20' 
