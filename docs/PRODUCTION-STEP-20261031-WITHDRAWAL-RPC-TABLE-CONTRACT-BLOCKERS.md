@@ -70,3 +70,39 @@ Read-only row counts returned zero for withdrawals, onchain_withdrawals, wallets
 7. Only then enable the canonical withdrawal path and perform an approved end-to-end test using a controlled test account/asset.
 
 **Do not apply an isolated schema-column patch, call the existing custodial RPC as a shortcut, or enable production withdrawals yet.** No schema-faithful disposable PostgreSQL environment is currently available on the connected desktop; therefore this report is evidence and a release blocker, not a migration approval.
+
+
+---
+
+## Current release update — 2026-11-30
+
+The October 31 notes above are a historical snapshot and are superseded by the current read-only catalog review below.
+
+### Current live contract
+
+The current production database now exposes the canonical idempotent request/replay RPCs, worker-ID lease claim RPC, paired withdrawal mirror, shared `utxo_reservations` table, `reserve_utxos_for_withdrawal`, and immutable `persist_signed_utxo_withdrawal` contract. The broadcast-table trigger validates signed UTXO input/output manifests and exact active withdrawal-owned reservations.
+
+The request RPC and claim RPC still initially allow only USDT TRON/EVM and native ETH/Ethereum pairs. The canonical worker's BTC/LTC receipt-proof path already exists, but UTXO dispatch was not wired into the worker. The current release adds the BTC/LTC signer, dual-provider UTXO selection, shared reservation call, signed-intent persistence, exact-byte broadcast/recovery and request validation.
+
+### New separately gated BTC/LTC contract
+
+Migration `20261130161000_enable_gated_btc_ltc_utxo_withdrawal_contract.sql`:
+
+- adds `platform_settings.utxo_withdrawals_enabled BOOLEAN NOT NULL DEFAULT FALSE`;
+- extends the canonical `onchain_withdrawals_asset_network_check` for BTC/BTC and LTC/LTC;
+- extends `request_withdrawal` with eight-decimal BTC/LTC precision and a database feature-gate check;
+- extends `claim_pending_withdrawals` so BTC/LTC queue records are only claimable when the database flag is true;
+- preserves the existing security-definer owners, ACLs, worker-ID arguments, and empty search paths by replacing only exact source-anchored function definitions.
+
+The app separately requires `ENABLE_UTXO_WITHDRAWALS=true`. The global withdrawal kill switch remains active, and neither feature flag is enabled in the release. No UTXO reservations, signed transactions, withdrawals, balances, or ledger rows are created by this migration.
+
+### Production release gates still outstanding
+
+1. Configure and verify BTC/LTC hot-wallet WIFs and addresses in the private runtime. The public address must match each WIF; private keys must never be placed in Git or browser-visible variables.
+2. Confirm independent provider quorum, actual confirmation depth, fee source, rate-limit handling, and mempool broadcast acknowledgement on controlled test-chain fixtures.
+3. Complete deterministic tests for outpoint conflicts, same-input retries, lost persistence responses, immutable signed-byte recovery, dust/change handling, transaction replacement and reorg/finality proofs.
+4. Verify the full UTXO receipt-proof and settlement/refund contracts against a schema-faithful disposable database and test-chain funds.
+5. Resolve the remaining applied migration-source inventory discrepancy before running a blanket migration push.
+6. Re-run the full isolated quality gate against the exact main commit and an isolated migration-faithful integration database.
+
+**Do not enable ENABLE_UTXO_WITHDRAWALS, do not set utxo_withdrawals_enabled=true, and do not resume financial workers yet.** The production global withdrawal kill switch remains active; the latest custody-readiness report still has no user/wallet fixtures, missing Vault custody secrets and four orphaned legacy deposit addresses. Code and database contracts must pass isolated test-chain validation before any production withdrawal release.
