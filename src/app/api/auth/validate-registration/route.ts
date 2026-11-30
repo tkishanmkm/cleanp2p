@@ -73,7 +73,16 @@ export async function POST(req: NextRequest) {
     const dob = typeof record.dob === 'string' ? record.dob.trim() : '';
     const email = typeof record.email === 'string' ? record.email.trim().toLowerCase() : '';
     const captchaToken = typeof record.captchaToken === 'string' ? record.captchaToken.trim() : '';
+    const termsAccepted = record.termsAccepted === true;
+    const privacyPolicyAccepted = record.privacyPolicyAccepted === true;
     const telemetry = extractClientTelemetry(req);
+
+    if (!termsAccepted || !privacyPolicyAccepted) {
+      return NextResponse.json(
+        { error: 'Please confirm that you have read and agreed to the Terms of Service and Privacy Notice.' },
+        { status: 400 }
+      );
+    }
 
     if (name.length < 2 || name.length > 100 || /[%_\\\u0000-\u001f\u007f]/u.test(name)) {
       return NextResponse.json({ error: 'Enter a valid legal name.' }, { status: 400 });
@@ -106,41 +115,23 @@ export async function POST(req: NextRequest) {
       }, { status: 403 });
     }
 
-    // hCaptcha must be verified server-side; a client-side widget alone is not a control.
-    const hcaptchaSecret = process.env.HCAPTCHA_SECRET_KEY?.trim();
-    const hcaptchaSitekey = process.env.NEXT_PUBLIC_HCAPTCHA_SITE_KEY?.trim();
-    if (!hcaptchaSecret || !hcaptchaSitekey) {
-      console.error('[REGISTRATION_CHECK] hCaptcha secret or expected sitekey is not configured; rejecting identity check.');
-      return NextResponse.json({ error: 'Registration verification is temporarily unavailable.' }, { status: 503 });
-    }
-    if (!captchaToken) {
+    // The one-time hCaptcha response is submitted to Supabase Auth exactly once
+    // with signUp({ options: { captchaToken } }). Supabase Auth performs the
+    // authoritative provider verification; do not call hCaptcha siteverify here,
+    // or the same single-use response will be consumed before Auth can verify it.
+    if (captchaToken.length < 10 || captchaToken.length > 4096) {
       return NextResponse.json({ error: 'Please complete the hCaptcha verification.' }, { status: 400 });
     }
-
-    let captchaVerified = false;
-    try {
-      const captchaBody = new URLSearchParams({
-        secret: hcaptchaSecret,
-        response: captchaToken,
-        sitekey: hcaptchaSitekey,
-      });
-
-      const captchaResponse = await fetch('https://api.hcaptcha.com/siteverify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: captchaBody.toString(),
-        signal: AbortSignal.timeout(5000),
-      });
-      if (captchaResponse.ok) {
-        const captchaResult = await captchaResponse.json();
-        captchaVerified = captchaResult?.success === true;
+    if (process.env.NODE_ENV === 'production') {
+      const authCaptchaEnabled = process.env.SUPABASE_AUTH_CAPTCHA_ENABLED?.trim() === 'true';
+      const hcaptchaSitekey = process.env.NEXT_PUBLIC_HCAPTCHA_SITE_KEY?.trim();
+      if (!authCaptchaEnabled || !hcaptchaSitekey) {
+        console.error('[REGISTRATION_CHECK] Supabase Auth CAPTCHA is not confirmed as configured; rejecting registration proof issuance.');
+        return NextResponse.json(
+          { error: 'Registration security verification is not configured yet.' },
+          { status: 503 }
+        );
       }
-    } catch (error) {
-      console.error('[REGISTRATION_CHECK] hCaptcha verification unavailable:', error);
-      return NextResponse.json({ error: 'Registration verification is temporarily unavailable.' }, { status: 503 });
-    }
-    if (!captchaVerified) {
-      return NextResponse.json({ error: 'Security verification failed. Please retry the hCaptcha challenge.' }, { status: 403 });
     }
 
     const adminSupabase = createAdminClient();

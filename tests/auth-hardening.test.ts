@@ -14,9 +14,10 @@ assert.ok(captcha.includes('status: 503'), 'Admin CAPTCHA must fail closed if pr
 assert.ok(!captcha.includes('Notice: HCAPTCHA_SECRET_KEY is not configured on server.'), 'Missing CAPTCHA secret must not be treated as success');
 
 const forgotPassword = readFileSync(resolve(process.cwd(), 'src/app/api/auth/forgot-password/route.ts'), 'utf8');
-assert.ok(forgotPassword.includes('if (!hcaptchaSecret || !hcaptchaSitekey)'), 'Password recovery CAPTCHA must fail closed when provider configuration is missing');
-assert.ok(forgotPassword.includes('captchaResult?.success !== true'), 'Password recovery must require provider-verified CAPTCHA success');
-assert.ok(forgotPassword.includes('AbortSignal.timeout(5_000)'), 'Password recovery CAPTCHA verification must have a bounded timeout');
+assert.ok(forgotPassword.includes("SUPABASE_AUTH_CAPTCHA_ENABLED?.trim() === 'true'"), 'Password recovery must fail closed until Supabase Auth CAPTCHA is configured');
+assert.ok(forgotPassword.includes('resetPasswordForEmail(targetEmail'), 'Password recovery must use the Supabase Auth recovery endpoint');
+assert.ok(forgotPassword.includes('captchaToken: captchaToken.trim()'), 'Password recovery must pass the single-use CAPTCHA token to Auth');
+assert.ok(!forgotPassword.includes('api.hcaptcha.com/siteverify'), 'Password recovery must not consume the CAPTCHA token before Auth verifies it');
 assert.ok(!forgotPassword.includes("req.headers.get('origin')"), 'Password recovery redirect must not trust request Origin');
 assert.ok(!forgotPassword.includes("req.headers.get('host')"), 'Password recovery redirect must not trust request Host');
 assert.ok(forgotPassword.includes('getTrustedRecoveryOrigin()'), 'Password recovery redirect must use a trusted configured origin');

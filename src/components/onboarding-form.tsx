@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,14 +18,16 @@ export interface OnboardingProps {
     email: string;
     username: string; // Auto-generated handle (e.g. energyko3884)
     fullName?: string;
+    dateOfBirth?: string;
   };
 }
 
 export default function OnboardingForm({ user }: OnboardingProps) {
   const [fullName, setFullName] = useState(user.fullName || '');
-  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState(user.dateOfBirth || '');
   const [securityQuestion, setSecurityQuestion] = useState('first_pet');
   const [securityAnswer, setSecurityAnswer] = useState('');
+  const [acceptedLegalDocuments, setAcceptedLegalDocuments] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -74,6 +77,11 @@ export default function OnboardingForm({ user }: OnboardingProps) {
       return;
     }
 
+    if (!acceptedLegalDocuments) {
+      setError('Please confirm that you have read and agreed to both legal documents.');
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -88,6 +96,8 @@ export default function OnboardingForm({ user }: OnboardingProps) {
           dob: dateOfBirth,
           securityQuestion,
           securityAnswer: securityAnswer.trim(),
+          termsAccepted: true,
+          privacyPolicyAccepted: true,
         }),
       });
 
@@ -117,6 +127,21 @@ export default function OnboardingForm({ user }: OnboardingProps) {
       // The server endpoint is the sole profile writer. Do not repeat the
       // profile update from the browser: that used to overwrite the securely
       // hashed answer with plaintext and could bypass server-side invariants.
+      // Provisioning is idempotent and occurs only after the database has
+      // committed the verified identity and both legal acceptances.
+      try {
+        const provisionResponse = await fetch('/api/auth/provision-wallets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: user.id }),
+          cache: 'no-store',
+        });
+        if (!provisionResponse.ok) {
+          console.error('[ONBOARDING] Wallet provisioning remains pending:', provisionResponse.status);
+        }
+      } catch (provisionError) {
+        console.error('[ONBOARDING] Wallet provisioning request failed:', provisionError instanceof Error ? provisionError.name : 'UnknownError');
+      }
 
       setSuccess(true);
       toast({
@@ -271,6 +296,26 @@ export default function OnboardingForm({ user }: OnboardingProps) {
               Required for account recovery and sensitive asset authorization.
             </p>
           </div>
+
+          <label className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/20 p-3 text-xs leading-relaxed cursor-pointer">
+            <input
+              type="checkbox"
+              checked={acceptedLegalDocuments}
+              onChange={(event) => setAcceptedLegalDocuments(event.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-border text-primary focus:ring-primary"
+              required
+            />
+            <span>
+              I have read, understood, and agree to both the{' '}
+              <Link href="/terms" target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline">
+                Terms of Service
+              </Link>
+              {' '}and the{' '}
+              <Link href="/policy" target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline">
+                Privacy Notice
+              </Link>.
+            </span>
+          </label>
         </CardContent>
 
         <CardFooter className="pt-2">

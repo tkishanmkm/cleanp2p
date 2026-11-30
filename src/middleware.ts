@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { hasCompletedFirstLoginSetup } from '@/lib/legal-versions';
 import {
   ADMIN_2FA_COOKIE_NAME,
   USER_2FA_COOKIE_NAME,
@@ -95,7 +96,7 @@ export async function middleware(request: NextRequest) {
     if (user && !isPublicAccountRoute && !url.pathname.startsWith('/dashboard/banned')) {
       const { data: accountState, error: accountStateError } = await supabase
         .from('profiles')
-        .select('is_banned, is_suspended, is_restricted, is_on_hold, is_emergency_frozen, is_minor_restricted, status, account_status')
+        .select('is_banned, is_suspended, is_restricted, is_on_hold, is_emergency_frozen, is_minor_restricted, status, account_status, onboarding_completed, dob, date_of_birth, security_question, terms_accepted_at, terms_accepted_version, privacy_policy_accepted_at, privacy_policy_accepted_version')
         .eq('id', user.id)
         .maybeSingle();
 
@@ -189,6 +190,44 @@ export async function middleware(request: NextRequest) {
                   : 'account_minor_restricted'
         );
         return NextResponse.redirect(url);
+      }
+
+      // First-time accounts must complete identity/security setup and explicitly
+      // accept the current Terms and Privacy Notice before any protected action.
+      if (!hasCompletedFirstLoginSetup(accountState)) {
+        const pathname = url.pathname;
+        const isAllowedFirstLoginPage =
+          pathname === '/onboarding' ||
+          pathname === '/terms' ||
+          pathname === '/policy' ||
+          pathname === '/login' ||
+          pathname.startsWith('/login/') ||
+          pathname === '/signup' ||
+          pathname.startsWith('/signup/') ||
+          pathname === '/forgot-password' ||
+          pathname.startsWith('/forgot-password/') ||
+          pathname === '/reset-password' ||
+          pathname.startsWith('/reset-password/') ||
+          pathname.startsWith('/auth/');
+        const isAllowedFirstLoginApi = new Set([
+          '/api/auth/complete-profile',
+          '/api/auth/2fa/login-verify',
+          '/api/auth/forgot-password',
+          '/api/auth/reset-password',
+          '/api/user/delete-account',
+        ]).has(pathname);
+
+        if (!isAllowedFirstLoginPage && !isAllowedFirstLoginApi) {
+          if (pathname.startsWith('/api/')) {
+            return NextResponse.json(
+              { error: 'Complete first-time identity setup and accept the current legal documents before continuing.', code: 'ONBOARDING_REQUIRED' },
+              { status: 403 }
+            );
+          }
+          url.pathname = '/onboarding';
+          url.search = '';
+          return NextResponse.redirect(url);
+        }
       }
     }
 

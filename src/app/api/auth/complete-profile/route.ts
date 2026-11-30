@@ -3,6 +3,11 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { extractClientTelemetry, logSecurityEvent } from '@/lib/telemetry';
 import { hashSecurityAnswer } from '@/lib/security-answer';
+import {
+  hasCompletedFirstLoginSetup,
+  WAYONES_PRIVACY_POLICY_VERSION,
+  WAYONES_TERMS_VERSION,
+} from '@/lib/legal-versions';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,8 +72,18 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'A valid profile object is required.' }, { status: 400 });
     }
 
-    const { name, dob, country, securityQuestion, securityAnswer } = body as Record<string, unknown>;
+    const {
+      name,
+      dob,
+      country,
+      securityQuestion,
+      securityAnswer,
+      termsAccepted,
+      privacyPolicyAccepted,
+    } = body as Record<string, unknown>;
     if (
+      termsAccepted !== true ||
+      privacyPolicyAccepted !== true ||
       typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 120 ||
       !/^[\p{L}\p{M} .'-]+$/u.test(name.trim()) ||
       typeof dob !== 'string' ||
@@ -184,7 +199,7 @@ export async function POST(req: Request) {
 
     const { data: userProfile, error: userProfileError } = await adminSupabase
       .from('profiles')
-      .select('username, onboarding_completed, kyc_status, is_verified, id_verified')
+      .select('username, full_name, name, dob, date_of_birth, onboarding_completed, security_question, terms_accepted_at, terms_accepted_version, privacy_policy_accepted_at, privacy_policy_accepted_version, kyc_status, is_verified, id_verified')
       .eq('id', currentUserId)
       .maybeSingle();
 
@@ -192,42 +207,55 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Could not load your profile.' }, { status: 503 });
     }
 
+    if (hasCompletedFirstLoginSetup(userProfile)) {
+      return NextResponse.json(
+        { error: 'First-login setup is already complete for the current Terms and Privacy Notice. Profile changes must use their dedicated account settings.' },
+        { status: 409 }
+      );
+    }
+
     const isKycLocked = ['approved', 'verified'].includes(String(userProfile.kyc_status || '').toLowerCase())
-      && userProfile.is_verified === true
-      && userProfile.id_verified === true;
-    if (isKycLocked) {
-      return NextResponse.json({ error: 'Your verified legal identity cannot be changed through onboarding.' }, { status: 403 });
+      || userProfile.is_verified === true
+      || userProfile.id_verified === true;
+    const storedLegalName = String(userProfile.full_name || userProfile.name || '').trim().normalize('NFKC');
+    const storedDob = String(userProfile.dob || userProfile.date_of_birth || '');
+    if (isKycLocked && (storedLegalName !== cleanName || storedDob !== cleanDob)) {
+      return NextResponse.json({ error: 'Your verified legal identity cannot be changed through onboarding. Enter the exact name and date of birth already on file or contact support.' }, { status: 403 });
     }
 
     const securityAnswerHash = await hashSecurityAnswer(securityAnswer);
-    const updatePayload: Record<string, unknown> = {
-      name: cleanName,
-      full_name: cleanName,
-      date_of_birth: cleanDob,
-      dob: cleanDob,
-      security_question: securityQuestion.trim(),
-      security_answer: null,
-      security_answer_hash: securityAnswerHash,
-      terms_accepted_at: new Date().toISOString(),
-      onboarding_completed: true,
-      updated_at: new Date().toISOString(),
-    };
+    const rawProvider = String(user.app_metadata?.provider || '').toLowerCase();
+    const authProvider = ['email', 'google', 'discord'].includes(rawProvider)
+      ? rawProvider
+      : 'other';
+    const { data: completionResult, error: completionError } = await adminSupabase.rpc(
+      'complete_first_login_profile',
+      {
+        p_user_id: currentUserId,
+        p_full_name: cleanName,
+        p_date_of_birth: cleanDob,
+        p_security_question: securityQuestion.trim(),
+        p_security_answer_hash: securityAnswerHash,
+        p_country: typeof country === 'string' ? country.trim().toUpperCase() : null,
+        p_terms_version: WAYONES_TERMS_VERSION,
+        p_privacy_policy_version: WAYONES_PRIVACY_POLICY_VERSION,
+        p_auth_provider: authProvider,
+      }
+    );
 
-    if (userProfile.username) updatePayload.display_name = userProfile.username;
-    if (typeof country === 'string') updatePayload.country = country.trim().toUpperCase();
-
-    const { data: updatedProfiles, error: updateError } = await adminSupabase
-      .from('profiles')
-      .update(updatePayload)
-      .eq('id', currentUserId)
-      .select('id');
-
-    if (updateError || !Array.isArray(updatedProfiles) || updatedProfiles.length !== 1) {
-      console.error('[PROFILE COMPLETE] Profile update failed', {
-        code: updateError?.code || null,
-        rows: Array.isArray(updatedProfiles) ? updatedProfiles.length : null,
+    if (completionError || completionResult !== true) {
+      console.error('[PROFILE COMPLETE] Atomic first-login completion failed', {
+        code: completionError?.code || null,
       });
-      return NextResponse.json({ error: 'Could not save profile details. Please retry.' }, { status: 503 });
+      const status = completionError?.code === '42501'
+        ? 403
+        : completionError?.code === '22023'
+          ? 400
+          : 503;
+      return NextResponse.json(
+        { error: 'Could not safely save your identity and legal acceptance. Please review the information and retry.' },
+        { status }
+      );
     }
 
     await logSecurityEvent({

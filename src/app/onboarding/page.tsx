@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase/client';
 import OnboardingForm from '@/components/onboarding-form';
 import { Loader2 } from 'lucide-react';
 import { ModeToggle } from '@/components/mode-toggle';
+import { hasCompletedFirstLoginSetup } from '@/lib/legal-versions';
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -15,6 +16,7 @@ export default function OnboardingPage() {
     email: string;
     username: string;
     fullName?: string;
+    dateOfBirth?: string;
   } | null>(null);
 
   useEffect(() => {
@@ -28,12 +30,12 @@ export default function OnboardingPage() {
 
         const { data: profile } = await supabase
           .from('profiles')
-          .select('id, username, display_name, full_name, name, onboarding_completed, dob, date_of_birth, security_question')
+          .select('id, username, display_name, full_name, name, onboarding_completed, dob, date_of_birth, security_question, terms_accepted_at, terms_accepted_version, privacy_policy_accepted_at, privacy_policy_accepted_version')
           .eq('id', user.id)
           .maybeSingle();
 
         // If already completed onboarding, redirect to /wallets
-        if (profile?.onboarding_completed && (profile?.dob || profile?.date_of_birth) && profile?.security_question) {
+        if (hasCompletedFirstLoginSetup(profile)) {
           router.push('/wallets');
           return;
         }
@@ -46,6 +48,7 @@ export default function OnboardingPage() {
           email: user.email || '',
           username: resolvedUsername,
           fullName: resolvedFullName,
+          dateOfBirth: String(profile?.dob || profile?.date_of_birth || user.user_metadata?.dob || ''),
         });
       } catch (err) {
         console.error('Failed to load user for onboarding:', err);

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseAdminClient } from '@/lib/supabase/server';
+import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
 import { hashSecurityAnswer, verifySecurityAnswer } from '@/lib/security-answer';
 import { getURL } from '@/lib/utils';
 
@@ -86,32 +86,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Please provide your account identifier and complete the CAPTCHA.' }, { status: 400 });
     }
 
-    const hcaptchaSecret = process.env.HCAPTCHA_SECRET_KEY?.trim();
-    const hcaptchaSitekey = process.env.NEXT_PUBLIC_HCAPTCHA_SITE_KEY?.trim();
-    if (!hcaptchaSecret || !hcaptchaSitekey) {
-      console.error('[PASSWORD RECOVERY] CAPTCHA verification is not configured.');
-      return NextResponse.json({ error: 'Password recovery is temporarily unavailable.' }, { status: 503 });
-    }
-
-    const captchaForm = new URLSearchParams({
-      secret: hcaptchaSecret,
-      response: captchaToken,
-      sitekey: hcaptchaSitekey,
-    });
-
-    const captchaResponse = await fetch('https://api.hcaptcha.com/siteverify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: captchaForm,
-      signal: AbortSignal.timeout(5_000),
-      cache: 'no-store',
-    });
-    if (!captchaResponse.ok) {
-      return NextResponse.json({ error: 'CAPTCHA verification is temporarily unavailable.' }, { status: 503 });
-    }
-    const captchaResult = await captchaResponse.json();
-    if (captchaResult?.success !== true) {
-      return NextResponse.json({ error: 'CAPTCHA verification failed.' }, { status: 400 });
+    // Supabase Auth performs the provider verification for the reset request.
+    // Keep the hCaptcha response single-use: never call siteverify here and then
+    // submit the same response to Auth a second time.
+    if (process.env.NODE_ENV === 'production') {
+      const authCaptchaEnabled = process.env.SUPABASE_AUTH_CAPTCHA_ENABLED?.trim() === 'true';
+      const hcaptchaSitekey = process.env.NEXT_PUBLIC_HCAPTCHA_SITE_KEY?.trim();
+      if (!authCaptchaEnabled || !hcaptchaSitekey) {
+        console.error('[PASSWORD RECOVERY] Supabase Auth CAPTCHA is not confirmed as configured.');
+        return NextResponse.json({ error: 'Password recovery security verification is not configured yet.' }, { status: 503 });
+      }
     }
 
     const admin = getSupabaseAdminClient();
@@ -179,8 +163,10 @@ export async function POST(req: Request) {
 
     const redirectUrl = new URL('/auth/callback', getTrustedRecoveryOrigin());
     redirectUrl.searchParams.set('next', '/reset-password');
-    const { error: resetError } = await admin.auth.resetPasswordForEmail(targetEmail, {
+    const authClient = await createClient();
+    const { error: resetError } = await authClient.auth.resetPasswordForEmail(targetEmail, {
       redirectTo: redirectUrl.toString(),
+      captchaToken: captchaToken.trim(),
     });
 
     if (resetError) {

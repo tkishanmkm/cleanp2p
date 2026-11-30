@@ -1,6 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { hasCompletedFirstLoginSetup } from '@/lib/legal-versions';
 import { supabase } from '@/lib/supabase/client';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -14,6 +17,7 @@ import { useAuth } from '@/components/providers/auth-provider';
 export function OnboardingModal() {
   const { toast } = useToast();
   const { refreshProfile } = useAuth();
+  const pathname = usePathname();
 
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -24,11 +28,23 @@ export function OnboardingModal() {
   const [dob, setDob] = useState('');
   const [securityQuestion, setSecurityQuestion] = useState('first_pet');
   const [securityAnswer, setSecurityAnswer] = useState('');
+  const [acceptedLegalDocuments, setAcceptedLegalDocuments] = useState(false);
   const [suspendedError, setSuspendedError] = useState('');
   const [showMinorModal, setShowMinorModal] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
   useEffect(() => {
+    const isAuthFlowRoute =
+      pathname === '/onboarding' ||
+      pathname === '/terms' ||
+      pathname === '/policy' ||
+      pathname.startsWith('/auth/') ||
+      pathname === '/login' ||
+      pathname.startsWith('/login/') ||
+      pathname === '/signup' ||
+      pathname.startsWith('/signup/');
+    if (isAuthFlowRoute) return;
+
     async function checkUserOnboarding() {
       try {
         const { data: { user: currentUser } } = await supabase.auth.getUser();
@@ -39,7 +55,7 @@ export function OnboardingModal() {
 
         const { data: profile } = await supabase
           .from('profiles')
-          .select('onboarding_completed, full_name, name, dob, date_of_birth, security_question, is_suspended, status')
+          .select('onboarding_completed, full_name, name, dob, date_of_birth, security_question, terms_accepted_at, terms_accepted_version, privacy_policy_accepted_at, privacy_policy_accepted_version, is_suspended, status')
           .eq('id', currentUser.id)
           .maybeSingle();
 
@@ -48,7 +64,7 @@ export function OnboardingModal() {
         }
 
         // Trigger onboarding modal if onboarding_completed is false OR security question/dob is missing
-        const isCompleted = profile?.onboarding_completed === true && !!(profile?.dob || profile?.date_of_birth) && !!profile?.security_question;
+        const isCompleted = hasCompletedFirstLoginSetup(profile);
         
         if (!isCompleted) {
           setFullName(profile?.full_name || profile?.name || currentUser.user_metadata?.full_name || currentUser.user_metadata?.name || '');
@@ -64,7 +80,7 @@ export function OnboardingModal() {
     }
 
     checkUserOnboarding();
-  }, []);
+  }, [pathname]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,6 +114,10 @@ export function OnboardingModal() {
       toast({ variant: 'destructive', title: 'Missing Security Answer', description: 'Please enter an answer for your security question.' });
       return;
     }
+    if (!acceptedLegalDocuments) {
+      toast({ variant: 'destructive', title: 'Legal Acceptance Required', description: 'Please read and agree to both legal documents.' });
+      return;
+    }
 
     setLoading(true);
 
@@ -112,6 +132,8 @@ export function OnboardingModal() {
           dob: dob.trim(),
           securityQuestion,
           securityAnswer: securityAnswer.trim(),
+          termsAccepted: true,
+          privacyPolicyAccepted: true,
         }),
       });
 
@@ -135,6 +157,20 @@ export function OnboardingModal() {
         }
         setLoading(false);
         return;
+      }
+
+      try {
+        const provisionResponse = await fetch('/api/auth/provision-wallets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: user?.id }),
+          cache: 'no-store',
+        });
+        if (!provisionResponse.ok) {
+          console.error('[ONBOARDING MODAL] Wallet provisioning remains pending:', provisionResponse.status);
+        }
+      } catch (provisionError) {
+        console.error('[ONBOARDING MODAL] Wallet provisioning request failed:', provisionError instanceof Error ? provisionError.name : 'UnknownError');
       }
 
       toast({ title: 'Security Profile Completed', description: 'Your profile and security questions are saved successfully.' });
@@ -330,6 +366,26 @@ export function OnboardingModal() {
                     This answer will be used to verify high-security actions or account recovery.
                   </p>
                 </div>
+
+                <label className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/20 p-3 text-xs leading-relaxed cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acceptedLegalDocuments}
+                    onChange={(event) => setAcceptedLegalDocuments(event.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-border text-primary focus:ring-primary"
+                    required
+                  />
+                  <span>
+                    I have read, understood, and agree to both the{' '}
+                    <Link href="/terms" target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline">
+                      Terms of Service
+                    </Link>
+                    {' '}and the{' '}
+                    <Link href="/policy" target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline">
+                      Privacy Notice
+                    </Link>.
+                  </span>
+                </label>
 
                 <DialogFooter className="pt-3">
                   <Button type="submit" className="w-full rounded-xl font-bold min-h-[44px] py-2.5 touch-manipulation cursor-pointer" disabled={loading}>

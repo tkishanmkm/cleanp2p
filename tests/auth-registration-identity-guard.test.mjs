@@ -4,18 +4,26 @@ import test from 'node:test';
 
 const route = readFileSync('src/app/api/auth/validate-registration/route.ts', 'utf8');
 const form = readFileSync('src/components/auth/auth-form.tsx', 'utf8');
+const recovery = readFileSync('src/app/api/auth/forgot-password/route.ts', 'utf8');
 
-test('registration identity check verifies hCaptcha server-side and fails closed when configuration is missing', () => {
-  assert.match(route, /process\.env\.HCAPTCHA_SECRET_KEY\?\.trim\(\)/);
-  assert.match(route, /https:\/\/hcaptcha\.com\/siteverify/);
-  assert.match(route, /if \(!hcaptchaSecret\)[\s\S]*?status: 503/);
-  assert.match(route, /if \(!captchaVerified\)[\s\S]*?status: 403/);
-  assert.match(form, /captchaToken,/);
+test('registration uses Supabase Auth CAPTCHA once and does not spend the token through siteverify first', () => {
+  assert.match(route, /SUPABASE_AUTH_CAPTCHA_ENABLED/);
+  assert.match(route, /captchaToken\.length < 10/);
+  assert.match(route, /captchaToken\.length > 4096/);
+  assert.doesNotMatch(route, /api\.hcaptcha\.com\/siteverify/);
+  assert.match(form, /captchaToken:\s*captchaToken/);
+  assert.match(form, /registration_proof:\s*registrationProof/);
+});
+
+test('password recovery passes its one-time CAPTCHA token to Supabase Auth exactly once', () => {
+  assert.doesNotMatch(recovery, /api\.hcaptcha\.com\/siteverify/);
+  assert.match(recovery, /resetPasswordForEmail\(targetEmail,\s*\{[\s\S]*captchaToken:\s*captchaToken\.trim\(\)/);
+  assert.match(recovery, /SUPABASE_AUTH_CAPTCHA_ENABLED/);
 });
 
 test('unauthenticated registration validation never trusts a supplied userId or mutates another profile', () => {
   assert.doesNotMatch(route, /body\??\.userId|const \{[^}]*userId[^}]*\} = body/);
-  assert.doesNotMatch(route, /\.from\('profiles'\)[\s\S]*?\.update\(/);
+  assert.doesNotMatch(route, /\.from\('profiles'\)\s*\.update\(/);
   assert.doesNotMatch(route, /DUPLICATE_IDENTITY_SUSPENDED|suspension_reason|is_suspended:\s*true/);
 });
 
@@ -28,4 +36,18 @@ test('registration identity lookup is narrow, exact-name and DOB scoped, and doe
 test('registration validation rejects malformed dates of birth instead of skipping the age check', () => {
   assert.match(route, /!\/\^\\d\{4\}-\\d\{2\}-\\d\{2\}\$\/\.test\(dob\)/);
   assert.match(route, /birthDate\.toISOString\(\)\.slice\(0, 10\) !== dob/);
+});
+
+test('email login fails closed when profile or account-security state cannot be read', () => {
+  assert.match(form, /error: profileError/);
+  assert.match(form, /if \(profileError \|\| !profile\)[\s\S]*?auth\.signOut\(\)/);
+  assert.match(form, /is_on_hold, is_emergency_frozen, is_minor_restricted/);
+  assert.match(form, /two_factor_enabled/);
+  assert.match(form, /if \(data\.session\)/);
+  assert.doesNotMatch(form, /if \(data\.session \|\| data\.user\)/);
+});
+
+test('signup relies on the database-created profile instead of an RLS-blocked browser update', () => {
+  assert.match(form, /public\.handle_new_user\(\) creates the canonical profile/);
+  assert.doesNotMatch(form, /\.from\('profiles'\)\s*\.update\(\{\s*full_name: name\.trim\(\)/);
 });

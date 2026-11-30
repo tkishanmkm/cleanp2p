@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const middleware = readFileSync('src/middleware.ts', 'utf8');
+const middleware = readFileSync('src/middleware.ts', 'utf8').replace(/\r\n/g, '\n');
 const catchStart = middleware.lastIndexOf('} catch (e) {');
 const catchEnd = middleware.indexOf('\n  }\n\n  return supabaseResponse;', catchStart);
 const catchBlock = middleware.slice(catchStart, catchEnd);

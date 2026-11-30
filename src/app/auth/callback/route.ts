@@ -1,13 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { hasCompletedFirstLoginSetup } from '@/lib/legal-versions';
 
 export const dynamic = 'force-dynamic';
+
+function getSafeNextPath(value: string | null): string {
+  const candidate = value?.trim() || '/dashboard';
+  if (
+    !candidate.startsWith('/') ||
+    candidate.startsWith('//') ||
+    candidate.includes('\\') ||
+    /[\u0000-\u001f\u007f]/.test(candidate)
+  ) {
+    return '/dashboard';
+  }
+
+  try {
+    const resolved = new URL(candidate, 'https://wayones.invalid');
+    if (resolved.origin !== 'https://wayones.invalid') return '/dashboard';
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  } catch {
+    return '/dashboard';
+  }
+}
 
 export async function GET(request: NextRequest) {
   try {
     const requestUrl = new URL(request.url);
     const code = requestUrl.searchParams.get('code');
-    const next = requestUrl.searchParams.get('next') ?? '/dashboard';
+    const next = getSafeNextPath(requestUrl.searchParams.get('next'));
     const origin = requestUrl.origin;
 
     const errorCode = requestUrl.searchParams.get('error');
@@ -31,23 +52,24 @@ export async function GET(request: NextRequest) {
 
       if (!error && data?.user) {
         const user = data.user;
+        let isOnboardingComplete = false;
 
-        // Check if profile exists; if not, create with username_changed = false
+        // The canonical Auth trigger must create the profile and wallet index.
+        // First-time users remain limited to onboarding until legal and identity setup is accepted.
         try {
-          const { data: profile } = await supabase
+          const { data: profile, error: profileError } = await supabase
             .from('profiles')
-            .select('id, username_changed, username_changes_remaining, username_changed_count')
+            .select('id, username_changed, username_changes_remaining, username_changed_count, onboarding_completed, dob, date_of_birth, security_question, terms_accepted_at, terms_accepted_version, privacy_policy_accepted_at, privacy_policy_accepted_version')
             .eq('id', user.id)
             .maybeSingle();
 
-          if (!profile) {
-            // Auth signup trigger owns profile creation and the sequence-backed
-            // wallet_index. Never synthesize an unindexed profile in an OAuth callback.
-            console.error('[Auth Callback] Signup profile is missing; database allocator/trigger reconciliation is required.', {
-              userId: user.id,
-            });
-          } else if (profile.username_changed === null || profile.username_changed === undefined || profile.username_changes_remaining === null || profile.username_changes_remaining === undefined) {
-            // Profile created by database trigger without explicit flags: grant 1-time username change
+          if (profileError || !profile) {
+            console.error('[Auth Callback] Canonical signup profile could not be verified:', profileError?.code || 'profile_missing');
+            return NextResponse.redirect(origin + '/auth/auth-code-error');
+          }
+
+          isOnboardingComplete = hasCompletedFirstLoginSetup(profile);
+          if (profile.username_changed === null || profile.username_changed === undefined || profile.username_changes_remaining === null || profile.username_changes_remaining === undefined) {
             await supabase
               .from('profiles')
               .update({
@@ -58,13 +80,17 @@ export async function GET(request: NextRequest) {
               .eq('id', user.id);
           }
         } catch (profileErr) {
-          console.error('[Auth Callback] Error checking/creating OAuth profile:', profileErr);
+          console.error('[Auth Callback] Error verifying signup profile:', profileErr);
+          return NextResponse.redirect(origin + '/auth/auth-code-error');
         }
 
-        // Provision addresses with the user token returned by the code exchange.
+        const postAuthNext = isOnboardingComplete ? next : '/onboarding';
+
+        // Provision addresses with the user token only after first-login completion.
         // A server-side fetch does not inherit the browser's Supabase cookies.
-        try {
-          const accessToken = data.session?.access_token;
+        if (isOnboardingComplete) {
+          try {
+            const accessToken = data.session?.access_token;
           if (!accessToken) {
             throw new Error('OAuth session access token is unavailable for authenticated wallet provisioning.');
           }
@@ -88,8 +114,9 @@ export async function GET(request: NextRequest) {
               userId: data.user.id,
             });
           }
-        } catch (err) {
-          console.error('[Auth Callback] Wallet provisioning failed:', err instanceof Error ? err.message : 'unknown error');
+          } catch (err) {
+            console.error('[Auth Callback] Wallet provisioning failed:', err instanceof Error ? err.message : 'unknown error');
+          }
         }
 
         // Check if user has 2FA enabled; if so, redirect to 2FA challenge before protected routes
@@ -108,14 +135,14 @@ export async function GET(request: NextRequest) {
 
           if (is2FAActive) {
             const challengeUrl = new URL(`${origin}/auth/2fa`);
-            challengeUrl.searchParams.set('next', next.startsWith('/') ? next : '/dashboard');
+            challengeUrl.searchParams.set('next', postAuthNext);
             return NextResponse.redirect(challengeUrl.toString());
           }
         } catch (err2fa) {
           console.error('[Auth Callback] Error checking 2FA state:', err2fa);
         }
 
-        const destination = next.startsWith('/') ? `${origin}${next}` : `${origin}/dashboard`;
+        const destination = origin + postAuthNext;
         return NextResponse.redirect(destination);
       }
 

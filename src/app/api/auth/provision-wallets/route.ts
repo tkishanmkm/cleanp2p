@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { getOrDeriveUserDepositAddresses } from '@/lib/hd-derivation-engine';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
+import { isStrongInternalSecret, timingSafeEqualString } from '@/lib/security/worker-auth';
+import { hasCompletedFirstLoginSetup } from '@/lib/legal-versions';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,20 +17,14 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
  * Keep this secret server-only and compare it in constant time.
  */
 function isInternalProvisionAuthorized(req: NextRequest): boolean {
-  const configuredSecret = (
-    process.env.WALLET_PROVISIONING_SECRET ||
-    process.env.PROVISION_SERVICE_KEY ||
-    ''
-  ).trim();
+  const configuredSecret = (process.env.WALLET_PROVISIONING_SECRET || '').trim();
   const authorization = req.headers.get('authorization') || '';
   const bearerMatch = /^Bearer\s+(.+)$/i.exec(authorization);
   const providedSecret = (bearerMatch?.[1] || req.headers.get('x-provision-secret') || '').trim();
 
-  if (!configuredSecret || !providedSecret) return false;
+  if (!isStrongInternalSecret(configuredSecret) || !providedSecret) return false;
 
-  const expected = Buffer.from(configuredSecret, 'utf8');
-  const provided = Buffer.from(providedSecret, 'utf8');
-  return expected.length === provided.length && timingSafeEqual(expected, provided);
+  return timingSafeEqualString(providedSecret, configuredSecret.trim());
 }
 
 function getAuthClient() {
@@ -52,23 +47,24 @@ function getAuthClient() {
 }
 
 async function resolveAuthenticatedUserId(req: NextRequest): Promise<string | null> {
-  const authClient = getAuthClient();
-
-  // 1. Check Bearer Authorization Header
   const authHeader = req.headers.get('authorization');
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+
+  // An explicitly supplied Bearer credential is authoritative for this request.
+  // Invalid or malformed tokens cannot switch to a different cookie identity.
+  if (authHeader !== null) {
+    const authClient = getAuthClient();
+    const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+    const token = bearerMatch?.[1]?.trim() || null;
+    if (!token) return null;
     try {
       const { data, error } = await authClient.auth.getUser(token);
-      if (!error && data?.user?.id) {
-        return data.user.id;
-      }
+      return !error && data?.user?.id ? data.user.id : null;
     } catch {
-      // Fall through to cookie check
+      return null;
     }
   }
 
-  // 2. Check SSR Cookies
+  // 2. Check SSR Cookies only when no Authorization header was supplied.
   const supabaseUrl =
     process.env.NEXT_PUBLIC_SUPABASE_URL ||
     process.env.SUPABASE_URL ||
@@ -190,7 +186,7 @@ export async function POST(req: NextRequest) {
     // 3. Inspect existing profile to verify wallet_index presence (Task 4)
     const { data: profile, error: profileErr } = await adminClient
       .from('profiles')
-      .select('id, wallet_index, evm_deposit_address, tron_deposit_address, btc_deposit_address, ltc_deposit_address')
+      .select('id, wallet_index, evm_deposit_address, tron_deposit_address, btc_deposit_address, ltc_deposit_address, onboarding_completed, dob, date_of_birth, security_question, terms_accepted_at, terms_accepted_version, privacy_policy_accepted_at, privacy_policy_accepted_version')
       .eq('id', targetUserId)
       .maybeSingle();
 
@@ -198,6 +194,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: 'User profile not found.' },
         { status: 404 }
+      );
+    }
+
+    if (!internalAuthorized && !hasCompletedFirstLoginSetup(profile)) {
+      return NextResponse.json(
+        { error: 'Complete first-time identity setup and legal acceptance before wallet provisioning.', code: 'ONBOARDING_REQUIRED' },
+        { status: 403 }
       );
     }
 
