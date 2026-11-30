@@ -1,10 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { isStrongInternalSecret } from '@/lib/security/worker-auth';
 
 export const dynamic = 'force-dynamic';
 
 const MAX_DIDIT_WEBHOOK_BYTES = 2 * 1024 * 1024;
+
+class InvalidDiditWebhookEncodingError extends Error {
+  constructor() {
+    super('Invalid UTF-8 Didit webhook body');
+    this.name = 'InvalidDiditWebhookEncodingError';
+  }
+}
 
 async function readRequestBodyBounded(req: NextRequest): Promise<string | null> {
   const reader = req.body?.getReader();
@@ -28,7 +36,14 @@ async function readRequestBodyBounded(req: NextRequest): Promise<string | null> 
     reader.releaseLock();
   }
 
-  return Buffer.concat(chunks, totalBytes).toString('utf8');
+  const rawBytes = Buffer.concat(chunks, totalBytes);
+  try {
+    // Reject malformed UTF-8 rather than replacement-decoding it. The raw
+    // signature must be computed over the exact bytes the provider sent.
+    return new TextDecoder('utf-8', { fatal: true }).decode(rawBytes);
+  } catch {
+    throw new InvalidDiditWebhookEncodingError();
+  }
 }
 
 function getSupabaseClient() {
@@ -139,12 +154,22 @@ export async function POST(req: NextRequest) {
   };
 
   try {
-    const raw = await readRequestBodyBounded(req);
+    let raw: string | null;
+    try {
+      raw = await readRequestBodyBounded(req);
+    } catch (bodyError) {
+      if (bodyError instanceof InvalidDiditWebhookEncodingError) {
+        return new NextResponse('Invalid UTF-8 webhook body', { status: 400 });
+      }
+      throw bodyError;
+    }
     if (raw === null) {
       return new NextResponse('Webhook payload too large', { status: 413 });
     }
     const sigV2 = (req.headers.get('x-signature-v2') || '').trim();
+    const sigV2Previous = (req.headers.get('x-signature-v2-previous') || '').trim();
     const sigV1 = (req.headers.get('x-signature') || '').trim();
+    const sigV1Previous = (req.headers.get('x-signature-previous') || '').trim();
     const tsHeader = req.headers.get('x-timestamp');
     // Didit webhook timestamps are Unix seconds expressed as a 10-digit integer.
     // Reject fractions, malformed values, and stale events to prevent replay-window ambiguity.
@@ -156,10 +181,16 @@ export async function POST(req: NextRequest) {
       return new NextResponse('Stale timestamp', { status: 401 });
     }
 
-    const webhookSecret = process.env.DIDIT_WEBHOOK_SECRET;
-    if (!webhookSecret) {
-      console.error('[DIDIT WEBHOOK] DIDIT_WEBHOOK_SECRET is not configured');
+    const webhookSecret = process.env.DIDIT_WEBHOOK_SECRET?.trim() || '';
+    const previousWebhookSecret = process.env.DIDIT_WEBHOOK_PREVIOUS_SECRET?.trim() || '';
+    if (!isStrongInternalSecret(webhookSecret)) {
+      console.error('[DIDIT WEBHOOK] DIDIT_WEBHOOK_SECRET is missing or weaker than 32 bytes');
       return new NextResponse('Webhook secret not configured', { status: 500 });
+    }
+    if (previousWebhookSecret &&
+        (!isStrongInternalSecret(previousWebhookSecret) || previousWebhookSecret === webhookSecret)) {
+      console.error('[DIDIT WEBHOOK] Previous signing secret is invalid or duplicates the current secret');
+      return new NextResponse('Previous webhook secret configuration is invalid', { status: 500 });
     }
 
     // 2. Signature verification
@@ -192,6 +223,12 @@ export async function POST(req: NextRequest) {
       .createHmac('sha256', webhookSecret)
       .update(raw, 'utf8')
       .digest();
+    const expectedV2Previous = previousWebhookSecret
+      ? crypto.createHmac('sha256', previousWebhookSecret).update(canonicalV2, 'utf8').digest()
+      : null;
+    const expectedV1Previous = previousWebhookSecret
+      ? crypto.createHmac('sha256', previousWebhookSecret).update(raw, 'utf8').digest()
+      : null;
 
     const matchesHmacHex = (provided: string, expected: Buffer): boolean => {
       if (!/^[a-f0-9]{64}$/i.test(provided)) return false;
@@ -199,8 +236,12 @@ export async function POST(req: NextRequest) {
       return supplied.length === expected.length && crypto.timingSafeEqual(expected, supplied);
     };
 
-    const validV2 = matchesHmacHex(sigV2, expectedV2);
-    const validV1 = matchesHmacHex(sigV1, expectedV1);
+    // Each previous header is checked only against the separately configured
+    // replaced key. Never try a current signature header with the previous key.
+    const validV2 = matchesHmacHex(sigV2, expectedV2) ||
+      Boolean(expectedV2Previous && matchesHmacHex(sigV2Previous, expectedV2Previous));
+    const validV1 = matchesHmacHex(sigV1, expectedV1) ||
+      Boolean(expectedV1Previous && matchesHmacHex(sigV1Previous, expectedV1Previous));
     if (!validV2 && !validV1) {
       console.warn('[DIDIT WEBHOOK] Signature mismatch for payload');
       return new NextResponse('Invalid signature', { status: 401 });
@@ -264,6 +305,10 @@ export async function POST(req: NextRequest) {
     // in the HMAC input above. This keeps a resend of the same event idempotent.
     const stablePayload = { ...parsed };
     delete stablePayload.timestamp;
+    // Didit documents created_at/timestamp as delivery timestamps. Resends
+    // retain event_id but may refresh these fields, so exclude both from the
+    // stable event digest while still verifying both within the signed payload.
+    delete stablePayload.created_at;
     const stablePayloadJson = JSON.stringify(sortKeys(shortenFloats(stablePayload)));
     const payloadDigest = crypto.createHash('sha256').update(stablePayloadJson, 'utf8').digest('hex');
     const eventKey = eventId || `sha256:${payloadDigest}`;
@@ -335,31 +380,94 @@ export async function POST(req: NextRequest) {
       ...(eventId ? { last_event_id: eventId } : {}),
     });
 
-    const eventName = String(parsed.event || parsed.webhook_type || '').toLowerCase();
-    const rawStatus = String(parsed.status || parsed.decision?.status || parsed.verification_status || '');
-    const normalizedStatus = rawStatus.toLowerCase();
+    const webhookType = typeof parsed.webhook_type === 'string' ? parsed.webhook_type.trim() : '';
+    const eventName = String(parsed.event || webhookType || '').slice(0, 100);
 
-    const overallStatus = rawStatus === 'Approved' || normalizedStatus === 'approved' || eventName.includes('approved')
-      ? 'approved'
-      : rawStatus === 'Declined' || normalizedStatus === 'declined' || eventName.includes('declined') || eventName.includes('rejected')
-      ? 'declined'
-      : rawStatus === 'Resubmitted' || normalizedStatus === 'resubmitted'
-      ? 'resubmitted'
-      : rawStatus === 'Kyc Expired' || normalizedStatus === 'kyc expired' || normalizedStatus === 'kyc_expired'
-      ? 'kyc_expired'
-      : rawStatus === 'Abandoned' || normalizedStatus === 'abandoned'
-      ? 'abandoned'
-      : rawStatus === 'Expired' || normalizedStatus === 'expired'
-      ? 'expired'
-      : rawStatus === 'In Review' || normalizedStatus === 'in review' || normalizedStatus === 'in_review' || eventName.includes('review') || eventName.includes('submitted')
-      ? 'in_review'
-      : normalizedStatus;
+    // The configured V3 destination subscribes to both event families.
+    // data.updated means the data changed while the status may not have;
+    // this application does not store per-feature data from that event, so
+    // acknowledge it without re-running the status transition or clearing the
+    // previously stored decision.
+    if (webhookType === 'data.updated') {
+      if (!(await finishEventClaim(true))) {
+        return new NextResponse('Unable to finalize data update event', { status: 503 });
+      }
+      return new NextResponse(JSON.stringify({ received: true, ignored: 'data.updated', status_changed: false }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
 
-    const safeDecisionSummary = {
-      event: eventName.slice(0, 100),
-      status: overallStatus.slice(0, 80),
-      event_id: eventId || null,
+    if (webhookType !== 'status.updated') {
+      if (!(await finishEventClaim(true))) {
+        return new NextResponse('Unable to finalize unsupported event', { status: 503 });
+      }
+      return new NextResponse(JSON.stringify({ received: true, ignored: 'unsupported_webhook_type' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Didit status values are exact, case-sensitive strings. Never infer
+    // approval/rejection from substrings in another field or accept aliases
+    // that the provider does not document.
+    const rawStatus = typeof parsed.status === 'string' ? parsed.status : '';
+    const DIDIT_STATUS_MAP: Record<string, string> = {
+      'Approved': 'approved',
+      'Declined': 'declined',
+      'In Review': 'in_review',
+      'Resubmitted': 'resubmitted',
+      'Kyc Expired': 'kyc_expired',
+      'Abandoned': 'abandoned',
+      'Expired': 'expired',
+      'In Progress': 'in_progress',
+      'Not Started': 'not_started',
+      'Awaiting User': 'awaiting_user',
     };
+    const overallStatus = DIDIT_STATUS_MAP[rawStatus] || 'unknown';
+    if (overallStatus === 'unknown') {
+      // Unknown provider values are acknowledged after durable event claim so
+      // Didit does not retry forever. Never infer an approval/rejection state.
+      console.warn('[DIDIT WEBHOOK] Unmapped provider status; event acknowledged without changing KYC state', {
+        sessionId,
+        status: safeProviderText(rawStatus, 80),
+      });
+      if (!(await finishEventClaim(true))) {
+        return new NextResponse('Unable to finalize unmapped status event', { status: 503 });
+      }
+      return new NextResponse(JSON.stringify({ received: true, ignored: 'unmapped_status' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const decisionWarnings = Array.isArray(parsed.decision?.warnings)
+      ? parsed.decision.warnings.slice(0, 50).map((warning: any) => ({
+          feature: safeProviderText(warning?.feature, 64),
+          risk: safeProviderText(warning?.risk, 48),
+          log_type: safeProviderText(warning?.log_type, 32),
+          node_id: safeProviderText(warning?.node_id, 128),
+        })).filter((warning: any) => warning.feature || warning.risk || warning.log_type || warning.node_id)
+      : [];
+    const safeDecisionSummary: Record<string, unknown> = {
+      event: eventName,
+      status: overallStatus,
+      event_id: eventId || null,
+      ...(decisionWarnings.length > 0 ? { warnings: decisionWarnings } : {}),
+    };
+
+    const rawResubmitNodes = Array.isArray(parsed.nodes_to_resubmit)
+      ? parsed.nodes_to_resubmit
+      : Array.isArray(parsed.decision?.nodes_to_resubmit)
+        ? parsed.decision.nodes_to_resubmit
+        : [];
+    const safeResubmitNodes = rawResubmitNodes.slice(0, 40).map((node: any) => ({
+      node_id: safeProviderText(node?.node_id || node?.id, 128),
+      feature: safeProviderText(node?.feature, 64),
+    })).filter((node: any) => node.node_id || node.feature);
+    if (safeResubmitNodes.length > 0) {
+      safeDecisionSummary.nodes_to_resubmit = safeResubmitNodes;
+    }
 
     // 5. Process Decisions
     if (overallStatus === 'approved' || overallStatus === 'completed' || isApprovedStatus(overallStatus)) {

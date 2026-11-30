@@ -8,22 +8,23 @@ import { getOrDeriveUserDepositAddresses } from '@/lib/hd-derivation-engine';
  * Authenticate session via @supabase/ssr cookies or Authorization Bearer header
  */
 async function getAuthenticatedUser(req: NextRequest) {
-  // 1. Check Bearer token in Authorization header
+  // An explicit Authorization header is authoritative; invalid credentials
+  // cannot fall back to a different cookie-authenticated account.
   const authHeader = req.headers.get('authorization');
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.replace('Bearer ', '').trim();
+  if (authHeader !== null) {
+    const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+    const token = bearerMatch?.[1]?.trim() || null;
+    if (!token) return null;
     try {
       const admin = getSupabaseAdminClient();
       const { data, error } = await admin.auth.getUser(token);
-      if (!error && data?.user) {
-        return data.user;
-      }
+      return !error && data?.user ? data.user : null;
     } catch {
-      // continue to cookie checks
+      return null;
     }
   }
 
-  // 2. Use @supabase/ssr with request cookies
+  // 2. Use @supabase/ssr with request cookies only when Authorization is absent
   try {
     const cookieStore = await cookies();
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
@@ -110,36 +111,26 @@ async function handleDepositAddressRequest(req: NextRequest) {
     let network = (networkParam || (asset === 'ETH' ? 'ETH' : asset === 'BTC' ? 'BTC' : asset === 'LTC' ? 'LTC' : 'TRC20')).toUpperCase().trim();
 
     if (asset === 'ETH' && !network) network = 'ETH';
-    if (asset === 'BTC') network = 'BTC';
-    if (asset === 'LTC') network = 'LTC';
     if (asset === 'USDT' && (!network || network === 'USDT')) network = 'TRC20';
 
-    const supabaseAdmin = getSupabaseAdminClient();
+    const supportedRequest =
+      (asset === 'BTC' && network === 'BTC') ||
+      (asset === 'LTC' && network === 'LTC') ||
+      (asset === 'ETH' && (network === 'ETH' || network === 'ERC20')) ||
+      (asset === 'USDT' && ['ERC20', 'BEP20', 'TRC20'].includes(network)) ||
+      (asset === 'TRX' && ['TRON', 'TRC20'].includes(network));
 
-    // 3. Query public.deposit_addresses for existing active address
-    const { data: existingRecords, error: queryError } = await supabaseAdmin
-      .from('deposit_addresses')
-      .select('*')
-      .eq('user_id', user.id)
-      .eq('status', 'active');
-
-    if (!queryError && existingRecords && existingRecords.length > 0) {
-      // Find matching asset and network (handling both asset_code and asset field variations)
-      const match = existingRecords.find((rec: any) => {
-        const recAsset = (rec.asset_code || rec.asset || '').toUpperCase();
-        const recNetwork = (rec.network_code || rec.network || '').toUpperCase();
-        return (recAsset === asset || recAsset === '') && (recNetwork === network || recNetwork === '' || (!recNetwork && asset === network));
-      });
-
-      if (match?.address) {
-        return NextResponse.json({
-          address: match.address,
-          network: match.network_code || match.network || network,
-        }, { status: 200 });
-      }
+    if (!supportedRequest) {
+      return NextResponse.json(
+        { error: 'Unsupported asset and network combination.' },
+        { status: 400 }
+      );
     }
 
-    // 4. Trigger canonical provisioning via atomic RPC
+    // Always pass through canonical derivation and atomic provisioning.
+    // Returning a legacy active row here would bypass the production xpub-only
+    // guard and could serve an address that does not match the approved custody
+    // derivation. The canonical path fails closed if any account xpub is invalid.
     const provisionResult = await getOrDeriveUserDepositAddresses(user.id);
     let derivedAddress = provisionResult.addresses.ETH;
     if (asset === 'BTC') derivedAddress = provisionResult.addresses.BTC;

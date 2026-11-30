@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { hasSupabaseServiceConfig, supabaseService as supabaseAdmin } from '@/lib/supabase/service-role';
 import { createHash } from 'node:crypto';
 import { ethers } from 'ethers';
@@ -9,20 +10,12 @@ function hasServerSupabaseCredentials(): boolean {
 }
 
 function resolveHotWalletAddress(): string {
-  if (process.env.HOT_WALLET_PUBLIC_ADDRESS) {
-    return process.env.HOT_WALLET_PUBLIC_ADDRESS;
-  }
-  if (process.env.EVM_HOT_WALLET_ADDRESS) {
-    return process.env.EVM_HOT_WALLET_ADDRESS;
-  }
-  const privKey = process.env.HOT_WALLET_PRIVATE_KEY || process.env.EVM_HOT_WALLET_PRIVATE_KEY;
-  if (privKey) {
-    try {
-      const formattedKey = privKey.startsWith('0x') ? privKey : `0x${privKey}`;
-      return new ethers.Wallet(formattedKey).address;
-    } catch (_) {}
-  }
-  return '';
+  // Reconciliation is read-only: require the explicit public EVM address and
+  // never infer custody identity from a private key or a cross-chain alias.
+  const address = (process.env.EVM_HOT_WALLET_ADDRESS || '').trim();
+  return ethers.isAddress(address) && address.toLowerCase() !== ethers.ZeroAddress.toLowerCase()
+    ? ethers.getAddress(address)
+    : '';
 }
 
 const HOT_WALLET_ADDRESS = resolveHotWalletAddress();
@@ -66,10 +59,10 @@ export async function createSystemAlert(
       return;
     }
     if (error) {
-      console.error('[Alert Engine Error] Failed to log system alert:', error.message);
+      console.error('[Alert Engine Error] Failed to log system alert:', safeErrorLabel(error));
     }
   } catch (err: any) {
-    console.error('[Alert Engine Error] Failed to log system alert:', err instanceof Error ? err.message : 'Unknown alert insert error');
+    console.error('[Alert Engine Error] Failed to log system alert:', safeErrorLabel(err));
   }
 }
 
@@ -201,7 +194,7 @@ export async function checkHotWalletGasLevels(): Promise<GasStatus[]> {
         symbol: net.symbol,
       });
     } catch (err: any) {
-      console.error(`[Gas Monitor Error] Failed checking gas on ${net.code}:`, err.message);
+      console.error(`[Gas Monitor Error] Failed checking gas on ${net.code}:`, safeErrorLabel(err));
       gasStatuses.push({
         network: net.code,
         nativeBalance: '0.0',
@@ -314,7 +307,7 @@ export async function reconcileLedgerVsChain(assetSymbol = 'USDT'): Promise<Reco
       const balanceRaw: bigint = await tokenContract.balanceOf(HOT_WALLET_ADDRESS);
       totalOnChainUnits += scaleTokenBalance(balanceRaw, config.decimals);
     } catch (err: any) {
-      console.error(`[Reconciliation Error] Failed fetching ${item.net} on-chain balance:`, err.message);
+      console.error(`[Reconciliation Error] Failed fetching ${item.net} on-chain balance:`, safeErrorLabel(err));
       throw new Error(`Reconciliation incomplete: failed fetching ${item.net} reserve balance; refusing to calculate a potentially false balance result.`);
     }
   }
@@ -342,10 +335,10 @@ export async function reconcileLedgerVsChain(assetSymbol = 'USDT'): Promise<Reco
       gas_snapshot: gasStatuses,
     });
     if (snapshotError) {
-      console.error('[Reconciliation Error] Failed saving snapshot to system_reconciliations:', snapshotError.message);
+      console.error('[Reconciliation Error] Failed saving snapshot to system_reconciliations:', safeErrorLabel(snapshotError));
     }
   } catch (insertErr: any) {
-    console.error('[Reconciliation Error] Failed saving snapshot to system_reconciliations:', insertErr.message);
+    console.error('[Reconciliation Error] Failed saving snapshot to system_reconciliations:', safeErrorLabel(insertErr));
   }
 
   // 6. Alert Logging
@@ -406,7 +399,7 @@ export async function detectAndAlertOrphanWithdrawals(): Promise<number> {
       .limit(50);
 
     if (error) {
-      console.error('[Orphan Detector Error] Failed querying orphan withdrawals:', error.message);
+      console.error('[Orphan Detector Error] Failed querying orphan withdrawals:', safeErrorLabel(error));
       return 0;
     }
 
@@ -440,7 +433,7 @@ export async function detectAndAlertOrphanWithdrawals(): Promise<number> {
 
     return orphans.length;
   } catch (err: any) {
-    console.error('[Orphan Detector Error]:', err.message);
+    console.error('[Orphan Detector Error]:', safeErrorLabel(err));
     return 0;
   }
 }

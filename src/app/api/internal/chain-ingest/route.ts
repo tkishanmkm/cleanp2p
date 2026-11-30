@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { normalizeDepositNetwork } from '@/lib/hd-derivation-engine';
 import { CANONICAL_USDT_CONTRACTS } from '@/jobs/depositIngestion';
-import { timingSafeEqualString } from '@/lib/security/worker-auth';
+import { isStrongInternalSecret, timingSafeEqualString } from '@/lib/security/worker-auth';
 import { readBoundedRequestBody } from '@/lib/security/read-bounded-request-body';
 import { parseDepositRpcResult } from '@/lib/deposit-rpc-result';
+import { parseExactPositiveDecimalString } from '@/lib/financial-amount-validation';
 
 const MAX_CHAIN_INGEST_BODY_BYTES = 256 * 1024;
 
@@ -43,39 +44,6 @@ function getCanonicalTokenContract(network: string): string | null {
   }
 }
 
-function isAsciiDigits(value: string): boolean {
-  if (value.length === 0) return false;
-  for (let index = 0; index < value.length; index++) {
-    const code = value.charCodeAt(index);
-    if (code < 48 || code > 57) return false;
-  }
-  return true;
-}
-
-function parsePositiveDecimalAmount(value: unknown, maxDecimals: number): string | null {
-  if (typeof value !== 'string' || value.length > 128) return null;
-  const text = value.trim();
-  const decimalPoint = text.indexOf('.');
-  if (decimalPoint !== -1 && text.indexOf('.', decimalPoint + 1) !== -1) return null;
-
-  const whole = decimalPoint === -1 ? text : text.slice(0, decimalPoint);
-  const fraction = decimalPoint === -1 ? '' : text.slice(decimalPoint + 1);
-  if (
-    !isAsciiDigits(whole) ||
-    (whole.length > 1 && whole.startsWith('0')) ||
-    (decimalPoint !== -1 && !isAsciiDigits(fraction)) ||
-    fraction.length > maxDecimals
-  ) {
-    return null;
-  }
-
-  try {
-    return BigInt(whole + fraction) > 0n ? text : null;
-  } catch {
-    return null;
-  }
-}
-
 function isValidTransactionId(network: string, txid: string): boolean {
   if (network === 'ETH' || network === 'ERC20' || network === 'BEP20') {
     return txid.length === 66 && txid.startsWith('0x') && /^[a-fA-F0-9]{64}$/.test(txid.slice(2));
@@ -99,7 +67,8 @@ export async function POST(req: NextRequest) {
     const providedSecret = req.headers.get('x-ingest-secret');
     const configuredSecret = process.env.CHAIN_INGEST_SECRET;
 
-    if (!configuredSecret || !providedSecret || !timingSafeEqualString(providedSecret, configuredSecret)) {
+    if (!isStrongInternalSecret(configuredSecret) || !providedSecret ||
+        !timingSafeEqualString(providedSecret, configuredSecret.trim())) {
       return NextResponse.json(
         { error: 'Unauthorized: Invalid or missing x-ingest-secret header.' },
         { status: 401 }
@@ -170,7 +139,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Bad Request: Invalid transaction hash for network.' }, { status: 400 });
     }
 
-    const exactAmount = parsePositiveDecimalAmount(amount, decimals);
+    const exactAmount = parseExactPositiveDecimalString(amount, decimals);
     if (!exactAmount) {
       return NextResponse.json(
         { error: 'Bad Request: amount must be a positive decimal string with at most ' + decimals + ' decimal places.' },

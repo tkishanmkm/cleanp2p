@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import {
+  isSuppliedTokenContractValid,
+  isValidDestinationForNetwork,
+  parsePositiveBlockNumber,
+} from '../src/lib/deposit-webhook-validation';
+
+const depositWebhook = readFileSync('src/app/api/webhooks/deposit/route.ts', 'utf8');
+const alchemyWebhook = readFileSync('src/app/api/webhooks/alchemy/route.ts', 'utf8');
+
+test('parsePositiveBlockNumber accepts valid decimal and hex heights and rejects zero or malformed values', () => {
+  assert.equal(parsePositiveBlockNumber(19000001), 19000001);
+  assert.equal(parsePositiveBlockNumber('19000001'), 19000001);
+  assert.equal(parsePositiveBlockNumber('0x10'), 16);
+  assert.equal(parsePositiveBlockNumber(0), undefined);
+  assert.equal(parsePositiveBlockNumber('0x0'), undefined);
+  assert.equal(parsePositiveBlockNumber(-5), undefined);
+  assert.equal(parsePositiveBlockNumber('not-a-number'), undefined);
+  assert.equal(parsePositiveBlockNumber('123abc'), undefined);
+});
+
+test('isValidDestinationForNetwork enforces EVM and TRON address formats', () => {
+  assert.equal(
+    isValidDestinationForNetwork('ERC20', '0x1111111111111111111111111111111111111111'),
+    true,
+  );
+  assert.equal(
+    isValidDestinationForNetwork('ETH', '0x1111111111111111111111111111111111111111'),
+    true,
+  );
+  assert.equal(isValidDestinationForNetwork('ERC20', 'not-an-evm-address'), false);
+  assert.equal(
+    isValidDestinationForNetwork('TRC20', 'T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb'),
+    true,
+  );
+  assert.equal(
+    isValidDestinationForNetwork('TRC20', '0x1111111111111111111111111111111111111111'),
+    false,
+  );
+});
+
+test('isSuppliedTokenContractValid rejects mismatched contracts and any contract on native ETH', () => {
+  const erc20Usdt = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
+  const trc20Usdt = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+
+  assert.equal(isSuppliedTokenContractValid('ERC20', erc20Usdt, undefined), true);
+  assert.equal(isSuppliedTokenContractValid('ERC20', erc20Usdt, erc20Usdt.toLowerCase()), true);
+  assert.equal(
+    isSuppliedTokenContractValid('ERC20', erc20Usdt, '0x000000000000000000000000000000000000dead'),
+    false,
+  );
+  assert.equal(isSuppliedTokenContractValid('TRC20', trc20Usdt, trc20Usdt), true);
+  assert.equal(isSuppliedTokenContractValid('TRC20', trc20Usdt, trc20Usdt.toLowerCase()), false);
+  assert.equal(isSuppliedTokenContractValid('ETH', null, erc20Usdt), false);
+  assert.equal(isSuppliedTokenContractValid('ETH', null, null), true);
+});
+
+test('deposit and alchemy webhook routes enforce destination, block height, and token contract validation', () => {
+  assert.match(depositWebhook, /isValidDestinationForNetwork\(normNet,\s*destinationAddress\)/);
+  assert.match(depositWebhook, /isSuppliedTokenContractValid\(normNet,\s*tokenContract,\s*item\.tokenContract\)/);
+  assert.match(depositWebhook, /parsePositiveBlockNumber\(/);
+  assert.match(alchemyWebhook, /isValidDestinationForNetwork\('ETH',\s*toAddress\)/);
+  assert.match(alchemyWebhook, /isSuppliedTokenContractValid\(normNet,\s*tokenContract,\s*rawContractAddress\)/);
+  assert.match(alchemyWebhook, /parsePositiveBlockNumber\(activity\?\.blockNum\)/);
+});

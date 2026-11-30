@@ -5,6 +5,7 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
+import { normalizeAdPaymentMethods } from "@/lib/payment-method-catalog";
 import {
   Form,
   FormControl,
@@ -125,24 +126,10 @@ interface CreateAdFormProps {
   ad?: P2PAd;
 }
 
-const PaymentMethodSheet = ({ open, onOpenChange, title, description, methods, field, addCustom, customValue, onCustomValueChange }: any) => {
+const PaymentMethodSheet = ({ open, onOpenChange, title, description, methods, field }: any) => {
   const { toast } = useToast();
   const [searchTerm, setSearchTerm] = useState("");
   const filteredMethods = methods.filter((pm: string) => pm.toLowerCase().includes(searchTerm.toLowerCase()));
-
-  const addPaymentMethod = (method: string) => {
-    if (!method) return;
-    const currentMethods = field.value || [];
-    if (currentMethods.length >= 5) {
-      toast({ variant: 'destructive', title: 'Limit Reached', description: 'You can only add up to 5 payment methods.' });
-      return;
-    }
-    if (currentMethods.map((c: string) => c.toLowerCase()).includes(method.toLowerCase())) {
-      toast({ variant: 'destructive', title: 'Duplicate', description: 'This payment method has already been added.' });
-      return;
-    }
-    field.onChange([...currentMethods, method]);
-  };
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -152,25 +139,6 @@ const PaymentMethodSheet = ({ open, onOpenChange, title, description, methods, f
           <SheetDescription>{description}</SheetDescription>
         </SheetHeader>
         <div className="py-2 space-y-2">
-          {addCustom && (
-            <div className="flex items-center gap-2">
-              <Input
-                placeholder="Type a custom method"
-                value={customValue}
-                onChange={(e) => onCustomValueChange(e.target.value)}
-              />
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  addPaymentMethod(customValue.trim());
-                  onCustomValueChange('');
-                }}
-              >
-                Add
-              </Button>
-            </div>
-          )}
           <Input
             placeholder="Search methods..."
             value={searchTerm}
@@ -210,7 +178,6 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
   const { user, profile } = useAuth();
   const { prices, fiatRates, isLoading: arePricesLoading } = usePrices();
   const [balanceError, setBalanceError] = useState<string | null>(null);
-  const [customPaymentMethod, setCustomPaymentMethod] = useState('');
   const [currencySearchTerm, setCurrencySearchTerm] = useState("");
   const [countrySearchTerm, setCountrySearchTerm] = useState("");
   const [isCurrencySheetOpen, setIsCurrencySheetOpen] = useState(false);
@@ -275,7 +242,7 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
       adType: resolvedAdType as 'buy' | 'sell',
       crypto: resolvedCrypto,
       fiatCurrency: resolvedFiat,
-      paymentMethods: ad.paymentMethods || (ad as any).payment_methods || [],
+      paymentMethods: normalizeAdPaymentMethods(ad.paymentMethods || (ad as any).payment_methods || []) || [],
       rateType: resolvedRateType as 'market' | 'fixed',
       ratePercent: ad.ratePercent ?? (ad as any).rate_percent ?? (ad as any).margin ?? 5,
       fixedRate: ad.fixedRate ?? (ad as any).fixed_rate ?? (ad as any).price ?? (ad as any).unit_price,
@@ -583,7 +550,7 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Payment Methods</FormLabel>
-                  <FormDescription>Select up to 5 methods. Add a custom method if yours isn't listed under a category.</FormDescription>
+                  <FormDescription>Select up to 5 methods from the supported list.</FormDescription>
                   <div className="flex flex-wrap gap-2 pt-2 min-h-[2.5rem]">
                     {field.value?.map((pm, index) => (
                       <Badge key={index} variant="secondary">
@@ -611,9 +578,6 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                     description="Select bank transfer methods."
                     methods={bankTransfers}
                     field={field}
-                    addCustom={true}
-                    customValue={customPaymentMethod}
-                    onCustomValueChange={setCustomPaymentMethod}
                   />
                   <PaymentMethodSheet
                     open={paymentSheetState.wallet}

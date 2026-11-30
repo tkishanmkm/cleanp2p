@@ -15,15 +15,20 @@ function getAuthClient() {
 }
 
 async function resolveUserId(req: NextRequest): Promise<string | null> {
-  // Never trust a caller-supplied user ID header; identify users only from verified auth.
-  const authClient = getAuthClient();
+  // An explicit Authorization header is the sole credential source for this
+  // request. Invalid/malformed Bearer credentials must not fall back to cookies.
   const authHeader = req.headers.get('authorization');
-  if (authClient && authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+  if (authHeader !== null) {
+    const authClient = getAuthClient();
+    const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+    const token = bearerMatch?.[1]?.trim() || null;
+    if (!authClient || !token) return null;
     try {
-      const { data } = await authClient.auth.getUser(token);
-      if (data?.user?.id) return data.user.id;
-    } catch {}
+      const { data, error } = await authClient.auth.getUser(token);
+      return !error && data?.user?.id ? data.user.id : null;
+    } catch {
+      return null;
+    }
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -34,8 +39,8 @@ async function resolveUserId(req: NextRequest): Promise<string | null> {
       const ssrSupabase = createServerClient(supabaseUrl, supabaseAnonKey, {
         cookies: { getAll: () => cookieStore.getAll() },
       });
-      const { data: { user } } = await ssrSupabase.auth.getUser();
-      if (user?.id) return user.id;
+      const { data: { user }, error } = await ssrSupabase.auth.getUser();
+      if (!error && user?.id) return user.id;
     } catch {}
   }
 

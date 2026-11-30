@@ -38,14 +38,14 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const auth = await verifyServerAdmin(req);
-    if (!auth.authorized) {
+    if (!auth.authorized || !auth.adminId || auth.supportAdmin === true || auth.supportReadOnly === true) {
       return (
         auth.response ||
-        NextResponse.json({ error: 'Unauthorized: Admin privileges required' }, { status: 401 })
+        NextResponse.json({ error: 'Full administrator access is required to resolve security alerts.' }, { status: 403 })
       );
     }
 
-    const adminUserId = auth.adminId || auth.user?.id;
+    const adminUserId = auth.adminId;
 
     const body = await req.json().catch(() => ({}));
     const alertId = body.alertId;
@@ -53,30 +53,23 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Alert ID required' }, { status: 400 });
     }
 
-    // Attempt RPC first
+    // The canonical RPC validates the administrator actor and writes the
+    // immutable audit row in the same transaction as the alert state change.
+    // Never fall back to a direct service-role UPDATE without audit evidence.
     const { error: rpcError } = await supabaseAdmin.rpc('resolve_system_alert', {
       p_alert_id: alertId,
       p_admin_id: adminUserId,
     });
 
     if (rpcError) {
-      // Direct update fallback
-      const { error: updateError } = await supabaseAdmin
-        .from('system_alerts')
-        .update({
-          is_resolved: true,
-          resolved_by: adminUserId,
-          resolved_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', alertId);
-
-      if (updateError) {
-        throw updateError;
-      }
+      console.error('[Admin Alerts] Atomic audited resolution failed:', rpcError.code || 'unknown');
+      return NextResponse.json(
+        { success: false, error: 'The alert could not be resolved and audited.' },
+        { status: 503 }
+      );
     }
 
-    return NextResponse.json({ success: true, message: 'Alert resolved' });
+    return NextResponse.json({ success: true, message: 'Alert resolved and audited' });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }

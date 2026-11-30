@@ -30,22 +30,26 @@ export async function GET(req: NextRequest) {
 
     let userId: string | null = null;
 
-    // 1. Check Bearer Authorization Header
+    // Accept exactly one credential source. An explicit Authorization
+    // header must validate independently; never fall back to another cookie user.
     const authHeader = req.headers.get('authorization');
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (authHeader !== null) {
+      const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+      const token = bearerMatch?.[1]?.trim() || null;
+      if (!token) {
+        return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+      }
       try {
         const { data, error } = await getAuthClient().auth.getUser(token);
-        if (!error && data?.user?.id) {
-          userId = data.user.id;
+        if (error || !data?.user?.id) {
+          return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
         }
+        userId = data.user.id;
       } catch {
-        // Fall back to cookie auth
+        return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
       }
-    }
-
-    // 2. Check SSR Cookie Session
-    if (!userId) {
+    } else {
+      // Cookie authentication is used only when no Authorization header was supplied.
       try {
         const cookieStore = await cookies();
         const ssrClient = createServerClient(supabaseUrl, supabaseAnonKey, {
@@ -57,12 +61,11 @@ export async function GET(req: NextRequest) {
         });
         const {
           data: { user },
+          error,
         } = await ssrClient.auth.getUser();
-        if (user?.id) {
-          userId = user.id;
-        }
+        if (!error && user?.id) userId = user.id;
       } catch {
-        // Fall back
+        userId = null;
       }
     }
 

@@ -140,9 +140,9 @@ export async function POST(req: NextRequest) {
     let targetUserId = user.id;
     if (requestedUserId && requestedUserId !== user.id) {
       const adminAuth = await verifyServerAdmin(req);
-      if (!adminAuth.authorized) {
+      if (!adminAuth.authorized || !adminAuth.adminId || adminAuth.supportAdmin === true) {
         return NextResponse.json(
-          { error: "forbidden", message: "Cannot initiate KYC verification for another user." },
+          { error: "forbidden", message: "A full verified administrator is required to initiate KYC for another user." },
           { status: 403 }
         );
       }

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { executeCanonicalWithdrawal } from '@/lib/services/withdrawalService';
+import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,17 +46,36 @@ export async function POST(req: NextRequest) {
       .eq('asset_symbol', assetSymbol)
       .maybeSingle();
 
-    const currentBalance = Number(assetRow?.balance || 0);
-    if (currentBalance <= 0) {
-      return NextResponse.json({ error: `No spendable balance for ${assetSymbol} to withdraw.` }, { status: 400 });
+    const networkCode = String(network || (assetSymbol === 'USDT' ? 'TRC20' : assetSymbol)).toUpperCase().trim();
+    const allowedDecimals =
+      assetSymbol === 'BTC' || assetSymbol === 'LTC'
+        ? 8
+        : assetSymbol === 'ETH' || (assetSymbol === 'USDT' && networkCode === 'BEP20')
+          ? 18
+          : 6;
+    // PostgREST returns PostgreSQL NUMERIC as exact decimal text. Refuse
+    // a numeric JSON projection because it may already have lost precision.
+    const rawBalance = typeof assetRow?.balance === 'string'
+      ? assetRow.balance
+      : '';
+    const exactBalance = parseStrictDecimalAmount(rawBalance, {
+      maxDecimals: allowedDecimals,
+      maxIntegerDigits: 18,
+    });
+    if (!exactBalance) {
+      return NextResponse.json({
+        error: `No valid spendable balance for ${assetSymbol} is available at the precision required by ${networkCode}.`,
+      }, { status: 400 });
     }
+    const currentBalance = exactBalance.value;
 
-    // Delegate through canonical withdrawal pipeline
+    // Delegate through canonical withdrawal pipeline. Keep the exact database
+    // decimal text so the service does not receive a rounded JS number.
     const authHeader = req.headers.get('authorization');
     const result = await executeCanonicalWithdrawal({
       asset: assetSymbol,
-      amount: currentBalance,
-      network: network || (assetSymbol === 'USDT' ? 'TRC20' : assetSymbol),
+      amount: exactBalance.decimal,
+      network: networkCode,
       destinationAddress: address.trim(),
       totpCode,
       authHeader,
@@ -68,7 +88,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       status: 'Queued',
-      amount: currentBalance,
+      amount: exactBalance.decimal,
       currency: assetSymbol,
       withdrawalId: result.withdrawalId,
       message: `Final withdrawal of full ${assetSymbol} balance queued to ${address.trim()}.`,

@@ -8,6 +8,7 @@ import { hasPendingWithdrawalApproval } from '@/lib/withdrawal-security';
 import { checkAdOwnerAvailability } from '@/lib/ad-owner-availability';
 import { checkNewTradeEligibility } from '@/lib/account-action-guard';
 import { validateAdFiatLimits } from '@/lib/trade-ad-limits';
+import { formatStrictDecimalAmount, parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,8 +21,11 @@ export async function POST(req: Request) {
   try {
     let supabase = await createClient();
     const authHeader = req.headers.get('Authorization');
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.substring(7).trim();
+    if (authHeader !== null && !/^Bearer\s+\S+$/i.test(authHeader)) {
+      return NextResponse.json({ error: 'Unauthorized. A valid Bearer token is required.' }, { status: 401 });
+    }
+    if (authHeader !== null) {
+      const token = authHeader.replace(/^Bearer\s+/i, '').trim();
       const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
       const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
       if (!token || !supabaseUrl || !supabaseAnonKey) {
@@ -160,26 +164,37 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
-    const parseAmount = (value: unknown): number => {
-      if (typeof value !== 'number' && typeof value !== 'string') return Number.NaN;
-      if (typeof value === 'string' && value.trim() === '') return Number.NaN;
-      const parsed = Number(value);
-      return Number.isFinite(parsed) ? parsed : Number.NaN;
-    };
-    let calculatedCrypto = parseAmount(rawCrypto);
-    let numericFiat = parseAmount(rawFiat);
+    const hasRawCrypto = rawCrypto !== undefined && rawCrypto !== null && rawCrypto !== '';
+    const hasRawFiat = rawFiat !== undefined && rawFiat !== null && rawFiat !== '';
+    const parsedCrypto = hasRawCrypto
+      ? parseStrictDecimalAmount(rawCrypto, { maxDecimals: 8, maxIntegerDigits: 18 })
+      : null;
+    const parsedFiat = hasRawFiat
+      ? parseStrictDecimalAmount(rawFiat, { maxDecimals: 2, maxIntegerDigits: 18 })
+      : null;
 
-    if ((!Number.isFinite(calculatedCrypto) || calculatedCrypto <= 0) && Number.isFinite(numericFiat) && numericFiat > 0 && unitPrice > 0) {
-      calculatedCrypto = numericFiat / unitPrice;
+    if ((hasRawCrypto && !parsedCrypto) || (hasRawFiat && !parsedFiat)) {
+      return NextResponse.json({
+        error: 'Crypto amounts must be positive decimal strings with at most 8 fractional digits; fiat amounts must have at most 2.',
+        code: 'INVALID_AMOUNT_PRECISION',
+      }, { status: 400 });
     }
 
-    if (!Number.isFinite(calculatedCrypto) || calculatedCrypto <= 0) {
-      return NextResponse.json({ error: 'Invalid crypto amount.' }, { status: 400 });
+    if (!parsedCrypto && !parsedFiat) {
+      return NextResponse.json({ error: 'A valid crypto or fiat amount is required.' }, { status: 400 });
     }
 
-    calculatedCrypto = Number(calculatedCrypto.toFixed(8));
-    numericFiat = Number((calculatedCrypto * unitPrice).toFixed(2));
-    if (!Number.isFinite(calculatedCrypto) || calculatedCrypto <= 0 || !Number.isFinite(numericFiat) || numericFiat <= 0) {
+    let calculatedCrypto = parsedCrypto?.value ?? (parsedFiat!.value / unitPrice);
+    let cryptoDecimal = parsedCrypto?.decimal ?? formatStrictDecimalAmount(calculatedCrypto, 8);
+    if (!cryptoDecimal) {
+      return NextResponse.json({ error: 'Crypto amount is outside the supported precision range.' }, { status: 400 });
+    }
+    calculatedCrypto = Number(cryptoDecimal);
+
+    const numericFiat = Number((calculatedCrypto * unitPrice).toFixed(2));
+    const fiatDecimal = formatStrictDecimalAmount(numericFiat, 2);
+    if (!fiatDecimal || !Number.isFinite(calculatedCrypto) || calculatedCrypto <= 0 ||
+        !Number.isFinite(numericFiat) || numericFiat <= 0) {
       return NextResponse.json({ error: 'Trade amount is outside the supported numeric range.' }, { status: 400 });
     }
 
@@ -242,8 +257,8 @@ export async function POST(req: Request) {
     // 5. Call Canonical Atomic Database RPC
     const { data: rpcResult, error: rpcError } = await supabase.rpc('initiate_trade_with_escrow', {
       p_ad_id: adIdentifier,
-      p_crypto_amount: calculatedCrypto,
-      p_fiat_amount: numericFiat,
+      p_crypto_amount: cryptoDecimal,
+      p_fiat_amount: fiatDecimal,
       p_fiat_currency: resolvedFiatCurrency,
       p_price: unitPrice,
       p_payment_method: resolvedPaymentMethod,

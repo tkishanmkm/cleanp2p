@@ -47,7 +47,7 @@ export const getURL = () => {
       // Invalid or legacy production URL falls back to the canonical public origin.
     }
   }
-  return 'https://wayones.com/';
+  return 'https://wayones.onrender.com/';
 };
 
 

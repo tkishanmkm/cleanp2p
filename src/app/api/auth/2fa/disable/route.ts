@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextResponse } from 'next/server';
 import speakeasy from 'speakeasy';
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
@@ -151,7 +152,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ success: true, message: 'Two-factor authentication has been disabled' });
   } catch (error: any) {
-    console.error('[User 2FA] Disable failed:', error?.message || 'unknown error');
+    console.error('[User 2FA] Disable failed:', safeErrorLabel(error));
     return NextResponse.json({ error: 'Failed to disable two-factor authentication.' }, { status: 500 });
   }
 }

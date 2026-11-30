@@ -12,8 +12,8 @@ BEGIN
   FOR v_target IN
     SELECT *
     FROM (VALUES
-      ('public.get_user_kyc_tier(uuid)', true, ARRAY['FROM public.profiles']::text[]),
-      ('public.get_user_cumulative_buy_volume(uuid)', true, ARRAY['FROM public.trades']::text[]),
+      ('public.get_user_kyc_tier(uuid)', false, ARRAY['FROM public.profiles']::text[]),
+      ('public.get_user_cumulative_buy_volume(uuid)', false, ARRAY['FROM public.trades']::text[]),
       ('public.has_pending_withdrawal_approval(uuid)', false, ARRAY['FROM public.withdrawals', 'FROM public.onchain_withdrawals']::text[]),
       ('public.expire_p2p_trade(uuid)', true, ARRAY[
         'FROM auth.users', 'public.is_admin()', 'FROM public.trades',

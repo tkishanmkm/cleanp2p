@@ -20,24 +20,6 @@ export interface UserWallet {
   balances?: WalletAssetBalance[];
 }
 
-export interface DepositRecord {
-  id: string;
-  user_id: string;
-  wallet_id: string;
-  asset_code: string;
-  network_code: string;
-  deposit_address_id?: string | null;
-  amount: number;
-  txid: string;
-  output_index: number;
-  confirmations: number;
-  status: 'detected' | 'pending' | 'confirmed' | 'credited' | 'rejected';
-  credited_at?: string | null;
-  idempotency_key: string;
-  created_at: string;
-  updated_at: string;
-}
-
 export interface WithdrawalRecord {
   id: string;
   user_id: string;
@@ -82,7 +64,7 @@ export async function requestWithdrawal(
   assetCode: string,
   networkCode: string,
   destinationAddress: string,
-  amount: number,
+  amount: string,
   idempotencyKey: string,
   totpCode?: string
 ): Promise<RpcResponse<{ success: boolean; withdrawal_id: string; amount: number; network_fee: number; status: string }>> {
@@ -158,7 +140,7 @@ export async function getUserWallets(userId: string): Promise<RpcResponse<UserWa
     // or a wallet_id foreign key on wallet_assets.
     const { data: assetRows, error } = await supabase
       .from('wallet_assets')
-      .select('asset_symbol, balance, locked_balance, reserved_balance, in_escrow, in_withdrawal, created_at, updated_at')
+      .select('asset_symbol, balance, in_escrow, in_withdrawal, created_at, updated_at')
       .eq('user_id', userId)
       .order('asset_symbol', { ascending: true });
 
@@ -208,126 +190,6 @@ export async function getUserWallets(userId: string): Promise<RpcResponse<UserWa
       },
       error: null,
     };
-  } catch (err: unknown) {
-    return { data: null, error: err instanceof Error ? err : new Error(String(err)) };
-  }
-}
-
-/**
- * Fetches deposit transaction history for a given user.
- */
-export async function getUserDeposits(userId: string): Promise<RpcResponse<DepositRecord[]>> {
-  try {
-    // 1. Try server-side API first for complete historical merge
-    if (typeof window !== 'undefined') {
-      try {
-        const res = await fetch(`/api/wallet/history/deposits?user_id=${encodeURIComponent(userId)}&limit=50`);
-        if (res.ok) {
-          const json = await res.json();
-          if (json.data && Array.isArray(json.data)) {
-            const mapped: DepositRecord[] = json.data.map((d: any) => ({
-              id: d.id,
-              user_id: d.user_id,
-              wallet_id: d.wallet_id || '',
-              asset_code: d.asset_symbol || d.asset_code || d.asset || 'USDT',
-              network_code: d.network || d.network_code || d.chain || 'EVM',
-              deposit_address_id: d.address || d.to_address || null,
-              amount: Number(d.amount || 0),
-              txid: d.tx_hash || d.txid || '',
-              output_index: d.output_index || 0,
-              confirmations: d.confirmations || 0,
-              status: d.status || 'confirmed',
-              credited_at: d.credited_at || null,
-              idempotency_key: d.idempotency_key || '',
-              created_at: d.created_at,
-              updated_at: d.updated_at || d.created_at,
-            }));
-            return { data: mapped, error: null };
-          }
-        }
-      } catch (apiErr) {
-        console.warn('API fetch failed, falling back to direct supabase query:', apiErr);
-      }
-    }
-
-    // 2. Direct Supabase query (onchain_deposits + deposits)
-    const [onchainRes, depositsRes] = await Promise.all([
-      supabase.from('onchain_deposits').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
-      supabase.from('deposits').select('*').eq('user_id', userId).order('created_at', { ascending: false })
-    ]);
-
-    if (onchainRes.error || depositsRes.error) {
-      return {
-        data: null,
-        error: new Error('Unable to load canonical deposit history.'),
-      };
-    }
-
-    const combined: DepositRecord[] = [];
-    const seenDepositIdentities = new Set<string>();
-    const getDepositIdentity = (row: any, source: 'onchain' | 'legacy'): string => {
-      const tx = String(row.tx_hash || row.txid || '').trim().toLowerCase();
-      if (!tx) return source + ':' + String(row.id || '');
-      const network = String(row.network || row.network_code || row.chain || '').trim().toUpperCase();
-      const outputIndex = Number.isSafeInteger(Number(row.output_index)) ? Number(row.output_index) : 0;
-      return [network, tx, String(outputIndex)].join(':');
-    };
-
-    if (onchainRes.data) {
-      for (const d of onchainRes.data) {
-        const identity = getDepositIdentity(d, 'onchain');
-        if (seenDepositIdentities.has(identity)) continue;
-        seenDepositIdentities.add(identity);
-        combined.push({
-          id: d.id,
-          user_id: d.user_id,
-          wallet_id: d.wallet_id || '',
-          asset_code: (d.asset_symbol || d.asset || d.asset_code || 'USDT').toUpperCase(),
-          network_code: (d.network || d.network_code || d.chain || 'EVM').toUpperCase(),
-          deposit_address_id: d.address || d.to_address || null,
-          amount: Number(d.amount || 0),
-          txid: d.tx_hash || d.txid || '',
-          output_index: d.output_index || 0,
-          confirmations: d.confirmations || 0,
-          status: (d.status || 'confirmed').toLowerCase() as any,
-          credited_at: d.credited_at || null,
-          idempotency_key: d.idempotency_key || '',
-          created_at: d.created_at,
-          updated_at: d.updated_at || d.created_at,
-        });
-      }
-    }
-
-    if (depositsRes.data) {
-      for (const d of depositsRes.data) {
-        const identity = getDepositIdentity(d, 'legacy');
-        if (!seenDepositIdentities.has(identity)) {
-          seenDepositIdentities.add(identity);
-          combined.push({
-            id: d.id,
-            user_id: d.user_id,
-            wallet_id: d.wallet_id || '',
-            asset_code: (d.token_symbol || d.asset || d.asset_code || 'USDT').toUpperCase(),
-            network_code: (d.chain || d.network || d.network_code || 'EVM').toUpperCase(),
-            deposit_address_id: d.to_address || d.address || null,
-            amount: Number(d.amount || 0),
-            txid: d.tx_hash || d.txid || '',
-            output_index: d.output_index || 0,
-            confirmations: 0,
-            status: (d.status || 'confirmed').toLowerCase() as any,
-            credited_at: d.created_at || null,
-            idempotency_key: d.idempotency_key || '',
-            created_at: d.created_at,
-            updated_at: d.updated_at || d.created_at,
-          });
-        }
-      }
-    }
-
-    // Sort descending by created_at
-    combined.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-
-    return { data: combined, error: null };
   } catch (err: unknown) {
     return { data: null, error: err instanceof Error ? err : new Error(String(err)) };
   }

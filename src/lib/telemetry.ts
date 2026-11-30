@@ -102,14 +102,20 @@ export async function logSecurityEvent(payload: SecurityTelemetryPayload) {
       ...(payload.metadata || {}),
     };
 
-    // Try inserting into admin_audit_logs
-    await adminSupabase.from('admin_audit_logs').insert({
-      admin_id: payload.userId || '00000000-0000-0000-0000-000000000000',
+    // Authentication/profile telemetry is a user-security event, not an
+    // administrator action. Keep it out of admin_audit_logs so ordinary user
+    // IDs can never be misrepresented as verified administrator actors.
+    const { error } = await adminSupabase.from('user_security_audit_logs').insert({
+      user_id: payload.userId || null,
       action: payload.action || payload.eventType || 'SECURITY_EVENT',
-      target_id: payload.targetId || payload.userId || null,
+      ip_address: details.ip,
+      user_agent: payload.userAgent || 'unknown',
       details,
       created_at: new Date().toISOString(),
     });
+    if (error) {
+      console.warn('[TELEMETRY] User security audit insert failed:', error.code || 'database_error');
+    }
   } catch (err) {
     console.warn('[TELEMETRY] Failed to record security event:', err);
   }

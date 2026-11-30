@@ -9,7 +9,7 @@ DECLARE
     v_transfer regprocedure := to_regprocedure(
         'public.execute_internal_transfer(uuid,text,text,numeric,text)'
     );
-    v_caller_count integer;
+    v_callers text[];
 BEGIN
     FOREACH v_name IN ARRAY ARRAY[
         'admin_adjust_balance',
@@ -58,13 +58,18 @@ BEGIN
         RAISE EXCEPTION 'Canonical ledger/transfer RPC is missing';
     END IF;
 
-    SELECT count(*) INTO v_caller_count
+    SELECT coalesce(array_agg(caller.proname ORDER BY caller.proname),ARRAY[]::text[])
+      INTO v_callers
     FROM pg_catalog.pg_proc caller
     JOIN pg_catalog.pg_namespace n ON n.oid=caller.pronamespace
     WHERE n.nspname='public'
       AND position('record_platform_ledger_entry(' in caller.prosrc)>0;
 
-    IF v_caller_count <> 2 OR EXISTS (
+    IF v_callers IS DISTINCT FROM ARRAY[
+        'complete_onchain_withdrawal',
+        'process_failed_withdrawal',
+        'release_trade_escrow'
+    ]::text[] OR EXISTS (
         SELECT 1
         FROM pg_catalog.pg_proc caller
         JOIN pg_catalog.pg_namespace n ON n.oid=caller.pronamespace
@@ -75,7 +80,7 @@ BEGIN
               OR pg_catalog.pg_get_userbyid(caller.proowner)<>'postgres'
           )
     ) OR pg_catalog.has_function_privilege('service_role',v_ledger,'EXECUTE') THEN
-        RAISE EXCEPTION 'Only the two postgres-owned withdrawal settlement RPCs may invoke the ledger helper';
+        RAISE EXCEPTION 'Only the three postgres-owned withdrawal/escrow settlement RPCs may invoke the ledger helper';
     END IF;
 
     IF NOT EXISTS (

@@ -1,4 +1,5 @@
 'use client';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import type { P2PAd } from './types';
 import { supabase } from '@/lib/supabaseClient';
 
@@ -141,7 +142,7 @@ export async function getMarketplaceAds(
   const { data, error } = await query.order('price', { ascending: side === 'BUY' });
 
   if (error) {
-    console.error('Error fetching marketplace ads:', error.message);
+    console.error('Marketplace ads query failed.', { errorCode: safeErrorLabel(error) });
     return [];
   }
 
@@ -166,7 +167,7 @@ export async function fetchMyAds() {
       if (json.ads) return json.ads;
     }
   } catch (err) {
-    console.warn('API fetchMyAds failed, falling back to direct query:', err);
+    console.warn('API fetchMyAds failed; falling back to the owner-scoped direct query.', { errorCode: safeErrorLabel(err) });
   }
 
   const { data: { user } } = await supabase.auth.getUser();
@@ -183,7 +184,7 @@ export async function fetchMyAds() {
     .order('created_at', { ascending: false });
 
   if (error) {
-    console.error("My Ads fetch error:", error.message);
+    console.error("My Ads query failed.", { errorCode: safeErrorLabel(error) });
     throw error;
   }
   return data || [];
@@ -226,12 +227,12 @@ export const handleCreateAd = async (adData: any) => {
   const result = await response.json();
 
   if (!response.ok) {
-    console.error('Error creating ad:', result.realError || result.error);
+    console.error('Ad creation request failed.', { errorCode: safeErrorLabel(result.realError || result.error) });
     alert(`Failed: ${result.realError || result.error}`);
     throw new Error(result.realError || result.error || 'Failed to create ad');
   }
 
-  console.log('Ad created successfully:', result.data);
+  console.log('Ad created successfully.');
   alert("Ad created successfully!");
   return result.data;
 };

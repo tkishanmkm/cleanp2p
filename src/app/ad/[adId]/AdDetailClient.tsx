@@ -7,6 +7,8 @@ import UserAvatar from '@/components/common/UserAvatar'
 import { usePresenceStatus } from '@/lib/presence'
 import { useI18n } from '@/context/i18n-context'
 import { createTradeOrderWithEscrow } from '@/app/ad/actions'
+import { supabase } from '@/lib/supabase/client'
+import { clearSessionIdempotencyKey, getOrCreateSessionIdempotencyKey } from '@/lib/idempotency-client'
 import { usePlatformFeeSettings } from '@/hooks/use-platform-fees'
 
 interface AdDetailClientProps {
@@ -215,23 +217,23 @@ export default function AdDetailClient({ ad, advertiser, stats }: AdDetailClient
     try {
       const cleanAdId = String(ad.public_ad_id || ad.public_id || ad.id || '').replace(/^#/, '').trim()
       const paymentMethod = selectedPaymentMethod || paymentMethods[0] || 'Bank Transfer'
-      // Reuse the same key for retries of the same request, but generate a
-      // different key when the amount or payment method changes.
-      const idempotencyStorageKey = `pax_p2p_idemp_${cleanAdId}_${encodeURIComponent(String(fiatVal))}_${encodeURIComponent(paymentMethod)}`
-      let idempotencyKey = ''
-      if (typeof window !== 'undefined' && window.sessionStorage) {
-        idempotencyKey = window.sessionStorage.getItem(idempotencyStorageKey) || ''
-        if (!idempotencyKey || idempotencyKey.length < 8) {
-          idempotencyKey = (typeof crypto !== 'undefined' && crypto.randomUUID)
-            ? crypto.randomUUID()
-            : 'idemp_' + Math.random().toString(36).substring(2)
-          window.sessionStorage.setItem(idempotencyStorageKey, idempotencyKey)
-        }
-      } else {
-        idempotencyKey = (typeof crypto !== 'undefined' && crypto.randomUUID)
-          ? crypto.randomUUID()
-          : 'idemp_' + Math.random().toString(36).substring(2)
+      const { data: authData, error: authError } = await supabase.auth.getUser()
+      if (authError || !authData.user) {
+        throw new Error('Please sign in again before creating this trade.')
       }
+      // Persist the same key only for identical buyer/ad/amount/asset/payment intent.
+      // The helper stores a SHA-256 digest, not the buyer or request details.
+      const idempotencyKey = await getOrCreateSessionIdempotencyKey(
+        'pax:idem:v1:ad-detail',
+        JSON.stringify([
+          authData.user.id,
+          cleanAdId,
+          Number(fiatVal.toFixed(2)).toFixed(2),
+          String(asset).toUpperCase(),
+          paymentMethod.trim().toLowerCase(),
+          unitPrice,
+        ]),
+      )
       const res = await createTradeOrderWithEscrow({
         adId: cleanAdId,
         fiatAmount: fiatVal,
@@ -243,15 +245,10 @@ export default function AdDetailClient({ ad, advertiser, stats }: AdDetailClient
         setIsSubmitting(false)
         return
       }
+      clearSessionIdempotencyKey('pax:idem:v1:ad-detail', idempotencyKey)
       if (res.data?.orderId) {
-        if (typeof window !== 'undefined' && window.sessionStorage) {
-          window.sessionStorage.removeItem(idempotencyStorageKey);
-        }
         router.push(`/trade/${res.data.orderId}`)
       } else {
-        if (typeof window !== 'undefined' && window.sessionStorage) {
-          window.sessionStorage.removeItem(idempotencyStorageKey);
-        }
         router.push('/trade')
       }
     } catch (err: any) {

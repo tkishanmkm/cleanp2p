@@ -12,13 +12,13 @@ BEGIN
   FOR v_target IN
     SELECT *
     FROM (VALUES
-      ('public.check_kyc_review_timeout(uuid)', true, ARRAY['FROM public.profiles','UPDATE public.profiles']::text[]),
+      ('public.check_kyc_review_timeout(uuid)', false, ARRAY['FROM public.profiles','UPDATE public.profiles']::text[]),
       ('public.generate_random_username()', true, ARRAY[]::text[]),
       ('public.generate_system_username()', true, ARRAY['FROM public.profiles']::text[]),
       ('public.get_admin_security_status(uuid)', false, ARRAY['auth.role()','public.is_admin()','FROM public.profiles']::text[]),
-      ('public.get_user_remaining_buy_allowance(uuid)', true, ARRAY['public.get_user_kyc_tier(','public.get_user_cumulative_buy_volume(']::text[]),
+      ('public.get_user_remaining_buy_allowance(uuid)', false, ARRAY['public.get_user_kyc_tier(','public.get_user_cumulative_buy_volume(']::text[]),
       ('public.handle_new_user_profile()', true, ARRAY['INSERT INTO public.profiles']::text[]),
-      ('public.handle_new_user_wallets()', true, ARRAY['FROM public.wallets','INSERT INTO public.profiles']::text[]),
+      ('public.handle_new_user_wallets()', false, ARRAY['FROM public.wallets','INSERT INTO public.profiles']::text[]),
       ('public.handle_new_user()', true, ARRAY[
         'nextval(',
         'public.user_wallet_index_seq',

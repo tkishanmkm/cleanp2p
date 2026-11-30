@@ -1,3 +1,7 @@
+## Current disposition (2026-11-28)
+
+This is a historical migration draft. It targets a schema different from the live paxonesflow chain/address/derivation_index schema and is archived outside the active migration directory. Do not apply it; design a replacement against the live schema after migration-history reconciliation.
+
 # WAYONES Step 05 - Wallet provisioning identity hardening
 
 **Date:** 2026-11-18
@@ -20,7 +24,7 @@ No production wallet/address data, mnemonic, xpub, private key, service-role key
 
 ### New forward migration
 
-`supabase/migrations/20261118154249_enforce_wallet_provisioning_identity.sql`
+`supabase/migrations-archive/stale-schema-candidates/20261118154249_enforce_wallet_provisioning_identity.sql`
 
 This migration is intentionally fail-closed. Before installing any trigger or unique index, it validates the schema, expected allocator/provisioning RPCs, service-role-only RPC permissions, empty search path on the canonical provisioning RPC, signup-trigger postgres ownership/SECURITY DEFINER and ordering, existing wallet/profile consistency, existing user deposit-address consistency, duplicate/normalized address pairs, legacy address ownership links, and that the wallet-index sequence is safely ahead of current profile assignments.
 

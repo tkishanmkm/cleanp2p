@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
 
@@ -70,7 +71,7 @@ export async function POST(request: Request, context: { params: Promise<{ tradeI
       tradeError = result.error;
     }
     if (tradeError) {
-      console.error('[chat-limit-support] Trade lookup failed:', tradeError.message);
+      console.error('[chat-limit-support] Trade lookup failed:', safeErrorLabel(tradeError));
       return NextResponse.json({ error: 'Could not verify this trade. Please try again.' }, { status: 503 });
     }
     if (!trade) return NextResponse.json({ error: 'Trade not found.' }, { status: 404 });
@@ -105,7 +106,7 @@ export async function POST(request: Request, context: { params: Promise<{ tradeI
         }
         return NextResponse.json({ error: 'Your support request is being processed. Please retry shortly.' }, { status: 409 });
       }
-      console.error('[chat-limit-support] Reservation failed:', reserveError.message);
+      console.error('[chat-limit-support] Reservation failed:', safeErrorLabel(reserveError));
       return NextResponse.json({ error: 'Support request could not be recorded.' }, { status: 503 });
     }
 
@@ -123,13 +124,13 @@ export async function POST(request: Request, context: { params: Promise<{ tradeI
 
     if (ticketError || !ticket) {
       await admin.from('trade_chat_limit_requests').delete().eq('id', reservation.id);
-      console.error('[chat-limit-support] Ticket creation failed:', ticketError?.message || 'No ticket returned');
+      console.error('[chat-limit-support] Ticket creation failed:', safeErrorLabel(ticketError));
       return NextResponse.json({ error: `Support ticket could not be created. Please contact ${SUPPORT_EMAIL} with the trade ID.` }, { status: 503 });
     }
 
     const { error: linkError } = await admin.from('trade_chat_limit_requests')
       .update({ support_ticket_id: String(ticket.id), status: 'submitted', updated_at: new Date().toISOString() }).eq('id', reservation.id);
-    if (linkError) console.error('[chat-limit-support] Ticket recorded but idempotency link failed:', linkError.message);
+    if (linkError) console.error('[chat-limit-support] Ticket recorded but idempotency link failed:', safeErrorLabel(linkError));
 
     const emailText = [
       ticketMessage,
@@ -145,7 +146,7 @@ export async function POST(request: Request, context: { params: Promise<{ tradeI
     const { error: emailStatusError } = await admin.from('trade_chat_limit_requests')
       .update({ email_status: emailSent ? 'sent' : 'failed', updated_at: new Date().toISOString() })
       .eq('id', reservation.id);
-    if (emailStatusError) console.error('[chat-limit-support] Email status update failed:', emailStatusError.message);
+    if (emailStatusError) console.error('[chat-limit-support] Email status update failed:', safeErrorLabel(emailStatusError));
 
     return NextResponse.json({
       success: true,
@@ -156,7 +157,7 @@ export async function POST(request: Request, context: { params: Promise<{ tradeI
         : `Support request recorded, but email delivery could not be confirmed. Please contact ${SUPPORT_EMAIL} with the trade ID.`,
     }, { status: 201 });
   } catch (error) {
-    console.error('[chat-limit-support] Unexpected failure:', error instanceof Error ? error.message : 'unknown');
+    console.error('[chat-limit-support] Unexpected failure:', safeErrorLabel(error));
     return NextResponse.json({ error: `Support request could not be recorded. Please contact ${SUPPORT_EMAIL} with the trade ID.` }, { status: 500 });
   }
 }

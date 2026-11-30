@@ -5,6 +5,7 @@ import { setAdStatusAtomically } from '@/lib/ad-status';
 import { updateAdContentAtomically } from '@/lib/ad-content';
 import { checkNewTradeEligibility } from '@/lib/account-action-guard';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
+import { normalizeAdPaymentMethods } from '@/lib/payment-method-catalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +36,7 @@ export async function GET(
       adStatus === 'ACTIVE';
 
     if (!isPubliclyActive) {
-      const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
+      const authHeader = request.headers.get('authorization');
       const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7).trim() : null;
       const viewerClient = bearerToken ? createBearerClient(bearerToken) : await createClient();
       let viewer: any = null;
@@ -43,7 +44,7 @@ export async function GET(
         const tokenAuth = await viewerClient.auth.getUser(bearerToken);
         viewer = tokenAuth.data?.user || null;
       }
-      if (!viewer) {
+      if (!viewer && authHeader === null) {
         const cookieAuth = await viewerClient.auth.getUser();
         viewer = cookieAuth.data?.user || null;
       }
@@ -127,7 +128,7 @@ export async function PATCH(
     const { id } = resolvedParams;
 
     // Use a verified request cookie session or an explicitly supplied bearer token.
-    const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
+    const authHeader = request.headers.get('authorization');
     const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7).trim() : null;
     const supabase = bearerToken ? createBearerClient(bearerToken) : await createClient();
 
@@ -140,7 +141,7 @@ export async function PATCH(
       authError = tokenAuth.error;
     }
 
-    if (!user) {
+    if (!user && authHeader === null) {
       const cookieAuth = await supabase.auth.getUser();
       user = cookieAuth.data?.user;
       authError = cookieAuth.error;
@@ -418,12 +419,11 @@ export async function PATCH(
 
     const rawMethods = body.payment_methods ?? body.paymentMethods;
     if (rawMethods !== undefined) {
-      const methodValues = Array.isArray(rawMethods) ? rawMethods : (typeof rawMethods === 'string' ? [rawMethods] : null);
-      if (!methodValues || methodValues.length < 1 || methodValues.length > 20 ||
-          methodValues.some((method: unknown) => typeof method !== 'string' || !method.trim() || method.trim().length > 80)) {
-        return NextResponse.json({ error: 'Provide between 1 and 20 valid payment methods.' }, { status: 400 });
+      const paymentMethods = normalizeAdPaymentMethods(rawMethods);
+      if (!paymentMethods) {
+        return NextResponse.json({ error: 'Select 1 to 5 payment methods from the supported list.' }, { status: 400 });
       }
-      contentPatch.payment_methods = Array.from(new Set(methodValues.map((method: string) => method.trim())));
+      contentPatch.payment_methods = paymentMethods;
     }
 
     if (body.terms_conditions !== undefined || body.terms !== undefined) {
@@ -523,7 +523,7 @@ export async function DELETE(
     const { id } = resolvedParams;
 
     // Use a verified request cookie session or an explicitly supplied bearer token.
-    const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
+    const authHeader = request.headers.get('authorization');
     const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7).trim() : null;
     const supabase = bearerToken ? createBearerClient(bearerToken) : await createClient();
 
@@ -536,7 +536,7 @@ export async function DELETE(
       authError = tokenAuth.error;
     }
 
-    if (!user) {
+    if (!user && authHeader === null) {
       const cookieAuth = await supabase.auth.getUser();
       user = cookieAuth.data?.user;
       authError = cookieAuth.error;

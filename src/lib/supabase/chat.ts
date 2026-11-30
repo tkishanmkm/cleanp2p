@@ -45,7 +45,8 @@ export async function sendTradeMessage(
         trade_id: tradeId,
         sender_id: senderId,
         message,
-        attachment_url: attachmentUrl || null,
+        media_url: attachmentUrl || null,
+        media_type: attachmentUrl ? 'document' : 'none',
         created_at: now,
       })
       .select()
@@ -54,7 +55,7 @@ export async function sendTradeMessage(
     if (error) {
       primaryError = new Error(error.message);
     } else if (data) {
-      primaryRecord = data;
+      primaryRecord = { ...data, attachment_url: data.media_url ?? null };
     } else {
       primaryError = new Error('Trade message insert returned no row');
     }
@@ -82,7 +83,7 @@ export async function getTradeMessages(tradeId: string): Promise<GetMessagesResp
 
     if (tmData) {
       for (const m of tmData) {
-        recordsMap.set(m.id, m);
+        recordsMap.set(m.id, { ...m, attachment_url: m.media_url ?? null });
       }
     }
 
@@ -142,7 +143,7 @@ export function subscribeToTradeMessages(
       trade_id: payloadNew.trade_id,
       sender_id: payloadNew.sender_id,
       message: payloadNew.message,
-      attachment_url: payloadNew.attachment_url || null,
+      attachment_url: payloadNew.media_url || payloadNew.attachment_url || null,
       created_at: payloadNew.created_at,
     });
   };
@@ -158,7 +159,6 @@ export function subscribeToTradeMessages(
         filter: `trade_id=eq.${tradeId}`,
       },
       (payload) => {
-        console.log('New chat message (trade_chat_messages):', payload.new);
         handleNewRecord(payload.new);
       }
     )
@@ -171,7 +171,6 @@ export function subscribeToTradeMessages(
         filter: `trade_id=eq.${tradeId}`,
       },
       (payload) => {
-        console.log('New chat message (trade_messages):', payload.new);
         handleNewRecord(payload.new);
       }
     )
@@ -217,7 +216,6 @@ export function subscribeToTradeStatusUpdates(
         ...(filter ? { filter } : {}),
       },
       (payload) => {
-        console.log('Trade status changed:', payload.new);
         if (onUpdate && payload.new) {
           onUpdate(payload.new);
         }

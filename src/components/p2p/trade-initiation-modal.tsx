@@ -18,6 +18,8 @@ import { calculateMinimumFiatAmount } from "@/lib/currency";
 import { usePlatformFeeSettings } from "@/hooks/use-platform-fees";
 import { playTradeBeep } from "@/lib/utils";
 import { useI18n } from "@/context/i18n-context";
+import { clearSessionIdempotencyKey, getOrCreateSessionIdempotencyKey } from "@/lib/idempotency-client";
+import { parseStrictDecimalAmount } from "@/lib/financial-amount-validation";
 
 export interface AdData {
   id: string;
@@ -125,6 +127,13 @@ export function TradeInitiationModal({ ad, isOpen, onClose }: TradeInitiationMod
       return;
     }
 
+    const exactCryptoAmount = parseStrictDecimalAmount(cryptoAmount, { maxDecimals: 8, maxIntegerDigits: 18 });
+    const exactFiatAmount = parseStrictDecimalAmount(fiatAmount, { maxDecimals: 2, maxIntegerDigits: 18 });
+    if (!exactCryptoAmount || !exactFiatAmount) {
+      setErrorMsg(t('tradeInitiation.validCryptoAmount'));
+      return;
+    }
+
     if (isFeeSettingsLoading || !platformFees) {
       setErrorMsg(feeSettingsError || t('tradeInitiation.feeSettingsUnavailable'));
       return;
@@ -181,7 +190,18 @@ export function TradeInitiationModal({ ad, isOpen, onClose }: TradeInitiationMod
 
       // Trade creation must go through the authenticated, atomic escrow RPC.
       // Never fall back to a direct client-side trades insert: that can bypass escrow.
-      const idempotencyKey = crypto.randomUUID();
+      const idempotencyKey = await getOrCreateSessionIdempotencyKey(
+        'pax:idem:v1:trade-modal',
+        JSON.stringify([
+          user.id,
+          ad.id,
+          exactCryptoAmount.value.toFixed(8),
+          exactFiatAmount.value.toFixed(2),
+          paymentMethod.trim().toLowerCase(),
+          ad.price,
+          ad.asset_symbol.toUpperCase(),
+        ]),
+      );
       const response = await fetch('/api/trades/initiate', {
         method: 'POST',
         headers: {
@@ -190,8 +210,8 @@ export function TradeInitiationModal({ ad, isOpen, onClose }: TradeInitiationMod
         },
         body: JSON.stringify({
           adId: ad.id,
-          cryptoAmount: numericCrypto,
-          fiatAmount: numericFiat,
+          cryptoAmount: exactCryptoAmount.decimal,
+          fiatAmount: exactFiatAmount.decimal,
           paymentMethod,
           idempotencyKey,
         }),
@@ -222,6 +242,8 @@ export function TradeInitiationModal({ ad, isOpen, onClose }: TradeInitiationMod
       if (!tradeId) {
         throw new Error(t('tradeInitiation.missingTradeId'));
       }
+
+      clearSessionIdempotencyKey('pax:idem:v1:trade-modal', idempotencyKey);
 
       // Sound feedback and redirect to trade execution page
       try {

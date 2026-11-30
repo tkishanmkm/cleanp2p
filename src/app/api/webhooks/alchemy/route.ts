@@ -8,6 +8,11 @@ import { resolveUniqueEvmTransferEvidence } from '@/lib/blockchain/resolve-evm-t
 import crypto from 'crypto';
 import { ethers } from 'ethers';
 import { parseDepositRpcResult } from '@/lib/deposit-rpc-result';
+import {
+  isSuppliedTokenContractValid,
+  isValidDestinationForNetwork,
+  parsePositiveBlockNumber,
+} from '@/lib/deposit-webhook-validation';
 
 const MAX_ALCHEMY_WEBHOOK_BYTES = 2 * 1024 * 1024;
 
@@ -95,12 +100,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const toAddress = typeof activity?.toAddress === 'string' ? activity.toAddress.toLowerCase().trim() : '';
       const txHash = typeof activity?.hash === 'string' ? activity.hash.trim() : '';
       const rawAsset = typeof activity?.asset === 'string' ? activity.asset.toUpperCase().trim() : '';
-      const blockNumberText = typeof activity?.blockNum === 'string' ? activity.blockNum : '';
-      const blockNumber = /^0x[0-9a-f]+$/i.test(blockNumberText)
-        ? Number.parseInt(blockNumberText, 16)
-        : null;
+      const rawContractAddress = activity?.rawContract?.address;
+      const blockNumber = parsePositiveBlockNumber(activity?.blockNum) ?? null;
 
-      if (!toAddress || !/^0x[a-fA-F0-9]{64}$/.test(txHash) || !Number.isSafeInteger(blockNumber)) {
+      if (!isValidDestinationForNetwork('ETH', toAddress) || !/^0x[a-fA-F0-9]{64}$/.test(txHash) || blockNumber === null) {
         results.push({ txHash, status: 'error', error: 'Invalid activity identity or block number' });
         continue;
       }
@@ -113,6 +116,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
       const assetSymbol = normNet === 'ETH' ? 'ETH' : 'USDT';
       const tokenContract = CANONICAL_USDT_CONTRACTS[normNet] || null;
+      if (!isSuppliedTokenContractValid(normNet, tokenContract, rawContractAddress)) {
+        results.push({ txHash, status: 'error', error: 'Token contract does not match canonical asset allow-list' });
+        continue;
+      }
       let outputIndex = 0;
       let verifiedAmount = '';
 

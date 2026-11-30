@@ -20,9 +20,7 @@ import { WithdrawDialog } from '@/components/wallets/withdraw-dialog';
 import { TransferDialog } from '@/components/wallets/transfer-dialog';
 import { BtcLogo, EthLogo, LtcLogo, UsdtLogo } from '@/components/icons';
 import { CoinBadgeLogo } from '@/components/wallets/coin-badge-logo';
-import { getUserWalletBalances } from '@/lib/wallet';
-import { normalizePrimaryWalletAssetBalance } from '@/lib/wallet-balance-normalization';
-import { getUserDeposits, getUserWithdrawals, type DepositRecord, type WithdrawalRecord } from '@/lib/supabase/db';
+import { getUserWithdrawals } from '@/lib/supabase/db';
 import { supabase } from '@/lib/supabase/client';
 import { SUPPORTED_CRYPTOS } from '@/lib/constants';
 import { usePrices } from '@/context/price-context';
@@ -130,35 +128,91 @@ function DepositsHistory({ userId, onRowClick }: { userId: string; onRowClick: (
   const { t, language } = useI18n();
   const [deposits, setDeposits] = useState<DisplayDeposit[] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-
-  const loadDeposits = useCallback(async () => {
-    if (!userId) return;
-    setIsLoading(true);
-    try {
-      const { data, error } = await getUserDeposits(userId);
-      if (!error && data) {
-        const mapped: DisplayDeposit[] = data.map((d: any) => ({
-          id: d.id,
-          crypto: (d.asset_code || d.asset_symbol || d.asset || d.token_symbol || 'USDT') as CryptoCurrency,
-          chain: d.network_code || d.network || d.chain || 'Mainnet',
-          amount: Number(d.amount || 0),
-          status: (d.status || 'confirmed').toLowerCase(),
-          createdAt: d.created_at,
-          walletAddress: d.deposit_address_id || d.address || d.to_address,
-          txid: d.txid || d.tx_hash,
-        }));
-        setDeposits(mapped);
-      }
-    } catch (err) {
-      console.warn('Could not fetch Supabase deposits:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [userId]);
+  const [depositPage, setDepositPage] = useState(1);
+  const [depositTotalPages, setDepositTotalPages] = useState(1);
+  const [depositTotalCount, setDepositTotalCount] = useState(0);
+  const [depositHistoryTruncated, setDepositHistoryTruncated] = useState(false);
+  const [depositHistoryError, setDepositHistoryError] = useState<string | null>(null);
+  const depositPageSize = 100;
 
   useEffect(() => {
-    loadDeposits();
-  }, [loadDeposits]);
+    let active = true;
+    let requestInFlight = false;
+
+    const refresh = async (showLoading: boolean) => {
+      if (!userId || requestInFlight) return;
+      requestInFlight = true;
+      if (showLoading && active) setIsLoading(true);
+
+      try {
+        // The endpoint binds history to the verified cookie session; userId is
+        // intentionally not sent as an authorization parameter.
+        const response = await fetch(
+          '/api/wallet/history/deposits?page=' + depositPage + '&limit=' + depositPageSize,
+          { cache: 'no-store', credentials: 'same-origin' },
+        );
+        const result = await response.json();
+        if (!response.ok || !Array.isArray(result?.data)) {
+          throw new Error('DEPOSIT_HISTORY_UNAVAILABLE');
+        }
+
+        const mapped: DisplayDeposit[] = result.data.map((d: any) => ({
+          id: String(d.id),
+          crypto: String(d.asset_symbol || d.asset_code || d.asset || 'USDT').toUpperCase() as CryptoCurrency,
+          chain: String(d.network || d.network_code || d.chain || 'Mainnet'),
+          amount: Number(d.amount || 0),
+          status: String(d.status || 'pending').toLowerCase(),
+          createdAt: d.created_at || null,
+          walletAddress: d.address || d.to_address || undefined,
+          txid: d.tx_hash || d.txid || undefined,
+        }));
+
+        if (active) {
+          setDeposits(mapped);
+          setDepositTotalCount(Number.isSafeInteger(result.total_count) ? result.total_count : mapped.length);
+          setDepositTotalPages(Math.max(1, Math.min(100, Number(result.total_pages) || 1)));
+          setDepositHistoryTruncated(result.truncated === true);
+          setDepositHistoryError(null);
+        }
+      } catch {
+        if (active) setDepositHistoryError('Deposit history could not be refreshed.');
+      } finally {
+        requestInFlight = false;
+        if (active) setIsLoading(false);
+      }
+    };
+
+    if (!userId) {
+      setIsLoading(false);
+      return () => { active = false; };
+    }
+
+    void refresh(true);
+    // Polling repairs missed events and remains available until the publication
+    // migration is approved/applied in the production database.
+    const refreshTimer = window.setInterval(() => { void refresh(false); }, 30_000);
+    const channel = supabase
+      .channel('wallet-deposit-history-' + userId)
+      .on('postgres_changes', {
+        event: 'INSERT', schema: 'public', table: 'onchain_deposits', filter: 'user_id=eq.' + userId,
+      }, () => { void refresh(false); })
+      .on('postgres_changes', {
+        event: 'UPDATE', schema: 'public', table: 'onchain_deposits', filter: 'user_id=eq.' + userId,
+      }, () => { void refresh(false); })
+      .on('postgres_changes', {
+        event: 'INSERT', schema: 'public', table: 'deposits', filter: 'user_id=eq.' + userId,
+      }, () => { void refresh(false); })
+      .on('postgres_changes', {
+        event: 'UPDATE', schema: 'public', table: 'deposits', filter: 'user_id=eq.' + userId,
+      }, () => { void refresh(false); })
+      .subscribe();
+
+    return () => {
+      active = false;
+      window.clearInterval(refreshTimer);
+      void supabase.removeChannel(channel);
+    };
+  }, [userId, depositPage]);
 
   if (isLoading)
     return (
@@ -168,7 +222,9 @@ function DepositsHistory({ userId, onRowClick }: { userId: string; onRowClick: (
         <Skeleton className="h-16 w-full rounded-xl" />
       </div>
     );
-  if (!deposits?.length) return <p className="text-center text-muted-foreground py-8 text-sm">{t('walletPage.noDepositHistory')}</p>;
+  if (depositHistoryError && deposits === null) return <p className="text-center text-amber-600 dark:text-amber-400 py-8 text-sm">{depositHistoryError}</p>;
+  const depositRows = deposits ?? [];
+  if (!depositRows.length && depositTotalCount === 0) return <p className="text-center text-muted-foreground py-8 text-sm">{t('walletPage.noDepositHistory')}</p>;
 
   return (
     <div className="space-y-4">
@@ -186,7 +242,7 @@ function DepositsHistory({ userId, onRowClick }: { userId: string; onRowClick: (
             </TableRow>
           </TableHeader>
           <TableBody>
-            {deposits.map((d) => {
+            {depositRows.map((d) => {
               const displayStatus = walletStatusLabel(d.status, t, 'deposit');
               const dateObj = d.createdAt ? new Date(d.createdAt) : null;
               const dateStr = dateObj ? dateObj.toLocaleDateString(language) : t('walletPage.notAvailable');
@@ -269,7 +325,7 @@ function DepositsHistory({ userId, onRowClick }: { userId: string; onRowClick: (
 
       {/* Mobile Card View */}
       <div className="grid gap-3 md:hidden">
-        {deposits.map((d) => {
+        {depositRows.map((d) => {
           const displayStatus = walletStatusLabel(d.status, t, 'deposit');
           const dateObj = d.createdAt ? new Date(d.createdAt) : null;
           const dateStr = dateObj ? dateObj.toLocaleDateString(language) : t('walletPage.notAvailable');
@@ -349,6 +405,27 @@ function DepositsHistory({ userId, onRowClick }: { userId: string; onRowClick: (
             </div>
           );
         })}
+      </div>
+      {depositHistoryError && <p className="text-center text-sm text-amber-600 dark:text-amber-400">{depositHistoryError}</p>}
+      {depositHistoryTruncated && (
+        <p className="text-center text-xs text-muted-foreground">
+          Showing the latest available records within the 5,000-row per-source history cap.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <span className="text-xs text-muted-foreground">
+          {depositTotalCount.toLocaleString(language)} record(s) ? Page {depositPage} of {depositTotalPages}
+        </span>
+        <div className="flex items-center gap-2">
+          <Button type="button" size="sm" variant="outline" disabled={isLoading || depositPage <= 1}
+            onClick={() => setDepositPage((current) => Math.max(1, current - 1))}>
+            Previous
+          </Button>
+          <Button type="button" size="sm" variant="outline" disabled={isLoading || depositPage >= depositTotalPages}
+            onClick={() => setDepositPage((current) => Math.min(depositTotalPages, current + 1))}>
+            Next
+          </Button>
+        </div>
       </div>
     </div>
   );
@@ -597,10 +674,6 @@ export default function WalletPage() {
     }
   }, [user, isUserLoading, router]);
 
-  const [supabaseBalances, setSupabaseBalances] = useState<{
-    [key in CryptoCurrency]?: { balance: number; lockedBalance: number };
-  } | null>(null);
-
   const [selectedTx, setSelectedTx] = useState<DisplayDeposit | DisplayWithdrawal | null>(null);
   const [activeDialogAsset, setActiveDialogAsset] = useState<CryptoCurrency | null>(null);
   const [, setSelectedTransfer] = useState<CoinTransfer | null>(null);
@@ -609,134 +682,6 @@ export default function WalletPage() {
   const [isDepositOpen, setIsDepositOpen] = useState(false);
   const [isWithdrawOpen, setIsWithdrawOpen] = useState(false);
   const [isTransferOpen, setIsTransferOpen] = useState(false);
-
-  // Fetch real-time balances with accurate escrow locks
-  const loadBalances = useCallback(async () => {
-    try {
-      const { data: authData } = await supabase.auth.getUser();
-      const sessionRes = await supabase.auth.getSession();
-      const currentUserId = user?.uid || authData?.user?.id || sessionRes.data?.session?.user?.id;
-      if (!currentUserId) return;
-
-      // 1. Primary: Server API /api/wallet/balance with active trade escrow lock calculations & reconciliation
-      try {
-        const res = await fetch(`/api/wallet/balance?userId=${encodeURIComponent(currentUserId)}`, { cache: 'no-store' });
-        if (res.ok) {
-          const apiData = await res.json();
-          if (apiData?.success && apiData?.balances) {
-            const balanceMap: { [key in CryptoCurrency]?: { balance: number; lockedBalance: number } } = {
-              BTC: { balance: 0, lockedBalance: 0 },
-              ETH: { balance: 0, lockedBalance: 0 },
-              LTC: { balance: 0, lockedBalance: 0 },
-              USDT: { balance: 0, lockedBalance: 0 },
-            };
-
-            (['BTC', 'ETH', 'LTC', 'USDT'] as CryptoCurrency[]).forEach((coin) => {
-              const coinData = apiData.balances[coin];
-              if (coinData) {
-                balanceMap[coin] = {
-                  balance: Number(coinData.available ?? 0),
-                  lockedBalance: Number(coinData.inEscrow ?? 0) + Number(coinData.inWithdrawal ?? 0),
-                };
-              }
-            });
-
-            setSupabaseBalances(balanceMap);
-            return;
-          }
-        }
-      } catch (apiErr) {
-        console.warn('API wallet balance fetch notice:', apiErr);
-      }
-
-      // 2. Direct query from wallet_assets using select('*')
-      const { data: walletAssets, error } = await supabase
-        .from('wallet_assets')
-        .select('*')
-        .eq('user_id', currentUserId);
-
-      if (!error && walletAssets && walletAssets.length > 0) {
-        const balanceMap: { [key in CryptoCurrency]?: { balance: number; lockedBalance: number } } = {
-          BTC: { balance: 0, lockedBalance: 0 },
-          ETH: { balance: 0, lockedBalance: 0 },
-          LTC: { balance: 0, lockedBalance: 0 },
-          USDT: { balance: 0, lockedBalance: 0 },
-        };
-
-        walletAssets.forEach((asset: any) => {
-          const rawSym = String(asset.asset_symbol || asset.asset_code || asset.symbol || '').toUpperCase();
-          const symbol = (['BTC', 'ETH', 'LTC', 'USDT'].includes(rawSym) ? rawSym : null) as CryptoCurrency | null;
-          if (!symbol) return;
-
-          const normalized = normalizePrimaryWalletAssetBalance(asset);
-          balanceMap[symbol] = {
-            balance: normalized.available,
-            lockedBalance: normalized.inEscrow + normalized.inWithdrawal,
-          };
-        });
-
-        setSupabaseBalances(balanceMap);
-        return;
-      }
-
-      // 3. Fallback to getUserWalletBalances helper
-      const fallbackBalances = await getUserWalletBalances(currentUserId);
-      if (fallbackBalances && Object.keys(fallbackBalances).length > 0) {
-        setSupabaseBalances(fallbackBalances);
-      }
-    } catch (err) {
-      console.error('Could not load real-time wallet balances:', err);
-    }
-  }, [user?.uid]);
-
-  useEffect(() => {
-    loadBalances();
-
-    const currentUserId = user?.uid;
-
-    // 1. Subscribe to changes on wallet_assets for this specific user
-    const channel = supabase
-      .channel(`realtime_wallet_assets_${currentUserId || 'all'}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'wallet_assets',
-          ...(currentUserId ? { filter: `user_id=eq.${currentUserId}` } : {}),
-        },
-        (payload: any) => {
-          console.log('⚡ Realtime Balance Update Received:', payload.new || payload);
-
-          // 2. Reactively update state with new available/locked values
-          if (payload.new && payload.new.asset_symbol) {
-            const sym = String(payload.new.asset_symbol).toUpperCase() as CryptoCurrency;
-            const normalized = normalizePrimaryWalletAssetBalance(payload.new);
-
-            setSupabaseBalances((prev) => ({
-              ...prev,
-              [sym]: {
-                balance: normalized.available,
-                lockedBalance: normalized.inEscrow + normalized.inWithdrawal,
-              },
-            }));
-          } else {
-            loadBalances();
-          }
-        }
-      )
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'user_wallets' }, () => loadBalances())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'trades' }, () => loadBalances())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'deposits' }, () => loadBalances())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'wallet_transactions' }, () => loadBalances())
-      .subscribe((status) => {
-        console.log('Realtime Channel Status:', status);
-      });
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [loadBalances, user?.uid]);
 
   const { balances: reactiveBalances, totalConvertedValue, preferredCurrency: walletCurrency, refreshBalances } = useWallet();
 

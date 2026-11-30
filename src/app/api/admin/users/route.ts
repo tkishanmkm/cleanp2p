@@ -59,7 +59,7 @@ export async function GET(req: NextRequest) {
       ),
       fetchAllSupabaseRows<any>(
         (from, to) => supabase.from("wallet_assets")
-          .select("user_id,asset_symbol,balance,locked_balance,reserved_balance,in_escrow,in_withdrawal", { count: "exact" })
+          .select("user_id,asset_symbol,balance,in_escrow,in_withdrawal", { count: "exact" })
           .range(from, to),
         PAGE_OPTIONS
       ),

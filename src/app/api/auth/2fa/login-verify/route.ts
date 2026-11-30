@@ -191,13 +191,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Two-factor protection could not be reset.' }, { status: 503 });
     }
 
-    // 7. Log audit event
-    const { error: successAuditError } = await adminClient.from('user_security_audit_logs').insert({
-      user_id: user.id,
-      action: usedRecovery ? '2fa_recovery_code_used' : '2fa_login_successful',
-      details: { context: 'login_challenge', usedRecovery },
-    });
-    if (successAuditError) return NextResponse.json({ success: false, error: '2FA verification could not be securely audited.' }, { status: 503 });
+    // Recovery-code use and its audit event were already committed together
+    // by consume_user_2fa_recovery_code_with_audit. Only TOTP success needs
+    // a separate success event here.
+    if (!usedRecovery) {
+      const { error: successAuditError } = await adminClient.from('user_security_audit_logs').insert({
+        user_id: user.id,
+        action: '2fa_login_successful',
+        details: { context: 'login_challenge', method: 'totp' },
+      });
+      if (successAuditError) return NextResponse.json({ success: false, error: '2FA verification could not be securely audited.' }, { status: 503 });
+    }
 
     // 8. Issue signed user 2FA session token
     const token = createUser2FASessionToken(user.id, securityVersion);

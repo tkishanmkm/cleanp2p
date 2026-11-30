@@ -9,10 +9,24 @@ export interface TronTransferEvent {
   result?: { to?: string; from?: string; value?: string | number };
 }
 
+function strictNonNegativeInteger(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  }
+  if (typeof value !== 'string' || !/^(0|[1-9]\d*)$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
 function amountUnits(value: string | number): bigint | null {
   const text = String(value).trim();
   if (!/^\d+(?:\.\d{1,6})?$/.test(text)) return null;
-  try { return ethers.parseUnits(text, 6); } catch { return null; }
+  try {
+    const units = ethers.parseUnits(text, 6);
+    return units > 0n ? units : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Match one exact confirmed TRC20 Transfer event to the pending deposit identity. */
@@ -27,7 +41,7 @@ export function verifyTronTransferEvent(input: {
 }): { fromAddress?: string } | null {
   const { txHash, destinationAddress, expectedAmount, outputIndex, tokenContract, blockNumber, events } = input;
   const expected = amountUnits(expectedAmount);
-  if (!/^([a-fA-F0-9]{64})$/.test(txHash) ||
+  if (!/^[a-fA-F0-9]{64}$/.test(txHash) ||
       !destinationAddress || !tokenContract ||
       !Number.isSafeInteger(outputIndex) || outputIndex < 0 ||
       !Number.isSafeInteger(blockNumber) || blockNumber <= 0 ||
@@ -38,12 +52,13 @@ export function verifyTronTransferEvent(input: {
     if (!event || event.event_name !== 'Transfer' ||
         typeof event.transaction_id !== 'string' ||
         event.transaction_id.toLowerCase() !== txHash.toLowerCase() ||
-        Number(event.event_index) !== outputIndex ||
-        Number(event.block_number) !== blockNumber ||
+        strictNonNegativeInteger(event.event_index) !== outputIndex ||
+        strictNonNegativeInteger(event.block_number) !== blockNumber ||
         event.contract_address !== tokenContract ||
         event.result?.to !== destinationAddress ||
-        event.result?.value == null) return false;
-    try { return BigInt(String(event.result.value)) === expected; } catch { return false; }
+        typeof event.result?.value !== 'string' ||
+        !/^\d+$/.test(event.result.value)) return false;
+    try { return BigInt(event.result.value) === expected; } catch { return false; }
   });
   if (matches.length !== 1) return null;
   return { fromAddress: matches[0].result?.from };

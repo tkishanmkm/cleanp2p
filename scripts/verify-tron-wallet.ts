@@ -18,14 +18,15 @@ if (typeof process.loadEnvFile === 'function') {
 async function verifyTronSetup() {
   console.log('🔍 Checking TRON Hot Wallet Configuration...\n');
 
-  const privateKey =
-    process.env.TRON_HOT_WALLET_PRIVATE_KEY ||
-    process.env.HOT_WALLET_PRIVATE_KEY ||
-    process.env.EVM_HOT_WALLET_PRIVATE_KEY;
+  const privateKey = process.env.TRON_HOT_WALLET_PRIVATE_KEY;
   const expectedTronAddress = process.env.TRON_HOT_WALLET_ADDRESS;
 
-  if (!privateKey) {
-    console.error('❌ Error: HOT_WALLET_PRIVATE_KEY is missing in .env!');
+  if (!privateKey || !/^[a-fA-F0-9]{64}$/.test(privateKey.replace(/^0x/, ''))) {
+    console.error('TRON_HOT_WALLET_PRIVATE_KEY must be a 32-byte hex key.');
+    return;
+  }
+  if (!expectedTronAddress) {
+    console.error('TRON_HOT_WALLET_ADDRESS must be configured explicitly.');
     return;
   }
 
@@ -43,11 +44,11 @@ async function verifyTronSetup() {
   const derivedAddress = tronWeb.defaultAddress.base58;
   console.log(`• Derived TRON Address: ${derivedAddress}`);
 
-  if (expectedTronAddress && derivedAddress !== expectedTronAddress) {
-    console.warn(`⚠️ Warning: Derived address (${derivedAddress}) does not match TRON_HOT_WALLET_ADDRESS in .env (${expectedTronAddress})!`);
-  } else {
-    console.log('✅ TRON Address derivation verified.');
+  if (derivedAddress !== expectedTronAddress) {
+    console.error('TRON signer/address binding failed; do not use this key.');
+    return;
   }
+  console.log('TRON signer/address binding verified.');
 
   // 2. Query Native TRX Gas Balance
   try {

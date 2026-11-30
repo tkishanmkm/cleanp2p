@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { getSupabaseAdminClient } from '../lib/supabase/admin';
 
 /**
@@ -16,13 +17,13 @@ export async function processExpiredP2PTrades(): Promise<{
   try {
     const { data, error } = await supabase.rpc('cancel_expired_p2p_trades');
     if (error) {
-      console.error('[P2P Expiry Worker] cancel_expired_p2p_trades error:', error.message);
-      return { success: false, error: error.message };
+      console.error('[P2P Expiry Worker] cancel_expired_p2p_trades failed.', { errorCode: safeErrorLabel(error) });
+      return { success: false, error: safeErrorLabel(error) };
     }
     return { success: true, data };
   } catch (err: any) {
-    console.error('[P2P Expiry Worker] Execution exception:', err?.message);
-    return { success: false, error: err?.message };
+    console.error('[P2P Expiry Worker] Execution exception.', { errorCode: safeErrorLabel(err) });
+    return { success: false, error: safeErrorLabel(err) };
   }
 }
 

@@ -34,7 +34,6 @@ export const bankTransfers: string[] = [
     "Swish",
     "TWINT",
     "Paylib",
-    "and all major international and local banks..."
 ];
 
 export const onlineWallets: string[] = [

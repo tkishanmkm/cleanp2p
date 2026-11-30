@@ -13,12 +13,11 @@ test("P2P order creation uses stored ad price and currency, not client overrides
   assert.doesNotMatch(orderCreate, /fiatCurrency \|\| ad\.fiat_currency/);
 });
 
-test("P2P trade initiation uses stored ad price and currency, and validates the requested payment method", () => {
-  assert.match(p2pInitiate, /const rawStoredPrice = ad\.fixed_rate \?\? ad\.price/);
-  assert.doesNotMatch(p2pInitiate, /Number\(customPrice \?\? ad\.fixed_rate/);
-  assert.match(p2pInitiate, /validPaymentMethods\.find/);
-  assert.match(p2pInitiate, /const resolvedFiatCurrency = ad\.fiat_currency \|\| ad\.fiat \|\| 'USD'/);
-  assert.doesNotMatch(p2pInitiate, /customFiatCurrency \|\| ad\.fiat_currency/);
+test("legacy P2P trade-initiation route is retired in favor of canonical order creation", () => {
+  assert.match(p2pInitiate, /LEGACY_TRADE_INITIATION_ENDPOINT_RETIRED/);
+  assert.match(p2pInitiate, /status: 410/);
+  assert.match(orderCreate, /validPaymentMethods\.find/);
+  assert.match(orderCreate, /const resolvedFiatCurrency = ad\.fiat_currency \|\| ad\.fiat \|\| 'USD'/);
 });
 
 test("canonical trade initiate rejects missing ad payment methods instead of inventing a default", () => {

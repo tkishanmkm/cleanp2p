@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { hasSupabaseServiceConfig, supabaseService as supabaseAdmin } from '@/lib/supabase/service-role';
 
 
@@ -187,7 +188,7 @@ export async function runMarketPriceUpdate(): Promise<PriceUpdateResult> {
         .upsert(chunk, { onConflict: 'asset_symbol,fiat_symbol' });
 
       if (error) {
-        console.error('[Market Prices Worker] DB Upsert error:', error);
+        console.error('[Market Prices Worker] DB upsert failed.', { errorCode: safeErrorLabel(error) });
         throw error;
       }
     }
@@ -200,7 +201,7 @@ export async function runMarketPriceUpdate(): Promise<PriceUpdateResult> {
       timestamp: now,
     };
   } catch (err: any) {
-    console.error('[Market Prices Worker] Execution error:', err?.message || err);
-    return { success: false, error: err?.message || 'UNKNOWN_ERROR' };
+    console.error('[Market Prices Worker] Execution failed.', { errorCode: safeErrorLabel(err) });
+    return { success: false, error: safeErrorLabel(err) };
   }
 }

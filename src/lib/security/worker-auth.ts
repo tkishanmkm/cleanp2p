@@ -13,6 +13,23 @@ export function timingSafeEqualString(a: string, b: string): boolean {
 }
 
 /**
+ * Internal service/worker credentials must be at least 256 bits long.
+ * This enforces a minimum byte length, not proof of randomness; generate
+ * values with a cryptographically secure random generator.
+ */
+export const MIN_INTERNAL_SECRET_BYTES = 32;
+
+export function isStrongInternalSecret(value: string | null | undefined): value is string {
+  if (typeof value !== 'string') return false;
+  const normalized = value.trim();
+  if (!normalized || /\s/.test(normalized)) return false;
+  if (/^(?:placeholder-key|placeholder-secret|placeholder-anon-key|changeme|change-me|replace-me|your-secret)$/i.test(normalized)) {
+    return false;
+  }
+  return Buffer.byteLength(normalized, 'utf8') >= MIN_INTERNAL_SECRET_BYTES;
+}
+
+/**
  * Extracts candidate credentials from request headers and optional URL search params.
  */
 export function extractCandidateTokens(
@@ -78,20 +95,14 @@ export function verifyWorkerAuth(
   options: VerifyWorkerAuthOptions
 ): WorkerAuthResult {
   const validSecrets = options.allowedSecrets
-    .map((s) => (s ? s.trim() : ''))
-    .filter(
-      (s) =>
-        s.length > 0 &&
-        s !== 'placeholder-key' &&
-        s !== 'placeholder-secret' &&
-        s !== 'placeholder-anon-key'
-    );
+    .filter(isStrongInternalSecret)
+    .map((secret) => secret.trim());
 
-  // FAIL CLOSED: If no valid secret is configured on the server, reject immediately.
+  // FAIL CLOSED: Missing, placeholder, or sub-256-bit secrets cannot authorize a worker.
   if (validSecrets.length === 0) {
     return {
       authorized: false,
-      error: 'Worker secret is not configured on server. Request failed closed.',
+      error: 'A worker secret of at least 32 bytes is not configured on server. Request failed closed.',
     };
   }
 

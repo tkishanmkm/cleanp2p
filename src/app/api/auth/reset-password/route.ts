@@ -70,20 +70,23 @@ export async function POST(req: Request) {
     const admin = getSupabaseAdminClient();
     let authUser: { id: string; email?: string } | null = null;
 
-    const supabaseServer = await createClient();
-    const { data: cookieAuth, error: cookieAuthError } = await supabaseServer.auth.getUser();
-    if (!cookieAuthError && cookieAuth.user) {
-      authUser = { id: cookieAuth.user.id, email: cookieAuth.user.email };
-    }
-
-    if (!authUser) {
-      const authHeader = req.headers.get('authorization');
-      if (authHeader?.startsWith('Bearer ')) {
-        const token = authHeader.slice(7).trim();
-        if (token) {
-          const { data, error } = await admin.auth.getUser(token);
-          if (!error && data.user) authUser = { id: data.user.id, email: data.user.email };
-        }
+    const authHeader = req.headers.get('authorization');
+    if (authHeader !== null) {
+      const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+      const token = bearerMatch?.[1]?.trim() || null;
+      if (!token) {
+        return NextResponse.json({ error: 'Recovery session missing or expired. Request a new password reset link.' }, { status: 401 });
+      }
+      const { data, error } = await admin.auth.getUser(token);
+      if (error || !data.user) {
+        return NextResponse.json({ error: 'Recovery session missing or expired. Request a new password reset link.' }, { status: 401 });
+      }
+      authUser = { id: data.user.id, email: data.user.email };
+    } else {
+      const supabaseServer = await createClient();
+      const { data: cookieAuth, error: cookieAuthError } = await supabaseServer.auth.getUser();
+      if (!cookieAuthError && cookieAuth.user) {
+        authUser = { id: cookieAuth.user.id, email: cookieAuth.user.email };
       }
     }
 

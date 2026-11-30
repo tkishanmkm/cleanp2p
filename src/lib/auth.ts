@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { supabase, checkSupabaseConfig } from './supabase/client';
 import type { User, Session } from '@supabase/supabase-js';
 
@@ -301,7 +302,7 @@ export async function handleSignUp(formData: {
   });
 
   if (error) {
-    console.error('Signup error:', error.message);
+    console.error('Signup request failed.', { errorCode: safeErrorLabel(error) });
     return { success: false, message: error.message, error };
   }
 
@@ -333,7 +334,7 @@ export async function handleSignUp(formData: {
         });
       }
     } catch (e) {
-      console.warn('Profile save note:', e);
+      console.warn('Profile save note.', { errorCode: safeErrorLabel(e) });
     }
   }
 
@@ -412,7 +413,7 @@ export async function signUpWithEmail(
           });
         }
       } catch (profileUpdateErr) {
-        console.warn('Non-blocking signup profile update notice:', profileUpdateErr);
+        console.warn('Non-blocking signup profile update notice.', { errorCode: safeErrorLabel(profileUpdateErr) });
       }
     }
 
@@ -479,7 +480,7 @@ export async function getCurrentUser(): Promise<User | null> {
     const { data: { user } } = await supabase.auth.getUser();
     return user;
   } catch (err) {
-    console.error('Error fetching current user:', err);
+    console.error('Current user lookup failed.', { errorCode: safeErrorLabel(err) });
     return null;
   }
 }
@@ -494,7 +495,7 @@ export async function getCurrentSession(): Promise<Session | null> {
     const { data: { session } } = await supabase.auth.getSession();
     return session;
   } catch (err) {
-    console.error('Error fetching current session:', err);
+    console.error('Current session lookup failed.', { errorCode: safeErrorLabel(err) });
     return null;
   }
 }
@@ -569,7 +570,7 @@ export async function getUserProfile(userId: string): Promise<UserProfile | null
       updated_at: data.updated_at || new Date().toISOString(),
     };
   } catch (err) {
-    console.error('Error fetching user profile:', err);
+    console.error('User profile lookup failed.', { errorCode: safeErrorLabel(err) });
     return null;
   }
 }

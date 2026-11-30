@@ -4,6 +4,7 @@ import {
   AdminBalanceAdjustmentError,
   adjustAdminWalletBalance,
 } from '@/lib/admin-balance-adjustment';
+import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,14 +40,25 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'A valid JSON object is required.' }, { status: 400 });
     }
 
-    const amount = typeof body.amount === 'number' ? body.amount : Number.NaN;
+    const parsedAmount = parseStrictDecimalAmount(body.amount, {
+      maxDecimals: 8,
+      maxIntegerDigits: 18,
+    });
+    if (!parsedAmount) {
+      return NextResponse.json({
+        success: false,
+        error: 'Amount must be a positive decimal string with at most 8 fractional digits.',
+        code: 'INVALID_ADJUSTMENT_AMOUNT',
+      }, { status: 400 });
+    }
+
     const result = await adjustAdminWalletBalance({
       adminId: auth.adminId,
       adminEmail: auth.adminEmail || auth.user?.email || null,
       targetUserId: userId,
       asset: typeof body.asset === 'string' ? body.asset : '',
       action: body.action,
-      amount,
+      amount: parsedAmount.decimal,
       reason: typeof body.reason === 'string' ? body.reason : '',
       requestId: typeof body.requestId === 'string' ? body.requestId : '',
     });

@@ -9,15 +9,15 @@ const authHelper = readFileSync(join(root, "src/lib/server-admin-auth.ts"), "utf
 
 test("bulk platform-control route authenticates each request and derives audit identity from verified user", () => {
   assert.match(route, /verifyServerAdmin\(req\)/);
-  assert.match(route, /if\s*\(!auth\.authorized\)\s*\{\s*return auth\.response!/);
-  assert.match(route, /const adminId\s*=\s*auth\.adminId\s*\|\|\s*auth\.user\.id/);
+  assert.match(route, /if\s*\(!auth\.authorized\s*\|\|\s*!auth\.adminId\)/);
+  assert.match(route, /const adminId\s*=\s*auth\.adminId\s*;/);
   assert.match(route, /const adminEmail\s*=\s*auth\.adminEmail/);
   assert.doesNotMatch(route, /body\.adminId|body\.adminEmail|p_admin_id\s*:\s*body\./);
 });
 
 test("server admin verifier ignores user-editable metadata and enforces configured admin 2FA", () => {
-  assert.match(authHelper, /user\.app_metadata\?\.role\s*===\s*["']admin["']/);
+  assert.match(authHelper, /verify_admin_login/);
   assert.match(authHelper, /Never trusts request body parameters or client headers for identity/);
   assert.match(authHelper, /verifyAdmin2FASessionToken\(sessionCookie,\s*user\.id,\s*securityVersion\)/);
-  assert.doesNotMatch(authHelper, /user\.user_metadata\?\.(role|is_admin)/);
+  assert.doesNotMatch(authHelper, /user\.(?:app_metadata|user_metadata)\?\.(?:role|is_admin)/);
 });

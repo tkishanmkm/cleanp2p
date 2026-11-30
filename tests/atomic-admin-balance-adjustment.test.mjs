@@ -22,6 +22,12 @@ test('ledger records idempotency, and wallet changes plus mandatory audit share 
   assert.match(migration, /pg_advisory_xact_lock\([\s\S]*admin-balance-adjustment:/);
   assert.match(migration, /metadata ->> 'admin_adjustment_request_id'/);
   assert.match(migration, /INSERT INTO public\.ledger_entries/);
+  assert.match(migration, /reference_id, idempotency_key/);
+  assert.match(migration, /'actor_type', 'admin'/);
+  assert.match(migration, /'actor_id', p_admin_id::TEXT/);
+  assert.match(migration, /'reason_code', 'admin_wallet_balance_adjustment'/);
+  assert.match(migration, /'reference_type', 'admin_adjustment_request'/);
+  assert.match(migration, /'idempotency_key', 'admin_adjustment:' \|\| p_request_id::TEXT/);
   assert.match(migration, /'admin_adjustment'/);
   assert.match(migration, /INSERT INTO public\.admin_audit_logs/);
   assert.match(migration, /'ADMIN_BALANCE_ADJUSTED'/);

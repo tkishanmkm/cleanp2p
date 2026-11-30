@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import 'server-only';
 
 import { fetchNetworkGasFeeEstimates, type NetworkGasFee } from '@/lib/gas-oracle';
@@ -25,7 +26,7 @@ export async function fetchAndCacheNetworkGasFees(): Promise<NetworkGasFee[]> {
     .upsert(rows, { onConflict: 'id' });
 
   if (error) {
-    console.error('[Gas Oracle] Failed to persist network_gas_fees:', error.message);
+    console.error('[Gas Oracle] Failed to persist network_gas_fees.', { errorCode: safeErrorLabel(error) });
     throw new Error('Gas fee estimates were calculated but could not be fully persisted.');
   }
 

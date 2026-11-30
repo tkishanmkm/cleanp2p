@@ -21,7 +21,7 @@ export function useRealtimeWallets(userId: string | undefined | null) {
       setLoading(true);
       const { data, error } = await supabase
         .from('wallet_assets')
-        .select('asset_symbol, balance, locked_balance, reserved_balance, in_escrow, in_withdrawal, updated_at')
+        .select('asset_symbol, balance, in_escrow, in_withdrawal, updated_at')
         .eq('user_id', uid);
 
       if (!error && data && data.length > 0) {
@@ -72,7 +72,6 @@ export function useRealtimeWallets(userId: string | undefined | null) {
           filter: `user_id=eq.${userId}`,
         },
         (payload: any) => {
-          console.log('⚡ Realtime Balance Update Received:', payload.new || payload);
 
           if (payload.new && payload.new.asset_symbol) {
             const sym = String(payload.new.asset_symbol).toUpperCase();

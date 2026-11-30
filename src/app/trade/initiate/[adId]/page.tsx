@@ -1,6 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
+import { supabase } from '@/lib/supabase/client';
+import { clearSessionIdempotencyKey, getOrCreateSessionIdempotencyKey } from '@/lib/idempotency-client';
+import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeftRight, ShieldCheck, Tag, FileText, AlertCircle, Loader2 } from 'lucide-react';
 
@@ -17,8 +20,6 @@ export default function TradeInitiationPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  // Retain the same key when retrying an uncertain request; rotate it when trade inputs change.
-  const idempotencyKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     async function fetchAd() {
@@ -45,7 +46,6 @@ export default function TradeInitiationPage() {
   }, [adId]);
 
   const handleFiatChange = (val: string) => {
-    idempotencyKeyRef.current = null;
     setFiatAmount(val);
     const num = parseFloat(val);
     if (!isNaN(num) && ad && ad.price > 0) {
@@ -56,7 +56,6 @@ export default function TradeInitiationPage() {
   };
 
   const handleCryptoChange = (val: string) => {
-    idempotencyKeyRef.current = null;
     setCryptoAmount(val);
     const num = parseFloat(val);
     if (!isNaN(num) && ad && ad.price > 0) {
@@ -69,24 +68,41 @@ export default function TradeInitiationPage() {
   const handleInitiateTrade = async () => {
     if (submitting) return;
     setErrorMsg(null);
-    const fiatNum = parseFloat(fiatAmount);
-    
-    if (isNaN(fiatNum) || fiatNum < ad.min_limit || fiatNum > ad.max_limit) {
+    const exactFiatAmount = parseStrictDecimalAmount(fiatAmount, { maxDecimals: 2, maxIntegerDigits: 18 });
+    const exactCryptoAmount = parseStrictDecimalAmount(cryptoAmount, { maxDecimals: 8, maxIntegerDigits: 18 });
+    if (!exactFiatAmount || !exactCryptoAmount) {
+      setErrorMsg('Enter valid fiat and crypto amounts with supported precision.');
+      return;
+    }
+    const fiatNum = exactFiatAmount.value;
+
+    if (fiatNum < ad.min_limit || fiatNum > ad.max_limit) {
       setErrorMsg(`Amount must be between ${ad.min_limit} and ${ad.max_limit} ${ad.fiat_currency}`);
       return;
     }
 
     setSubmitting(true);
     try {
-      const idempotencyKey = idempotencyKeyRef.current || crypto.randomUUID();
-      idempotencyKeyRef.current = idempotencyKey;
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError || !authData.user) throw new Error('Please sign in again before initiating this trade.');
+      const idempotencyKey = await getOrCreateSessionIdempotencyKey(
+        'pax:idem:v1:trade-init-page',
+        JSON.stringify([
+          authData.user.id,
+          ad.id,
+          exactFiatAmount.value.toFixed(2),
+          exactCryptoAmount.value.toFixed(8),
+          ad.price,
+          String(ad.asset || ad.asset_symbol).toUpperCase(),
+        ]),
+      );
       const res = await fetch('/api/trades/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({
           ad_id: ad.id,
-          fiat_amount: fiatNum,
-          crypto_amount: parseFloat(cryptoAmount) || (ad.price > 0 ? fiatNum / ad.price : 0),
+          fiat_amount: exactFiatAmount.decimal,
+          crypto_amount: exactCryptoAmount.decimal,
           idempotency_key: idempotencyKey,
         }),
       });
@@ -94,10 +110,12 @@ export default function TradeInitiationPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to initiate trade.');
 
-      // The RPC confirmed creation; a later retry must use a fresh key.
-      idempotencyKeyRef.current = null;
-      // Redirect to active trade chat room
       const targetTradeId = data.trade_id || data.id;
+      if (typeof targetTradeId !== 'string' || !targetTradeId) {
+        throw new Error('Trade creation returned no confirmed trade identifier.');
+      }
+      clearSessionIdempotencyKey('pax:idem:v1:trade-init-page', idempotencyKey);
+      // Redirect to active trade chat room
       router.push(`/trade/${targetTradeId}`);
     } catch (err: any) {
       setErrorMsg(err.message || 'An error occurred while initiating the trade.');

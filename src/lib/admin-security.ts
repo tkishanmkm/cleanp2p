@@ -57,7 +57,7 @@ export function verifyAdminTOTPToken(encryptedOrPlainSecret: string, token: stri
       window: 2, // ±60s clock drift
     });
   } catch (err) {
-    console.error('TOTP Verification Error:', err);
+    console.error('TOTP verification failed.');
     return false;
   }
 }
@@ -94,7 +94,7 @@ export async function logAdminSecurityAudit(params: {
     }
     return true;
   } catch (err) {
-    console.error('Failed to write admin security audit log:', err);
+    console.error('Failed to write admin security audit log.');
     return false;
   }
 }

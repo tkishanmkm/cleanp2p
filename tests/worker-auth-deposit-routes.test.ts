@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { timingSafeEqualString, verifyWorkerAuth } from '../src/lib/security/worker-auth';
+import { isStrongInternalSecret, timingSafeEqualString, verifyWorkerAuth } from '../src/lib/security/worker-auth';
 
+const TEST_WORKER_SECRET = '0123456789abcdef'.repeat(4);
 const options = {
-  allowedSecrets: ['test-worker-secret'],
+  allowedSecrets: [TEST_WORKER_SECRET],
   customHeaderNames: ['x-ingest-secret'],
   checkQueryParam: true,
 };
@@ -18,19 +19,39 @@ test('worker auth fails closed when no secret is configured', () => {
   assert.equal(result.authorized, false);
 });
 
+test('worker secrets shorter than 32 UTF-8 bytes fail closed', () => {
+  const shortSecret = 's'.repeat(31);
+  const validSecret = 's'.repeat(32);
+  assert.equal(isStrongInternalSecret(shortSecret), false);
+  assert.equal(isStrongInternalSecret(validSecret), true);
+  assert.equal(isStrongInternalSecret('placeholder-secret'), false);
+  assert.equal(
+    verifyWorkerAuth(request(undefined, { authorization: `Bearer ${shortSecret}` }), {
+      allowedSecrets: [shortSecret],
+    }).authorized,
+    false,
+  );
+  assert.equal(
+    verifyWorkerAuth(request(undefined, { authorization: `Bearer ${validSecret}` }), {
+      allowedSecrets: [validSecret],
+    }).authorized,
+    true,
+  );
+});
+
 test('worker auth rejects missing and incorrect credentials', () => {
   assert.equal(verifyWorkerAuth(request(), options).authorized, false);
   assert.equal(verifyWorkerAuth(request(undefined, { 'x-ingest-secret': 'wrong-secret' }), options).authorized, false);
 });
 
 test('worker auth accepts bearer and configured custom header credentials', () => {
-  assert.equal(verifyWorkerAuth(request(undefined, { authorization: 'Bearer test-worker-secret' }), options).authorized, true);
-  assert.equal(verifyWorkerAuth(request(undefined, { 'x-ingest-secret': 'test-worker-secret' }), options).authorized, true);
+  assert.equal(verifyWorkerAuth(request(undefined, { authorization: `Bearer ${TEST_WORKER_SECRET}` }), options).authorized, true);
+  assert.equal(verifyWorkerAuth(request(undefined, { 'x-ingest-secret': TEST_WORKER_SECRET }), options).authorized, true);
 });
 
 test('worker auth only reads query credentials when explicitly enabled', () => {
-  assert.equal(verifyWorkerAuth(request('https://example.test/api/worker?key=test-worker-secret'), options).authorized, true);
-  assert.equal(verifyWorkerAuth(request('https://example.test/api/worker?key=test-worker-secret'), { ...options, checkQueryParam: false }).authorized, false);
+  assert.equal(verifyWorkerAuth(request(`https://example.test/api/worker?key=${TEST_WORKER_SECRET}`), options).authorized, true);
+  assert.equal(verifyWorkerAuth(request(`https://example.test/api/worker?key=${TEST_WORKER_SECRET}`), { ...options, checkQueryParam: false }).authorized, false);
 });
 
 test('timing-safe comparison handles unequal lengths without throwing', () => {
@@ -50,5 +71,5 @@ test('balance-crediting webhook routes fail closed on missing authentication con
   assert.match(walletDeposit, /verifyWorkerAuth\(/);
   assert.match(walletDeposit, /if \(!auth\.authorized\)/);
   assert.match(genericWebhook, /timingSafeEqualString\(ingestHeader, secret\)/);
-  assert.match(chainIngest, /timingSafeEqualString\(providedSecret, configuredSecret\)/);
+  assert.match(chainIngest, /timingSafeEqualString\(providedSecret, configuredSecret\.trim\(\)\)/);
 });

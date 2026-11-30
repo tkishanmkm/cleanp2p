@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextResponse } from 'next/server';
 import { processAllPendingWithdrawals } from '@/jobs/withdrawalWorker';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
@@ -35,8 +36,8 @@ export async function POST(req: Request) {
       result,
     });
   } catch (error: any) {
-    console.error('[Withdrawal Worker] Fatal route error:', error.message);
-    return NextResponse.json({ error: error.message || 'Withdrawal worker failed' }, { status: 500 });
+    console.error('[Withdrawal Worker] Fatal route error.', { errorCode: safeErrorLabel(error) });
+    return NextResponse.json({ error: 'Withdrawal worker failed; inspect the operation state before retrying.' }, { status: 500 });
   }
 }
 

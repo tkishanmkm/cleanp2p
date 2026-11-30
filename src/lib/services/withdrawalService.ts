@@ -1,86 +1,30 @@
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
-import { ethers } from 'ethers';
 import { verifyUserTotpForSensitiveAction } from '@/lib/2fa';
 import { assertPlatformControlAllowed } from '@/lib/platform-guard';
+import { parseExactPositiveDecimalString, parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 import { checkPasswordChangeHold } from '@/lib/withdrawal-security';
 import {
   resolveAuthoritativeWithdrawalFee,
   calculateWithdrawalUsdEquivalent,
-} from '@/lib/fees';
-import { isValidTronAddress } from '@/lib/blockchain/tron';
-import { isTier2User } from '@/lib/kyc';
+  type AuthoritativeWithdrawalFee,
+} from '@/lib/withdrawal-fee-quote';
+import {
+  compareExactDecimalStrings,
+  evaluateWithdrawalAccountEligibility,
+  getWithdrawalAmountDecimals,
+  isSupportedWithdrawalPair,
+  normalizeWithdrawalNetwork as normalizeNetwork,
+  validateWithdrawalDestination as validateDestinationAddress,
+  SUPPORTED_WITHDRAWAL_ASSETS as SUPPORTED_ASSETS,
+  getSupportedWithdrawalNetworks,
+} from '@/lib/withdrawal-validation';
 
-// These are the asset/network pairs supported by the deployed request,
-// claim, durable-signing, broadcast, confirmation, refund and settlement RPCs.
-// BTC/LTC withdrawals remain disabled until the UTXO reservation and durable
-// signed-transaction lifecycle is implemented end-to-end in SQL and workers.
-export const SUPPORTED_ASSETS = ['USDT', 'ETH'] as const;
-export const SUPPORTED_NETWORKS: Record<string, string[]> = {
-  USDT: ['TRC20', 'ERC20', 'BEP20'],
-  ETH: ['ERC20'],
-};
-
-export function normalizeNetwork(network: string): string {
-  const norm = (network || '').toUpperCase().trim();
-  if (norm === 'TRON') return 'TRC20';
-  if (norm === 'ETHEREUM') return 'ERC20';
-  if (norm === 'BSC' || norm === 'BINANCE') return 'BEP20';
-  if (norm === 'BITCOIN') return 'BTC';
-  if (norm === 'LITECOIN') return 'LTC';
-  return norm;
-}
-
-export function validateDestinationAddress(address: string, network: string): { valid: boolean; formatted: string; error?: string } {
-  const clean = (address || '').trim();
-  const normNet = normalizeNetwork(network);
-
-  if (!clean || clean.length < 10) {
-    return { valid: false, formatted: clean, error: 'Destination address is too short' };
-  }
-
-  if (normNet === 'TRC20') {
-    if (!isValidTronAddress(clean)) {
-      return { valid: false, formatted: clean, error: 'Invalid TRON TRC-20 destination address format' };
-    }
-    return { valid: true, formatted: clean };
-  }
-
-  if (normNet === 'ERC20' || normNet === 'BEP20' || normNet === 'ETH') {
-    if (!ethers.isAddress(clean)) {
-      return { valid: false, formatted: clean, error: 'Invalid EVM destination address format' };
-    }
-    try {
-      const checksummed = ethers.getAddress(clean);
-      return { valid: true, formatted: checksummed };
-    } catch {
-      return { valid: false, formatted: clean, error: 'Invalid EVM address checksum' };
-    }
-  }
-
-  if (normNet === 'BTC') {
-    // Bitcoin Mainnet addresses start with 1, 3, or bc1
-    const btcRegex = /^(1[a-km-zA-HJ-NP-Z1-9]{25,34}|3[a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[a-z0-9]{39,59})$/i;
-    if (!btcRegex.test(clean)) {
-      return { valid: false, formatted: clean, error: 'Invalid Bitcoin mainnet address format' };
-    }
-    return { valid: true, formatted: clean };
-  }
-
-  if (normNet === 'LTC') {
-    // Litecoin Mainnet addresses start with L, M, or ltc1
-    const ltcRegex = /^(L[a-km-zA-HJ-NP-Z1-9]{26,33}|M[a-km-zA-HJ-NP-Z1-9]{26,33}|ltc1[a-z0-9]{39,59})$/i;
-    if (!ltcRegex.test(clean)) {
-      return { valid: false, formatted: clean, error: 'Invalid Litecoin mainnet address format' };
-    }
-    return { valid: true, formatted: clean };
-  }
-
-  return { valid: false, formatted: clean, error: `Unsupported network for destination validation: ${network}` };
-}
+// BTC/LTC, USDC and other deposit-enabled assets remain unavailable for
+// custodial withdrawal until their entire reservation-to-finality lifecycle is certified.
 
 export interface WithdrawalRequestInput {
   asset?: string;
-  amount?: number | string;
+  amount?: string;
   network?: string;
   chain?: string;
   destinationAddress?: string;
@@ -109,6 +53,19 @@ export interface WithdrawalServiceResult {
  * Unified Canonical Server-Side Withdrawal Gateway
  */
 export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput): Promise<WithdrawalServiceResult> {
+  // Reject coercible numeric JSON, exponent syntax and non-decimal input even
+  // while the withdrawal release interlock is closed. The network-specific scale
+  // is checked again below before any future reservation path can run.
+  if (!parseStrictDecimalAmount(input.amount, { maxDecimals: 18, maxIntegerDigits: 18 })) {
+    return {
+      success: false,
+      status: 'INVALID_AMOUNT',
+      error: 'Withdrawal amount must be a positive decimal string with supported precision.',
+      message: 'Invalid withdrawal amount.',
+      statusCode: 400,
+    };
+  }
+
   // Independent release interlock: the deployed production request/worker/settlement
   // RPC contracts are not yet schema-compatible. Do not reserve any funds until a
   // schema-matched migration is deployed, verified, and this switch is deliberately enabled.
@@ -199,7 +156,7 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
   // 3. User Profile Verification & Security Checks
   const { data: userProfile, error: profileError } = await supabaseAdmin
     .from('profiles')
-    .select('id, is_verified, kyc_status, id_verified, is_2fa_enabled, is_mfa_enabled, two_factor_enabled, totp_secret, two_factor_secret, is_banned, is_restricted, is_suspended, is_on_hold, is_withdrawal_locked, is_emergency_frozen, is_minor_restricted, withdrawals_disabled, account_status, status')
+    .select('id, is_verified, kyc_status, id_verified, is_kyc_locked, is_2fa_enabled, is_mfa_enabled, two_factor_enabled, totp_secret, two_factor_secret, is_banned, is_restricted, is_suspended, is_on_hold, is_withdrawal_locked, is_emergency_frozen, is_minor_restricted, withdrawals_disabled, account_status, status')
     .eq('id', user.id)
     .maybeSingle();
 
@@ -213,50 +170,39 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
     };
   }
 
-  const profileStatus = String(userProfile.status || '').trim().toLowerCase();
-  const accountStatus = String(userProfile.account_status || '').trim().toUpperCase();
-  if (
-    userProfile.is_banned === true ||
-    userProfile.is_restricted === true ||
-    userProfile.is_suspended === true ||
-    userProfile.is_on_hold === true ||
-    userProfile.is_withdrawal_locked === true ||
-    userProfile.is_emergency_frozen === true ||
-    userProfile.is_minor_restricted === true ||
-    userProfile.withdrawals_disabled === true ||
-    ['banned', 'restricted', 'suspended', 'on_hold', 'hold', 'deleted', 'inactive', 'closed', 'deletion_pending'].includes(profileStatus) ||
-    ['RESTRICTED', 'FROZEN', 'BANNED', 'BLOCKED', 'SUSPENDED', 'ON_HOLD', 'HOLD', 'DELETION_PENDING', 'DELETED', 'INACTIVE', 'CLOSED'].includes(accountStatus)
-  ) {
+  const eligibility = evaluateWithdrawalAccountEligibility(userProfile as Record<string, unknown>);
+  if (!eligibility.eligible) {
+    const eligibilityMessage = eligibility.code === 'KYC_REQUIRED'
+      ? 'KYC_REQUIRED: Approved Tier 2 identity verification is required to withdraw funds.'
+      : eligibility.code === 'ACCOUNT_RESTRICTED'
+        ? 'ACCOUNT_RESTRICTED: Withdrawals are restricted on your account. Please contact support@wayones.com.'
+        : 'Withdrawals are unavailable because account eligibility could not be verified.';
     return {
       success: false,
-      status: 'ACCOUNT_RESTRICTED',
-      error: 'ACCOUNT_RESTRICTED: Withdrawals are restricted on your account. Please contact support@wayones.com.',
-      message: 'Account restricted. Contact support.',
-      statusCode: 403,
+      status: eligibility.code,
+      error: eligibilityMessage,
+      message: eligibilityMessage,
+      statusCode: eligibility.statusCode,
     };
   }
 
   // Enforce Authoritative Password-Change Security Hold
   const pwdHold = await checkPasswordChangeHold(user.id);
+  if (!pwdHold.isAvailable) {
+    return {
+      success: false,
+      status: 'PASSWORD_WITHDRAWAL_HOLD_UNAVAILABLE',
+      error: 'Withdrawals are temporarily unavailable because the password-change security hold could not be verified.',
+      message: 'Password-change security hold could not be verified.',
+      statusCode: 503,
+    };
+  }
   if (pwdHold.isHeld) {
     return {
       success: false,
       status: 'PASSWORD_WITHDRAWAL_HOLD',
       error: `PASSWORD_WITHDRAWAL_HOLD: Withdrawals are temporarily suspended following a recent password change for security reasons. Please try again in ${pwdHold.remainingHours} hour(s).`,
       message: `Withdrawals are temporarily held for security after a password change. Remaining hold: ${pwdHold.remainingHours} hour(s).`,
-      statusCode: 403,
-    };
-  }
-
-  // Enforce Authoritative KYC Identity Verification (Tier 2 required)
-  const isKycVerified = isTier2User(userProfile);
-
-  if (!isKycVerified) {
-    return {
-      success: false,
-      status: 'KYC_REQUIRED',
-      error: 'KYC_REQUIRED: KYC verification is required to withdraw funds.',
-      message: 'KYC verification is required to withdraw funds.',
       statusCode: 403,
     };
   }
@@ -290,43 +236,23 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
     }
   }
 
-  // 4. Validate Amount and Asset
+  // 4. Validate Asset, Network and exact decimal precision.
   const rawAmount = input.amount;
-  if (
-    rawAmount === undefined ||
-    rawAmount === null ||
-    (typeof rawAmount !== 'number' && typeof rawAmount !== 'string')
-  ) {
+  if (typeof rawAmount !== 'string') {
     return {
       success: false,
       status: 'INVALID_AMOUNT',
-      error: 'Withdrawal amount is required',
-      message: 'Withdrawal amount is required',
+      error: 'Withdrawal amount must be supplied as a decimal string.',
+      message: 'Invalid withdrawal amount.',
       statusCode: 400,
     };
   }
 
-  const amountText = typeof rawAmount === 'string' ? rawAmount.trim() : null;
-  const parsedAmount = typeof rawAmount === 'number'
-    ? rawAmount
-    : amountText !== null && amountText.length > 0
-      ? Number(amountText)
-      : Number.NaN;
-  if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount >= 1e18) {
-    return {
-      success: false,
-      status: 'INVALID_AMOUNT',
-      error: 'Amount must be a positive number',
-      message: 'Amount must be a positive number',
-      statusCode: 400,
-    };
-  }
-
-  if (input.asset !== undefined && input.asset !== null && typeof input.asset !== 'string') {
+  if (typeof input.asset !== 'string' || !input.asset.trim()) {
     return {
       success: false,
       status: 'UNSUPPORTED_ASSET',
-      error: 'Asset must be provided as a valid text symbol.',
+      error: 'A valid withdrawal asset symbol is required.',
       message: 'Unsupported asset',
       statusCode: 400,
     };
@@ -344,58 +270,156 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
     };
   }
 
-  const assetSymbol = String(input.asset || 'USDT').toUpperCase().trim();
-  const rawNetwork = input.network || input.chain || 'TRC20';
-  const networkCode = normalizeNetwork(rawNetwork);
-
-  const allowedDecimals = assetSymbol === 'ETH' || (assetSymbol === 'USDT' && networkCode === 'BEP20') ? 18 : 6;
-  if (parsedAmount !== Number(parsedAmount.toFixed(allowedDecimals))) {
-    return {
-      success: false,
-      status: 'INVALID_AMOUNT_PRECISION',
-      error: `Withdrawal amount exceeds the supported ${allowedDecimals}-decimal precision for ${assetSymbol}/${networkCode}.`,
-      message: 'Invalid amount precision',
-      statusCode: 400,
-    };
-  }
-
-  if (!SUPPORTED_ASSETS.includes(assetSymbol as any)) {
-    return {
-      success: false,
-      status: 'UNSUPPORTED_ASSET',
-      error: `Unsupported asset: ${assetSymbol}. Supported: ${SUPPORTED_ASSETS.join(', ')}`,
-      message: 'Unsupported asset',
-      statusCode: 400,
-    };
-  }
-
-  const allowedNetworks = SUPPORTED_NETWORKS[assetSymbol] || [];
-  if (!allowedNetworks.includes(networkCode)) {
+  const assetSymbol = input.asset.toUpperCase().trim();
+  const rawNetwork = input.network || input.chain;
+  if (typeof rawNetwork !== 'string' || !rawNetwork.trim()) {
     return {
       success: false,
       status: 'UNSUPPORTED_NETWORK',
-      error: `Unsupported network ${networkCode} for ${assetSymbol}. Supported: ${allowedNetworks.join(', ')}`,
+      error: 'A withdrawal network is required. It cannot be inferred safely from the asset.',
+      message: 'Unsupported network',
+      statusCode: 400,
+    };
+  }
+  const networkCode = normalizeNetwork(rawNetwork);
+  if (!networkCode) {
+    return {
+      success: false,
+      status: 'UNSUPPORTED_NETWORK',
+      error: 'A valid withdrawal network is required.',
       message: 'Unsupported network',
       statusCode: 400,
     };
   }
 
-  // Validate Destination Address Format
-  if (
-    typeof input.destinationAddress !== 'string' ||
-    input.destinationAddress.trim().length < 10 ||
-    input.destinationAddress.trim().length > 180
-  ) {
+  if (!SUPPORTED_ASSETS.includes(assetSymbol as (typeof SUPPORTED_ASSETS)[number])) {
     return {
       success: false,
-      status: 'INVALID_ADDRESS',
-      error: 'Destination address is required',
-      message: 'Destination address is required',
+      status: 'UNSUPPORTED_ASSET',
+      error: `Unsupported asset: ${assetSymbol}. Supported: ${SUPPORTED_ASSETS.join(', ')}.`,
+      message: 'Unsupported asset',
       statusCode: 400,
     };
   }
 
-  const addressValidation = validateDestinationAddress(input.destinationAddress, networkCode);
+  if (!isSupportedWithdrawalPair(assetSymbol, networkCode)) {
+    const supportedNetworks = getSupportedWithdrawalNetworks(assetSymbol);
+    return {
+      success: false,
+      status: 'UNSUPPORTED_NETWORK',
+      error: `Unsupported network ${networkCode} for ${assetSymbol}. Supported: ${supportedNetworks.join(', ')}.`,
+      message: 'Unsupported network',
+      statusCode: 400,
+    };
+  }
+
+  const allowedDecimals = getWithdrawalAmountDecimals(assetSymbol, networkCode);
+  if (allowedDecimals === null) {
+    return {
+      success: false,
+      status: 'UNSUPPORTED_NETWORK',
+      error: `No withdrawal precision is configured for ${assetSymbol}/${networkCode}.`,
+      message: 'Unsupported network',
+      statusCode: 400,
+    };
+  }
+
+  const strictAmount = parseStrictDecimalAmount(rawAmount, {
+    maxDecimals: allowedDecimals,
+    maxIntegerDigits: 18,
+  });
+  const parsedAmount = strictAmount?.value ?? Number.NaN;
+  if (!strictAmount || !Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount >= 1e18) {
+    return {
+      success: false,
+      status: 'INVALID_AMOUNT_PRECISION',
+      error: `Amount must be a positive decimal string with no more than ${allowedDecimals} fractional digits for ${networkCode}.`,
+      message: 'Invalid withdrawal precision.',
+      statusCode: 400,
+    };
+  }
+
+  // The public registry is an additional server-side allow-list. Static code
+  // support alone never enables a route absent from the live asset/network registry.
+  const { data: assetConfig, error: assetConfigError } = await supabaseAdmin
+    .from('assets')
+    .select('code, is_enabled')
+    .eq('code', assetSymbol)
+    .maybeSingle();
+
+  if (assetConfigError) {
+    return {
+      success: false,
+      status: 'WITHDRAWAL_ASSET_CONFIG_UNAVAILABLE',
+      error: 'The selected asset configuration could not be verified. Please retry later.',
+      message: 'Asset configuration unavailable.',
+      statusCode: 503,
+    };
+  }
+  if (!assetConfig || assetConfig.is_enabled !== true) {
+    return {
+      success: false,
+      status: 'UNSUPPORTED_ASSET',
+      error: `Withdrawals are not enabled for ${assetSymbol}.`,
+      message: 'Unsupported or disabled withdrawal asset.',
+      statusCode: 400,
+    };
+  }
+
+  const { data: networkConfig, error: networkConfigError } = await supabaseAdmin
+    .from('asset_networks')
+    .select('asset_code, network_code, is_enabled, min_withdrawal')
+    .eq('asset_code', assetSymbol)
+    .eq('network_code', networkCode)
+    .maybeSingle();
+
+  if (networkConfigError) {
+    return {
+      success: false,
+      status: 'WITHDRAWAL_NETWORK_CONFIG_UNAVAILABLE',
+      error: 'The selected asset/network configuration could not be verified. Please retry later.',
+      message: 'Network configuration unavailable.',
+      statusCode: 503,
+    };
+  }
+  if (!networkConfig || networkConfig.is_enabled !== true) {
+    return {
+      success: false,
+      status: 'UNSUPPORTED_NETWORK',
+      error: `Withdrawals are not enabled for ${assetSymbol} on ${networkCode}.`,
+      message: 'Unsupported or disabled withdrawal network.',
+      statusCode: 400,
+    };
+  }
+
+  const minWithdrawalText = typeof networkConfig.min_withdrawal === 'string'
+    ? parseExactPositiveDecimalString(networkConfig.min_withdrawal, 18)
+    : null;
+  const minimumComparison = minWithdrawalText
+    ? compareExactDecimalStrings(strictAmount.decimal, minWithdrawalText, 18)
+    : null;
+  if (minimumComparison === null) {
+    return {
+      success: false,
+      status: 'WITHDRAWAL_NETWORK_CONFIG_UNAVAILABLE',
+      error: 'The configured network minimum is invalid or unavailable. Please contact support.',
+      message: 'Network withdrawal minimum could not be verified.',
+      statusCode: 503,
+    };
+  }
+  if (minimumComparison < 0) {
+    return {
+      success: false,
+      status: 'MIN_WITHDRAWAL_NOT_MET',
+      error: `The minimum withdrawal for ${assetSymbol}/${networkCode} is ${minWithdrawalText} ${assetSymbol}.`,
+      message: 'Network minimum withdrawal not met.',
+      statusCode: 400,
+    };
+  }
+
+  // Validate the destination against the selected network, then canonicalize
+  // EVM addresses before fingerprinting or reserving the withdrawal.
+  const addressValidation = validateDestinationAddress(input.destinationAddress || '', networkCode);
   if (!addressValidation.valid) {
     return {
       success: false,
@@ -431,7 +455,7 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
       p_user_id: user.id,
       p_network: networkCode,
       p_to_address: validDestination,
-      p_amount: parsedAmount,
+      p_amount: strictAmount.decimal,
       p_asset: assetSymbol,
       p_idempotency_key: input.idempotencyKey,
     }
@@ -519,12 +543,27 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
   // Pending-approval lockout, maximum amount and rolling 24-hour limit are
   // enforced by request_withdrawal inside the idempotent reservation transaction.
 
-  // 5. Server-Authoritative Fee Calculation (2x Applicable Network Gas)
-  const feeInfo = await resolveAuthoritativeWithdrawalFee(assetSymbol, networkCode);
-  const networkFee = feeInfo.feeCrypto;
-
-  // 6. Calculate Authoritative USD Equivalent using a fresh market price.
-  const usdEquivalent = await calculateWithdrawalUsdEquivalent(assetSymbol, parsedAmount);
+  // 5. Server-Authoritative Fee and USD Quote. Any missing RPC, live price,
+  // hot-wallet signer, or governance setting blocks the request before reservation.
+  let feeInfo: AuthoritativeWithdrawalFee;
+  let usdEquivalent: number;
+  try {
+    feeInfo = await resolveAuthoritativeWithdrawalFee(
+      assetSymbol,
+      networkCode,
+      validDestination,
+      strictAmount.decimal,
+    );
+    usdEquivalent = await calculateWithdrawalUsdEquivalent(assetSymbol, strictAmount.decimal);
+  } catch {
+    return {
+      success: false,
+      status: 'WITHDRAWAL_FEE_QUOTE_UNAVAILABLE',
+      error: 'A fresh, authoritative network fee and USD price could not be verified. No funds were reserved; please retry later.',
+      message: 'Withdrawal fee quote unavailable.',
+      statusCode: 503,
+    };
+  }
   if (!Number.isFinite(usdEquivalent) || usdEquivalent < 5) {
     return {
       success: false,
@@ -544,8 +583,8 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
     p_user_id: user.id,
     p_network: networkCode,
     p_to_address: validDestination,
-    p_amount: parsedAmount,
-    p_fee: networkFee,
+    p_amount: strictAmount.decimal,
+    p_fee: feeInfo.feeCryptoText,
     p_asset: assetSymbol,
     p_usd_equivalent: usdEquivalent,
     p_idempotency_key: input.idempotencyKey,

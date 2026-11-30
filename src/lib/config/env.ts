@@ -10,23 +10,18 @@ const getEnv = (key: string, defaultValue: string = ''): string => {
 };
 
 export const SYSTEM_CONFIG = {
-  mnemonic: getEnv('DEPOSIT_HD_MNEMONIC'),
   hotWallets: {
     evm: {
-      address: getEnv('EVM_HOT_WALLET_ADDRESS', getEnv('HOT_WALLET_PUBLIC_ADDRESS')),
-      privateKey: getEnv('EVM_HOT_WALLET_PRIVATE_KEY', getEnv('HOT_WALLET_PRIVATE_KEY')),
+      address: getEnv('EVM_HOT_WALLET_ADDRESS'),
     },
     tron: {
       address: getEnv('TRON_HOT_WALLET_ADDRESS'),
-      privateKey: getEnv('TRON_HOT_WALLET_PRIVATE_KEY'),
     },
     btc: {
       address: getEnv('BTC_HOT_WALLET_ADDRESS'),
-      privateKey: getEnv('BTC_HOT_WALLET_PRIVATE_KEY'),
     },
     ltc: {
       address: getEnv('LTC_HOT_WALLET_ADDRESS'),
-      privateKey: getEnv('LTC_HOT_WALLET_PRIVATE_KEY'),
     },
   },
   contracts: {

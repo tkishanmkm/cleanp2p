@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { safeErrorLabel } from '@/lib/security/safe-log';
+import { createHash, randomUUID } from 'node:crypto';
 import { ethers } from 'ethers';
 import { supabaseService as supabaseAdmin } from '@/lib/supabase/service-role';
 import * as bitcoin from 'bitcoinjs-lib';
@@ -26,12 +27,20 @@ const LTC_NETWORK = {
 };
 
 
-// Master Hot Wallet Seed / Private Key from environment
-const MASTER_SEED_OR_PRIV_KEY = process.env.HOT_WALLET_PRIVATE_KEY || process.env.EVM_HOT_WALLET_PRIVATE_KEY || '';
-const HOT_WALLET_ADDRESS = (process.env.HOT_WALLET_ADDRESS || process.env.EVM_HOT_WALLET_ADDRESS || '').trim();
-const HOT_WALLET_TRON_ADDRESS = (process.env.HOT_WALLET_TRON_ADDRESS || process.env.TRON_HOT_WALLET_ADDRESS || '').trim();
-const HOT_WALLET_BTC_ADDRESS = (process.env.HOT_WALLET_BTC_ADDRESS || '').trim();
-const HOT_WALLET_LTC_ADDRESS = (process.env.HOT_WALLET_LTC_ADDRESS || '').trim();
+// EVM gas-funding signer key is separate from the deposit HD mnemonic.
+const EVM_HOT_WALLET_PRIVATE_KEY = process.env.EVM_HOT_WALLET_PRIVATE_KEY || '';
+const HOT_WALLET_ADDRESS = (process.env.EVM_HOT_WALLET_ADDRESS || '').trim();
+const HOT_WALLET_TRON_ADDRESS = (process.env.TRON_HOT_WALLET_ADDRESS || '').trim();
+const HOT_WALLET_BTC_ADDRESS = (
+  process.env.BTC_HOT_WALLET_ADDRESS ||
+  process.env.HOT_WALLET_BTC_ADDRESS ||
+  ''
+).trim();
+const HOT_WALLET_LTC_ADDRESS = (
+  process.env.LTC_HOT_WALLET_ADDRESS ||
+  process.env.HOT_WALLET_LTC_ADDRESS ||
+  ''
+).trim();
 
 function requireEvmHotWalletAddress(): string {
   if (!HOT_WALLET_ADDRESS || !ethers.isAddress(HOT_WALLET_ADDRESS) || HOT_WALLET_ADDRESS.toLowerCase() === ethers.ZeroAddress.toLowerCase()) {
@@ -124,17 +133,52 @@ async function getEvmSweepReceiptFinality(
   txHash: string,
   network: string
 ): Promise<'PENDING' | 'CONFIRMED' | 'REVERTED'> {
-  const receipt = await provider.getTransactionReceipt(txHash);
+  const expectedTxHash = String(txHash || '').trim().toLowerCase();
+  const normalizedNetwork = String(network || '').toUpperCase().trim();
+  const supportedNetworks = ['ERC20', 'ETHEREUM', 'ETH', 'BEP20', 'BSC', 'BINANCE'];
+
+  if (
+    !/^0x[a-f0-9]{64}$/.test(expectedTxHash) ||
+    !supportedNetworks.includes(normalizedNetwork)
+  ) {
+    return 'PENDING';
+  }
+
+  const receipt = await provider.getTransactionReceipt(expectedTxHash);
   if (!receipt) return 'PENDING';
 
-  const canonicalBlock = await provider.getBlock(receipt.blockNumber);
-  if (!canonicalBlock || canonicalBlock.hash?.toLowerCase() !== receipt.blockHash?.toLowerCase()) {
+  // Do not trust a provider response solely because it was returned for the
+  // requested lookup. Bind the receipt to the exact tx hash and a complete,
+  // well-formed inclusion identity before using it for a financial transition.
+  const receiptTxHash = String(receipt.hash || '').toLowerCase();
+  const receiptBlockHash = String(receipt.blockHash || '').toLowerCase();
+  const receiptBlockNumber = Number(receipt.blockNumber);
+  if (
+    receiptTxHash !== expectedTxHash ||
+    !/^0x[a-f0-9]{64}$/.test(receiptBlockHash) ||
+    !Number.isSafeInteger(receiptBlockNumber) ||
+    receiptBlockNumber < 0 ||
+    (receipt.status !== 0 && receipt.status !== 1)
+  ) {
+    return 'PENDING';
+  }
+
+  const canonicalBlock = await provider.getBlock(receiptBlockNumber);
+  const canonicalBlockHash = String(canonicalBlock?.hash || '').toLowerCase();
+  if (
+    !canonicalBlock ||
+    !/^0x[a-f0-9]{64}$/.test(canonicalBlockHash) ||
+    canonicalBlockHash !== receiptBlockHash
+  ) {
     return 'PENDING';
   }
 
   const latestBlock = await provider.getBlockNumber();
-  const confirmations = latestBlock - receipt.blockNumber + 1;
-  const normalizedNetwork = network.toUpperCase().trim();
+  if (!Number.isSafeInteger(latestBlock) || latestBlock < receiptBlockNumber) {
+    return 'PENDING';
+  }
+
+  const confirmations = latestBlock - receiptBlockNumber + 1;
   const requiredConfirmations = ['BEP20', 'BSC', 'BINANCE'].includes(normalizedNetwork) ? 15 : 12;
   if (confirmations < requiredConfirmations) return 'PENDING';
 
@@ -223,14 +267,14 @@ async function deriveSweepSigningKey(
  * Helper to resolve TRON Hot Wallet Address
  */
 function resolveTronHotWalletAddress(): string {
-  return (process.env.HOT_WALLET_TRON_ADDRESS || process.env.TRON_HOT_WALLET_ADDRESS || '').trim();
+  return (process.env.TRON_HOT_WALLET_ADDRESS || '').trim();
 }
 
 /**
  * Helper to resolve TRON Hot Wallet Private Key
  */
 function resolveTronHotWalletPrivateKey(): string {
-  return process.env.HOT_WALLET_TRON_PRIVATE_KEY || process.env.TRON_HOT_WALLET_PRIVATE_KEY || '';
+  return process.env.TRON_HOT_WALLET_PRIVATE_KEY || '';
 }
 
 /**
@@ -592,14 +636,18 @@ export async function fundGasForAddress(
     throw new Error('EVM gas funding requires a database-claimed sweep ID and active worker lease.');
   }
   await assertPreBroadcastOwnership(sweepId, workerId, 'GAS_FUNDING');
-  if (!MASTER_SEED_OR_PRIV_KEY) {
-    throw new Error('MASTER_SEED_OR_PRIV_KEY is not configured in environment');
+  if (!EVM_HOT_WALLET_PRIVATE_KEY) {
+    throw new Error('EVM_HOT_WALLET_PRIVATE_KEY is not configured in environment');
   }
-  const formattedKey = MASTER_SEED_OR_PRIV_KEY.startsWith('0x')
-    ? MASTER_SEED_OR_PRIV_KEY
-    : `0x${MASTER_SEED_OR_PRIV_KEY}`;
+  const formattedKey = EVM_HOT_WALLET_PRIVATE_KEY.startsWith('0x')
+    ? EVM_HOT_WALLET_PRIVATE_KEY
+    : `0x${EVM_HOT_WALLET_PRIVATE_KEY}`;
   const masterWallet = new ethers.Wallet(formattedKey, provider);
-  const hotWalletAddress = masterWallet.address;
+  const configuredHotWalletAddress = requireEvmHotWalletAddress();
+  if (masterWallet.address.toLowerCase() !== configuredHotWalletAddress.toLowerCase()) {
+    throw new Error('EVM gas-funding private key does not match the configured EVM hot-wallet address.');
+  }
+  const hotWalletAddress = configuredHotWalletAddress;
 
   // Resolve EVM chain ID and network (Fail-Closed: Production mainnet only)
   const normNet = (networkCode || '').toUpperCase().trim();
@@ -629,7 +677,7 @@ export async function fundGasForAddress(
   const currentChildBalance = await provider.getBalance(targetAddress);
   const { data: priorGasFunding, error: priorGasFundingError } = await supabaseAdmin
     .from('gas_funding_operations')
-    .select('status, tx_hash, signed_tx_hex, amount_allocated, nonce, funding_wallet_address')
+    .select('status, tx_hash, signed_tx_hex, signed_tx_sha256, funding_intent_hash, amount_allocated, nonce, funding_wallet_address')
     .eq('sweep_id', sweepId)
     .maybeSingle();
 
@@ -643,10 +691,12 @@ export async function fundGasForAddress(
     'BROADCASTED',
     'RECOVERY_REQUIRED',
   ].includes(priorGasStatus);
-  const hasAllocatedNonceWithoutSignedPayload =
-    priorGasStatus === 'PENDING' &&
+  const hasPriorNonceReservation =
     priorGasFunding?.nonce !== null &&
     priorGasFunding?.nonce !== undefined;
+  const hasAllocatedNonceWithoutSignedPayload =
+    priorGasStatus === 'PENDING' &&
+    hasPriorNonceReservation;
 
   if (
     hasDurableFundingToReconcile &&
@@ -661,7 +711,7 @@ export async function fundGasForAddress(
     !hasDurableFundingToReconcile &&
     !hasAllocatedNonceWithoutSignedPayload
   ) {
-    console.log(`[Sweeper Gas] Child ${targetAddress} already has sufficient ${nativeSymbol} balance (${ethers.formatEther(currentChildBalance)} >= ${ethers.formatEther(childSweepFeeWei)}). No new funding is required.`);
+    console.log(`[Sweeper Gas] Child gas funding not required for operation ${sweepId}.`);
     return;
   }
 
@@ -680,7 +730,7 @@ export async function fundGasForAddress(
     }
 
     if (claimRes.already_funded) {
-      console.log(`[Sweeper Gas] Address ${targetAddress} gas funding already confirmed (tx: ${claimRes.tx_hash}). Skipping.`);
+      console.log(`[Sweeper Gas] Gas funding already confirmed for operation ${sweepId}.`);
       return;
     }
 
@@ -690,7 +740,7 @@ export async function fundGasForAddress(
     const existingStatus = claimRes.status;
 
     if (existingSignedTx && existingTxHash && (existingStatus === 'READY_TO_BROADCAST' || existingStatus === 'BROADCASTED' || existingStatus === 'RECOVERY_REQUIRED')) {
-      console.log(`[Sweeper Gas Recovery] Found persisted signed funding tx for sweep ${sweepId}, txHash: ${existingTxHash}, status: ${existingStatus}. Reconciling...`);
+      console.log(`[Sweeper Gas Recovery] Reconciling persisted funding operation ${sweepId} (${existingStatus}).`);
 
       // Verify the immutable signed payload before querying or rebroadcasting it.
       let parsedFundingTx: ethers.Transaction;
@@ -711,6 +761,10 @@ export async function fundGasForAddress(
         !Number.isFinite(Number(claimRes.amount_allocated)) ||
         Number(claimRes.amount_allocated) <= 0 ||
         parsedSignedHash.toLowerCase() !== existingTxHash.toLowerCase() ||
+        createHash('sha256').update(existingSignedTx, 'utf8').digest('hex') !==
+          String(priorGasFunding?.signed_tx_sha256 || '').toLowerCase() ||
+        !/^[a-f0-9]{64}$/i.test(String(priorGasFunding?.funding_intent_hash || '')) ||
+        String(priorGasFunding?.funding_wallet_address || '').toLowerCase() !== hotWalletAddress.toLowerCase() ||
         parsedFundingTx.from?.toLowerCase() !== hotWalletAddress.toLowerCase() ||
         parsedFundingTx.to?.toLowerCase() !== targetAddress.toLowerCase() ||
         parsedFundingTx.value !== expectedFundingValue ||
@@ -726,13 +780,13 @@ export async function fundGasForAddress(
       try {
         receipt = await provider.getTransactionReceipt(existingTxHash);
       } catch (qErr) {
-        console.warn(`[Sweeper Gas Recovery] Failed to query receipt for ${existingTxHash}:`, qErr);
+        console.warn('[Sweeper Gas Recovery] Receipt query failed; exact-byte recovery remains active.', { sweepId, network: normNet, errorType: qErr instanceof Error ? qErr.name : 'UnknownError' });
       }
 
       if (receipt) {
         const receiptFinality = await getEvmSweepReceiptFinality(provider, existingTxHash, normNet);
         if (receiptFinality === 'CONFIRMED') {
-          console.log(`[Sweeper Gas Recovery] Funding tx ${existingTxHash} reached canonical finality.`);
+          console.log('[Sweeper Gas Recovery] Funding transaction reached canonical finality.', { sweepId, network: normNet });
           await recordEvmGasFundingReceipt(provider, normNet, sweepId, workerId, existingTxHash);
           return;
         }
@@ -744,13 +798,11 @@ export async function fundGasForAddress(
           throw new Error(`${recoveryMessage}: ${existingTxHash}`);
         }
 
-        console.warn(
-          `[Sweeper Gas Recovery] Receipt for ${existingTxHash} is shallow or non-canonical; nonce remains reserved while exact-byte recovery continues.`
-        );
+        console.warn('[Sweeper Gas Recovery] Receipt is shallow or non-canonical; nonce remains reserved for exact-byte recovery.', { sweepId, network: normNet });
       }
 
       // 2. If not mined, rebroadcast the EXACT SAME signed raw transaction
-      console.log(`[Sweeper Gas Recovery] Rebroadcasting exact persisted signed tx ${existingTxHash}...`);
+      console.log('[Sweeper Gas Recovery] Rebroadcasting exact persisted signed transaction.', { sweepId, network: normNet });
       try {
         await assertPreBroadcastOwnership(sweepId, workerId, 'GAS_FUNDING');
         const rebroadcastResponse = await provider.broadcastTransaction(existingSignedTx);
@@ -761,9 +813,9 @@ export async function fundGasForAddress(
       } catch (rebroadcastErr: any) {
         const errMsg = rebroadcastErr?.message || '';
         if (errMsg.includes('already known') || errMsg.includes('nonce too low') || errMsg.includes('ALREADY_EXISTS')) {
-          console.log(`[Sweeper Gas Recovery] Tx already in mempool/blockchain: ${errMsg}`);
+          console.log('[Sweeper Gas Recovery] Provider reports transaction already known; retaining the nonce reservation.', { sweepId, network: normNet });
         } else {
-          console.error(`[Sweeper Gas Recovery] Rebroadcast exception:`, rebroadcastErr);
+          console.error('[Sweeper Gas Recovery] Exact-byte rebroadcast failed; recovery remains required.', { sweepId, network: normNet, errorType: rebroadcastErr instanceof Error ? rebroadcastErr.name : 'UnknownError' });
           await updateGasFundingStatus(sweepId, workerId, 'RECOVERY_REQUIRED', errMsg, existingTxHash);
           throw rebroadcastErr;
         }
@@ -793,7 +845,7 @@ export async function fundGasForAddress(
 
       if (isConfirmed && receipt && receipt.status === 1) {
         await recordEvmGasFundingReceipt(provider, normNet, sweepId, workerId, existingTxHash);
-        console.log(`[Sweeper Gas Recovery] Gas funding tx ${existingTxHash} confirmed with actual network fee recorded.`);
+        console.log('[Sweeper Gas Recovery] Gas funding transaction confirmed; actual network fee recorded.', { sweepId, network: normNet });
         return;
       } else {
         await updateGasFundingStatus(sweepId, workerId, 'RECOVERY_REQUIRED', 'Timed out waiting for on-chain gas funding receipt', existingTxHash);
@@ -869,7 +921,12 @@ export async function fundGasForAddress(
   if (eligErr || !eligibilityRes || eligibilityRes.eligible !== true) {
     const rejectReason = eligibilityRes?.reason || (eligErr ? 'GAS_FUNDING_POLICY_CHECK_UNAVAILABLE' : 'GAS_FUNDING_POLICY_REJECTED');
     const rejectMsg = eligibilityRes?.message || eligErr?.message || 'Gas funding eligibility could not be confirmed.';
-    const targetStatus = eligErr || !eligibilityRes ? 'RECOVERY_REQUIRED' : 'FAILED';
+    // A pre-existing nonce reservation must never be terminalized as FAILED.
+    // Keep its shared hot-wallet slot locked for exact-nonce recovery.
+    const targetStatus =
+      eligErr || !eligibilityRes || hasPriorNonceReservation
+        ? 'RECOVERY_REQUIRED'
+        : 'FAILED';
     await updateGasFundingStatus(sweepId, workerId, targetStatus, `${rejectReason}: ${rejectMsg}`);
     throw new Error(`Gas funding rejected: ${rejectReason} - ${rejectMsg}`);
   }
@@ -882,7 +939,7 @@ export async function fundGasForAddress(
   const requiredHotWalletBalance = hotWalletTotalCost + configuredReserve;
 
   const hotWalletBalance = await provider.getBalance(hotWalletAddress);
-  console.log(`[Sweeper Gas Solvency] Hot Wallet: ${hotWalletAddress}, Balance: ${ethers.formatEther(hotWalletBalance)} ${nativeSymbol}, Required: ${ethers.formatEther(requiredHotWalletBalance)} ${nativeSymbol} (Funding: ${ethers.formatEther(fundingAmount)} + Fee: ${ethers.formatEther(fundingTxFee)} + Reserve: ${ethers.formatEther(configuredReserve)})`);
+  console.log(`[Sweeper Gas Solvency] ${normNet} gas funding preflight completed.`);
 
   if (hotWalletBalance < requiredHotWalletBalance) {
     const insolvMsg = `Hot wallet ${hotWalletAddress} has insufficient ${nativeSymbol} balance (${ethers.formatEther(hotWalletBalance)}). Required: ${ethers.formatEther(requiredHotWalletBalance)} (fundingAmount: ${ethers.formatEther(fundingAmount)} + fundingFee: ${ethers.formatEther(fundingTxFee)} + reserve: ${ethers.formatEther(configuredReserve)}).`;
@@ -908,8 +965,8 @@ export async function fundGasForAddress(
     throw new Error(`Failed to allocate operation-bound hot-wallet nonce: ${nonceErr?.message || 'UNKNOWN_NONCE_ERROR'}`);
   }
   const nonceNumber = Number(allocatedNonce);
-  if (!Number.isSafeInteger(nonceNumber) || nonceNumber < 0) {
-    throw new Error(`Hot-wallet nonce allocator returned an invalid nonce: ${String(allocatedNonce)}`);
+  if (!Number.isSafeInteger(nonceNumber) || nonceNumber < onchainPending) {
+    throw new Error(`Hot-wallet nonce allocator returned an invalid or stale nonce: ${String(allocatedNonce)}`);
   }
 
   // Step 6: Pre-broadcast ownership check
@@ -939,6 +996,21 @@ export async function fundGasForAddress(
     throw new Error(`Deterministic hash calculation failed: invalid hash format ${deterministicTxHash}`);
   }
 
+  // Decode and recover the exact signed payload before it becomes durable or
+  // broadcastable. This binds the signature to this operation's intent.
+  const decodedSignedFunding = ethers.Transaction.from(signedTxHex);
+  const signedFundingIntegrityValid =
+    decodedSignedFunding.from?.toLowerCase() === hotWalletAddress.toLowerCase() &&
+    decodedSignedFunding.to?.toLowerCase() === targetAddress.toLowerCase() &&
+    decodedSignedFunding.value === fundingAmount &&
+    decodedSignedFunding.chainId === BigInt(chainId) &&
+    decodedSignedFunding.nonce === nonceNumber &&
+    ethers.keccak256(signedTxHex).toLowerCase() === deterministicTxHash.toLowerCase();
+
+  if (!signedFundingIntegrityValid) {
+    throw new Error('Newly signed EVM gas-funding transaction does not match its reserved operation intent; refusing persistence and broadcast.');
+  }
+
   // Step 9: Persist signed raw transaction + deterministic hash + nonce in gas_funding_operations BEFORE broadcast
   if (sweepId && workerId) {
     const { data: persistRes, error: persistErr } = await supabaseAdmin.rpc('persist_signed_gas_funding', {
@@ -957,7 +1029,7 @@ export async function fundGasForAddress(
   }
 
   // Step 10: Broadcast the EXACT persisted signed transaction
-  console.log(`[Sweeper Gas Broadcast] Broadcasting ${ethers.formatEther(fundingAmount)} ${nativeSymbol} to ${targetAddress}. TxHash: ${deterministicTxHash}, Nonce: ${allocatedNonce}`);
+  console.log(`[Sweeper Gas Broadcast] Broadcasting persisted gas-funding operation ${sweepId || 'unknown'} on ${normNet}.`);
   try {
     await assertPreBroadcastOwnership(sweepId, workerId, 'GAS_FUNDING');
     const broadcastResponse = await provider.broadcastTransaction(signedTxHex);
@@ -966,7 +1038,7 @@ export async function fundGasForAddress(
     }
     await updateGasFundingStatus(sweepId, workerId, 'BROADCASTED', null, deterministicTxHash);
   } catch (broadcastErr: any) {
-    console.error(`[EVM Gas Funding Broadcast Exception] ${targetAddress}:`, broadcastErr);
+    console.error(`[EVM Gas Funding Broadcast Exception] Funding operation ${sweepId} failed; recovery required.`);
     // Check if tx is already in mempool/blockchain
     let minedReceipt = null;
     try {
@@ -982,10 +1054,10 @@ export async function fundGasForAddress(
       if (receiptFinality === 'CONFIRMED' || receiptFinality === 'REVERTED') {
         await recordEvmGasFundingReceipt(provider, normNet, sweepId, workerId, deterministicTxHash);
         if (receiptFinality === 'CONFIRMED') {
-          console.log(`[Sweeper Gas] Transaction ${deterministicTxHash} reached required finality despite broadcast error.`);
+          console.log('[Sweeper Gas] Transaction reached required finality despite broadcast ambiguity.', { sweepId, network: normNet });
           return;
         }
-        throw new Error(`EVM gas-funding transaction reverted after required confirmations: ${deterministicTxHash}`);
+        throw new Error('EVM gas-funding transaction reverted after required confirmations; manual reconciliation is required.');
       }
     }
 
@@ -1030,7 +1102,7 @@ export async function fundGasForAddress(
 
   if (!isConfirmed) {
     await updateGasFundingStatus(sweepId, workerId, 'RECOVERY_REQUIRED', 'Timed out waiting for on-chain gas funding receipt', deterministicTxHash);
-    throw new Error(`Timed out waiting for gas funding confirmation on ${deterministicTxHash}`);
+    throw new Error('Timed out waiting for gas-funding confirmation; manual reconciliation is required.');
   }
 
   // Record the receipt and actual fee atomically with the CONFIRMED state.
@@ -1038,7 +1110,7 @@ export async function fundGasForAddress(
     throw new Error('EVM gas-funding confirmation is missing its successful transaction receipt.');
   }
   await recordEvmGasFundingReceipt(provider, normNet, sweepId, workerId, deterministicTxHash);
-  console.log(`[Sweeper Gas] Gas funding tx ${deterministicTxHash} CONFIRMED; actual fee ${ethers.formatEther(finalReceipt.gasUsed * finalReceipt.gasPrice)} ${nativeSymbol} recorded.`);
+  console.log(`[Sweeper Gas] Gas funding confirmed; actual network fee recorded in ${nativeSymbol}.`, { sweepId, network: normNet });
 }
 
 /**
@@ -1069,7 +1141,7 @@ export async function fundTronGasForAddress(
     }
 
     if (claimRes.already_funded) {
-      console.log(`[Tron Gas] Address ${targetAddress} TRX gas funding already processed. Skipping.`);
+      console.log(`[Tron Gas] Gas funding already processed for operation ${sweepId}.`);
       return;
     }
 
@@ -1156,8 +1228,8 @@ export async function fundTronGasForAddress(
 
   const tronPrivKey = resolveTronHotWalletPrivateKey();
   if (!tronPrivKey) {
-    await updateGasFundingStatus(sweepId, workerId, 'FAILED', 'HOT_WALLET_TRON_PRIVATE_KEY is not configured');
-    throw new Error('HOT_WALLET_TRON_PRIVATE_KEY is not configured; TRON gas funding is blocked.');
+    await updateGasFundingStatus(sweepId, workerId, 'FAILED', 'TRON_HOT_WALLET_PRIVATE_KEY is not configured');
+    throw new Error('TRON_HOT_WALLET_PRIVATE_KEY is not configured; TRON gas funding is blocked.');
   }
 
   const tronWeb = getTronWebInstance(
@@ -1165,6 +1237,14 @@ export async function fundTronGasForAddress(
     tronPrivKey
   );
   const hotWalletAddress = tronWeb.defaultAddress.base58;
+  const configuredTronHotWalletAddress = resolveTronHotWalletAddress();
+  if (
+    !configuredTronHotWalletAddress ||
+    !tronWeb.isAddress(configuredTronHotWalletAddress) ||
+    hotWalletAddress !== configuredTronHotWalletAddress
+  ) {
+    throw new Error('TRON gas-funding private key does not match the configured TRON hot-wallet address.');
+  }
 
   // Solvency check for TRON hot wallet
   const tronMinReserveSun = BigInt(process.env.HOT_WALLET_TRX_MIN_RESERVE || '50000000'); // 50 TRX default
@@ -1185,7 +1265,7 @@ export async function fundTronGasForAddress(
   try {
     txObj = await tronWeb.transactionBuilder.sendTrx(targetAddress, amountSun, hotWalletAddress);
   } catch (buildErr: any) {
-    console.error(`[Tron Gas Build Exception] ${targetAddress}:`, buildErr);
+    console.error(`[Tron Gas Build Exception] Funding transaction build failed for operation ${sweepId}.`);
     throw buildErr;
   }
 
@@ -1196,7 +1276,7 @@ export async function fundTronGasForAddress(
     signedTx = await tronWeb.trx.sign(txObj, tronPrivKey);
     deterministicTxHash = signedTx.txID;
   } catch (signErr: any) {
-    console.error(`[Tron Gas Sign Exception] ${targetAddress}:`, signErr);
+    console.error(`[Tron Gas Sign Exception] Funding transaction signing failed for operation ${sweepId}.`);
     throw signErr;
   }
 
@@ -1224,12 +1304,12 @@ export async function fundTronGasForAddress(
 
     await updateGasFundingStatus(sweepId, workerId, 'BROADCASTED', null, deterministicTxHash);
   } catch (sendErr: any) {
-    console.error(`[Tron Gas Funding Broadcast Exception] ${targetAddress}:`, sendErr);
+    console.error(`[Tron Gas Funding Broadcast Exception] Funding broadcast failed for operation ${sweepId}; recovery required.`);
     await updateGasFundingStatus(sweepId, workerId, 'RECOVERY_REQUIRED', sendErr?.message || 'TRON gas funding broadcast outcome is ambiguous', deterministicTxHash);
     throw sendErr;
   }
 
-  console.log(`[Tron Gas] Broadcasted ${amountSun / 1_000_000} TRX gas to ${targetAddress}. TxID: ${deterministicTxHash}`);
+  console.log(`[Tron Gas] Persisted funding operation ${sweepId} was broadcast.`);
 
   // 5. Poll on-chain confirmation before transitioning to CONFIRMED
   if (sweepId && deterministicTxHash) {
@@ -1249,7 +1329,7 @@ export async function fundTronGasForAddress(
 
     if (isGasConfirmed) {
       await updateGasFundingStatus(sweepId, workerId, 'CONFIRMED', null, deterministicTxHash);
-      console.log(`[Tron Gas] Gas funding tx ${deterministicTxHash} confirmed on-chain.`);
+      console.log('[Tron Gas] Gas funding transaction confirmed on-chain.', { sweepId, network: 'TRON' });
     } else {
       const recoveryMessage =
         'TRON gas-funding transaction was broadcast but did not reach successful confirmation within the polling window; reconcile the exact transaction before retrying';
@@ -1333,6 +1413,28 @@ async function waitForTronTransactionOutcome(
 /**
  * Calculates and executes dynamic TRON Energy delegation from the centralized pool
  */
+async function hasVerifiedTronEnergyDelegation(
+  tronWeb: any,
+  poolAddress: string,
+  receiverAddress: string,
+  minimumDelegatedSun: bigint
+): Promise<boolean> {
+  if (minimumDelegatedSun <= 0n) return false;
+
+  const delegated = await tronWeb.trx.getDelegatedResourceV2(poolAddress, receiverAddress);
+  const resources = Array.isArray(delegated?.delegatedResource) ? delegated.delegatedResource : [];
+  let energySun = 0n;
+
+  for (const resource of resources) {
+    if (resource?.resource && resource.resource !== 'ENERGY') continue;
+    const rawAmount = resource?.frozen_balance_for_energy;
+    if (rawAmount === undefined || rawAmount === null || !/^\d+$/.test(String(rawAmount))) continue;
+    energySun += BigInt(String(rawAmount));
+  }
+
+  return energySun >= minimumDelegatedSun;
+}
+
 export async function delegateEnergyFromPool(
   sweepId: string,
   workerId: string,
@@ -1357,7 +1459,7 @@ export async function delegateEnergyFromPool(
   try {
     resources = await tronWeb.trx.getAccountResources(poolAddress);
   } catch (err: any) {
-    console.error('[Tron Resource Pool] Failed to fetch account resources:', err);
+    console.error('[Tron Resource Pool] Failed to fetch account resources:', safeErrorLabel(err));
     throw new Error(`Failed to query TRON account resources: ${err?.message || err}`);
   }
 
@@ -1403,8 +1505,23 @@ export async function delegateEnergyFromPool(
   // Reuse an existing delegation only after validating/confirming its exact persisted transaction.
   if (initRes.already_delegated) {
     if (initRes.status === 'DELEGATED') {
-      console.log(`[Tron Resource Pool] Sweep ${sweepId} already has active delegation. Reusing existing.`);
-      return { success: true, delegatedAmountSun: BigInt(initRes.delegated_amount_sun) };
+      const existingAmountSun = BigInt(String(initRes.delegated_amount_sun || '0'));
+      let delegationStillExists = false;
+      try {
+        delegationStillExists = await hasVerifiedTronEnergyDelegation(
+          tronWeb,
+          poolAddress,
+          receiverAddress,
+          existingAmountSun
+        );
+      } catch (verificationError) {
+        throw new Error(`Unable to verify existing TRON Energy delegation on-chain; refusing reuse: ${verificationError instanceof Error ? verificationError.message : String(verificationError)}`);
+      }
+      if (!delegationStillExists) {
+        throw new Error('Database says TRON Energy is delegated, but the live chain does not show the full expected delegation; manual reconciliation is required.');
+      }
+      console.log(`[Tron Resource Pool] Sweep ${sweepId} existing delegation independently verified on-chain. Reusing.`);
+      return { success: true, delegatedAmountSun: existingAmountSun };
     }
 
     if (initRes.status === 'UNDELEGATING') {
@@ -1443,7 +1560,7 @@ export async function delegateEnergyFromPool(
         try {
           await tronWeb.trx.sendRawTransaction(rawTx);
         } catch (rebroadcastErr: any) {
-          console.warn('[Tron Resource Pool] Exact persisted delegation rebroadcast returned an ambiguous response:', rebroadcastErr);
+          console.warn('[Tron Resource Pool] Exact persisted delegation rebroadcast returned an ambiguous response.', { sweepId, errorType: rebroadcastErr instanceof Error ? rebroadcastErr.name : 'UnknownError' });
         }
       } else if (priorOutcome === 'REVERTED') {
         throw new Error(`Persisted TRON delegation transaction reverted on-chain: ${initRes.delegation_tx_hash}. Manual reconciliation is required before a replacement delegation.`);
@@ -1455,6 +1572,16 @@ export async function delegateEnergyFromPool(
 
       if (confirmedOutcome !== 'CONFIRMED') {
         throw new Error(`Persisted TRON delegation transaction ${initRes.delegation_tx_hash} is not confirmed; keeping DELEGATING state for recovery.`);
+      }
+
+      const recoveredDelegationVerified = await hasVerifiedTronEnergyDelegation(
+        tronWeb,
+        poolAddress,
+        receiverAddress,
+        BigInt(String(initRes.delegated_amount_sun || '0'))
+      );
+      if (!recoveredDelegationVerified) {
+        throw new Error('Confirmed TRON delegation transaction is not reflected in the live delegated-resource view; retaining DELEGATING for recovery.');
       }
 
       const { data: recoveredStatus, error: recoveredStatusError } = await supabaseAdmin.rpc('update_delegation_status', {
@@ -1526,12 +1653,12 @@ export async function delegateEnergyFromPool(
     await assertPreBroadcastOwnership(sweepId, workerId, null);
     const broadcastRes = await tronWeb.trx.sendRawTransaction(signedTx);
     if (!broadcastRes || !broadcastRes.result) {
-      throw new Error(`TRON delegation raw broadcast returned an ambiguous response: ${JSON.stringify(broadcastRes)}`);
+      throw new Error('TRON delegation raw broadcast returned an ambiguous response; recovery is required.');
     }
   } catch (broadcastErr: any) {
     // The signed transaction is already durable. Do not mark it FAILED or
     // clear its bytes: the node may have accepted it despite the response.
-    console.error(`[Tron Resource Pool] Delegation broadcast is ambiguous; retaining DELEGATING transaction ${deterministicTxHash}:`, broadcastErr);
+    console.error('[Tron Resource Pool] Delegation broadcast is ambiguous; retaining DELEGATING state for recovery.', { sweepId, errorType: broadcastErr instanceof Error ? broadcastErr.name : 'UnknownError' });
     throw broadcastErr;
   }
 
@@ -1544,6 +1671,16 @@ export async function delegateEnergyFromPool(
     throw new Error(`${outcomeMessage}; durable transaction ${deterministicTxHash} remains in DELEGATING for reconciliation.`);
   }
 
+  const delegationVerified = await hasVerifiedTronEnergyDelegation(
+    tronWeb,
+    poolAddress,
+    receiverAddress,
+    trxNeededSun
+  );
+  if (!delegationVerified) {
+    throw new Error('Confirmed TRON delegation transaction is not reflected in the live delegated-resource view; retaining DELEGATING for recovery.');
+  }
+
   const { data: delegationStatusRes, error: delegationStatusErr } = await supabaseAdmin.rpc('update_delegation_status', {
     p_sweep_id: sweepId,
     p_worker_id: workerId,
@@ -1554,7 +1691,7 @@ export async function delegateEnergyFromPool(
     throw new Error(`Confirmed TRON delegation could not be recorded: ${delegationStatusErr?.message || delegationStatusRes?.message || 'RPC did not confirm success'}`);
   }
 
-  console.log(`[Tron Resource Pool] Successfully delegated ${energyNeeded} Energy to ${receiverAddress}. TxHash: ${deterministicTxHash}`);
+  console.log(`[Tron Resource Pool] Energy delegation confirmed for operation ${sweepId}.`);
   return { success: true, delegatedAmountSun: trxNeededSun };
 }
 
@@ -1604,8 +1741,42 @@ export async function undelegateEnergyToPool(
     return false;
   }
 
-  const receiverAddress = delegation.receiver_address;
-  const trxNeededSun = Number(delegation.delegated_amount_sun);
+  const receiverAddress = String(delegation.receiver_address || '');
+  const delegatedAmountText = String(delegation.delegated_amount_sun ?? '');
+  if (
+    !poolAddress ||
+    delegation.pool_address !== poolAddress ||
+    !receiverAddress ||
+    !/^\d+$/.test(delegatedAmountText)
+  ) {
+    console.error('[Tron Resource Pool] Delegation owner, receiver or amount does not match the active pool identity; refusing undelegation.');
+    return false;
+  }
+  const delegatedAmountSun = BigInt(delegatedAmountText);
+  if (delegatedAmountSun <= 0n || delegatedAmountSun > BigInt(Number.MAX_SAFE_INTEGER)) {
+    console.error('[Tron Resource Pool] Persisted delegation amount is outside safe TRON SUN bounds; refusing undelegation.');
+    return false;
+  }
+  const trxNeededSun = Number(delegatedAmountSun);
+
+  if (delegation.status === 'DELEGATED') {
+    let activeDelegationVerified = false;
+    try {
+      activeDelegationVerified = await hasVerifiedTronEnergyDelegation(
+        tronWeb,
+        poolAddress,
+        receiverAddress,
+        delegatedAmountSun
+      );
+    } catch (verificationError) {
+      console.error('[Tron Resource Pool] Could not verify active Energy delegation before undelegation:', safeErrorLabel(verificationError));
+      return false;
+    }
+    if (!activeDelegationVerified) {
+      console.error('[Tron Resource Pool] Database delegation is not backed by the expected live on-chain Energy allocation; refusing undelegation.');
+      return false;
+    }
+  }
 
   let deterministicTxHash = delegation.undelegation_tx_hash;
   let signedTx: any = null;
@@ -1640,7 +1811,7 @@ export async function undelegateEnergyToPool(
         poolAddress
       );
     } catch (buildErr: any) {
-      console.error(`[Tron Resource Pool] Failed to build undelegation transaction for ${receiverAddress}:`, buildErr);
+      console.error('[Tron Resource Pool] Undelegation transaction build failed; recovery required.');
       return false;
     }
 
@@ -1648,7 +1819,7 @@ export async function undelegateEnergyToPool(
       signedTx = await tronWeb.trx.sign(undelegationTxObj, poolPrivateKey);
       deterministicTxHash = signedTx.txID;
     } catch (signErr: any) {
-      console.error(`[Tron Resource Pool] Failed to sign undelegation transaction for ${receiverAddress}:`, signErr);
+      console.error('[Tron Resource Pool] Undelegation transaction signing failed; recovery required.');
       return false;
     }
 
@@ -1661,7 +1832,7 @@ export async function undelegateEnergyToPool(
     });
 
     if (persistErr || !persistRes || !persistRes.success) {
-      console.error(`[Tron Resource Pool] Failed to persist signed undelegation:`, persistErr);
+      console.error(`[Tron Resource Pool] Failed to persist signed undelegation:`, safeErrorLabel(persistErr));
       return false;
     }
   }
@@ -1672,21 +1843,21 @@ export async function undelegateEnergyToPool(
     await assertPreBroadcastOwnership(sweepId, workerId, null);
     const broadcastRes = await tronWeb.trx.sendRawTransaction(signedTx);
     if (!broadcastRes || !broadcastRes.result) {
-      const errStr = JSON.stringify(broadcastRes || {});
+      const errStr = typeof broadcastRes?.code === 'string' ? broadcastRes.code : (typeof broadcastRes?.message === 'string' ? broadcastRes.message : '');
       if (!errStr.includes('DUP') && !errStr.includes('already exist')) {
-        throw new Error(`TRON undelegation raw broadcast rejected: ${errStr}`);
+        throw new Error('TRON undelegation raw broadcast was rejected; persisted state is retained for reconciliation.');
       }
     }
   } catch (broadcastErr: any) {
     const errMsg = broadcastErr?.message || String(broadcastErr);
     if (!errMsg.includes('DUP') && !errMsg.includes('already exist')) {
-      console.error(`[Tron Resource Pool] Undelegation broadcast failed/ambiguous:`, broadcastErr);
+      console.error('[Tron Resource Pool] Undelegation broadcast failed or is ambiguous; retaining recovery state.', { sweepId, errorType: broadcastErr instanceof Error ? broadcastErr.name : 'UnknownError' });
       return false; // Leave in UNDELEGATING status for recovery reconciliation
     }
   }
 
   // 5. Poll/query TRON transaction status for definitive on-chain confirmation (Blocker #7)
-  console.log(`[Tron Resource Pool] Polling for on-chain confirmation of undelegation ${deterministicTxHash}...`);
+  console.log('[Tron Resource Pool] Polling for on-chain undelegation confirmation.', { sweepId });
   let isUndelegationConfirmed = false;
   for (let attempt = 1; attempt <= 12; attempt++) {
     await new Promise((r) => setTimeout(r, 3000));
@@ -1697,7 +1868,7 @@ export async function undelegateEnergyToPool(
         break;
       } else if (txInfo && txInfo.ret && txInfo.ret[0]?.contractRet && txInfo.ret[0]?.contractRet !== 'SUCCESS') {
         console.error(
-          `[Tron Resource Pool] Undelegation transaction ${deterministicTxHash} reverted on-chain: ${txInfo.ret[0]?.contractRet}. Keeping the persisted UNDELEGATING record; a new signed attempt requires explicit reconciliation.`
+          '[Tron Resource Pool] Undelegation reverted on-chain. Keeping the persisted UNDELEGATING record; a new signed attempt requires explicit reconciliation.'
         );
         return false;
       }
@@ -1707,12 +1878,12 @@ export async function undelegateEnergyToPool(
   }
 
   if (!isUndelegationConfirmed) {
-    console.warn(`[Tron Resource Pool] Undelegation tx ${deterministicTxHash} confirmation timed out. Remaining in UNDELEGATING state.`);
+    console.warn('[Tron Resource Pool] Undelegation confirmation timed out; retaining UNDELEGATING state.', { sweepId });
     return false;
   }
 
   // 6. Query getDelegatedResourceV2 to verify delegation has actually been removed/reduced on-chain (Blocker #7)
-  console.log(`[Tron Resource Pool] Verifying getDelegatedResourceV2 on-chain for pool ${poolAddress} -> receiver ${receiverAddress}...`);
+  console.log('[Tron Resource Pool] Verifying persisted delegation state on-chain.');
   let verifiedDelegationRemoved = false;
   try {
     const delegatedRes = await tronWeb.trx.getDelegatedResourceV2(poolAddress, receiverAddress);
@@ -1729,7 +1900,7 @@ export async function undelegateEnergyToPool(
   } catch (v2Err) {
     console.warn(
       '[Tron Resource Pool] Could not independently verify delegated Energy was reclaimed; leaving the operation pending recovery:',
-      v2Err
+      safeErrorLabel(v2Err)
     );
     verifiedDelegationRemoved = false;
   }
@@ -1747,11 +1918,11 @@ export async function undelegateEnergyToPool(
   });
 
   if (confirmErr || !confirmRes || !confirmRes.success) {
-    console.error(`[Tron Resource Pool] Failed to confirm UNDELEGATED in DB:`, confirmErr || confirmRes?.message);
+    console.error(`[Tron Resource Pool] Failed to confirm UNDELEGATED in DB:`, safeErrorLabel(confirmRes));
     return false;
   }
 
-  console.log(`[Tron Resource Pool] Successfully confirmed UNDELEGATED on-chain & DB for ${receiverAddress}. TxHash: ${deterministicTxHash}`);
+  console.log(`[Tron Resource Pool] Undelegation confirmed for operation ${sweepId}.`);
   return true;
 }
 
@@ -1781,7 +1952,7 @@ export async function sweepTronDepositAddress(
     const childTronAddress = tronSigningKey.address;
 
     if (childTronAddress.trim() !== depositAddress.trim()) {
-      console.error(`[Tron Sweeper Error] Address mismatch for index ${derivationIndex}: derived ${childTronAddress} != stored ${depositAddress}`);
+      console.error(`[Tron Sweeper Error] Derived-address identity mismatch for index ${derivationIndex}; sweep rejected.`);
       return {
         address: depositAddress,
         network: 'TRC20',
@@ -1819,7 +1990,7 @@ export async function sweepTronDepositAddress(
       };
     }
     if (!HOT_WALLET_TRON_ADDRESS || !tronWeb.isAddress(HOT_WALLET_TRON_ADDRESS)) {
-      throw new Error('A valid HOT_WALLET_TRON_ADDRESS must be configured before gas funding or sweeping.');
+      throw new Error('A valid TRON_HOT_WALLET_ADDRESS must be configured before gas funding or sweeping.');
     }
 
     // 1. Check dynamic activation status on-chain (Blocker #4)
@@ -1830,7 +2001,7 @@ export async function sweepTronDepositAddress(
         isActivated = true;
       }
     } catch (accErr) {
-      console.warn(`[Tron Sweeper] Failed to fetch account activation status for ${childTronAddress}:`, accErr);
+      console.warn(`[Tron Sweeper] Failed to fetch account activation status for ${childTronAddress}:`, safeErrorLabel(accErr));
     }
 
     let currentStatus = 'CLAIMED';
@@ -1885,7 +2056,7 @@ export async function sweepTronDepositAddress(
           accountCreationFeeSun = Number(param.value);
         }
       } catch (paramErr) {
-        console.warn('[Tron Sweeper] Failed to fetch dynamic account creation fee, defaulting to 1.0 TRX:', paramErr);
+        console.warn('[Tron Sweeper] Failed to fetch dynamic account creation fee, defaulting to 1.0 TRX:', safeErrorLabel(paramErr));
       }
 
       console.log(`[Tron Sweeper] Unactivated deposit address detected. Funding exact account creation fee: ${accountCreationFeeSun / 1_000_000} TRX...`);
@@ -1926,7 +2097,7 @@ export async function sweepTronDepositAddress(
 
     const hotWalletDestination = resolveTronHotWalletAddress();
     if (!hotWalletDestination || hotWalletDestination === 'T00000000000000000000000000000000' || hotWalletDestination.length < 30) {
-      throw new Error('TRON hot wallet destination address is not configured (checked HOT_WALLET_TRON_ADDRESS and TRON_HOT_WALLET_ADDRESS)');
+      throw new Error('TRON_HOT_WALLET_ADDRESS is not configured; TRON sweep is blocked.');
     }
 
     // 2. Dynamically estimate Energy requirements without fixed fallback (Blocker #3)
@@ -1949,7 +2120,7 @@ export async function sweepTronDepositAddress(
         throw new Error('triggerConstantContract returned zero or missing energy_used');
       }
     } catch (estErr: any) {
-      console.error('[Tron Sweeper] Dynamic energy estimation failed. Refusing sweep without exact estimate:', estErr);
+      console.error('[Tron Sweeper] Dynamic energy estimation failed. Refusing sweep without exact estimate:', safeErrorLabel(estErr));
       if (sweepId && workerId) {
         await supabaseAdmin.rpc('update_sweep_operation_status', {
           p_sweep_id: sweepId,
@@ -2035,7 +2206,7 @@ export async function sweepTronDepositAddress(
         amountSwept: balanceUsdtExact,
       });
     } catch (broadcastErr: any) {
-      console.error(`[Tron Sweeper Broadcast Exception] ${depositAddress}:`, broadcastErr);
+      console.error(`[Tron Sweeper Broadcast Exception] Sweep ${sweepId || 'unknown'} broadcast failed; recovery required.`);
       // DO NOT undelegate here; state of broadcast is ambiguous. Keep the exact
       // signed bytes, tx hash, and amount attached to the recovery state.
       await transitionSweepStatus(sweepId, workerId, 'READY_TO_BROADCAST', 'RECOVERY_REQUIRED', {
@@ -2057,7 +2228,7 @@ export async function sweepTronDepositAddress(
     };
   } catch (err: any) {
     stopHeartbeat();
-    console.error(`[Tron Sweeper Error] Sweep failed for ${depositAddress}:`, err);
+    console.error(`[Tron Sweeper Error] Sweep ${sweepId || 'unknown'} failed; reconciliation required.`);
 
     // Atomic pre-broadcast undelegation cleanup (Blocker #1 Fix)
     if (sweepId && workerId && delegatedEnergy) {
@@ -2074,7 +2245,7 @@ export async function sweepTronDepositAddress(
           console.log(`[Tron Resource Pool] Pre-broadcast cleanup skipped (can_undelegate: false). Leaving allocation for recovery.`);
         }
       } catch (unErr) {
-        console.error('[Tron Resource Pool] Failed during atomic pre-broadcast cleanup:', unErr);
+        console.error('[Tron Resource Pool] Failed during atomic pre-broadcast cleanup:', safeErrorLabel(unErr));
       }
     }
 
@@ -2294,7 +2465,7 @@ export async function sweepBtcDepositAddress(
     const btcChildAddress = btcSigningKey.address;
 
     if (btcChildAddress.toLowerCase().trim() !== depositAddress.toLowerCase().trim()) {
-      console.error(`[BTC Sweeper Error] Address mismatch for index ${derivationIndex}: derived ${btcChildAddress} != stored ${depositAddress}`);
+      console.error(`[BTC Sweeper Error] Derived-address identity mismatch for index ${derivationIndex}; sweep rejected.`);
       return {
         address: depositAddress,
         network: 'BTC',
@@ -2511,7 +2682,7 @@ export async function sweepBtcDepositAddress(
         await transitionSweepStatus(sweepId, workerId, 'READY_TO_BROADCAST', 'BROADCASTED', deterministicTxHash);
       }
     } catch (broadcastErr: any) {
-      console.error(`[BTC Sweeper Broadcast Exception] ${depositAddress}:`, broadcastErr);
+      console.error(`[BTC Sweeper Broadcast Exception] Sweep ${sweepId || 'unknown'} broadcast failed; recovery required.`);
       if (sweepId && workerId) {
         await supabaseAdmin.rpc('update_sweep_operation_status', {
           p_sweep_id: sweepId,
@@ -2536,7 +2707,7 @@ export async function sweepBtcDepositAddress(
     };
   } catch (err: any) {
     stopHeartbeat();
-    console.error(`[BTC Sweeper Error] Sweep failed for ${depositAddress}:`, err);
+    console.error(`[BTC Sweeper Error] Sweep ${sweepId || 'unknown'} failed; reconciliation required.`);
     return {
       address: depositAddress,
       network: 'BTC',
@@ -2572,7 +2743,7 @@ export async function sweepLtcDepositAddress(
     const ltcChildAddress = ltcSigningKey.address;
 
     if (ltcChildAddress.toLowerCase().trim() !== depositAddress.toLowerCase().trim()) {
-      console.error(`[LTC Sweeper Error] Address mismatch for index ${derivationIndex}: derived ${ltcChildAddress} != stored ${depositAddress}`);
+      console.error('[LTC Sweeper Error] Derived deposit identity did not match the registry record.', { derivationIndex, network: 'LTC' });
       return {
         address: depositAddress,
         network: 'LTC',
@@ -2787,7 +2958,7 @@ export async function sweepLtcDepositAddress(
         await transitionSweepStatus(sweepId, workerId, 'READY_TO_BROADCAST', 'BROADCASTED', deterministicTxHash);
       }
     } catch (broadcastErr: any) {
-      console.error(`[LTC Sweeper Broadcast Exception] ${depositAddress}:`, broadcastErr);
+      console.error('[LTC Sweeper Broadcast Exception] Broadcast is ambiguous; recovery state retained.', { sweepId, network: 'LTC', errorType: broadcastErr instanceof Error ? broadcastErr.name : 'UnknownError' });
       if (sweepId && workerId) {
         await supabaseAdmin.rpc('update_sweep_operation_status', {
           p_sweep_id: sweepId,
@@ -2812,7 +2983,7 @@ export async function sweepLtcDepositAddress(
     };
   } catch (err: any) {
     stopHeartbeat();
-    console.error(`[LTC Sweeper Error] Sweep failed for ${depositAddress}:`, err);
+    console.error('[LTC Sweeper Error] Sweep failed.', { sweepId, network: 'LTC', errorType: err instanceof Error ? err.name : 'UnknownError' });
     return {
       address: depositAddress,
       network: 'LTC',
@@ -2889,25 +3060,32 @@ export async function sweepUserDepositAddress(
 
     const getOrAllocateNonce = async (): Promise<number> => {
       if (allocatedNonce !== null) return allocatedNonce;
-      if (sweepId && workerId) {
-        const onchainNonce = await provider.getTransactionCount(depositAddress, 'pending');
-        const { data: resNonce, error: rpcErr } = await supabaseAdmin.rpc('allocate_deposit_address_nonce', {
-          p_sweep_id: sweepId,
-          p_worker_id: workerId,
-          p_onchain_nonce: onchainNonce,
-        });
-        if (rpcErr || resNonce === null || resNonce === undefined) {
-          throw new Error(`Failed to allocate deposit address nonce: ${rpcErr?.message || 'Empty response'}`);
-        }
-        const parsedNonce = Number(resNonce);
-        if (!Number.isSafeInteger(parsedNonce) || parsedNonce < 0) {
-          throw new Error(`Nonce allocator returned an invalid nonce value: ${String(resNonce)}`);
-        }
-        allocatedNonce = parsedNonce;
-        hasAllocatedNonce = true;
-        return allocatedNonce;
+
+      // sweepUserDepositAddress rejects calls without a database sweep claim and
+      // worker lease before reaching this code. Never fall back to an RPC-only
+      // nonce read: every signed EVM sweep must first reserve its nonce durably.
+      const onchainNonce = await provider.getTransactionCount(depositAddress, 'pending');
+      if (!Number.isSafeInteger(onchainNonce) || onchainNonce < 0) {
+        throw new Error('Provider returned an invalid pending nonce for the deposit address.');
       }
-      return provider.getTransactionCount(depositAddress, 'pending');
+
+      const { data: resNonce, error: rpcErr } = await supabaseAdmin.rpc('allocate_deposit_address_nonce', {
+        p_sweep_id: sweepId!,
+        p_worker_id: workerId!,
+        p_onchain_nonce: onchainNonce,
+      });
+      if (rpcErr || resNonce === null || resNonce === undefined) {
+        throw new Error(`Failed to allocate deposit address nonce: ${rpcErr?.message || 'Empty response'}`);
+      }
+
+      const parsedNonce = Number(resNonce);
+      if (!Number.isSafeInteger(parsedNonce) || parsedNonce < onchainNonce) {
+        throw new Error('Deposit-address nonce allocator returned an invalid or stale nonce.');
+      }
+
+      allocatedNonce = parsedNonce;
+      hasAllocatedNonce = true;
+      return allocatedNonce;
     };
 
     const holdEvmSweepForReceiptReconciliation = async (
@@ -3008,7 +3186,7 @@ export async function sweepUserDepositAddress(
         }
       }
 
-      console.log(`[Sweeper] Sweeping ${ethers.formatEther(sweepAmount)} ETH from ${depositAddress} to ${HOT_WALLET_ADDRESS}`);
+      console.log('[Sweeper] Starting native-asset sweep.', { sweepId, network: normNet });
 
       let txResponse;
       try {
@@ -3022,7 +3200,7 @@ export async function sweepUserDepositAddress(
           await transitionSweepStatus(sweepId, workerId, 'READY_TO_BROADCAST', 'BROADCASTED', deterministicTxHash);
         }
       } catch (broadcastErr: any) {
-        console.error(`[EVM Sweeper Broadcast Exception] Native ETH ${depositAddress}:`, broadcastErr);
+        console.error('[EVM Sweeper Broadcast Exception] Native-asset broadcast is ambiguous; recovery state retained.', { sweepId, network: normNet, errorType: broadcastErr instanceof Error ? broadcastErr.name : 'UnknownError' });
         if (sweepId && workerId) {
           await supabaseAdmin.rpc('update_sweep_operation_status', {
             p_sweep_id: sweepId,
@@ -3181,8 +3359,8 @@ export async function sweepUserDepositAddress(
       const nativeSymbol = normNet === 'BEP20' || normNet === 'BSC' ? 'BNB' : 'ETH';
       console.log(
         requiresGasFundingReconciliation
-          ? `[Sweeper] Reconciling existing ${nativeSymbol} gas-funding transaction ${existingGasFunding?.tx_hash || 'unknown'} for ${depositAddress}.`
-          : `[Sweeper] Auto-funding ${ethers.formatEther(topUpAmount)} ${nativeSymbol} gas to ${depositAddress}...`
+          ? `[Sweeper] Reconciling existing ${nativeSymbol} gas-funding transaction.`
+          : `[Sweeper] Auto-funding ${nativeSymbol} gas.`
       );
       if (sweepId && workerId && currentStatus === 'CLAIMED') {
         await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'GAS_FUNDING');
@@ -3234,7 +3412,7 @@ export async function sweepUserDepositAddress(
       }
     }
 
-    console.log(`[Sweeper] Sweeping ${balanceFormatted} ${normNet} USDT from ${depositAddress} to ${HOT_WALLET_ADDRESS}`);
+    console.log(`[Sweeper] Starting ${normNet} USDT sweep for operation ${sweepId || 'unassigned'}.`);
     let txResponse;
     try {
       // Step 5: Revalidate the live owner lease immediately before broadcast.
@@ -3247,7 +3425,7 @@ export async function sweepUserDepositAddress(
         await transitionSweepStatus(sweepId, workerId, 'READY_TO_BROADCAST', 'BROADCASTED', deterministicTxHash);
       }
     } catch (broadcastErr: any) {
-      console.error(`[EVM Sweeper Broadcast Exception] Token transfer ${depositAddress}:`, broadcastErr);
+      console.error(`[EVM Sweeper Broadcast Exception] Token transfer broadcast failed for sweep ${sweepId || 'unknown'}; reconciliation required.`);
       if (sweepId && workerId) {
         await supabaseAdmin.rpc('update_sweep_operation_status', {
           p_sweep_id: sweepId,
@@ -3255,7 +3433,7 @@ export async function sweepUserDepositAddress(
           p_expected_status: 'READY_TO_BROADCAST',
           p_new_status: 'RECOVERY_REQUIRED',
           p_tx_hash: deterministicTxHash,
-          p_error_message: broadcastErr?.message || 'EVM token broadcast ambiguous',
+          p_error_message: 'EVM token broadcast ambiguous; manual reconciliation required.',
         });
       }
       stopHeartbeat();
@@ -3288,7 +3466,7 @@ export async function sweepUserDepositAddress(
     };
   } catch (err: any) {
     stopHeartbeat();
-    console.error(`[Sweeper Error] Failed sweeping ${depositAddress} on ${network}:`, err);
+    console.error('[Sweeper Error] Deposit sweep failed.', { sweepId, network, errorType: err instanceof Error ? err.name : 'UnknownError' });
     return {
       address: depositAddress,
       network,
@@ -3580,9 +3758,270 @@ async function isUtxoSweepCanonicallyConfirmed(
       secondarySource: new URL(secondaryBase).hostname,
     };
   } catch (error) {
-    console.error(`[${network} Sweep Finality] Independent canonicality check failed:`, error);
+    console.error(`[${network} Sweep Finality] Independent canonicality check failed:`, safeErrorLabel(error));
     return null;
   }
+}
+
+type ConfirmedSweepObservation = {
+  status: 'CANONICAL' | 'SUSPECTED_REORG' | 'INCONCLUSIVE';
+  blockHash?: string;
+  blockNumber?: number;
+  confirmations?: number;
+  executionStatus?: string;
+  reasonCode?: string;
+  error?: string;
+};
+
+/**
+ * Rechecks only the chain inclusion of an already-CONFIRMED sweep.
+ * This function never broadcasts, settles, refunds, releases, or changes
+ * sweep/deposit/reservation state.
+ */
+async function observeConfirmedSweepFinality(
+  network: string,
+  txHash: string
+): Promise<ConfirmedSweepObservation> {
+  const normalizedNetwork = String(network || '').toUpperCase().trim();
+  const expectedHash = String(txHash || '').trim().toLowerCase();
+
+  if (['ERC20', 'ETH', 'ETHEREUM', 'BEP20', 'BSC', 'BINANCE'].includes(normalizedNetwork)) {
+    if (!/^0x[a-f0-9]{64}$/.test(expectedHash)) {
+      return { status: 'SUSPECTED_REORG', reasonCode: 'TX_HASH_MALFORMED' };
+    }
+
+    try {
+      const provider = new ethers.JsonRpcProvider(getRpcUrlForNetwork(normalizedNetwork));
+      const receipt = await provider.getTransactionReceipt(expectedHash);
+      if (!receipt) {
+        return { status: 'INCONCLUSIVE', reasonCode: 'RECEIPT_UNAVAILABLE' };
+      }
+
+      const receiptHash = String(receipt.hash || '').toLowerCase();
+      const receiptBlockHash = String(receipt.blockHash || '').toLowerCase();
+      const receiptBlockNumber = Number(receipt.blockNumber);
+      if (receiptHash !== expectedHash) {
+        return { status: 'SUSPECTED_REORG', reasonCode: 'TX_HASH_MISMATCH' };
+      }
+      if (
+        !/^0x[a-f0-9]{64}$/.test(receiptBlockHash) ||
+        !Number.isSafeInteger(receiptBlockNumber) ||
+        receiptBlockNumber < 0 ||
+        (receipt.status !== 0 && receipt.status !== 1)
+      ) {
+        return { status: 'INCONCLUSIVE', reasonCode: 'RECEIPT_SHAPE_INVALID' };
+      }
+
+      const canonicalBlock = await provider.getBlock(receiptBlockNumber);
+      const canonicalHash = String(canonicalBlock?.hash || '').toLowerCase();
+      if (!canonicalBlock) {
+        return { status: 'INCONCLUSIVE', reasonCode: 'CANONICAL_BLOCK_UNAVAILABLE' };
+      }
+      if (canonicalHash !== receiptBlockHash) {
+        return {
+          status: 'SUSPECTED_REORG',
+          blockHash: receiptBlockHash,
+          blockNumber: receiptBlockNumber,
+          executionStatus: receipt.status === 1 ? 'SUCCESS' : 'FAILED',
+          reasonCode: 'BLOCK_HASH_MISMATCH',
+        };
+      }
+      if (receipt.status !== 1) {
+        return {
+          status: 'SUSPECTED_REORG',
+          blockHash: receiptBlockHash,
+          blockNumber: receiptBlockNumber,
+          executionStatus: 'FAILED',
+          reasonCode: 'EXECUTION_STATUS_CHANGED',
+        };
+      }
+
+      const latestBlock = await provider.getBlockNumber();
+      if (!Number.isSafeInteger(latestBlock) || latestBlock < receiptBlockNumber) {
+        return { status: 'INCONCLUSIVE', reasonCode: 'LATEST_BLOCK_UNAVAILABLE' };
+      }
+      const confirmations = latestBlock - receiptBlockNumber + 1;
+      const requiredConfirmations = ['BEP20', 'BSC', 'BINANCE'].includes(normalizedNetwork) ? 15 : 12;
+      if (confirmations < requiredConfirmations) {
+        return {
+          status: 'INCONCLUSIVE',
+          blockHash: receiptBlockHash,
+          blockNumber: receiptBlockNumber,
+          confirmations,
+          executionStatus: 'SUCCESS',
+          reasonCode: 'CONFIRMATION_DEPTH_REGRESSED',
+        };
+      }
+      return {
+        status: 'CANONICAL',
+        blockHash: receiptBlockHash,
+        blockNumber: receiptBlockNumber,
+        confirmations,
+        executionStatus: 'SUCCESS',
+      };
+    } catch (error: any) {
+      return {
+        status: 'INCONCLUSIVE',
+        reasonCode: 'EVM_PROVIDER_ERROR',
+        error: String(error?.message || error).slice(0, 900),
+      };
+    }
+  }
+
+  if (normalizedNetwork === 'TRC20' || normalizedNetwork === 'TRON') {
+    if (!/^[a-f0-9]{64}$/.test(expectedHash)) {
+      return { status: 'SUSPECTED_REORG', reasonCode: 'TX_HASH_MALFORMED' };
+    }
+    const outcome = await getTronTransactionConfirmations(expectedHash);
+    if (!outcome.blockHash || !Number.isSafeInteger(outcome.blockNumber)) {
+      return {
+        status: 'INCONCLUSIVE',
+        reasonCode: 'TRON_RECEIPT_UNAVAILABLE',
+      };
+    }
+    if (outcome.success === false) {
+      return {
+        status: 'SUSPECTED_REORG',
+        blockHash: outcome.blockHash.toLowerCase(),
+        blockNumber: outcome.blockNumber,
+        confirmations: outcome.confirmations,
+        executionStatus: 'FAILED',
+        reasonCode: 'EXECUTION_STATUS_CHANGED',
+      };
+    }
+    if (
+      outcome.success !== true ||
+      outcome.confirmations < TRON_CONFIG.requiredConfirmations
+    ) {
+      return {
+        status: 'INCONCLUSIVE',
+        blockHash: outcome.blockHash.toLowerCase(),
+        blockNumber: outcome.blockNumber,
+        confirmations: outcome.confirmations,
+        executionStatus: outcome.success === true ? 'SUCCESS' : undefined,
+        reasonCode: 'TRON_CONFIRMATION_UNAVAILABLE_OR_REGRESSED',
+      };
+    }
+    return {
+      status: 'CANONICAL',
+      blockHash: outcome.blockHash.toLowerCase(),
+      blockNumber: outcome.blockNumber,
+      confirmations: outcome.confirmations,
+      executionStatus: 'SUCCESS',
+    };
+  }
+
+  if (normalizedNetwork === 'BTC' || normalizedNetwork === 'LTC') {
+    if (!/^[a-f0-9]{64}$/.test(expectedHash)) {
+      return { status: 'SUSPECTED_REORG', reasonCode: 'TX_HASH_MALFORMED' };
+    }
+    const proof = await isUtxoSweepCanonicallyConfirmed(
+      normalizedNetwork as 'BTC' | 'LTC',
+      expectedHash
+    );
+    if (!proof) {
+      return {
+        status: 'INCONCLUSIVE',
+        reasonCode: 'INDEPENDENT_UTXO_SOURCES_NOT_IN_AGREEMENT',
+      };
+    }
+    const confirmations = Math.min(
+      proof.primaryTipHeight - proof.blockHeight + 1,
+      proof.secondaryTipHeight - proof.blockHeight + 1
+    );
+    return {
+      status: 'CANONICAL',
+      blockHash: proof.blockHash,
+      blockNumber: proof.blockHeight,
+      confirmations,
+      executionStatus: 'CONFIRMED',
+    };
+  }
+
+  return { status: 'INCONCLUSIVE', reasonCode: 'UNSUPPORTED_NETWORK' };
+}
+
+/**
+ * Observation-only monitor for sweeps that have already reached CONFIRMED.
+ * It has a separate DB lease and cannot invoke the normal rebroadcast state machine.
+ */
+export async function runConfirmedSweepFinalityMonitor(maxChecks = 20): Promise<{
+  checked: number;
+  canonical: number;
+  suspectedReorg: number;
+  inconclusive: number;
+}> {
+  const workerId = randomUUID();
+  const report = { checked: 0, canonical: 0, suspectedReorg: 0, inconclusive: 0 };
+  const boundedLimit = Number.isSafeInteger(maxChecks) ? Math.max(1, Math.min(maxChecks, 50)) : 20;
+
+  while (report.checked < boundedLimit) {
+    const { data: claims, error: claimError } = await supabaseAdmin.rpc(
+      'claim_confirmed_sweep_finality_check',
+      {
+        p_worker_id: workerId,
+        p_lease_seconds: 120,
+      }
+    );
+    if (claimError) {
+      throw new Error(`Confirmed sweep finality claim failed: ${claimError.message}`);
+    }
+    const claim = Array.isArray(claims) ? claims[0] : null;
+    if (!claim) break;
+
+    const sweepId = String(claim.sweep_id || '');
+    const txHash = String(claim.tx_hash || '');
+    const network = String(claim.network || '');
+    if (!sweepId || !txHash || !network) {
+      throw new Error('Confirmed sweep finality claim omitted its immutable sweep identity.');
+    }
+
+    let observation: ConfirmedSweepObservation;
+    try {
+      observation = await observeConfirmedSweepFinality(network, txHash);
+    } catch (error: any) {
+      observation = {
+        status: 'INCONCLUSIVE',
+        reasonCode: 'OBSERVATION_EXCEPTION',
+        error: String(error?.message || error).slice(0, 900),
+      };
+    }
+
+    const { data: recordResult, error: recordError } = await supabaseAdmin.rpc(
+      'record_confirmed_sweep_finality_observation',
+      {
+        p_sweep_id: sweepId,
+        p_worker_id: workerId,
+        p_tx_hash: txHash,
+        p_observation_status: observation.status,
+        p_block_hash: observation.blockHash || null,
+        p_block_number: observation.blockNumber ?? null,
+        p_confirmations: observation.confirmations ?? null,
+        p_execution_status: observation.executionStatus || null,
+        p_reason_code: observation.reasonCode || null,
+        p_details: observation.error ? { error: observation.error } : {},
+      }
+    );
+    if (recordError || recordResult?.success !== true) {
+      throw new Error(
+        `Confirmed sweep observation could not be persisted for ${sweepId}: ${recordError?.message || recordResult?.code || 'unknown response'}`
+      );
+    }
+
+    report.checked++;
+    if (recordResult.observation_status === 'CANONICAL') {
+      report.canonical++;
+    } else if (recordResult.observation_status === 'SUSPECTED_REORG') {
+      report.suspectedReorg++;
+      console.error(
+        '[Confirmed Sweep Finality] Suspected reorganisation; incident recorded and financial state left unchanged.'
+      );
+    } else {
+      report.inconclusive++;
+    }
+  }
+
+  return report;
 }
 
 /**
@@ -3602,6 +4041,20 @@ export async function reconcileAmbiguousSweep(sweepId: string, workerId: string)
   const { status, sweep_tx_hash, network, amount_swept, signed_tx_hex, nonce } = sweep;
   let recoveryStatus = status;
   await assertPreBroadcastOwnership(sweepId, workerId, status);
+
+  const { data: recoveryAudit, error: recoveryAuditError } = await supabaseAdmin.rpc(
+    'record_sweep_recovery_attempt',
+    {
+      p_sweep_id: sweepId,
+      p_worker_id: workerId,
+      p_reason: `Ambiguous sweep reconciliation attempt from ${status}; verify persisted transaction identity and chain evidence before any retry.`,
+    }
+  );
+  if (recoveryAuditError || recoveryAudit?.success !== true) {
+    throw new Error(
+      `Sweep recovery attempt could not be audited; automatic recovery stopped: ${recoveryAuditError?.message || recoveryAudit?.code || 'unknown response'}`
+    );
+  }
 
   const net = (network || '').toUpperCase().trim();
   const isEvmNetwork = ['ERC20', 'BEP20', 'ETH', 'BSC', 'ETHEREUM', 'BINANCE'].includes(net);
@@ -3819,7 +4272,7 @@ export async function reconcileAmbiguousSweep(sweepId: string, workerId: string)
           } catch (incidentError) {
             console.error(
               `[Sweeper Recovery] Could not record EVM gas-funding nonce incident for ${sweepId}; reservations remain locked:`,
-              incidentError
+              safeErrorLabel(incidentError)
             );
           }
         }
@@ -4104,7 +4557,7 @@ const txNonce = parsedTx.nonce;
       await transitionSweepStatus(sweepId, workerId, 'READY_TO_BROADCAST', 'BROADCASTED', sweep_tx_hash);
       return true;
     } catch (broadcastErr: any) {
-      console.error(`[EVM Sweeper Broadcast Exception during READY_TO_BROADCAST recovery] ${sweepId}:`, broadcastErr);
+      console.error('[EVM Sweeper Broadcast Exception during READY_TO_BROADCAST recovery] Operation remains in recovery.', { sweepId, errorType: broadcastErr instanceof Error ? broadcastErr.name : 'UnknownError' });
       await supabaseAdmin.rpc('update_sweep_operation_status', {
         p_sweep_id: sweepId,
         p_worker_id: workerId,
@@ -4411,7 +4864,7 @@ const txNonce = parsedTx.nonce;
       await transitionSweepStatus(sweepId, workerId, 'READY_TO_BROADCAST', 'BROADCASTED', sweep_tx_hash);
       return true;
     } catch (broadcastErr: any) {
-      console.error(`[BTC/LTC Sweeper Broadcast Exception during READY_TO_BROADCAST recovery] ${sweepId}:`, broadcastErr);
+      console.error('[BTC/LTC Sweeper Broadcast Exception during READY_TO_BROADCAST recovery] Operation remains in recovery.', { sweepId, network: net, errorType: broadcastErr instanceof Error ? broadcastErr.name : 'UnknownError' });
       await supabaseAdmin.rpc('update_sweep_operation_status', {
         p_sweep_id: sweepId,
         p_worker_id: workerId,
@@ -4445,12 +4898,46 @@ const txNonce = parsedTx.nonce;
       let isConfirmed = false;
       let isFailed = false;
       let utxoFinalityProof: Awaited<ReturnType<typeof isUtxoSweepCanonicallyConfirmed>> = null;
+      let confirmedBaseline: {
+        blockHash: string;
+        blockNumber: number;
+        confirmations: number;
+        executionStatus: 'SUCCESS';
+      } | null = null;
 
       if (net === 'ERC20' || net === 'BEP20' || net === 'ETH' || net === 'BSC' || net === 'ETHEREUM' || net === 'BINANCE') {
         const rpcUrl = getRpcUrlForNetwork(net);
         const provider = new ethers.JsonRpcProvider(rpcUrl);
         const finality = await getEvmSweepReceiptFinality(provider, sweep_tx_hash, net);
         if (finality === 'CONFIRMED') {
+          const receipt = await provider.getTransactionReceipt(sweep_tx_hash);
+          if (!receipt || receipt.status !== 1 || String(receipt.hash || '').toLowerCase() !== sweep_tx_hash.toLowerCase()) {
+            throw new Error('EVM sweep receipt changed before its finality baseline could be persisted.');
+          }
+          const receiptBlockHash = String(receipt.blockHash || '').toLowerCase();
+          const receiptBlockNumber = Number(receipt.blockNumber);
+          const canonicalBlock = await provider.getBlock(receiptBlockNumber);
+          const canonicalBlockHash = String(canonicalBlock?.hash || '').toLowerCase();
+          const latestBlock = await provider.getBlockNumber();
+          const confirmations = latestBlock - receiptBlockNumber + 1;
+          const requiredConfirmations = ['BEP20', 'BSC', 'BINANCE'].includes(net) ? 15 : 12;
+          if (
+            !/^0x[a-f0-9]{64}$/.test(receiptBlockHash) ||
+            !Number.isSafeInteger(receiptBlockNumber) ||
+            receiptBlockNumber < 0 ||
+            canonicalBlockHash !== receiptBlockHash ||
+            !Number.isSafeInteger(latestBlock) ||
+            latestBlock < receiptBlockNumber ||
+            confirmations < requiredConfirmations
+          ) {
+            throw new Error('EVM sweep receipt lost canonicality or confirmation depth before baseline persistence.');
+          }
+          confirmedBaseline = {
+            blockHash: receiptBlockHash,
+            blockNumber: receiptBlockNumber,
+            confirmations,
+            executionStatus: 'SUCCESS',
+          };
           isConfirmed = true;
         } else if (finality === 'REVERTED') {
           isFailed = true;
@@ -4528,6 +5015,12 @@ const txNonce = parsedTx.nonce;
             if (!transferEvidence.verified) {
               throw new Error('TRON sweep transfer event rejected: ' + transferEvidence.reason);
             }
+            confirmedBaseline = {
+              blockHash: String(tronOutcome.blockHash).toLowerCase(),
+              blockNumber: Number(tronOutcome.blockNumber),
+              confirmations: Number(tronOutcome.confirmations),
+              executionStatus: 'SUCCESS',
+            };
             isConfirmed = true;
           }
         }
@@ -4576,7 +5069,7 @@ const txNonce = parsedTx.nonce;
           try {
             resourcesReclaimed = await undelegateEnergyToPool(sweepId, workerId);
           } catch (unErr) {
-            console.error('[Tron Resource Pool] Failed to reclaim resources on confirmed reconciliation:', unErr);
+            console.error('[Tron Resource Pool] Failed to reclaim resources on confirmed reconciliation:', safeErrorLabel(unErr));
           }
 
           if (!resourcesReclaimed) {
@@ -4594,6 +5087,26 @@ const txNonce = parsedTx.nonce;
               recoveryStatus = 'RECOVERY_REQUIRED';
             }
             return false;
+          }
+        }
+
+        if (confirmedBaseline) {
+          const { data: baselineResult, error: baselineError } = await supabaseAdmin.rpc(
+            'seed_sweep_finality_baseline_before_confirmation',
+            {
+              p_sweep_id: sweepId,
+              p_worker_id: workerId,
+              p_tx_hash: sweep_tx_hash,
+              p_block_hash: confirmedBaseline.blockHash,
+              p_block_number: confirmedBaseline.blockNumber,
+              p_confirmations: confirmedBaseline.confirmations,
+              p_execution_status: confirmedBaseline.executionStatus,
+            }
+          );
+          if (baselineError || baselineResult?.success !== true) {
+            throw new Error(
+              `Could not persist the original confirmed sweep finality baseline: ${baselineError?.message || baselineResult?.code || 'unknown response'}`
+            );
           }
         }
 
@@ -4616,7 +5129,7 @@ const txNonce = parsedTx.nonce;
           try {
             resourcesReclaimed = await undelegateEnergyToPool(sweepId, workerId);
           } catch (unErr) {
-            console.error('[Tron Resource Pool] Failed to reclaim resources on failed reconciliation:', unErr);
+            console.error('[Tron Resource Pool] Failed to reclaim resources on failed reconciliation:', safeErrorLabel(unErr));
           }
 
           if (!resourcesReclaimed) {
@@ -4725,7 +5238,7 @@ const txNonce = parsedTx.nonce;
         recoveryStatus = 'RECOVERY_REQUIRED';
       }
     } catch (err: any) {
-      console.error(`[Reconcile Sweep Exception] ${sweepId}:`, err);
+      console.error(`[Reconcile Sweep Exception] ${sweepId}:`, safeErrorLabel(err));
       if (recoveryStatus !== 'RECOVERY_REQUIRED') {
         try {
           await transitionSweepStatus(
@@ -4740,7 +5253,7 @@ const txNonce = parsedTx.nonce;
           );
           recoveryStatus = 'RECOVERY_REQUIRED';
         } catch (transitionErr) {
-          console.error(`[Reconcile Sweep Exception] Failed to persist RECOVERY_REQUIRED for ${sweepId}:`, transitionErr);
+          console.error(`[Reconcile Sweep Exception] Failed to persist RECOVERY_REQUIRED for ${sweepId}:`, safeErrorLabel(transitionErr));
         }
       }
     }
@@ -4770,7 +5283,7 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
     );
 
     if (recoveryClaimErr) {
-      console.error('[Sweeper Job] Recovery claim failed; refusing to start new sweeps:', recoveryClaimErr);
+      console.error('[Sweeper Job] Recovery claim failed; refusing to start new sweeps:', safeErrorLabel(recoveryClaimErr));
       return results;
     }
 
@@ -4789,7 +5302,7 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
         `[Sweeper Job] Recovery reconciliation for ${recoverySweepId}: ${reconciled ? 'resolved or rebroadcast' : 'still requires reconciliation'}.`
       );
     } catch (recoveryErr) {
-      console.error(`[Sweeper Job] Failed to reconcile sweep ${recoverySweepId}:`, recoveryErr);
+      console.error(`[Sweeper Job] Failed to reconcile sweep ${recoverySweepId}:`, safeErrorLabel(recoveryErr));
     } finally {
       stopRecoveryHeartbeat();
     }
@@ -4856,7 +5369,7 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
     }
 
     if (derivationIndex === null) {
-      console.warn(`[Sweeper Worker ${workerId}] Could not resolve derivation index for ${depositAddress}.`);
+      console.warn('[Sweeper Worker] Could not resolve derivation index for claimed sweep.', { sweepId, network });
       await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'FAILED', { errorMessage: 'Derivation index not found' });
       continue;
     }
@@ -4874,7 +5387,7 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
       const netCode = (network || '').toUpperCase().trim();
       if (['TRC20', 'TRON', 'BTC', 'LTC', 'ERC20', 'BEP20', 'ETH', 'BSC', 'ETHEREUM', 'BINANCE'].includes(netCode)) {
         console.log(
-          `[Sweeper Job] ${netCode} sweep ${sweepId} broadcasted (tx: ${result.txHash}). Leaving in BROADCASTED state until chain confirmation is independently reconciled.`
+          `[Sweeper Job] ${netCode} sweep broadcasted. Leaving in BROADCASTED state until chain confirmation is independently reconciled.`
         );
       } else {
         await transitionSweepStatus(sweepId, workerId, 'BROADCASTED', 'CONFIRMED', {
@@ -4899,7 +5412,7 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
           // A read failure must never authorize a terminal transition.
           preserveUtxoRecovery = true;
           console.error(
-            `[Sweeper Worker ${workerId}] Could not verify BTC/LTC signed state for ${sweepId}; leaving it non-terminal: ${currentSweepError?.message || 'sweep row unavailable'}`
+            '[redacted operational details]'
           );
         } else if (currentSweep.signed_tx_hex || currentSweep.sweep_tx_hash) {
           preserveUtxoRecovery = true;
@@ -4917,7 +5430,7 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
               );
             } catch (recoveryTransitionError: any) {
               console.error(
-                `[Sweeper Worker ${workerId}] Could not move signed BTC/LTC sweep ${sweepId} into recovery: ${recoveryTransitionError?.message || recoveryTransitionError}`
+                '[redacted operational details]'
               );
             }
           }
@@ -4937,12 +5450,12 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
           });
           if (failError || !failResult?.success) {
             console.warn(
-              `[Sweeper Worker ${workerId}] FAILED transition rejected for ${sweepId}: ${failError?.message || failResult?.code || 'unknown response'}`
+              '[redacted operational details]'
             );
           }
         } catch (failureTransitionError: any) {
           console.warn(
-            `[Sweeper Worker ${workerId}] FAILED transition errored for ${sweepId}: ${failureTransitionError?.message || failureTransitionError}`
+            '[redacted operational details]'
           );
         }
       } else {

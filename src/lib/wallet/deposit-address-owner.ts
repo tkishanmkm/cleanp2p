@@ -18,8 +18,10 @@ export class DepositAddressOwnershipConflictError extends Error {
 }
 
 /**
- * Accept only address-shaped input. Base58/Bech32-style addresses are compared
- * exactly; EVM addresses are compared case-insensitively.
+ * EVM hex and valid-case Bech32 addresses are canonicalized case-insensitively.
+ * TRON Base58 and other Base58-style addresses retain exact case. This checks
+ * Bech32's alphabet/case rules, not its checksum; chain ingestion must validate
+ * the checksum before treating an address as a deposit destination.
  */
 export function normalizeDepositAddressForLookup(
   input: unknown
@@ -30,6 +32,20 @@ export function normalizeDepositAddressForLookup(
   if (value.length > 128) return null;
 
   if (/^0x[0-9a-fA-F]{40}$/.test(value)) {
+    return { value: value.toLowerCase(), caseInsensitive: true };
+  }
+
+  const bech32Hrp = /^(bc1|tb1|bcrt1|ltc1)/i;
+  if (bech32Hrp.test(value)) {
+    const hasLower = /[a-z]/.test(value);
+    const hasUpper = /[A-Z]/.test(value);
+    if (hasLower && hasUpper) return null;
+
+    // BIP-173 data alphabet excludes b, i, o and 1. Requiring a plausible
+    // payload prevents malformed HRP-prefixed strings falling through as Base58.
+    if (!/^(bc1|tb1|bcrt1|ltc1)[023456789acdefghjklmnpqrstuvwxyz]{11,}$/i.test(value)) {
+      return null;
+    }
     return { value: value.toLowerCase(), caseInsensitive: true };
   }
 

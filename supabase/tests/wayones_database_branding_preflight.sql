@@ -17,7 +17,6 @@ DECLARE
     'public.execute_bulk_unban_atomic(uuid,text)',
     'public.execute_bulk_unrestrict_atomic(uuid,text)',
     'public.refund_trade_escrow_to_seller(uuid,uuid,text)',
-    'public.trigger_provision_user_wallets()',
     'public.trigger_withdrawal_worker()'
   ];
 BEGIN
@@ -70,11 +69,19 @@ BEGIN
     END IF;
   END IF;
 
-  IF pg_catalog.pg_get_functiondef('public.trigger_provision_user_wallets()'::regprocedure)
-       NOT ILIKE '%https://wayones.com/api/auth/provision-wallets%'
-     OR pg_catalog.pg_get_functiondef('public.trigger_withdrawal_worker()'::regprocedure)
+  IF EXISTS (
+       SELECT 1 FROM pg_catalog.pg_trigger
+       WHERE tgrelid = 'public.profiles'::regclass
+         AND tgname = 'trg_provision_user_wallets'
+         AND NOT tgisinternal
+     )
+     OR pg_catalog.to_regprocedure('public.trigger_provision_user_wallets()') IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL: unsafe bearer-authenticated wallet signup HTTP dispatch must remain retired';
+  END IF;
+
+  IF pg_catalog.pg_get_functiondef('public.trigger_withdrawal_worker()'::regprocedure)
        NOT ILIKE '%https://wayones.com/api/workers/withdrawal-worker%' THEN
-    RAISE EXCEPTION 'FAIL: asynchronous callback origins do not use the Wayones domain';
+    RAISE EXCEPTION 'FAIL: withdrawal worker callback origin does not use the Wayones domain';
   END IF;
 
   RAISE NOTICE 'PASS: % database functions retain postgres ownership, SECURITY DEFINER and empty search_path with Wayones branding.', v_checked_count;

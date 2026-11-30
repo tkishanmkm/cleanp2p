@@ -9,6 +9,7 @@ const ownerA = '11111111-1111-4111-8111-111111111111';
 const ownerB = '22222222-2222-4222-8222-222222222222';
 const evmAddress = '0xAbCd000000000000000000000000000000001234';
 const btcAddress = 'bc1qexampleaddress000000000000000000000000';
+const tronAddress = 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE';
 
 assert.deepEqual(normalizeDepositAddressForLookup(evmAddress), {
   value: evmAddress.toLowerCase(),
@@ -26,17 +27,22 @@ assert.equal(
   ownerA,
 );
 
+assert.equal(resolveDepositAddressOwnerFromRows(btcAddress, [
+  { user_id: ownerA, address: btcAddress },
+]), ownerA);
+
+// Bech32 accepts all-lower or all-upper text, but not mixed case.
 assert.equal(
-  resolveDepositAddressOwnerFromRows(btcAddress, [
+  resolveDepositAddressOwnerFromRows(btcAddress.toUpperCase(), [
     { user_id: ownerA, address: btcAddress },
   ]),
   ownerA,
 );
+assert.equal(normalizeDepositAddressForLookup('bc1qExampleaddress000000000000000000000000'), null);
 
-// Base58 and Bech32 addresses are case-sensitive; EVM is not.
 assert.equal(
-  resolveDepositAddressOwnerFromRows(btcAddress, [
-    { user_id: ownerA, address: btcAddress.toUpperCase() },
+  resolveDepositAddressOwnerFromRows(tronAddress, [
+    { user_id: ownerA, address: tronAddress.toLowerCase() },
   ]),
   null,
 );
@@ -56,4 +62,4 @@ assert.throws(
   DepositAddressOwnershipConflictError,
 );
 
-console.log('PASS: 8 deposit-address ownership resolution checks');
+console.log('PASS: 9 deposit-address ownership resolution checks');

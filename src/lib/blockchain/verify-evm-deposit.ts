@@ -87,20 +87,30 @@ export function verifyEvmDepositEvidence(input: EvmDepositEvidence): {
   } else {
     const decimals = network === 'ERC20' ? 6 : 18;
     expectedUnits = decimalUnits(expectedAmount, decimals);
-    if (expectedUnits === null || !tokenContract ||
+    if (expectedUnits === null || expectedUnits <= 0n || !tokenContract ||
         typeof transaction.to !== 'string' ||
         transaction.to.toLowerCase() !== tokenContract.toLowerCase() ||
         !Array.isArray(receipt.logs)) return null;
 
     const matching = receipt.logs.filter((log: any) => {
-      if (!log || typeof log.address !== 'string' ||
+      if (!log || log.removed === true ||
+          typeof log.address !== 'string' ||
           log.address.toLowerCase() !== tokenContract.toLowerCase() ||
-          !Array.isArray(log.topics) || log.topics.length < 3 ||
-          String(log.topics[0]).toLowerCase() !== TRANSFER_TOPIC ||
+          typeof log.transactionHash !== 'string' ||
+          log.transactionHash.toLowerCase() !== txHash.toLowerCase() ||
+          log.blockNumber !== receipt.blockNumber ||
+          typeof log.blockHash !== 'string' ||
+          log.blockHash.toLowerCase() !== receipt.blockHash.toLowerCase() ||
+          !Array.isArray(log.topics) || log.topics.length !== 3 ||
+          typeof log.topics[0] !== 'string' ||
+          log.topics[0].toLowerCase() !== TRANSFER_TOPIC ||
+          typeof log.topics[1] !== 'string' ||
+          !/^0x[0-9a-fA-F]{64}$/.test(log.topics[1]) ||
+          typeof log.topics[2] !== 'string' ||
+          !/^0x[0-9a-fA-F]{64}$/.test(log.topics[2]) ||
           !Number.isSafeInteger(log.index) || log.index !== outputIndex ||
           typeof log.data !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(log.data)) return false;
-      const recipientTopic = String(log.topics[2]);
-      if (!/^0x[0-9a-fA-F]{64}$/.test(recipientTopic)) return false;
+      const recipientTopic = log.topics[2];
       return ('0x' + recipientTopic.slice(-40)).toLowerCase() === destinationAddress.toLowerCase();
     });
 

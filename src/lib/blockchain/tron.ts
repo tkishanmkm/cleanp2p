@@ -25,7 +25,7 @@ let cachedTronWeb: TronWeb | null = null;
  */
 export function getTronWeb(withSigner: boolean = false): TronWeb {
   const privateKey = withSigner
-    ? (process.env.TRON_HOT_WALLET_PRIVATE_KEY || process.env.HOT_WALLET_PRIVATE_KEY || '').trim().replace(/^0x/, '')
+    ? (process.env.TRON_HOT_WALLET_PRIVATE_KEY || '').trim().replace(/^0x/, '')
     : undefined;
 
   const headers: Record<string, string> = {};
@@ -35,11 +35,34 @@ export function getTronWeb(withSigner: boolean = false): TronWeb {
 
   // Create or update instance
   if (!cachedTronWeb || withSigner) {
+    if (withSigner && (!privateKey || !/^[a-fA-F0-9]{64}$/.test(privateKey))) {
+      throw new Error('A valid TRON_HOT_WALLET_PRIVATE_KEY is required for TRON signing.');
+    }
+    if (withSigner) {
+      const rpcHost = new URL(TRON_CONFIG.fullHost).hostname.toLowerCase();
+      if (/(^|[.-])(testnet|nile|shasta)([.-]|$)/i.test(rpcHost)) {
+        throw new Error('TRON signing is disabled on a testnet RPC; the configured payout contract is TRON mainnet USDT.');
+      }
+    }
+
     const instance = new TronWeb({
       fullHost: TRON_CONFIG.fullHost,
       headers: Object.keys(headers).length > 0 ? headers : undefined,
-      privateKey: privateKey && privateKey.length === 64 ? privateKey : undefined,
+      privateKey,
     });
+
+    if (withSigner) {
+      const configuredAddress = (process.env.TRON_HOT_WALLET_ADDRESS || '').trim();
+      const signerAddress = instance.defaultAddress?.base58;
+      if (
+        !configuredAddress ||
+        !instance.isAddress(configuredAddress) ||
+        !signerAddress ||
+        signerAddress !== configuredAddress
+      ) {
+        throw new Error('TRON hot-wallet signer does not match the configured TRON_HOT_WALLET_ADDRESS.');
+      }
+    }
 
     if (!withSigner) {
       cachedTronWeb = instance;

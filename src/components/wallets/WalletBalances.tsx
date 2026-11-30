@@ -34,7 +34,6 @@ export default function WalletBalances({
           filter: `user_id=eq.${userId}`,
         },
         (payload: any) => {
-          console.log('⚡ Realtime Balance Update Received:', payload.new);
 
           if (payload.new && payload.new.asset_symbol) {
             // 2. Reactively update state with new available/locked values

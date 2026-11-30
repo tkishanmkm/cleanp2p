@@ -152,7 +152,7 @@ export async function POST(req: Request) {
       const { error: auditError } = await adminClient.from('user_security_audit_logs').insert({
         user_id: user.id,
         action: '2fa_enrollment_started',
-        details: { email: user.email },
+        details: {},
       });
       if (auditError) return NextResponse.json({ error: '2FA enrollment could not be securely audited.' }, { status: 503 });
     }
@@ -192,7 +192,7 @@ export async function POST(req: Request) {
       is_rotation: is2faActive,
     });
   } catch (err: any) {
-    console.error('Error generating 2FA secret:', err);
-    return NextResponse.json({ error: err.message || 'Failed to generate 2FA secret' }, { status: 500 });
+    console.error('[User 2FA] Enrollment request failed.');
+    return NextResponse.json({ error: 'Failed to generate 2FA secret' }, { status: 500 });
   }
 }

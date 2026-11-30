@@ -5,6 +5,7 @@ import { getMinimumFiatAmountFromUsd } from '@/lib/currency.server';
 import { FIAT_CURRENCIES } from '@/lib/currencies';
 import { resolveTradeType } from '@/utils/p2p-helpers';
 import { assertPlatformControlAllowed } from '@/lib/platform-guard';
+import { normalizeAdPaymentMethods } from '@/lib/payment-method-catalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -173,20 +174,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Payment window must be between 30 and 1440 minutes.' }, { status: 400 });
     }
 
-    const rawPaymentMethods: unknown[] = Array.isArray(body.payment_methods)
-      ? body.payment_methods
-      : Array.isArray(body.paymentMethods)
-        ? body.paymentMethods
-        : typeof body.payment_method === 'string'
-          ? [body.payment_method]
-          : [];
-    if (rawPaymentMethods.length < 1 || rawPaymentMethods.length > 20 ||
-        rawPaymentMethods.some((method) => typeof method !== 'string' || !method.trim() || method.trim().length > 100)) {
-      return NextResponse.json({ error: 'Select between one and twenty valid payment methods.' }, { status: 400 });
-    }
-    const paymentMethods = Array.from(new Set(rawPaymentMethods.map((method) => (method as string).trim())));
-    if (paymentMethods.length < 1 || paymentMethods.length > 20) {
-      return NextResponse.json({ error: 'Select between one and twenty valid payment methods.' }, { status: 400 });
+    const paymentMethods = normalizeAdPaymentMethods(body.payment_methods ?? body.paymentMethods ?? body.payment_method);
+    if (!paymentMethods) {
+      return NextResponse.json({ error: 'Select 1 to 5 payment methods from the supported list.' }, { status: 400 });
     }
 
     const adminClient = getSupabaseAdminClient();

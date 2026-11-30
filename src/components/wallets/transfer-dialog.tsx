@@ -29,10 +29,15 @@ import { useAuth } from '@/components/providers/auth-provider';
 import { supabase } from '@/lib/supabase/client';
 import { usePlatformFeeSettings } from '@/hooks/use-platform-fees';
 import { useI18n } from '@/context/i18n-context';
+import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
+import { clearSessionIdempotencyKey, getOrCreateSessionIdempotencyKey } from '@/lib/idempotency-client';
 
 const createTransferSchema = (t: (key: string) => string) => z.object({
   recipient: z.string().min(1, t('transferDialog.schemaRecipientRequired')),
-  amount: z.coerce.number().positive(t('transferDialog.schemaAmountPositive')),
+  amount: z.string().refine(
+    (value) => parseStrictDecimalAmount(value, { maxDecimals: 8, maxIntegerDigits: 18 }) !== null,
+    t('transferDialog.schemaAmountPositive'),
+  ),
   totpCode: z.string().optional(),
 });
 
@@ -61,36 +66,7 @@ export function TransferDialog({ open, onOpenChange, asset }: TransferDialogProp
   const [isResolving, setIsResolving] = useState(false);
   const [is2faEnabledState, setIs2faEnabledState] = useState<boolean | null>(null);
   const { fees: platformFees, isLoading: isFeeSettingsLoading, error: feeSettingsError } = usePlatformFeeSettings();
-  const [idempotencyKey, setIdempotencyKey] = useState<string>(() => {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      const existing = window.sessionStorage.getItem('pax_transfer_idemp');
-      if (existing && existing.length >= 8) return existing;
-      const fresh = globalThis.crypto.randomUUID();
-      window.sessionStorage.setItem('pax_transfer_idemp', fresh);
-      return fresh;
-    }
-    return globalThis.crypto.randomUUID();
-  });
-
   const coin = asset || 'USDT';
-
-  // Manage durable idempotency key when dialog opens
-  useEffect(() => {
-    if (open) {
-      if (typeof window !== 'undefined' && window.sessionStorage) {
-        const existing = window.sessionStorage.getItem('pax_transfer_idemp');
-        if (existing && existing.length >= 8) {
-          setIdempotencyKey(existing);
-        } else {
-          const fresh = globalThis.crypto.randomUUID();
-          window.sessionStorage.setItem('pax_transfer_idemp', fresh);
-          setIdempotencyKey(fresh);
-        }
-      } else {
-        setIdempotencyKey(globalThis.crypto.randomUUID());
-      }
-    }
-  }, [open]);
 
   // Actively check 2FA status from Supabase profiles table when dialog opens
   useEffect(() => {
@@ -133,7 +109,7 @@ export function TransferDialog({ open, onOpenChange, asset }: TransferDialogProp
     resolver: zodResolver(transferSchema),
     defaultValues: {
       recipient: '',
-      amount: '' as any,
+      amount: '',
       totpCode: '',
     },
   });
@@ -142,12 +118,10 @@ export function TransferDialog({ open, onOpenChange, asset }: TransferDialogProp
   const watchedRecipient = form.watch('recipient');
 
   const numericWatchedAmount = useMemo(() => {
-    if (typeof watchedAmount === 'number') return isNaN(watchedAmount) ? 0 : watchedAmount;
-    if (typeof watchedAmount === 'string') {
-      const parsed = parseFloat(watchedAmount);
-      return isNaN(parsed) ? 0 : parsed;
-    }
-    return 0;
+    return parseStrictDecimalAmount(watchedAmount, {
+      maxDecimals: 8,
+      maxIntegerDigits: 18,
+    })?.value ?? 0;
   }, [watchedAmount]);
 
   const availableBalance = useMemo(() => {
@@ -172,9 +146,9 @@ export function TransferDialog({ open, onOpenChange, asset }: TransferDialogProp
   const handleSetMax = () => {
     if (!platformFees || availableBalance <= 0) return;
     const maxAmount = availableBalance / (1 + feeRate);
-    // Round down to 6 decimals safely
-    const rounded = Math.floor(maxAmount * 1000000) / 1000000;
-    form.setValue('amount', rounded);
+    // Round down to eight supported decimal places and preserve the exact text.
+    const rounded = Math.floor(maxAmount * 100000000) / 100000000;
+    form.setValue('amount', rounded.toFixed(8));
   };
 
   const isRecipientRestricted = useMemo(() => {
@@ -258,7 +232,7 @@ export function TransferDialog({ open, onOpenChange, asset }: TransferDialogProp
     if (open) {
       form.reset({
         recipient: '',
-        amount: '' as any,
+        amount: '',
         totpCode: '',
       });
       setResolvedRecipient(null);
@@ -295,6 +269,15 @@ export function TransferDialog({ open, onOpenChange, asset }: TransferDialogProp
       return;
     }
 
+    const exactTransferAmount = parseStrictDecimalAmount(values.amount, {
+      maxDecimals: 8,
+      maxIntegerDigits: 18,
+    });
+    if (!exactTransferAmount) {
+      form.setError('amount', { message: t('transferDialog.schemaAmountPositive') });
+      return;
+    }
+
     if (totalDeduction > availableBalance) {
       form.setError('amount', {
         message: t('transferDialog.insufficientBalance').replace('{fee}', platformFees.platformFeePercent.toFixed(2)).replace('{deducted}', String(totalDeduction)).replace('{available}', String(availableBalance)).replace('{asset}', String(asset)),
@@ -314,6 +297,10 @@ export function TransferDialog({ open, onOpenChange, asset }: TransferDialogProp
 
     setIsLoading(true);
     try {
+      const idempotencyKey = await getOrCreateSessionIdempotencyKey(
+        'pax:idem:v1:transfer-dialog',
+        JSON.stringify([user.uid || user.id, values.recipient.trim(), coin.toUpperCase(), exactTransferAmount.value.toFixed(8)]),
+      );
       const res = await fetch('/api/wallet/transfer', {
         method: 'POST',
         headers: {
@@ -323,7 +310,7 @@ export function TransferDialog({ open, onOpenChange, asset }: TransferDialogProp
         body: JSON.stringify({
           recipientInput: values.recipient.trim(),
           asset: coin,
-          amount: Number(values.amount),
+          amount: exactTransferAmount.decimal,
           totpCode: values.totpCode,
           idempotencyKey,
         }),
@@ -346,10 +333,14 @@ export function TransferDialog({ open, onOpenChange, asset }: TransferDialogProp
         });
       }
 
-      if (typeof window !== 'undefined' && window.sessionStorage) {
-        window.sessionStorage.removeItem('pax_transfer_idemp');
+      clearSessionIdempotencyKey('pax:idem:v1:transfer-dialog', idempotencyKey);
+      try {
+        await refreshBalances();
+      } catch (refreshError) {
+        // The transfer already has a confirmed server receipt. A refresh error
+        // must not be presented as a failed transfer or trigger a second send.
+        console.warn('Transfer completed; balance refresh will retry on next view.', refreshError);
       }
-      await refreshBalances();
       onOpenChange(false);
     } catch (err: any) {
       const msg = err.message || t('transferDialog.couldNotProcess');
@@ -460,8 +451,8 @@ export function TransferDialog({ open, onOpenChange, asset }: TransferDialogProp
                   <FormControl>
                     <div className="relative">
                       <Input
-                        type="number"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
                         placeholder="0.00"
                         {...field}
                         value={field.value === undefined ? '' : field.value}

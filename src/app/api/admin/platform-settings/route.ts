@@ -50,8 +50,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const auth = await verifyServerAdmin(req);
-    if (!auth.authorized) {
-      return auth.response!;
+    if (!auth.authorized || !auth.adminId) {
+      return auth.response || NextResponse.json({ success: false, error: 'A verified administrator identity is required.' }, { status: 403 });
     }
     // Support-admin emergency sessions are scoped to support workflows, not global controls.
     if (auth.supportAdmin === true) {
@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: "A valid JSON object is required." }, { status: 400 });
     }
     const adminEmail = auth.adminEmail || "";
-    const adminId = auth.adminId || auth.user.id;
+    const adminId = auth.adminId;
     if (body.reason !== undefined && body.reason !== null && typeof body.reason !== "string") {
       return NextResponse.json({ success: false, error: "Reason must be text." }, { status: 400 });
     }

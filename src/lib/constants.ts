@@ -67,17 +67,19 @@ export interface TokenConfig {
   decimals: number;
 }
 
+// Custodial payout/reconciliation uses canonical mainnet USDT contracts only.
+// Testnet contract overrides from local development env files are intentionally ignored.
 export const USDT_CONFIGS: Record<string, TokenConfig> = {
   TRC20: {
-    contractAddress: process.env.USDT_CONTRACT_TRC20 || 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+    contractAddress: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
     decimals: 6,
   },
   ERC20: {
-    contractAddress: process.env.USDT_CONTRACT_ERC20 || '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+    contractAddress: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
     decimals: 6,
   },
   BEP20: {
-    contractAddress: process.env.USDT_CONTRACT_BEP20 || '0x55d398326f99059fF775485246999027B3197955',
+    contractAddress: '0x55d398326f99059fF775485246999027B3197955',
     decimals: 18,
   },
 };

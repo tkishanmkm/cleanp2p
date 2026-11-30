@@ -29,7 +29,7 @@ The connected database has a signup trigger that calls:
 The trigger expects the Supabase Vault secret `wallet_provisioning_bearer`. The secret is absent in the connected project. The internal provisioning route previously did not consistently accept the trigger's bearer-secret contract.
 
 Local code changes now:
-- Accept the dedicated `WALLET_PROVISIONING_SECRET` (or the existing `PROVISION_SERVICE_KEY` fallback) for internal provisioning.
+- Accept only the dedicated `WALLET_PROVISIONING_SECRET` for internal provisioning; do not reuse the legacy `PROVISION_SERVICE_KEY` or chain-ingest credential.
 - Compare supplied and configured secret bytes with a constant-time comparison.
 - Keep normal authenticated-user provisioning separate from the internal trigger authorization.
 - Document the dedicated environment variable in `.env.example`.
@@ -77,11 +77,11 @@ All four legacy `deposit_addresses` rows are active but have no matching profile
 
 ### 5. Migration history drift
 
-The connected project reports 139 applied migration versions; the local repository contains 336 migration files. The connected history includes later Step 06 wallet allocator / provisioning search-path versions while the deposit confirmation contract migrations are absent. Some applied remote migration files are not present in the local repository.
+Historical 2026-11-21 snapshot: the connected project reported 139 applied migration versions and the local repository contained 336 migration files. This is superseded by the 2026-11-28 reconciliation: 156 applied versions, 439 active-root SQL files, 283 local-only versions, and zero remote-applied versions missing a local source.
 
 Do not run a blanket `supabase db push` or apply migrations by timestamp alone. The local migration `20261104130000_deposit_confirmation_contract.sql` explicitly requires migration-history reconciliation before application. The later `20261107210306_guard_terminal_deposit_registration_replay.sql` depends on the reviewed canonical RPC body. Review the missing/applied version set and exact dependencies before any database write.
 
-The previously verified Step 05 migration `20261118154249_enforce_wallet_provisioning_identity.sql` was restored unchanged after a compatibility review. Two unverified Step 06 SQL drafts were moved out of `supabase/migrations` into `docs/drafts/wallet-step-06/`; they must not be treated as deployable migrations.
+The previously drafted Step 05 migration 20261118154249_enforce_wallet_provisioning_identity.sql is now archived under supabase/migrations-archive/stale-schema-candidates because its wallet_id and legacy wallet-column assumptions do not match the live schema. Do not apply it; a current-schema replacement remains open.
 
 ### 6. Deposit result handling and history UI
 
@@ -166,7 +166,7 @@ Confirmed connected schema contract:
 - The canonical `provision_user_wallets_atomic(uuid,integer,text,text,text,text)` RPC exists and follows the chain/address/index schema. It creates four chain wallet rows, canonical address registry records and profile mirrors.
 
 Important compatibility decision:
-- The local `20261118154249_enforce_wallet_provisioning_identity.sql` migration expects `wallet_id` columns and a wallet-table structure different from the connected project. It must **not** be applied to this database without a separately reviewed schema migration plan.
+The local candidate 20261118154249_enforce_wallet_provisioning_identity.sql is archived as stale: it expects wallet_id columns and a wallet-table structure different from the connected project. It must not be applied to this database.
 - The local allocator Step 06 draft is still a draft; do not apply it by timestamp or blanket db push.
 - The legacy `handle_new_user_wallets()` is detached, so its MAX-index logic is not an active signup allocator. A new local migration `20261122170000_harden_signup_wallet_index_trigger.sql` now preflights the active trigger, requires the canonical sequence-backed implementation, sets its search_path to empty, verifies the result and revokes direct execution of the detached legacy helper. The migration is local only and has not been applied.
 

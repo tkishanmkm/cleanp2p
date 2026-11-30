@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import "server-only";
 
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
@@ -230,10 +231,10 @@ export async function setPlatformControls(
       updated: result.updated && typeof result.updated === "object" ? result.updated : normalized as Record<string, boolean>,
     };
   } catch (err: unknown) {
-    console.error("[PlatformSettings] Atomic control update failed:", err instanceof Error ? err.message : "UnknownError");
+    console.error("[PlatformSettings] Atomic control update failed.", { errorCode: safeErrorLabel(err) });
     return {
       success: false,
-      error: err instanceof Error ? err.message : "Platform controls could not be updated.",
+      error: "Platform controls could not be updated.",
     };
   }
 }

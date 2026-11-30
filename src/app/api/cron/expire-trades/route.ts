@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
@@ -27,8 +28,8 @@ export async function GET(req: NextRequest) {
     const { data, error } = await supabaseAdmin.rpc('cancel_expired_p2p_trades');
 
     if (error) {
-      console.error('[Expire Trades Error]:', error.message);
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error('[Expire Trades Error].', { errorCode: safeErrorLabel(error) });
+      return NextResponse.json({ error: 'Trade expiry task failed.' }, { status: 500 });
     }
 
     return NextResponse.json({
@@ -37,8 +38,8 @@ export async function GET(req: NextRequest) {
       result: data,
     });
   } catch (err: any) {
-    console.error('[Expire Trades Route Error]:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('[Expire Trades Route Error].', { errorCode: safeErrorLabel(err) });
+    return NextResponse.json({ error: 'Trade expiry task failed.' }, { status: 500 });
   }
 }
 

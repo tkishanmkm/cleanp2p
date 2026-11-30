@@ -10,15 +10,14 @@ export async function saveAddressAndVerifyDidit(payload: any) {
 
     // Safely parse non-JSON server responses
     if (!res.ok || !contentType?.includes('application/json')) {
-      const htmlText = await res.text()
-      console.error('API Error Response:', htmlText)
+      // Do not print a provider/server HTML body; it can contain request context.
       throw new Error(`Server error (${res.status}). Check server logs.`)
     }
 
     const data = await res.json()
     return data
   } catch (err: any) {
-    console.error('Verification failed:', err.message)
+    console.warn('Verification request failed; inspect the server-side request identifier.')
     throw err
   }
 }

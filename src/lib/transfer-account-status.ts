@@ -3,6 +3,8 @@ const BLOCKED_TRANSFER_STATUSES = new Set([
   'RESTRICTED',
   'SUSPENDED',
   'FROZEN',
+  'ON_HOLD',
+  'HOLD',
   'DELETION_PENDING',
   'DELETED',
   'CLOSED',
@@ -15,6 +17,7 @@ export interface TransferAccountStatus {
   is_suspended?: boolean | null;
   is_minor_restricted?: boolean | null;
   is_emergency_frozen?: boolean | null;
+  is_on_hold?: boolean | null;
   account_status?: string | null;
   status?: string | null;
 }
@@ -30,6 +33,7 @@ export function isTransferAccountBlocked(profile: TransferAccountStatus): boolea
     profile.is_suspended ||
     profile.is_minor_restricted ||
     profile.is_emergency_frozen ||
+    profile.is_on_hold ||
     (accountStatus !== '' && accountStatus !== 'ACTIVE') ||
     BLOCKED_TRANSFER_STATUSES.has(profileStatus)
   );

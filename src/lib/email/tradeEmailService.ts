@@ -207,7 +207,7 @@ function buildTradeEmailHtml(params: {
           <!-- Header Card / Logo -->
           <tr>
             <td align="center" style="padding-bottom: 24px; background: linear-gradient(180deg, #131b31 0%, #0f1423 100%); padding-top: 12px; border-radius: 12px;">
-              <img src="https://wayones.com/logo-desktop.webp" alt="Wayones Logo" width="160" style="display: block; width: 160px; max-width: 100%; height: auto; border: 0;" />
+              <img src="https://wayones.onrender.com/logo-desktop.webp" alt="Wayones Logo" width="160" style="display: block; width: 160px; max-width: 100%; height: auto; border: 0;" />
             </td>
           </tr>
 
@@ -361,9 +361,9 @@ export async function sendNewTradeNotificationEmail(
     const buyerUsername = formatUsername(rawBuyerUsername, 'Buyer');
 
     // 2. Construct Canonical Authenticated Trade URL
-    // The production URL MUST always resolve to https://wayones.com/trade/{canonicalPublicTradeId}
+    // The production URL MUST always resolve to https://wayones.onrender.com/trade/{canonicalPublicTradeId}
     // Customer-facing trade links always use the canonical Wayones origin.
-    const baseSiteUrl = 'https://wayones.com';
+    const baseSiteUrl = 'https://wayones.onrender.com';
     const canonicalPublicTradeId = String(publicId || tradeId);
     const tradeUrl = new URL(`/trade/${encodeURIComponent(canonicalPublicTradeId)}`, baseSiteUrl).toString();
 

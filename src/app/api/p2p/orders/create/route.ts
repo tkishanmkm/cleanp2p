@@ -8,6 +8,7 @@ import { checkNewTradeEligibility } from '@/lib/account-action-guard';
 import { validateAdFiatLimits } from '@/lib/trade-ad-limits';
 import { validateEscrowTradeReceipt } from '@/lib/escrow-trade-response';
 import { checkAdOwnerAvailability } from '@/lib/ad-owner-availability';
+import { formatStrictDecimalAmount, parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 
 function isValidUUID(str: any): boolean {
   if (!str || typeof str !== 'string') return false;
@@ -103,12 +104,21 @@ export async function POST(req: NextRequest) {
     if (!/^[A-Za-z0-9._:-]{1,128}$/.test(cleanAdId)) {
       return NextResponse.json({ error: 'Advertisement identifier is invalid.', code: 'INVALID_ADVERTISEMENT_ID' }, { status: 400 });
     }
-    const parsedCryptoInput = Number(cryptoAmount);
-    const parsedFiatInput = Number(fiatAmount);
-    if (
-      (!Number.isFinite(parsedCryptoInput) || parsedCryptoInput <= 0) &&
-      (!Number.isFinite(parsedFiatInput) || parsedFiatInput <= 0)
-    ) {
+    const hasCryptoInput = cryptoAmount !== undefined && cryptoAmount !== null && cryptoAmount !== '';
+    const hasFiatInput = fiatAmount !== undefined && fiatAmount !== null && fiatAmount !== '';
+    const parsedCryptoInput = hasCryptoInput
+      ? parseStrictDecimalAmount(cryptoAmount, { maxDecimals: 8, maxIntegerDigits: 18 })
+      : null;
+    const parsedFiatInput = hasFiatInput
+      ? parseStrictDecimalAmount(fiatAmount, { maxDecimals: 2, maxIntegerDigits: 18 })
+      : null;
+    if ((hasCryptoInput && !parsedCryptoInput) || (hasFiatInput && !parsedFiatInput)) {
+      return NextResponse.json({
+        error: 'Crypto amounts must be positive decimal strings with at most 8 fractional digits; fiat amounts must have at most 2.',
+        code: 'INVALID_AMOUNT_PRECISION',
+      }, { status: 400 });
+    }
+    if (!parsedCryptoInput && !parsedFiatInput) {
       return NextResponse.json({ error: 'A positive crypto or fiat amount is required.' }, { status: 400 });
     }
 
@@ -192,22 +202,17 @@ export async function POST(req: NextRequest) {
     if (!rawStoredPrice || !Number.isFinite(unitPrice) || unitPrice <= 0) {
       return NextResponse.json({ error: 'Advertisement unit price is invalid or unavailable.' }, { status: 400 });
     }
-    let calculatedCrypto = parsedCryptoInput;
-    let numericFiat = parsedFiatInput;
-
-    if (!Number.isFinite(calculatedCrypto) || calculatedCrypto <= 0) {
-      if (Number.isFinite(numericFiat) && numericFiat > 0 && unitPrice > 0) {
-        calculatedCrypto = numericFiat / unitPrice;
-      }
+    let calculatedCrypto = parsedCryptoInput?.value ?? (parsedFiatInput!.value / unitPrice);
+    const cryptoDecimal = parsedCryptoInput?.decimal ?? formatStrictDecimalAmount(calculatedCrypto, 8);
+    if (!cryptoDecimal) {
+      return NextResponse.json({ error: 'Crypto amount is outside the supported precision range.' }, { status: 400 });
     }
+    calculatedCrypto = Number(cryptoDecimal);
 
-    if (!Number.isFinite(calculatedCrypto) || calculatedCrypto <= 0) {
-      return NextResponse.json({ error: 'Invalid crypto amount.' }, { status: 400 });
-    }
-
-    calculatedCrypto = Number(calculatedCrypto.toFixed(8));
-    numericFiat = Number((calculatedCrypto * unitPrice).toFixed(2));
-    if (!Number.isFinite(calculatedCrypto) || calculatedCrypto <= 0 || !Number.isFinite(numericFiat) || numericFiat <= 0) {
+    const numericFiat = Number((calculatedCrypto * unitPrice).toFixed(2));
+    const fiatDecimal = formatStrictDecimalAmount(numericFiat, 2);
+    if (!fiatDecimal || !Number.isFinite(calculatedCrypto) || calculatedCrypto <= 0 ||
+        !Number.isFinite(numericFiat) || numericFiat <= 0) {
       return NextResponse.json({ error: 'Trade amount is outside the supported numeric range.' }, { status: 400 });
     }
     const limitError = validateAdFiatLimits(ad, numericFiat);
@@ -249,8 +254,8 @@ export async function POST(req: NextRequest) {
     // 3. Call Atomic Database RPC initiate_trade_with_escrow
     const { data, error } = await supabase.rpc('initiate_trade_with_escrow', {
       p_ad_id: adIdentifier,
-      p_crypto_amount: calculatedCrypto,
-      p_fiat_amount: numericFiat,
+      p_crypto_amount: cryptoDecimal,
+      p_fiat_amount: fiatDecimal,
       p_fiat_currency: resolvedFiatCurrency,
       p_price: unitPrice,
       p_payment_method: resolvedPaymentMethod,

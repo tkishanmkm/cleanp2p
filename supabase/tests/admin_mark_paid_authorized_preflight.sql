@@ -8,7 +8,7 @@ DECLARE
         'public.mark_p2p_trade_paid(uuid,uuid,text)'
     );
     v_active_admin regprocedure := to_regprocedure(
-        'public.is_active_admin_identity(uuid)'
+        'public.is_active_full_admin_actor(uuid)'
     );
     v_definition text;
 BEGIN
@@ -56,12 +56,12 @@ BEGIN
           AND pg_catalog.pg_get_userbyid(p.proowner)='postgres'
           AND 'search_path=""'=ANY(coalesce(p.proconfig,ARRAY[]::text[]))
     ) THEN
-        RAISE EXCEPTION 'Active-admin predicate must remain postgres-owned SECURITY DEFINER with an empty search_path';
+        RAISE EXCEPTION 'Full active-admin predicate must remain postgres-owned SECURITY DEFINER with an empty search_path';
     END IF;
 
     SELECT pg_catalog.pg_get_functiondef(v_wrapper) INTO v_definition;
     IF pg_catalog.strpos(v_definition,'auth.jwt() ->> ''role''')=0
-       OR pg_catalog.strpos(v_definition,'public.is_active_admin_identity(p_actor_id)')=0
+       OR pg_catalog.strpos(v_definition,'public.is_active_full_admin_actor(p_actor_id)')=0
        OR pg_catalog.strpos(v_definition,'public.mark_p2p_trade_paid(')=0
        OR pg_catalog.strpos(v_definition,'ADMIN_MARKED_TRADE_PAID')=0
        OR pg_catalog.strpos(v_definition,'public.admin_audit_logs')=0

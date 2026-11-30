@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
     ] = await Promise.all([
       fetchAllSupabaseRows<any>(
         (from, to) => supabase.from("wallet_assets")
-          .select("user_id,asset_symbol,balance,locked_balance,reserved_balance,in_escrow,in_withdrawal", { count: "exact" })
+          .select("user_id,asset_symbol,balance,in_escrow,in_withdrawal", { count: "exact" })
           .range(from, to),
         PAGE_OPTIONS
       ),
@@ -153,8 +153,8 @@ export async function GET(req: NextRequest) {
       };
     }
 
-    // balance is already spendable after the financial RPCs move funds into
-    // escrow/withdrawal buckets. Add those buckets exactly once.
+    // balance is already spendable after financial RPCs reserve funds.
+    // Add canonical in_escrow and in_withdrawal liabilities exactly once.
     for (const wallet of walletAssets) {
       const currency = String(wallet.asset_symbol || "").trim().toUpperCase();
       if (!currency) {
@@ -166,8 +166,6 @@ export async function GET(req: NextRequest) {
 
       const numericValues = [
         wallet.balance,
-        wallet.locked_balance,
-        wallet.reserved_balance,
         wallet.in_escrow,
         wallet.in_withdrawal,
       ];

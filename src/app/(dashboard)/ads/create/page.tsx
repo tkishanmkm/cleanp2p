@@ -424,7 +424,6 @@ export default function CreateP2PAdPage() {
   const [paymentSearch, setPaymentSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('bank');
   const [selectedPaymentMethods, setSelectedPaymentMethods] = useState<string[]>([]);
-  const [customMethod, setCustomMethod] = useState('');
 
   // Pricing state
   const [currentMarketPrice, setCurrentMarketPrice] = useState<number>(1.0);
@@ -605,18 +604,6 @@ export default function CreateP2PAdPage() {
         return;
       }
       setSelectedPaymentMethods([...selectedPaymentMethods, method]);
-    }
-  };
-
-  const addCustomPaymentMethod = () => {
-    if (!customMethod.trim()) return;
-    if (selectedPaymentMethods.length >= 5) {
-      toast.error(t('adFormErrors.maxPaymentMethods'));
-      return;
-    }
-    if (!selectedPaymentMethods.includes(customMethod.trim())) {
-      setSelectedPaymentMethods([...selectedPaymentMethods, customMethod.trim()]);
-      setCustomMethod('');
     }
   };
 
@@ -1148,26 +1135,6 @@ export default function CreateP2PAdPage() {
               </>
             )}
 
-            <div className="pt-2 border-t border-gray-100 dark:border-gray-800">
-              <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1.5">{t('adForm.addCustomPayment')}</label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder={t('adForm.customPlaceholder')}
-                  value={customMethod}
-                  onChange={(e) => setCustomMethod(e.target.value)}
-                  className="flex-1 px-3 py-2 text-xs border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#202026] text-gray-900 dark:text-white rounded-lg focus:outline-none focus:ring-1 focus:ring-[#9273fc]"
-                />
-                <button
-                  type="button"
-                  onClick={addCustomPaymentMethod}
-                  className="px-3 py-2 bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 rounded-lg text-xs font-medium hover:bg-gray-200 dark:hover:bg-gray-700 transition flex items-center gap-1"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  {t('adForm.add')}
-                </button>
-              </div>
-            </div>
           </div>
 
           {/* STEP 3: Pricing & Limits with Market Rate vs Fixed Auto-Adjustment */}

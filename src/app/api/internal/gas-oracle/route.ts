@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCachedGasFees } from '@/lib/gas-oracle';
 import { fetchAndCacheNetworkGasFees } from '@/lib/gas-oracle-server';
+import { isStrongInternalSecret, timingSafeEqualString } from '@/lib/security/worker-auth';
 
 export async function GET(req: NextRequest) {
   try {
@@ -54,17 +55,21 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     // Validate secret header
-    const providedSecret =
+    const authorization = req.headers.get('authorization') || '';
+    const bearerMatch = /^Bearer\s+(.+)$/i.exec(authorization);
+    const providedSecret = (
       req.headers.get('x-gas-oracle-secret') ||
       req.headers.get('x-service-key') ||
-      req.headers.get('authorization')?.replace('Bearer ', '');
-    const configuredSecret =
-      process.env.GAS_ORACLE_SECRET ||
-      process.env.CHAIN_INGEST_SECRET ||
-      process.env.PROVISION_SERVICE_KEY;
+      bearerMatch?.[1] ||
+      ''
+    ).trim();
+    // Gas-oracle cache refresh is a separate trust domain. Chain-ingest and
+    // wallet-provisioning credentials must not authorize this operation.
+    const configuredSecret = process.env.GAS_ORACLE_SECRET || '';
 
     let isAuthorized = false;
-    if (configuredSecret && providedSecret === configuredSecret) {
+    if (isStrongInternalSecret(configuredSecret) && providedSecret &&
+        timingSafeEqualString(providedSecret, configuredSecret.trim())) {
       isAuthorized = true;
     } else if (process.env.NODE_ENV === 'development' && !configuredSecret) {
       // Never permit unauthenticated cache refreshes in production when the

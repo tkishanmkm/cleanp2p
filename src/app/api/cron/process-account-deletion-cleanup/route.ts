@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { deleteFromB2 } from '@/lib/b2';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { isStrongInternalSecret, timingSafeEqualString } from '@/lib/security/worker-auth';
 
 const ALLOWED_AVATAR_EXTENSIONS = new Set(['webp', 'jpg', 'jpeg', 'png']);
 
@@ -47,7 +48,10 @@ export const maxDuration = 60;
 export async function POST(request: NextRequest) {
   const configuredSecret = process.env.CRON_SECRET;
   const authorization = request.headers.get('authorization') || '';
-  if (!configuredSecret || authorization !== `Bearer ${configuredSecret}`) {
+  const bearerMatch = /^Bearer\s+(.+)$/i.exec(authorization);
+  const providedSecret = bearerMatch?.[1]?.trim() || '';
+  if (!isStrongInternalSecret(configuredSecret) || !providedSecret ||
+      !timingSafeEqualString(providedSecret, configuredSecret.trim())) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

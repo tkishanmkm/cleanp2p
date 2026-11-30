@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/utils/supabase/server';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
@@ -130,20 +131,21 @@ export async function POST(
         paymentMethod: tradePaymentMethod,
       });
     } catch (error) {
-      console.warn('[trade dispute] System message insert failed', error instanceof Error ? error.message : 'unknown');
+      console.warn('[trade dispute] System message insert failed', { errorCode: safeErrorLabel(error) });
     }
 
     for (const participantId of [trade.buyer_id, trade.seller_id].filter(Boolean)) {
       try {
-        const { error } = await adminClient.from('notifications').insert({
+        const { error } = await adminClient.from('notifications').upsert({
           user_id: participantId,
+          dedupe_key: `trade:${trade.id}:disputed:${participantId}`,
           title: 'Trade Disputed',
           message: 'A dispute was opened for this trade. Moderator review requested.',
           type: 'dispute',
           is_read: false,
           metadata: { link: `/trade/${trade.id}` },
           created_at: now,
-        });
+        }, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true });
         if (error) console.warn('[trade dispute] Notification insert failed', { code: error.code ?? 'unknown' });
       } catch {
         // Notifications are ancillary; the canonical dispute RPC is authoritative.
@@ -156,7 +158,7 @@ export async function POST(
       data: rpcData,
     });
   } catch (error) {
-    console.error('[trade dispute] Unexpected route failure', error instanceof Error ? error.message : 'unknown');
+    console.error('[trade dispute] Unexpected route failure', { errorCode: safeErrorLabel(error) });
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }

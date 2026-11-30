@@ -251,7 +251,7 @@ The underlying `process_deposit_atomic(text,text,text,numeric,text,integer,bigin
 
 The existing forward migration sequence is:
 
-1. `20261104120000_withdrawal_confirmation_and_control_flags.sql`
+1. `20261123121107_withdrawal_confirmation_and_control_flags.sql` (already applied; older duplicate archived)
 2. `20261104130000_deposit_confirmation_contract.sql`
 3. `20261107210306_guard_terminal_deposit_registration_replay.sql`
 4. `20261107211754_revoke_direct_deposit_credit_rpc_execution.sql`
@@ -264,7 +264,7 @@ The first four migrations establish the control flags, pending-registration and 
 - `supabase/tests/deposit_credit_rpc_acl_preflight.sql`
 - `supabase/tests/deposit_chain_integrity_monitor_preflight.sql`
 
-The confirmation preflight now verifies the exact positive network thresholds above, the zero-confirmation pending-registration contract, leased-worker execution and the canonical credit/replay guards. The five migrations and all four preflights passed a combined `BEGIN; ... ROLLBACK;` rehearsal against the live schema. A read-only catalog check afterwards confirmed all six new RPCs, the integrity table and its indexes remained absent; the raw credit RPC remained service-role executable; and the production ledger remained at 137 migrations / `20261103204401`.
+The confirmation preflight now verifies the exact positive network thresholds above, the zero-confirmation pending-registration contract, leased-worker execution and the canonical credit/replay guards. The five migrations and all four preflights passed a combined `BEGIN; ... ROLLBACK;` rehearsal against the live schema. A read-only catalog check afterwards confirmed all six new RPCs, the integrity table and its indexes remained absent; the raw credit RPC remained service-role executable; and the production ledger was 137 migrations / `20261103204401` at that historical rehearsal. The current 2026-11-28 ledger is 156 applied versions through `20261123164252`.
 
 No production DDL was retained. No deposit was credited, no worker was invoked and no financial operation was run. The deposit release remains a **production blocker** until the exact migration sequence is reconciled with all intervening migrations, applied in order by an authorized release operator, and the four preflights pass on the deployed schema.
 
@@ -272,14 +272,14 @@ No production DDL was retained. No deposit was credited, no worker was invoked a
 
 Production `profiles` has RLS enabled but still has a broad `Public profiles are viewable by everyone` SELECT policy. Anon has column-level SELECT grants for trader-card fields; authenticated has column-level SELECT and UPDATE grants for profile fields. Production lacks the `public_profiles` view and the `set_my_presence` RPC.
 
-The old `20261101125944_secure_profile_public_projection.sql` combines several profile policy/grant changes with the presence RPC. Do not apply the whole historical migration merely to restore presence. The new narrow `20261108014000` migration restores the heartbeat without changing the public profile projection. The app's public-profile query paths and column-grant compatibility still require a separate migration/code review.
+The old candidate `20261101125944_secure_profile_public_projection.sql` is archived under `supabase/migrations-archive/superseded-candidates`. It combined profile policy/grant changes with the presence RPC; do not apply it. The narrow `20261108014000` presence migration and separate `20261108070000` profile-projection migration remain the retained candidates. A current read-only catalog check confirms `public_profiles` and `set_my_presence(boolean)` are still absent.
 
 ## 9. Deployment gate and next reconciliation work
 
-**Current status: NO-GO for production migration execution.**
+**Current status as of 2026-11-28: NO-GO for production migration execution.**
 
 Before applying anything:
-1. Reconcile the 90 historical untracked SQL files one by one against the applied ledger, live catalog, current source references and later replacement migrations.
+1. Reconcile the 283 active local-only SQL migration files one by one against the applied ledger, live catalog, current source references and later replacement migrations: 107 predate the first applied version, 174 are interleaved within the applied range, and 2 are newer than the latest applied version.
 2. Review the two modified older migrations separately.
 3. Replay the exact approved migration release against a schema-faithful disposable database; do not mark historical migrations applied just to bypass history gaps.
 4. Include all approved intervening migrations in version order. The presence, offline-ad, 2FA, support-admin, restricted-enum, admin/trade and supporting-table forward candidates must be applied only after the prior historical-release reconciliation and in exact version order. Configure Vault and match the deployed `CRON_SECRET` before scheduling account-deletion media cleanup.
@@ -362,11 +362,11 @@ The read-only production precondition query confirmed all 13 have the expected p
 
 The first two batches alter only each function's search_path; they preserve prosrc, owner, SECURITY DEFINER status and proacl. Both migration files and both preflights parse as PostgreSQL statements.
 
-**Batch 3 — 20261108200000_empty_wallet_provisioning_search_path.sql**
+**Historical Batch 3 - 20261108200000_empty_wallet_provisioning_search_path.sql (archived; exact replacement 20261119074350 is applied)**
 
 Covers the active application RPC `provision_user_wallets_atomic(uuid,integer,text,text,text,text)`. The production precondition query confirmed its postgres owner, SECURITY DEFINER flag, exact prior `search_path=public, auth, pg_temp`, service_role execute grant, no anon/authenticated/PUBLIC execute, all 11 required schema-qualified dependency anchors, no `auth.` source dependency and no dynamic SQL token. Its application callsite in `src/lib/hd-derivation-engine.ts` uses the service-role client. The migration alters only the function search_path and verifies that `prosrc`, owner, SECURITY DEFINER status and ACL are unchanged. `supabase/tests/wallet_provisioning_search_path_preflight.sql` checks the post-change source anchors, path and grant boundary.
 
-All three new migrations and their three SQL preflights parse as PostgreSQL statements. These are local release candidates only: none has been applied or DDL-rehearsed against production.
+The earlier 20261108200000 candidate is archived as an exact duplicate of 20261119074350, which is recorded in the live migration ledger. A current read-only catalog check confirms the active provisioning RPC remains postgres-owned, SECURITY DEFINER, empty search_path, and service_role-only. Do not reapply the archived candidate.
 
 ### Remaining 26 functions with existing migration dependencies or retirement review
 
@@ -451,9 +451,9 @@ The live read-only preconditions were checked: the overload owners are postgres;
 
 The following checked-in candidates already implement empty-path hardening, stronger state/lease fencing, replacement signatures, or direct-execution revocation. They must be reconciled/applied in their existing dependency order rather than copied into a new path migration:
 
-- allocate_hot_wallet_nonce(integer) and allocate_hot_wallet_nonce(text,text,bigint) — 20261107120000_revoke_direct_hot_wallet_nonce_allocators.sql; pins their paths and removes direct service-role execution in favour of the server-owned allocation flow.
-- claim_next_deposit_sweep(text,integer), extend_sweep_lease(uuid,text,integer) and verify_sweep_ownership(uuid,text,text) — 20261106114027_fence_sweeper_worker_leases_and_gas_funding_claims.sql.
-- update_sweep_operation_status(...), verify_and_lock_pre_broadcast_cleanup(uuid,text) and initialize_resource_delegation(...) — 20261107150000_harden_sweep_status_and_tron_cleanup_rpcs.sql.
+- allocate_hot_wallet_nonce(integer) and allocate_hot_wallet_nonce(text,text,bigint) — 20261129053857_revoke_direct_hot_wallet_nonce_allocators.sql; pins their paths and removes direct service-role execution in favour of the server-owned allocation flow.
+- claim_next_deposit_sweep(text,integer), extend_sweep_lease(uuid,text,integer) and verify_sweep_ownership(uuid,text,text) — 20261129053306_fence_sweeper_worker_leases_and_gas_funding_claims.sql.
+- update_sweep_operation_status(...), verify_and_lock_pre_broadcast_cleanup(uuid,text) and initialize_resource_delegation(...) — 20261129053742_harden_sweep_status_and_tron_cleanup_rpcs.sql.
 - persist_signed_evm_transaction(...) — the older seven-argument signature is replaced by the intent-bound signature in 20261105110000_bind_evm_sweep_intent.sql; do not harden an obsolete overload instead of reconciling the replacement.
 - reserve_utxos_for_sweep(...) — later UTXO lifecycle migrations use the intent-bound overload and preserve reserved values; reconcile the old four-argument compatibility signature separately rather than broadening its execution grants.
 - acquire_withdrawal_worker_lock() and release_withdrawal_worker_lock() — 20261103094840_retire_orphaned_withdrawal_helpers_and_restrict_networks.sql is the historical retirement/restriction candidate. The live catalog currently shows no anon/authenticated/service-role execute grant; do not revive these helpers for worker coordination.
@@ -524,26 +524,26 @@ A final read-only marker query confirmed all five missing current worker RPCs ab
 
 The exact migration candidates that establish the current worker contracts are already in the local release inventory:
 
-- 20261104160000_restore_deposit_sweep_nonce_allocator.sql
-- 20261104170000_bind_hot_wallet_nonces_to_funding_operations.sql
-- 20261104180000_record_evm_gas_funding_receipts.sql
+- 20261129053416_restore_deposit_sweep_nonce_allocator.sql
+- 20261129053425_bind_hot_wallet_nonces_to_funding_operations.sql
+- 20261129053222_record_evm_gas_funding_receipts.sql
 - 20261105100000_harden_signed_evm_sweep_persistence.sql
 - 20261105110000_bind_evm_sweep_intent.sql
 - 20261105120000_bind_btc_ltc_sweep_intent.sql
 - 20261105130000_protect_signed_utxo_reservations.sql
 - 20261105160000_bind_reserved_utxo_values.sql
-- 20261105170000_preserve_reserved_withdrawal_nonces.sql
-- 20261105180000_serialize_shared_evm_hot_wallet_nonce_stream.sql
-- 20261105190000_require_persisted_evm_withdrawal_receipts.sql
-- 20261105200000_record_unresolved_evm_withdrawal_nonce_incidents.sql
-- 20261105210000_record_unresolved_evm_gas_funding_nonce_incidents.sql
-- 20261106112502_harden_evm_gas_funding_receipt_finality.sql
-- 20261106114027_fence_sweeper_worker_leases_and_gas_funding_claims.sql
-- 20261107100000_fence_shared_evm_nonce_recovery_claims.sql
-- 20261107120000_revoke_direct_hot_wallet_nonce_allocators.sql
-- 20261107130000_revoke_direct_nonce_and_sweeper_table_writes.sql
-- 20261107140000_repair_sweep_operations_ready_to_broadcast_status.sql
-- 20261107150000_harden_sweep_status_and_tron_cleanup_rpcs.sql
+- 20261129053433_preserve_reserved_withdrawal_nonces.sql
+- 20261129053441_serialize_shared_evm_hot_wallet_nonce_stream.sql
+- 20261129053233_require_persisted_evm_withdrawal_receipts.sql
+- 20261129053244_record_unresolved_evm_withdrawal_nonce_incidents.sql
+- 20261129053249_record_unresolved_evm_gas_funding_nonce_incidents.sql
+- 20261129053258_harden_evm_gas_funding_receipt_finality.sql
+- 20261129053306_fence_sweeper_worker_leases_and_gas_funding_claims.sql
+- 20261129053505_fence_shared_evm_nonce_recovery_claims.sql
+- 20261129053857_revoke_direct_hot_wallet_nonce_allocators.sql
+- 20261129053750_revoke_direct_nonce_and_sweeper_table_writes.sql
+- 20261129053733_repair_sweep_operations_ready_to_broadcast_status.sql
+- 20261129053742_harden_sweep_status_and_tron_cleanup_rpcs.sql
 - 20261107160000_restrict_legacy_financial_mutation_helpers.sql
 
 They must be reconciled and applied with all intervening migrations in strict version order. The signed-intent migration depends on the earlier EVM persistence definition; BTC/LTC intent persistence precedes reservation-value binding and lifecycle triggers; receipt finality and nonce incidents build on the operation-bound nonce/receipt tables; and generic nonce access is revoked only after operation-bound allocators are in place. Do not apply a later ACL revocation or resume workers while an earlier contract is missing.

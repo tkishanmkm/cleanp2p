@@ -13,7 +13,7 @@ for (const [file, message] of cases) {
   const source = readFileSync(join(process.cwd(), file), "utf8");
   const handler = source.slice(source.indexOf("export async function POST"));
   assert.match(handler, /const auth = await verifyServerAdmin\(req\)/, file + ": admin auth check exists");
-  assert.match(handler, /if \(auth\.supportAdmin === true\)/, file + ": support-admin denied explicitly");
+  assert.match(handler, /if \(auth\.supportAdmin === true(?: \|\| auth\.supportReadOnly === true)?\)/, file + ": support-admin/read-only denied explicitly");
   assert.ok(handler.includes(message), file + ": denial response is present");
   assert.ok(handler.indexOf("if (auth.supportAdmin === true)") < handler.indexOf("req.json"), file + ": denial happens before body processing");
   console.log("PASS: " + file);

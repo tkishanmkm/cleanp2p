@@ -347,7 +347,7 @@ export async function verifyServerAdmin(
       emergencyExpiresAt: supportEmergencySession?.expires_at,
     };
   } catch (err: any) {
-    console.error("[verifyServerAdmin] Error during admin authorization check:", err);
+    console.error("[verifyServerAdmin] Admin authorization check failed.");
     return {
       authorized: false,
       response: NextResponse.json(

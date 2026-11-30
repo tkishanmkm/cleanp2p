@@ -5,7 +5,7 @@ import { test } from 'node:test';
 
 const root = process.cwd();
 const read = (file: string) => readFileSync(join(root, file), 'utf8');
-const migration = read('supabase/migrations/20261101170000_persist_admin_2fa_rate_limits.sql');
+const migration = read('supabase/migrations/20261128175449_restore_2fa_rate_limit_contracts.sql');
 const limiter = read('src/lib/admin-2fa-rate-limit.ts');
 const route = read('src/app/api/admin/auth/2fa-challenge/route.ts');
 const session = read('src/lib/admin-2fa-session.ts');
@@ -29,6 +29,17 @@ test('administrator 2FA rate limits persist in Postgres and are restricted to se
   assert.match(migration, /ON CONFLICT \(admin_id\) DO UPDATE/i);
   assert.match(migration, /failures = CASE[\s\S]*current_limit\.failures \+ 1/i);
   assert.match(migration, /'allowed', v_failures <= 5/i);
+  assert.match(migration, /FROM PUBLIC, anon, authenticated/i);
+
+  // The consolidated forward migration also restores the user 2FA limiter.
+  assert.ok(migration.includes('CREATE TABLE IF NOT EXISTS public.user_2fa_rate_limits'));
+  assert.ok(migration.includes('user_id UUID PRIMARY KEY REFERENCES public.profiles(id)'));
+  for (const fn of ['check_user_2fa_rate_limit', 'reset_user_2fa_rate_limit']) {
+    assert.ok(migration.includes('CREATE OR REPLACE FUNCTION public.' + fn + '('));
+    assert.ok(migration.includes('REVOKE ALL ON FUNCTION public.' + fn + '('));
+    assert.ok(migration.includes('GRANT EXECUTE ON FUNCTION public.' + fn + '('));
+  }
+  assert.ok(migration.includes('CREATE POLICY user_2fa_rate_limits_service_access'));
   assert.match(migration, /FROM PUBLIC, anon, authenticated/i);
 });
 
@@ -84,4 +95,4 @@ test('legacy TOTP migration uses authenticated encryption and compare-and-set ve
   assert.match(security, /Promise<boolean>/);
 });
 
-console.log('NOTE: source-contract checks only. The database rate-limit migration is a candidate and must be applied through the supported Supabase review process before enabling admin 2FA.');
+console.log('NOTE: source-contract checks do not replace database-level authentication and rate-limit integration tests.');

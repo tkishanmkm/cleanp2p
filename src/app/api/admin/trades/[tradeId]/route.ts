@@ -72,7 +72,7 @@ export async function GET(
           sender_id: lm.sender_id,
           message: lm.message,
           created_at: lm.created_at,
-          attachment_url: lm.attachment_url,
+          attachment_url: lm.media_url ?? null,
           visibility: lm.visibility || null,
         });
         seenTexts.add(key);
@@ -186,12 +186,12 @@ export async function POST(
   try {
     // 1. Mandatory Server-Side Admin Authentication & Authorization FIRST
     const auth = await verifyServerAdmin(req);
-    if (!auth.authorized) {
-      return auth.response!;
+    if (!auth.authorized || !auth.adminId) {
+      return auth.response || NextResponse.json({ success: false, error: 'A verified administrator identity is required.' }, { status: 403 });
     }
 
     const adminEmail = auth.adminEmail || auth.user.email || null;
-    const adminId = auth.adminId || auth.user.id;
+    const adminId = auth.adminId;
 
     const resolvedParams = await params;
     const tradeParam = resolvedParams.tradeId;

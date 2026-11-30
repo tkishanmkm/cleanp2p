@@ -1,6 +1,6 @@
 import { MetadataRoute } from 'next';
 
-const WAYONES_ORIGIN = 'https://wayones.com';
+const WAYONES_ORIGIN = 'https://wayones.onrender.com';
 
 export default function robots(): MetadataRoute.Robots {
   return {

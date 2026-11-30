@@ -25,14 +25,18 @@ describe('Wallet Provisioning Security & Logic Unit Tests', () => {
     assert.notEqual(addresses316.USDT_TRC20, addresses317.USDT_TRC20, 'Indices 316 and 317 must yield different TRON addresses');
   });
 
-  it('B. No index 0 fallback: index 316 does NOT match index 0 addresses', async () => {
-    const addresses0 = deriveAllAddresses(0);
-    const addresses316 = deriveAllAddresses(316);
+  it('B. Index zero is rejected and cannot be used as a fallback wallet address', () => {
+    assert.throws(
+      () => deriveAllAddresses(0),
+      /positive safe BIP-32 child index/,
+      'Index zero must be rejected by the canonical derivation validator'
+    );
 
-    assert.notEqual(addresses316.ETH, addresses0.ETH, 'Production address must never equal fallback index 0');
-    assert.notEqual(addresses316.BTC, addresses0.BTC, 'Production address must never equal fallback index 0');
-    assert.notEqual(addresses316.LTC, addresses0.LTC, 'Production address must never equal fallback index 0');
-    assert.notEqual(addresses316.USDT_TRC20, addresses0.USDT_TRC20, 'Production address must never equal fallback index 0');
+    const addresses316 = deriveAllAddresses(316);
+    assert.ok(addresses316.ETH.startsWith('0x'));
+    assert.ok(addresses316.BTC.startsWith('bc1q'));
+    assert.ok(addresses316.LTC.startsWith('ltc1q'));
+    assert.ok(addresses316.USDT_TRC20.startsWith('T'));
   });
 
   it('C. Idempotency: Multiple derivations of same index yield identical addresses', () => {
@@ -57,18 +61,30 @@ describe('Wallet Provisioning Security & Logic Unit Tests', () => {
     }
   });
 
-  it('E. Route Security: Unauthenticated request to /api/auth/provision-wallets is rejected with 401', async () => {
-    const req = new NextRequest('http://localhost:3000/api/auth/provision-wallets', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ userId: '00000000-0000-0000-0000-000000000001' }),
-    });
+  it('E. Route Security: Unauthenticated request with a valid userId is rejected with 401', async () => {
+    const previousUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const previousAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://test-project.supabase.co';
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'test-anon-key';
 
-    const res = await POST(req);
-    assert.equal(res.status, 401, 'Unauthenticated request must return 401 Unauthorized');
-    const data = await res.json();
-    assert.ok(data.error.includes('Unauthorized'), 'Error message must specify unauthorized');
+    try {
+      const req = new NextRequest('http://localhost:3000/api/auth/provision-wallets', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ userId: '11111111-1111-4111-8111-111111111111' }),
+      });
+
+      const res = await POST(req);
+      assert.equal(res.status, 401, 'Unauthenticated request must return 401 Unauthorized');
+      const data = await res.json();
+      assert.ok(data.error.includes('Unauthorized'), 'Error message must specify unauthorized');
+    } finally {
+      if (previousUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      else process.env.NEXT_PUBLIC_SUPABASE_URL = previousUrl;
+      if (previousAnonKey === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = previousAnonKey;
+    }
   });
 });

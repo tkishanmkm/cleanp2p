@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { safeErrorLabel } from '@/lib/security/safe-log';
+import { createHash, randomUUID } from 'node:crypto';
 import { ethers } from 'ethers';
 import {
   getEvmHotWalletSigner,
@@ -25,7 +26,7 @@ import {
 import { verifyTronSignedWithdrawalPayload } from '@/lib/blockchain/verify-tron-withdrawal';
 
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { bitcoinLikePayoutMatches, hasRequiredConfirmations } from '@/lib/blockchain/utxo-withdrawal-validation';
+import { hasRequiredConfirmations, verifyBitcoinLikePayoutEvidence, verifyUtxoMerkleInclusionProof } from '@/lib/blockchain/utxo-withdrawal-validation';
 export { supabaseAdmin };
 
 export interface WithdrawalProcessResult {
@@ -113,12 +114,21 @@ async function verifyDurableTronWithdrawalPayload(
   try {
     const { data: durable, error } = await supabaseAdmin
       .from('onchain_withdrawal_broadcasts')
-      .select('network, signed_tx, tx_hash, status')
+      .select('network, signed_tx, tx_hash, status, signed_tx_sha256, payout_intent_hash')
       .eq('withdrawal_id', withdrawal.id)
       .maybeSingle();
 
     if (error || !durable || !durable.signed_tx || !durable.tx_hash) {
       return { verified: false, reason: error?.message || 'DURABLE_SIGNED_PAYLOAD_MISSING' };
+    }
+
+    const durableSignedText = String(durable.signed_tx);
+    const computedSignedSha256 = createHash('sha256').update(durableSignedText, 'utf8').digest('hex');
+    if (
+      computedSignedSha256 !== String(durable.signed_tx_sha256 || '').toLowerCase() ||
+      !/^[a-f0-9]{64}$/i.test(String(durable.payout_intent_hash || ''))
+    ) {
+      return { verified: false, reason: 'DURABLE_TRON_SIGNED_BYTES_OR_PAYOUT_INTENT_HASH_MISMATCH' };
     }
 
     const durableNetwork = normalizeNetworkCode(String(durable.network || ''));
@@ -143,7 +153,8 @@ async function verifyDurableTronWithdrawalPayload(
     if (
       String(signedTransaction.txID || '').toLowerCase() !== durableHash ||
       String(signedTransaction.raw_data_hex || '').replace(/^0x/i, '').toLowerCase() !==
-        String(durableSignedTransaction.raw_data_hex || '').replace(/^0x/i, '').toLowerCase()
+        String(durableSignedTransaction.raw_data_hex || '').replace(/^0x/i, '').toLowerCase() ||
+      (signedTransactionOverride !== undefined && JSON.stringify(signedTransaction) !== durableSignedText)
     ) {
       return { verified: false, reason: 'CANDIDATE_SIGNED_PAYLOAD_DIFFERS_FROM_DURABLE_RECORD' };
     }
@@ -197,6 +208,8 @@ function verifyPersistedEvmWithdrawalPayload(input: {
   destination: string;
   expectedSender: string;
   expectedNonce: number | null;
+  signedTxSha256?: string | null;
+  payoutIntentHash?: string | null;
 }): { verified: true } | { verified: false; reason: string } {
   try {
     const {
@@ -208,11 +221,26 @@ function verifyPersistedEvmWithdrawalPayload(input: {
       destination,
       expectedSender,
       expectedNonce,
+      signedTxSha256,
+      payoutIntentHash,
     } = input;
     const normNet = normalizeNetworkCode(network);
     const chain = SUPPORTED_EVM_CHAINS[normNet];
     if (!chain || !expectedSender || !destination || expectedNonce === null || !Number.isSafeInteger(expectedNonce)) {
       return { verified: false, reason: 'PERSISTED_EVM_WITHDRAWAL_IDENTITY_MISSING' };
+    }
+
+    if (!/^0x(?:[0-9a-f]{2})+$/i.test(signedBytes)) {
+      return { verified: false, reason: 'PERSISTED_EVM_SIGNED_BYTES_INVALID' };
+    }
+    const computedSignedTxSha256 = createHash('sha256')
+      .update(Buffer.from(signedBytes.slice(2), 'hex'))
+      .digest('hex');
+    if (
+      computedSignedTxSha256 !== String(signedTxSha256 || '').toLowerCase() ||
+      !/^[a-f0-9]{64}$/i.test(String(payoutIntentHash || ''))
+    ) {
+      return { verified: false, reason: 'PERSISTED_EVM_SIGNED_BYTES_OR_PAYOUT_INTENT_HASH_MISMATCH' };
     }
 
     const signed = ethers.Transaction.from(signedBytes);
@@ -283,10 +311,7 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
 
   if (error) {
     const databaseError = error as { code?: string; message?: string };
-    console.error("[Withdrawal Worker] Queue claim RPC failed:", {
-      code: databaseError.code || "UNKNOWN_DATABASE_ERROR",
-      message: databaseError.message || "No database error message was returned",
-    });
+    console.error("[Withdrawal Worker] Queue claim RPC failed:", { code: databaseError.code || "UNKNOWN_DATABASE_ERROR" });
     return { processed: false, error: "WITHDRAWAL_QUEUE_CLAIM_FAILED" };
   }
 
@@ -339,7 +364,7 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
     // Never sign a replacement when a durable payload already exists for this withdrawal.
     const { data: existingBroadcast, error: existingBroadcastError } = await supabaseAdmin
       .from('onchain_withdrawal_broadcasts')
-      .select('network, signed_tx, tx_hash, nonce, status')
+      .select('network, signed_tx, tx_hash, nonce, status, signed_tx_sha256, payout_intent_hash')
       .eq('withdrawal_id', withdrawal.id)
       .maybeSingle();
 
@@ -359,6 +384,8 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
         persistedNetwork !== expectedNetwork ||
         !persistedHash ||
         !persistedBytes ||
+        !existingBroadcast.signed_tx_sha256 ||
+        !existingBroadcast.payout_intent_hash ||
         !['READY_TO_BROADCAST', 'RECOVERY_REQUIRED', 'BROADCASTED'].includes(String(existingBroadcast.status || '').toUpperCase())
       ) {
         throw new Error('Existing durable withdrawal payload is incomplete or does not match the claimed network');
@@ -391,6 +418,8 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
           destination,
           expectedSender: address || '',
           expectedNonce,
+          signedTxSha256: existingBroadcast.signed_tx_sha256,
+          payoutIntentHash: existingBroadcast.payout_intent_hash,
         });
         if (!payloadCheck.verified) {
           throw new Error(`Persisted EVM payload failed payout-identity verification: ${payloadCheck.reason}`);
@@ -450,6 +479,11 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
       });
       if (persistError || !persisted || persisted.success !== true) {
         throw new Error(`TRON signed payload was not durably confirmed: ${persistError?.message || JSON.stringify(persisted)}`);
+      }
+
+      const payloadCheck = await verifyDurableTronWithdrawalPayload(withdrawal, undefined, prepared.signedTransaction);
+      if (!payloadCheck.verified) {
+        throw new Error(`Newly persisted TRON payload failed payout-intent verification: ${payloadCheck.reason}`);
       }
 
       const sent = await broadcastSignedTrc20Transfer(prepared.signedTransaction);
@@ -551,7 +585,41 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
       throw new Error(`EVM signed payload was not durably confirmed: ${persistError?.message || JSON.stringify(persisted)}`);
     }
 
-    const sent = await provider.broadcastTransaction(signedTransaction);
+    const { data: durableEvmPayload, error: durableEvmPayloadError } = await supabaseAdmin
+      .from('onchain_withdrawal_broadcasts')
+      .select('network, signed_tx, tx_hash, nonce, status, signed_tx_sha256, payout_intent_hash')
+      .eq('withdrawal_id', withdrawal.id)
+      .maybeSingle();
+
+    if (
+      durableEvmPayloadError ||
+      !durableEvmPayload ||
+      normalizeNetworkCode(String(durableEvmPayload.network || '')) !== normNet ||
+      String(durableEvmPayload.signed_tx || '') !== signedTransaction ||
+      String(durableEvmPayload.tx_hash || '').toLowerCase() !== txHash.toLowerCase() ||
+      Number(durableEvmPayload.nonce) !== nonce ||
+      String(durableEvmPayload.status || '').toUpperCase() !== 'READY_TO_BROADCAST'
+    ) {
+      throw new Error(`Persisted EVM payload does not exactly match the signed payout: ${durableEvmPayloadError?.message || 'durable payload mismatch'}`);
+    }
+
+    const payloadCheck = verifyPersistedEvmWithdrawalPayload({
+      signedBytes: String(durableEvmPayload.signed_tx),
+      txHash: String(durableEvmPayload.tx_hash),
+      network: normNet,
+      assetSymbol,
+      amount: amountStr,
+      destination,
+      expectedSender: address,
+      expectedNonce: nonce,
+      signedTxSha256: durableEvmPayload.signed_tx_sha256,
+      payoutIntentHash: durableEvmPayload.payout_intent_hash,
+    });
+    if (!payloadCheck.verified) {
+      throw new Error(`Newly persisted EVM payload failed payout-intent verification: ${payloadCheck.reason}`);
+    }
+
+    const sent = await provider.broadcastTransaction(String(durableEvmPayload.signed_tx));
     if (sent.hash.toLowerCase() !== txHash.toLowerCase()) {
       throw new Error('EVM broadcast returned a different hash than the durable signed payload');
     }
@@ -574,7 +642,7 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
     };
 
   } catch (err: any) {
-    console.error(`[Withdrawal Worker] Failed dispatching withdrawal ${withdrawal.id}:`, err);
+    console.error(`[Withdrawal Worker] Failed dispatching withdrawal ${withdrawal.id}:`, safeErrorLabel(err));
 
     if (isLocalCheckStage && String(err?.message || '').startsWith('HOT_WALLET_NONCE_STREAM_BUSY:')) {
       // Another operation owns the preceding nonce on this same hot wallet.
@@ -598,7 +666,7 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
           .eq('withdrawal_id', withdrawal.id)
           .maybeSingle();
         if (nonceReservationError) {
-          console.error(`[Withdrawal Worker] Cannot verify nonce reservation for ${withdrawal.id}; refund withheld:`, nonceReservationError.message);
+          console.error(`[Withdrawal Worker] Cannot verify nonce reservation for ${withdrawal.id}; refund withheld:`, safeErrorLabel(nonceReservationError));
           return {
             processed: false,
             withdrawalId: withdrawal.id,
@@ -627,8 +695,9 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
 
       console.warn(`[Withdrawal Worker] Pre-broadcast validation failure: refunding withdrawal ${withdrawal.id}`);
       try {
-        const { data: refundData, error: refundError } = await supabaseAdmin.rpc('process_failed_withdrawal', {
+        const { data: refundData, error: refundError } = await supabaseAdmin.rpc('process_failed_withdrawal_with_dispatch_lease', {
           p_withdrawal_id: withdrawal.id,
+          p_worker_id: workerId,
           p_error_reason: err.message || 'Transaction pre-broadcast validation failure',
           p_actual_gas_amount: 0,
           p_gas_asset: null,
@@ -644,7 +713,7 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
           error: `Pre-broadcast failure. Refund successful: ${err.message}`,
         };
       } catch (refundErr: any) {
-        console.error(`[Withdrawal Worker] Refund RPC failed for ${withdrawal.id}:`, refundErr);
+        console.error(`[Withdrawal Worker] Refund RPC failed for ${withdrawal.id}:`, safeErrorLabel(refundErr));
         return {
           processed: false,
           withdrawalId: withdrawal.id,
@@ -679,7 +748,7 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
         }
       } catch (statusErr) {
         // Funds remain reserved. Do not attempt an automatic refund when broadcast outcome is uncertain.
-        console.error(`[Withdrawal Worker] Atomic AMBIGUOUS_BROADCAST transition failed for ${withdrawal.id}; manual reconciliation required:`, statusErr);
+        console.error(`[Withdrawal Worker] Atomic AMBIGUOUS_BROADCAST transition failed for ${withdrawal.id}; manual reconciliation required:`, safeErrorLabel(statusErr));
       }
 
       return {
@@ -698,37 +767,72 @@ type VerifiedEvmWithdrawalReceiptProof = Extract<
   { verified: true }
 >;
 
+type VerifiedEvmWithdrawalPayoutEvidence = Extract<
+  Awaited<ReturnType<typeof verifyEvmWithdrawalEvidence>>,
+  { verified: true }
+>;
+
 async function persistEvmWithdrawalReceiptProof(
-  withdrawalId: string,
-  proof: VerifiedEvmWithdrawalReceiptProof
+  withdrawal: {
+    id: string;
+    network: string;
+    asset_symbol: string | null;
+    amount: string | number;
+    to_address: string | null;
+  },
+  proof: VerifiedEvmWithdrawalReceiptProof,
+  confirmationWorkerId: string,
+  payoutEvidence: VerifiedEvmWithdrawalPayoutEvidence | null
 ): Promise<void> {
-  const { data: durable, error: durableError } = await supabaseAdmin
-    .from('onchain_withdrawal_broadcasts')
-    .select('network, signed_tx, tx_hash, nonce, status')
-    .eq('withdrawal_id', withdrawalId)
-    .maybeSingle();
-  if (durableError || !durable || !durable.signed_tx || !durable.tx_hash) {
-    throw new Error(`Durable EVM signed withdrawal payload is unavailable: ${durableError?.message || 'missing broadcast row or signed bytes'}`);
-  }
-  const signedBytes = String(durable.signed_tx);
-  const parsedSignedTransaction = ethers.Transaction.from(signedBytes);
-  const signedHash = ethers.keccak256(signedBytes);
   if (
-    normalizeNetworkCode(String(durable.network || '')) !== proof.network ||
-    String(durable.tx_hash).toLowerCase() !== proof.txHash.toLowerCase() ||
-    signedHash.toLowerCase() !== proof.txHash.toLowerCase() ||
-    !['READY_TO_BROADCAST', 'BROADCASTED', 'RECOVERY_REQUIRED'].includes(String(durable.status || '').toUpperCase()) ||
-    durable.nonce === null || durable.nonce === undefined ||
-    Number(durable.nonce) !== proof.transactionNonce ||
-    parsedSignedTransaction.nonce !== proof.transactionNonce ||
-    parsedSignedTransaction.chainId !== BigInt(proof.chainId) ||
-    parsedSignedTransaction.from?.toLowerCase() !== proof.signerAddress.toLowerCase()
+    (proof.receiptStatus === 1 && !payoutEvidence) ||
+    (proof.receiptStatus === 0 && payoutEvidence !== null)
   ) {
-    throw new Error('Persisted EVM signed bytes, hash, chain, signer or nonce do not match the finalized receipt proof');
+    throw new Error('EVM receipt status and payout-event evidence type do not match');
   }
 
-  const { data, error } = await supabaseAdmin.rpc('record_evm_withdrawal_receipt_proof', {
-    p_withdrawal_id: withdrawalId,
+  const { data: durable, error: durableError } = await supabaseAdmin
+    .from('onchain_withdrawal_broadcasts')
+    .select('network, signed_tx, tx_hash, nonce, status, signed_tx_sha256, payout_intent_hash')
+    .eq('withdrawal_id', withdrawal.id)
+    .maybeSingle();
+  if (
+    durableError ||
+    !durable ||
+    !durable.signed_tx ||
+    !durable.tx_hash ||
+    !durable.signed_tx_sha256 ||
+    !durable.payout_intent_hash
+  ) {
+    throw new Error(`Durable EVM signed withdrawal payload is unavailable: ${durableError?.message || 'missing broadcast row or integrity hashes'}`);
+  }
+
+  const durableSignedBytes = String(durable.signed_tx);
+  const payloadCheck = verifyPersistedEvmWithdrawalPayload({
+    signedBytes: durableSignedBytes,
+    txHash: String(durable.tx_hash),
+    network: String(durable.network),
+    assetSymbol: String(withdrawal.asset_symbol || ''),
+    amount: String(withdrawal.amount),
+    destination: String(withdrawal.to_address || ''),
+    expectedSender: proof.signerAddress,
+    expectedNonce: proof.transactionNonce,
+    signedTxSha256: String(durable.signed_tx_sha256),
+    payoutIntentHash: String(durable.payout_intent_hash),
+  });
+
+  if (
+    normalizeNetworkCode(String(withdrawal.network || '')) !== proof.network ||
+    String(durable.tx_hash).toLowerCase() !== proof.txHash.toLowerCase() ||
+    !['READY_TO_BROADCAST', 'BROADCASTED', 'RECOVERY_REQUIRED'].includes(String(durable.status || '').toUpperCase()) ||
+    Number(durable.nonce) !== proof.transactionNonce ||
+    !payloadCheck.verified
+  ) {
+    throw new Error(`Persisted EVM bytes or payout intent do not match the finalized receipt proof: ${payloadCheck.verified ? 'durable identity mismatch' : payloadCheck.reason}`);
+  }
+
+  const { data, error } = await supabaseAdmin.rpc('record_evm_withdrawal_receipt_proof_with_confirmation_lease', {
+    p_withdrawal_id: withdrawal.id,
     p_network: proof.network,
     p_tx_hash: proof.txHash,
     p_receipt_status: proof.receiptStatus,
@@ -740,6 +844,13 @@ async function persistEvmWithdrawalReceiptProof(
     p_confirmations: proof.confirmations,
     p_gas_used: proof.gasUsed,
     p_effective_gas_price: proof.effectiveGasPrice,
+    p_confirmation_worker_id: confirmationWorkerId,
+    p_payout_kind: payoutEvidence?.kind ?? null,
+    p_payout_from_address: payoutEvidence?.fromAddress ?? null,
+    p_payout_to_address: payoutEvidence?.toAddress ?? null,
+    p_payout_amount_units: payoutEvidence?.amountUnits ?? null,
+    p_payout_token_contract_address: payoutEvidence?.tokenContract ?? null,
+    p_payout_event_index: payoutEvidence?.eventIndex ?? null,
   });
   if (error || !data || data.success !== true) {
     throw new Error(`EVM withdrawal receipt proof could not be persisted: ${error?.message || data?.message || 'RPC did not confirm success'}`);
@@ -755,8 +866,9 @@ async function recordEvmWithdrawalNonceIncident(params: {
   observedLatestNonce: number;
   observedPendingNonce: number;
   reason: string;
+  confirmationWorkerId: string;
 }): Promise<void> {
-  const { data, error } = await supabaseAdmin.rpc('record_evm_withdrawal_nonce_incident', {
+  const { data, error } = await supabaseAdmin.rpc('record_evm_withdrawal_nonce_incident_with_confirmation_lease', {
     p_withdrawal_id: params.withdrawalId,
     p_network: params.network,
     p_wallet_address: params.walletAddress,
@@ -765,6 +877,7 @@ async function recordEvmWithdrawalNonceIncident(params: {
     p_observed_latest_nonce: params.observedLatestNonce,
     p_observed_pending_nonce: params.observedPendingNonce,
     p_reason: params.reason.slice(0, 1000),
+    p_confirmation_worker_id: params.confirmationWorkerId,
   });
   if (error || !data || data.success !== true) {
     throw new Error(`EVM nonce incident could not be persisted: ${error?.message || data?.message || 'RPC did not confirm success'}`);
@@ -775,16 +888,230 @@ async function invalidateEvmWithdrawalReceiptProof(
   withdrawalId: string,
   network: string,
   txHash: string,
-  reason: string
+  reason: string,
+  confirmationWorkerId: string
 ): Promise<void> {
-  const { data, error } = await supabaseAdmin.rpc('invalidate_evm_withdrawal_receipt_proof', {
+  const { data, error } = await supabaseAdmin.rpc('invalidate_evm_withdrawal_receipt_proof_with_confirmation_lease', {
     p_withdrawal_id: withdrawalId,
     p_network: network,
     p_tx_hash: txHash,
     p_reason: reason.slice(0, 1000),
+    p_confirmation_worker_id: confirmationWorkerId,
   });
   if (error || !data || data.success !== true) {
     throw new Error(`EVM receipt proof invalidation failed: ${error?.message || data?.message || 'RPC did not confirm success'}`);
+  }
+}
+
+async function invalidateTronWithdrawalReceiptProof(
+  withdrawalId: string,
+  txHash: string,
+  reason: string,
+  confirmationWorkerId: string
+): Promise<void> {
+  const { data, error } = await supabaseAdmin.rpc('invalidate_tron_withdrawal_receipt_proof_lease', {
+    p_withdrawal_id: withdrawalId,
+    p_tx_hash: txHash,
+    p_reason: reason.slice(0, 1000),
+    p_confirmation_worker_id: confirmationWorkerId,
+  });
+  if (error || !data || data.success !== true) {
+    throw new Error(`TRON receipt proof invalidation failed: ${error?.message || data?.message || 'RPC did not confirm success'}`);
+  }
+}
+
+function isValidTronGasAmount(value: string): boolean {
+  const decimal = value.trim();
+  if (!decimal) return false;
+
+  const separator = decimal.indexOf('.');
+  if (separator >= 0 && decimal.indexOf('.', separator + 1) >= 0) return false;
+
+  const whole = separator >= 0 ? decimal.slice(0, separator) : decimal;
+  const fraction = separator >= 0 ? decimal.slice(separator + 1) : '';
+  if (!whole || (separator >= 0 && (fraction.length < 1 || fraction.length > 6))) {
+    return false;
+  }
+
+  for (const character of whole + fraction) {
+    if (character < '0' || character > '9') return false;
+  }
+  return true;
+}
+
+async function persistTronWithdrawalReceiptProof(params: {
+  withdrawalId: string;
+  confirmationWorkerId: string;
+  txHash: string;
+  receiptResult: string;
+  blockNumber: number;
+  blockHash: string;
+  confirmations: number;
+  actualGasAmount: string;
+  payoutEvent?: {
+    eventIndex: number;
+    tokenContractHex: string;
+    fromHex: string;
+    toAddress: string;
+    toHex: string;
+    amountUnits: string;
+    callData: string;
+  };
+}): Promise<void> {
+  const { data, error } = await supabaseAdmin.rpc('record_tron_withdrawal_receipt_proof_with_confirmation_lease', {
+    p_withdrawal_id: params.withdrawalId,
+    p_tx_hash: params.txHash,
+    p_receipt_result: params.receiptResult,
+    p_block_number: params.blockNumber,
+    p_block_hash: params.blockHash,
+    p_confirmations: params.confirmations,
+    p_actual_gas_amount: params.actualGasAmount,
+    p_gas_asset: 'TRX',
+    p_payout_event_index: params.payoutEvent?.eventIndex ?? null,
+    p_payout_token_contract_hex: params.payoutEvent?.tokenContractHex ?? null,
+    p_payout_from_hex: params.payoutEvent?.fromHex ?? null,
+    p_payout_to_address: params.payoutEvent?.toAddress ?? null,
+    p_payout_to_hex: params.payoutEvent?.toHex ?? null,
+    p_payout_amount_units: params.payoutEvent?.amountUnits ?? null,
+    p_payout_call_data: params.payoutEvent?.callData ?? null,
+    p_confirmation_worker_id: params.confirmationWorkerId,
+  });
+  if (error || !data || data.success !== true) {
+    throw new Error(`TRON receipt proof could not be persisted: ${error?.message || data?.message || 'RPC did not confirm success'}`);
+  }
+}
+
+
+type VerifiedUtxoWithdrawalConfirmation = {
+  verified: true;
+  blockHeight: number;
+  blockHash: string;
+  confirmations: number;
+  feeUnits: string;
+  feeAmount: string;
+  blockHeaderHex: string;
+  merkleRoot: string;
+  merkleBranch: string[];
+  merklePosition: number;
+} | {
+  verified: false;
+  reason: string;
+};
+
+/**
+ * Re-check one UTXO receipt against the transaction-status endpoint, the
+ * canonical block at the reported height, and the block's best-chain status.
+ * A mempool or unknown/reorganised transaction is never settlement evidence.
+ */
+async function verifyCanonicalUtxoWithdrawalConfirmation(params: {
+  apiBase: string;
+  txData: unknown;
+  txHash: string;
+  requiredConfirmations: number;
+}): Promise<VerifiedUtxoWithdrawalConfirmation> {
+  try {
+    if (!params.txData || typeof params.txData !== 'object') {
+      return { verified: false, reason: 'UTXO_TRANSACTION_RESPONSE_MISSING' };
+    }
+
+    const tx = params.txData as {
+      txid?: unknown;
+      fee?: unknown;
+      status?: { confirmed?: unknown; block_height?: unknown; block_hash?: unknown };
+    };
+    const txHash = String(tx.txid || '').toLowerCase();
+    const blockHeight = Number(tx.status?.block_height);
+    const blockHash = String(tx.status?.block_hash || '').toLowerCase();
+
+    if (
+      txHash !== params.txHash.toLowerCase() ||
+      tx.status?.confirmed !== true ||
+      !Number.isSafeInteger(blockHeight) ||
+      blockHeight <= 0 ||
+      !/^[a-f0-9]{64}$/.test(blockHash) ||
+      typeof tx.fee !== 'number' ||
+      !Number.isSafeInteger(tx.fee) ||
+      tx.fee < 0 ||
+      !Number.isSafeInteger(params.requiredConfirmations) ||
+      params.requiredConfirmations < 1
+    ) {
+      return { verified: false, reason: 'UTXO_TRANSACTION_FINALITY_FIELDS_INVALID' };
+    }
+
+    const encodedHash = encodeURIComponent(blockHash);
+    const encodedTxHash = encodeURIComponent(txHash);
+    const [tipResponse, heightResponse, blockStatusResponse, transactionStatusResponse, merkleProofResponse, blockHeaderResponse] = await Promise.all([
+      fetch(`${params.apiBase}/blocks/tip/height`),
+      fetch(`${params.apiBase}/block-height/${blockHeight}`),
+      fetch(`${params.apiBase}/block/${encodedHash}/status`),
+      fetch(`${params.apiBase}/tx/${encodedTxHash}/status`),
+      fetch(`${params.apiBase}/tx/${encodedTxHash}/merkle-proof`),
+      fetch(`${params.apiBase}/block/${encodedHash}/header`),
+    ]);
+
+    if (
+      !tipResponse.ok ||
+      !heightResponse.ok ||
+      !blockStatusResponse.ok ||
+      !transactionStatusResponse.ok ||
+      !merkleProofResponse.ok ||
+      !blockHeaderResponse.ok
+    ) {
+      return { verified: false, reason: 'UTXO_CANONICAL_BLOCK_LOOKUP_UNAVAILABLE' };
+    }
+
+    const tipText = (await tipResponse.text()).trim();
+    const canonicalHeightHash = (await heightResponse.text()).trim().toLowerCase();
+    const blockHeaderHex = (await blockHeaderResponse.text()).trim().toLowerCase();
+    const [blockStatus, transactionStatus, merkleProof] = await Promise.all([
+      blockStatusResponse.json() as Promise<{ in_best_chain?: unknown; height?: unknown }>,
+      transactionStatusResponse.json() as Promise<{ confirmed?: unknown; block_height?: unknown; block_hash?: unknown }>,
+      merkleProofResponse.json() as Promise<{ block_height?: unknown; merkle?: unknown; pos?: unknown }>,
+    ]);
+
+    const tipHeight = /^\d+$/.test(tipText) ? Number(tipText) : NaN;
+    if (
+      !Number.isSafeInteger(tipHeight) ||
+      canonicalHeightHash !== blockHash ||
+      blockStatus.in_best_chain !== true ||
+      transactionStatus.confirmed !== true ||
+      Number(transactionStatus.block_height) !== blockHeight ||
+      String(transactionStatus.block_hash || '').toLowerCase() !== blockHash ||
+      !hasRequiredConfirmations(blockHeight, tipHeight, params.requiredConfirmations)
+    ) {
+      return { verified: false, reason: 'UTXO_RECEIPT_BLOCK_NOT_CANONICAL_OR_FINAL' };
+    }
+
+    const merkleEvidence = verifyUtxoMerkleInclusionProof({
+      txHash,
+      blockHash,
+      blockHeaderHex,
+      expectedBlockHeight: blockHeight,
+      proof: merkleProof,
+    });
+    if (!merkleEvidence.verified) {
+      return { verified: false, reason: merkleEvidence.reason };
+    }
+
+    const feeUnits = BigInt(tx.fee).toString();
+    const feeWhole = BigInt(tx.fee) / 100000000n;
+    const feeFraction = (BigInt(tx.fee) % 100000000n).toString().padStart(8, '0');
+    const feeAmount = `${feeWhole}.${feeFraction}`;
+
+    return {
+      verified: true,
+      blockHeight,
+      blockHash,
+      confirmations: tipHeight - blockHeight + 1,
+      feeUnits,
+      feeAmount,
+      blockHeaderHex,
+      merkleRoot: merkleEvidence.merkleRoot,
+      merkleBranch: (merkleProof.merkle as string[]).map((branchHash) => branchHash.toLowerCase()),
+      merklePosition: Number(merkleProof.pos),
+    };
+  } catch {
+    return { verified: false, reason: 'UTXO_CANONICAL_RECEIPT_VERIFICATION_UNAVAILABLE' };
   }
 }
 
@@ -799,48 +1126,49 @@ export async function checkSubmittedWithdrawals(): Promise<{
   let confirmed = 0;
 
   try {
-    const { data: pendingTxs, error } = await supabaseAdmin
-      .from('onchain_withdrawals')
-      .select('*')
-      .in('status', ['BROADCASTED', 'PROCESSING', 'AMBIGUOUS_BROADCAST'])
-      .not('tx_hash', 'is', null)
-      .lte('next_confirmation_check_at', new Date().toISOString())
-      .order('next_confirmation_check_at', { ascending: true })
-      .order('created_at', { ascending: true })
-      .order('id', { ascending: true })
-      .limit(30);
+    const confirmationWorkerId = randomUUID();
+    const { data: pendingTxs, error } = await supabaseAdmin.rpc('claim_pending_withdrawal_confirmations', {
+      p_worker_id: confirmationWorkerId,
+      p_limit: 10,
+      p_lease_seconds: 300,
+    });
 
     if (error) {
-      console.error('[Withdrawal Worker] Failed to load submitted withdrawals for confirmation:', error.message);
+      console.error('[Withdrawal Worker] Failed to load submitted withdrawals for confirmation:', safeErrorLabel(error));
       return { checked: 0, confirmed: 0 };
     }
 
-    if (!pendingTxs || pendingTxs.length === 0) {
+    if (!Array.isArray(pendingTxs)) {
+      console.error('[Withdrawal Worker] Confirmation claim RPC returned an invalid response.');
+      return { checked: 0, confirmed: 0 };
+    }
+
+    if (pendingTxs.length === 0) {
       return { checked: 0, confirmed: 0 };
     }
 
     checked = pendingTxs.length;
 
     for (const w of pendingTxs) {
-      // Schedule the next check before network I/O so persistently unconfirmed transactions
-      // do not monopolize the first page. Do not touch updated_at: orphan detection uses it.
-      const nextCheckAt = new Date(Date.now() + 60_000).toISOString();
-      const { data: scheduled, error: scheduleError } = await supabaseAdmin.rpc('schedule_withdrawal_confirmation_check', {
-        p_withdrawal_id: w.id,
-        p_tx_hash: w.tx_hash,
-        p_next_check_at: nextCheckAt,
-      });
-      if (scheduleError) {
-        console.error(`[Withdrawal Worker] Could not claim confirmation check for ${w.id}:`, scheduleError.message);
-        continue;
-      }
-      // Another worker may have claimed this due row after our SELECT. A false
-      // compare-and-set result is an expected concurrent skip, not an error.
-      if (scheduled !== true) continue;
-
+      // The database claim assigned this row to confirmationWorkerId with a
+      // 5-minute lease. Settlement/refund RPCs re-check this exact lease.
       const normNet = normalizeNetworkCode(w.network);
 
       if (normNet === 'TRC20') {
+        // Re-evaluate every receipt from current chain data. A prior proof is
+        // never reusable after this confirmation pass begins.
+        try {
+          await invalidateTronWithdrawalReceiptProof(
+            w.id,
+            w.tx_hash,
+            'TRON receipt proof invalidated before canonical revalidation',
+            confirmationWorkerId
+          );
+        } catch (invalidationError) {
+          console.error(`[Withdrawal Worker] Could not invalidate stale TRON receipt proof for ${w.id}; refund/settlement held:`, safeErrorLabel(invalidationError));
+          continue;
+        }
+
         const { isConfirmed, confirmations, success, actualCostTrx, blockNumber, blockHash, receiptResult } = await getTronTransactionConfirmations(w.tx_hash);
 
         if (isConfirmed && success) {
@@ -878,7 +1206,7 @@ export async function checkSubmittedWithdrawals(): Promise<{
             if (!eventResponse.ok) throw new Error(`TRON event API returned HTTP ${eventResponse.status}`);
             eventPayload = await eventResponse.json();
           } catch (eventError) {
-            console.error(`[Withdrawal Worker] TRON confirmed event lookup failed for ${w.id}; settlement withheld:`, eventError instanceof Error ? eventError.message : 'unknown error');
+            console.error(`[Withdrawal Worker] TRON confirmed event lookup failed for ${w.id}; settlement withheld:`, safeErrorLabel(eventError));
             continue;
           }
           const { verifyTronWithdrawalEvidence } = await import('@/lib/blockchain/verify-tron-withdrawal');
@@ -895,15 +1223,90 @@ export async function checkSubmittedWithdrawals(): Promise<{
             console.error(`[Withdrawal Worker] TRON payout evidence rejected for ${w.id}: ${payoutEvidence.reason}; settlement withheld`);
             continue;
           }
+          if (receiptResult !== 'SUCCESS') {
+            console.error(`[Withdrawal Worker] TRON successful payout did not have an explicit SUCCESS receipt result for ${w.id}; settlement withheld`);
+            continue;
+          }
+
+          const confirmedTransfer = Array.isArray((eventPayload as any)?.data)
+            ? (eventPayload as any).data.find((event: any) => Number(event?.event_index) === payoutEvidence.eventIndex)
+            : null;
+          const signedContracts = (observedTronTransaction as any)?.raw_data?.contract;
+          const signedValue = Array.isArray(signedContracts) && signedContracts.length === 1
+            ? signedContracts[0]?.parameter?.value
+            : null;
+          const transferResult = confirmedTransfer?.result;
           const actualTrxStr = actualCostTrx && actualCostTrx.trim().length > 0 ? actualCostTrx.trim() : '0';
-          const { data: settlementData, error: confErr } = await supabaseAdmin.rpc('complete_onchain_withdrawal', {
+          let payoutEvent: {
+            eventIndex: number;
+            tokenContractHex: string;
+            fromHex: string;
+            toAddress: string;
+            toHex: string;
+            amountUnits: string;
+            callData: string;
+          };
+          try {
+            const transferTo = String(transferResult?.to || '');
+            const transferFrom = String(transferResult?.from || '');
+            const tokenContractHex = tronWeb.address.toHex(String(confirmedTransfer?.contract_address || '')).replace(/^0x/i, '').toLowerCase();
+            const fromHex = tronWeb.address.toHex(transferFrom).replace(/^0x/i, '').toLowerCase();
+            const toHex = tronWeb.address.toHex(transferTo).replace(/^0x/i, '').replace(/^41/i, '').toLowerCase();
+            const callData = String(signedValue?.data || '').replace(/^0x/i, '').toLowerCase();
+            const amountUnits = String(transferResult?.value ?? '');
+            if (
+              !confirmedTransfer ||
+              !Number.isSafeInteger(payoutEvidence.eventIndex) ||
+              !transferTo ||
+              !transferFrom ||
+              !/^[a-f0-9]{42}$/.test(tokenContractHex) ||
+              !/^[a-f0-9]{42}$/.test(fromHex) ||
+              !/^[a-f0-9]{40}$/.test(toHex) ||
+              !/^\d+$/.test(amountUnits) ||
+              !/^a9059cbb[a-f0-9]{128}$/.test(callData)
+            ) {
+              throw new Error('Verified TRON transfer event is missing the fields required for database settlement proof');
+            }
+            payoutEvent = {
+              eventIndex: payoutEvidence.eventIndex,
+              tokenContractHex,
+              fromHex,
+              toAddress: transferTo,
+              toHex,
+              amountUnits,
+              callData,
+            };
+          } catch (eventProofError) {
+            console.error(`[Withdrawal Worker] TRON payout event proof rejected for ${w.id}; settlement withheld.`);
+            continue;
+          }
+
+          try {
+            await persistTronWithdrawalReceiptProof({
+              withdrawalId: w.id,
+              confirmationWorkerId,
+              txHash: String(w.tx_hash),
+              receiptResult: String(receiptResult || 'SUCCESS'),
+              blockNumber,
+              blockHash,
+              confirmations,
+              actualGasAmount: actualTrxStr,
+              payoutEvent,
+            });
+          } catch (proofError) {
+            console.error(`[Withdrawal Worker] TRON successful receipt proof could not be persisted for ${w.id}; settlement withheld.`);
+            continue;
+          }
+
+          const { data: settlementData, error: confErr } = await supabaseAdmin.rpc('complete_onchain_withdrawal_with_confirmation_lease', {
             p_withdrawal_id: w.id,
             p_tx_hash: w.tx_hash,
             p_actual_gas_amount: actualTrxStr,
             p_gas_asset: 'TRX',
+            p_confirmation_worker_id: confirmationWorkerId,
           });
           if (confErr || !settlementData || settlementData.success !== true) {
-            console.error(`[Withdrawal Worker] TRON settlement not confirmed for ${w.id}:`, confErr?.message || settlementData);
+            console.error(`[Withdrawal Worker] TRON settlement not confirmed for ${w.id}:`, safeErrorLabel(confErr));
           } else {
             confirmed++;
           }
@@ -927,24 +1330,66 @@ export async function checkSubmittedWithdrawals(): Promise<{
             console.error(`[Withdrawal Worker] TRON revert payload rejected for ${w.id}: ${durablePayloadCheck.reason}; refund held`);
             continue;
           }
-          const measuredTrx = Number(actualCostTrx || 0);
-          if (!Number.isFinite(measuredTrx) || measuredTrx <= 0) {
-            console.error(`[Withdrawal Worker] TRON revert gas cost is unavailable for ${w.id}; refund held for reconciliation`);
+          const measuredTrxText = String(actualCostTrx || '').trim();
+          const measuredTrx = Number(measuredTrxText);
+          if (
+            !isValidTronGasAmount(measuredTrxText) ||
+            !Number.isFinite(measuredTrx) ||
+            measuredTrx <= 0 ||
+            !receiptResult
+          ) {
+            console.error(`[Withdrawal Worker] TRON revert gas/receipt result is unavailable for ${w.id}; refund held for reconciliation`);
             continue;
           }
-          const { data: refundData, error: refundError } = await supabaseAdmin.rpc('process_failed_withdrawal', {
+
+          // Persist the worker-verified failed receipt before calling the
+          // refund RPC. The database rechecks this proof against the locked
+          // canonical, paired and durable signed-payload records.
+          try {
+            await persistTronWithdrawalReceiptProof({
+              withdrawalId: w.id,
+              confirmationWorkerId,
+              txHash: String(w.tx_hash),
+              receiptResult,
+              blockNumber,
+              blockHash,
+              confirmations,
+              actualGasAmount: measuredTrxText,
+            });
+          } catch (proofError) {
+            console.error(`[Withdrawal Worker] TRON failed receipt proof could not be persisted for ${w.id}; refund withheld:`, safeErrorLabel(proofError));
+            continue;
+          }
+
+          const { data: refundData, error: refundError } = await supabaseAdmin.rpc('process_failed_withdrawal_with_confirmation_lease', {
             p_withdrawal_id: w.id,
+            p_tx_hash: w.tx_hash,
             p_error_reason: 'TRON transaction reverted on-chain',
-            p_actual_gas_amount: measuredTrx,
+            p_actual_gas_amount: measuredTrxText,
             p_gas_asset: 'TRX',
             p_is_verified_unbroadcast: true,
+            p_confirmation_worker_id: confirmationWorkerId,
           });
           if (refundError || !refundData || refundData.success !== true) {
-            console.error(`[Withdrawal Worker] TRON revert refund not confirmed for ${w.id}:`, refundError?.message || refundData);
+            console.error(`[Withdrawal Worker] TRON revert refund not confirmed for ${w.id}:`, safeErrorLabel(refundError));
           }
         }
       } else if (SUPPORTED_EVM_CHAINS[normNet]) {
         const chain = SUPPORTED_EVM_CHAINS[normNet];
+        // Invalidate any previous receipt before provider access so a provider,
+        // evidence, or proof-write failure cannot leave stale evidence current.
+        try {
+          await invalidateEvmWithdrawalReceiptProof(
+            w.id,
+            normNet,
+            w.tx_hash,
+            'Starting fresh EVM canonical receipt and payout-evidence revalidation',
+            confirmationWorkerId
+          );
+        } catch (invalidationError) {
+          console.error('[Withdrawal Worker] Could not invalidate prior EVM receipt proof for ' + w.id + '; settlement/refund held:', safeErrorLabel(invalidationError));
+          continue;
+        }
         const provider = getEvmProvider(normNet);
         const { confirmations, status } = await getTransactionConfirmations(provider, w.tx_hash);
         const gasAsset = normNet === 'BEP20' ? 'BNB' : 'ETH';
@@ -982,6 +1427,7 @@ export async function checkSubmittedWithdrawals(): Promise<{
                     observedLatestNonce: latestNonce,
                     observedPendingNonce: pendingNonce,
                     reason: 'Persisted withdrawal transaction and receipt are unavailable while the shared hot-wallet nonce has advanced.',
+                    confirmationWorkerId,
                   });
                   console.error(
                     `[Withdrawal Worker] EVM nonce incident recorded for ${w.id}; withdrawal and nonce reservations remain locked for manual reconciliation.`
@@ -991,15 +1437,15 @@ export async function checkSubmittedWithdrawals(): Promise<{
             } catch (incidentError) {
               console.error(
                 `[Withdrawal Worker] Could not record EVM nonce incident for ${w.id}; funds remain reserved:`,
-                incidentError
+                safeErrorLabel(incidentError)
               );
             }
           }
 
           try {
-            await invalidateEvmWithdrawalReceiptProof(w.id, normNet, w.tx_hash, 'Receipt missing, non-canonical, or below finality threshold on latest confirmation pass');
+            await invalidateEvmWithdrawalReceiptProof(w.id, normNet, w.tx_hash, 'Receipt missing, non-canonical, or below finality threshold on latest confirmation pass', confirmationWorkerId);
           } catch (invalidationError) {
-            console.error(`[Withdrawal Worker] Could not invalidate stale EVM receipt proof for ${w.id}:`, invalidationError);
+            console.error(`[Withdrawal Worker] Could not invalidate stale EVM receipt proof for ${w.id}:`, safeErrorLabel(invalidationError));
           }
           continue;
         }
@@ -1010,29 +1456,11 @@ export async function checkSubmittedWithdrawals(): Promise<{
           const hotWallet = getEvmHotWalletSigner(normNet);
           if (!hotWallet.address || w.nonce === null || w.nonce === undefined || !Number.isSafeInteger(Number(w.nonce))) {
             try {
-              await invalidateEvmWithdrawalReceiptProof(w.id, normNet, w.tx_hash, 'Hot-wallet signer or durable nonce identity unavailable during finality recheck');
+              await invalidateEvmWithdrawalReceiptProof(w.id, normNet, w.tx_hash, 'Hot-wallet signer or durable nonce identity unavailable during finality recheck', confirmationWorkerId);
             } catch (invalidationError) {
-              console.error(`[Withdrawal Worker] Could not invalidate EVM proof with missing signer/nonce for ${w.id}:`, invalidationError);
+              console.error(`[Withdrawal Worker] Could not invalidate EVM proof with missing signer/nonce for ${w.id}:`, safeErrorLabel(invalidationError));
             }
             console.error(`[Withdrawal Worker] EVM signer/nonce identity unavailable for ${w.id}; settlement withheld`);
-            continue;
-          }
-          const evidence = await verifyEvmWithdrawalEvidence({
-            provider,
-            txHash: w.tx_hash,
-            network: normNet,
-            assetSymbol: String(w.asset_symbol || ''),
-            destinationAddress: String(w.to_address || ''),
-            amount: w.amount,
-            expectedSender: hotWallet.address,
-          });
-          if (!evidence.verified) {
-            try {
-              await invalidateEvmWithdrawalReceiptProof(w.id, normNet, w.tx_hash, `Payout evidence rejected: ${evidence.reason}`);
-            } catch (invalidationError) {
-              console.error(`[Withdrawal Worker] Could not invalidate rejected EVM receipt proof for ${w.id}:`, invalidationError);
-            }
-            console.error(`[Withdrawal Worker] EVM payout evidence rejected for ${w.id}: ${evidence.reason}; settlement withheld`);
             continue;
           }
           const receiptProof = await getFinalizedEvmWithdrawalReceiptProof({
@@ -1044,28 +1472,58 @@ export async function checkSubmittedWithdrawals(): Promise<{
           });
           if (!receiptProof.verified || receiptProof.receiptStatus !== 1) {
             try {
-              await invalidateEvmWithdrawalReceiptProof(w.id, normNet, w.tx_hash, `Success receipt proof revalidation failed: ${receiptProof.verified ? 'receipt status changed' : receiptProof.reason}`);
+              await invalidateEvmWithdrawalReceiptProof(w.id, normNet, w.tx_hash, `Success receipt proof revalidation failed: ${receiptProof.verified ? 'receipt status changed' : receiptProof.reason}`, confirmationWorkerId);
             } catch (invalidationError) {
-              console.error(`[Withdrawal Worker] Could not invalidate stale EVM success proof for ${w.id}:`, invalidationError);
+              console.error(`[Withdrawal Worker] Could not invalidate stale EVM success proof for ${w.id}:`, safeErrorLabel(invalidationError));
             }
             console.error(`[Withdrawal Worker] EVM success receipt proof rejected for ${w.id}: ${receiptProof.verified ? 'receipt status changed' : receiptProof.reason}; settlement withheld`);
             continue;
           }
+
+          // Bind the payout event to the exact canonical receipt block that passed finality.
+          const evidence = await verifyEvmWithdrawalEvidence({
+            provider,
+            txHash: w.tx_hash,
+            network: normNet,
+            assetSymbol: String(w.asset_symbol || ''),
+            destinationAddress: String(w.to_address || ''),
+            amount: w.amount,
+            expectedSender: hotWallet.address,
+          });
+          if (
+            !evidence.verified ||
+            evidence.txHash.toLowerCase() !== receiptProof.txHash.toLowerCase() ||
+            evidence.blockNumber !== receiptProof.blockNumber ||
+            evidence.blockHash.toLowerCase() !== receiptProof.blockHash.toLowerCase()
+          ) {
+            const reason = evidence.verified
+              ? 'payout event receipt block does not match finalized canonical receipt'
+              : evidence.reason;
+            try {
+              await invalidateEvmWithdrawalReceiptProof(w.id, normNet, w.tx_hash, `Payout evidence rejected: ${reason}`, confirmationWorkerId);
+            } catch (invalidationError) {
+              console.error(`[Withdrawal Worker] Could not invalidate rejected EVM receipt proof for ${w.id}:`, safeErrorLabel(invalidationError));
+            }
+            console.error(`[Withdrawal Worker] EVM payout evidence rejected for ${w.id}: ${reason}; settlement withheld`);
+            continue;
+          }
+
           try {
-            await persistEvmWithdrawalReceiptProof(w.id, receiptProof);
+            await persistEvmWithdrawalReceiptProof(w, receiptProof, confirmationWorkerId, evidence);
           } catch (proofError) {
-            console.error(`[Withdrawal Worker] EVM success receipt proof not persisted for ${w.id}; settlement withheld:`, proofError);
+            console.error(`[Withdrawal Worker] EVM success receipt proof not persisted for ${w.id}; settlement withheld:`, safeErrorLabel(proofError));
             continue;
           }
           const actualGasStr = receiptProof.actualGasAmount;
-          const { data: settlementData, error: confErr } = await supabaseAdmin.rpc('complete_onchain_withdrawal', {
+          const { data: settlementData, error: confErr } = await supabaseAdmin.rpc('complete_onchain_withdrawal_with_confirmation_lease', {
             p_withdrawal_id: w.id,
             p_tx_hash: w.tx_hash,
             p_actual_gas_amount: actualGasStr,
             p_gas_asset: gasAsset,
+            p_confirmation_worker_id: confirmationWorkerId,
           });
           if (confErr || !settlementData || settlementData.success !== true) {
-            console.error(`[Withdrawal Worker] EVM settlement not confirmed for ${w.id}:`, confErr?.message || settlementData);
+            console.error(`[Withdrawal Worker] EVM settlement not confirmed for ${w.id}:`, safeErrorLabel(confErr));
           } else {
             confirmed++;
           }
@@ -1075,9 +1533,9 @@ export async function checkSubmittedWithdrawals(): Promise<{
           const hotWallet = getEvmHotWalletSigner(normNet);
           if (!hotWallet.address || w.nonce === null || w.nonce === undefined || !Number.isSafeInteger(Number(w.nonce))) {
             try {
-              await invalidateEvmWithdrawalReceiptProof(w.id, normNet, w.tx_hash, 'Hot-wallet signer or durable nonce identity unavailable during revert finality recheck');
+              await invalidateEvmWithdrawalReceiptProof(w.id, normNet, w.tx_hash, 'Hot-wallet signer or durable nonce identity unavailable during revert finality recheck', confirmationWorkerId);
             } catch (invalidationError) {
-              console.error(`[Withdrawal Worker] Could not invalidate EVM revert proof with missing signer/nonce for ${w.id}:`, invalidationError);
+              console.error(`[Withdrawal Worker] Could not invalidate EVM revert proof with missing signer/nonce for ${w.id}:`, safeErrorLabel(invalidationError));
             }
             console.error(`[Withdrawal Worker] EVM signer/nonce identity unavailable for reverted withdrawal ${w.id}; refund held`);
             continue;
@@ -1091,135 +1549,161 @@ export async function checkSubmittedWithdrawals(): Promise<{
           });
           if (!receiptProof.verified || receiptProof.receiptStatus !== 0) {
             try {
-              await invalidateEvmWithdrawalReceiptProof(w.id, normNet, w.tx_hash, `Revert receipt proof revalidation failed: ${receiptProof.verified ? 'receipt status changed' : receiptProof.reason}`);
+              await invalidateEvmWithdrawalReceiptProof(w.id, normNet, w.tx_hash, `Revert receipt proof revalidation failed: ${receiptProof.verified ? 'receipt status changed' : receiptProof.reason}`, confirmationWorkerId);
             } catch (invalidationError) {
-              console.error(`[Withdrawal Worker] Could not invalidate stale EVM revert proof for ${w.id}:`, invalidationError);
+              console.error(`[Withdrawal Worker] Could not invalidate stale EVM revert proof for ${w.id}:`, safeErrorLabel(invalidationError));
             }
             console.error(`[Withdrawal Worker] EVM revert receipt proof rejected for ${w.id}: ${receiptProof.verified ? 'receipt status changed' : receiptProof.reason}; refund held`);
             continue;
           }
           try {
-            await persistEvmWithdrawalReceiptProof(w.id, receiptProof);
+            await persistEvmWithdrawalReceiptProof(w, receiptProof, confirmationWorkerId, null);
           } catch (proofError) {
-            console.error(`[Withdrawal Worker] EVM revert receipt proof not persisted for ${w.id}; refund withheld:`, proofError);
+            console.error(`[Withdrawal Worker] EVM revert receipt proof not persisted for ${w.id}; refund withheld:`, safeErrorLabel(proofError));
             continue;
           }
           const measuredGas = receiptProof.actualGasAmount;
-          const { data: refundData, error: refundError } = await supabaseAdmin.rpc('process_failed_withdrawal', {
+          const { data: refundData, error: refundError } = await supabaseAdmin.rpc('process_failed_withdrawal_with_confirmation_lease', {
             p_withdrawal_id: w.id,
+            p_tx_hash: w.tx_hash,
             p_error_reason: `EVM transaction reverted on-chain on network ${w.network}`,
             p_actual_gas_amount: measuredGas,
             p_gas_asset: gasAsset,
             p_is_verified_unbroadcast: true,
+            p_confirmation_worker_id: confirmationWorkerId,
           });
           if (refundError || !refundData || refundData.success !== true) {
-            console.error(`[Withdrawal Worker] EVM revert refund not confirmed for ${w.id}:`, refundError?.message || refundData);
+            console.error(`[Withdrawal Worker] EVM revert refund not confirmed for ${w.id}:`, safeErrorLabel(refundError));
           }
         }
-      } else if (normNet === 'BTC') {
+      } else if (normNet === 'BTC' || normNet === 'LTC') {
+        const utxoNetwork = normNet;
+        const apiBase = (
+          utxoNetwork === 'BTC'
+            ? process.env.BTC_MEMPOOL_API || 'https://mempool.space/api'
+            : process.env.LTC_MEMPOOL_API || 'https://litecoinspace.org/api'
+        ).replace(/\/+$/, '');
         try {
-          const btcApiBase = process.env.BTC_MEMPOOL_API || 'https://mempool.space/api';
-          const res = await fetch(`${btcApiBase}/tx/${w.tx_hash}`);
-          if (res.ok) {
-            const txData = await res.json();
-            if (!bitcoinLikePayoutMatches(txData, w.tx_hash, w.to_address, w.amount)) {
-              console.error(`[Withdrawal Worker] BTC/LTC payout mismatch for ${w.id}; settlement withheld`);
-              continue;
+          const { data: invalidated, error: invalidateError } = await supabaseAdmin.rpc(
+            'invalidate_utxo_withdrawal_receipt_proof_lease',
+            {
+              p_withdrawal_id: w.id,
+              p_network: utxoNetwork,
+              p_tx_hash: w.tx_hash,
+              p_reason: 'UTXO receipt proof invalidated before canonical block and payout revalidation',
+              p_confirmation_worker_id: confirmationWorkerId,
             }
-            const tipRes = await fetch(`${btcApiBase}/blocks/tip/height`);
-            const tipText = tipRes.ok ? (await tipRes.text()).trim() : '';
-            const tipHeight = /^\d+$/.test(tipText) ? Number(tipText) : NaN;
-            const requiredConfirmations = Number.parseInt(process.env.BTC_REQUIRED_CONFIRMATIONS || '3', 10);
-            if (txData && txData.status?.confirmed === true && hasRequiredConfirmations(txData.status.block_height, tipHeight, requiredConfirmations) && Number.isSafeInteger(txData.fee) && txData.fee >= 0) {
-              let actualFeeBtc = '0';
-              if (typeof txData.fee === 'number' && txData.fee >= 0) {
-                const feeSat = BigInt(txData.fee);
-                const whole = feeSat / 100000000n;
-                const fraction = (feeSat % 100000000n).toString().padStart(8, '0');
-                actualFeeBtc = `${whole}.${fraction}`;
-              } else if (Array.isArray(txData.vin) && Array.isArray(txData.vout)) {
-                const btcInputs = txData.vin as Array<{ prevout?: { value?: number | string | bigint } }>;
-                const btcOutputs = txData.vout as Array<{ value?: number | string | bigint }>;
-                const inputSumSat = btcInputs.reduce((acc: bigint, v) => acc + BigInt(v.prevout?.value ?? 0), 0n);
-                const outputSumSat = btcOutputs.reduce((acc: bigint, v) => acc + BigInt(v.value ?? 0), 0n);
-                if (inputSumSat >= outputSumSat) {
-                  const feeSat = inputSumSat - outputSumSat;
-                  const whole = feeSat / 100000000n;
-                  const fraction = (feeSat % 100000000n).toString().padStart(8, '0');
-                  actualFeeBtc = `${whole}.${fraction}`;
-                }
-              }
-
-              const { data: settlementData, error: confErr } = await supabaseAdmin.rpc('complete_onchain_withdrawal', {
-                p_withdrawal_id: w.id,
-                p_tx_hash: w.tx_hash,
-                p_actual_gas_amount: actualFeeBtc,
-                p_gas_asset: 'BTC',
-              });
-              if (confErr || !settlementData || settlementData.success !== true) {
-                console.error(`[Withdrawal Worker] BTC settlement not confirmed for ${w.id}:`, confErr?.message || settlementData);
-              } else {
-                confirmed++;
-              }
-            }
+          );
+          if (invalidateError || !invalidated || invalidated.success !== true) {
+            console.error(
+              '[Withdrawal Worker] Could not invalidate prior ' + utxoNetwork + ' receipt proof for ' + w.id + '; settlement held:',
+              safeErrorLabel(invalidateError)
+            );
+            continue;
           }
-        } catch (btcErr) {
-          console.warn(`[Withdrawal Worker] BTC confirmation check error for ${w.tx_hash}:`, btcErr);
-        }
-      } else if (normNet === 'LTC') {
-        try {
-          const ltcApiBase = process.env.LTC_MEMPOOL_API || 'https://litecoinspace.org/api';
-          const res = await fetch(`${ltcApiBase}/tx/${w.tx_hash}`);
-          if (res.ok) {
-            const txData = await res.json();
-            if (!bitcoinLikePayoutMatches(txData, w.tx_hash, w.to_address, w.amount)) {
-              console.error(`[Withdrawal Worker] BTC/LTC payout mismatch for ${w.id}; settlement withheld`);
-              continue;
-            }
-            const tipRes = await fetch(`${ltcApiBase}/blocks/tip/height`);
-            const tipText = tipRes.ok ? (await tipRes.text()).trim() : '';
-            const tipHeight = /^\d+$/.test(tipText) ? Number(tipText) : NaN;
-            const requiredConfirmations = Number.parseInt(process.env.LTC_REQUIRED_CONFIRMATIONS || '6', 10);
-            if (txData && txData.status?.confirmed === true && hasRequiredConfirmations(txData.status.block_height, tipHeight, requiredConfirmations) && Number.isSafeInteger(txData.fee) && txData.fee >= 0) {
-              let actualFeeLtc = '0';
-              if (typeof txData.fee === 'number' && txData.fee >= 0) {
-                const feeLit = BigInt(txData.fee);
-                const whole = feeLit / 100000000n;
-                const fraction = (feeLit % 100000000n).toString().padStart(8, '0');
-                actualFeeLtc = `${whole}.${fraction}`;
-              } else if (Array.isArray(txData.vin) && Array.isArray(txData.vout)) {
-                const ltcInputs = txData.vin as Array<{ prevout?: { value?: number | string | bigint } }>;
-                const ltcOutputs = txData.vout as Array<{ value?: number | string | bigint }>;
-                const inputSumLit = ltcInputs.reduce((acc: bigint, v) => acc + BigInt(v.prevout?.value ?? 0), 0n);
-                const outputSumLit = ltcOutputs.reduce((acc: bigint, v) => acc + BigInt(v.value ?? 0), 0n);
-                if (inputSumLit >= outputSumLit) {
-                  const feeLit = inputSumLit - outputSumLit;
-                  const whole = feeLit / 100000000n;
-                  const fraction = (feeLit % 100000000n).toString().padStart(8, '0');
-                  actualFeeLtc = `${whole}.${fraction}`;
-                }
-              }
 
-              const { data: settlementData, error: confErr } = await supabaseAdmin.rpc('complete_onchain_withdrawal', {
-                p_withdrawal_id: w.id,
-                p_tx_hash: w.tx_hash,
-                p_actual_gas_amount: actualFeeLtc,
-                p_gas_asset: 'LTC',
-              });
-              if (confErr || !settlementData || settlementData.success !== true) {
-                console.error(`[Withdrawal Worker] LTC settlement not confirmed for ${w.id}:`, confErr?.message || settlementData);
-              } else {
-                confirmed++;
-              }
-            }
+          const encodedTxHash = encodeURIComponent(w.tx_hash);
+          const [txResponse, rawTransactionResponse] = await Promise.all([
+            fetch(apiBase + '/tx/' + encodedTxHash),
+            fetch(apiBase + '/tx/' + encodedTxHash + '/hex'),
+          ]);
+          if (!txResponse.ok || !rawTransactionResponse.ok) {
+            console.warn('[Withdrawal Worker] ' + utxoNetwork + ' transaction or raw-byte lookup unavailable for ' + w.id);
+            continue;
           }
-        } catch (ltcErr) {
-          console.warn(`[Withdrawal Worker] LTC confirmation check error for ${w.tx_hash}:`, ltcErr);
+          const txData = await txResponse.json();
+          const rawTransactionHex = (await rawTransactionResponse.text()).trim();
+          const payoutEvidence = verifyBitcoinLikePayoutEvidence(
+            rawTransactionHex,
+            w.tx_hash,
+            w.to_address,
+            w.amount,
+            utxoNetwork
+          );
+          if (!payoutEvidence.verified) {
+            console.error(
+              '[Withdrawal Worker] ' + utxoNetwork + ' payout output rejected for ' + w.id + ': ' + payoutEvidence.reason + '; settlement withheld'
+            );
+            continue;
+          }
+
+          const minimumConfirmations = utxoNetwork === 'BTC' ? 3 : 6;
+          const configuredConfirmations = Number.parseInt(
+            utxoNetwork === 'BTC'
+              ? process.env.BTC_REQUIRED_CONFIRMATIONS || String(minimumConfirmations)
+              : process.env.LTC_REQUIRED_CONFIRMATIONS || String(minimumConfirmations),
+            10
+          );
+          const requiredConfirmations = Number.isSafeInteger(configuredConfirmations) && configuredConfirmations > 0
+            ? Math.max(minimumConfirmations, configuredConfirmations)
+            : minimumConfirmations;
+
+          const canonicalProof = await verifyCanonicalUtxoWithdrawalConfirmation({
+            apiBase,
+            txData,
+            txHash: w.tx_hash,
+            requiredConfirmations,
+          });
+          if (!canonicalProof.verified) {
+            console.warn(
+              '[Withdrawal Worker] ' + utxoNetwork + ' canonical receipt proof unavailable for ' + w.id + ': ' + canonicalProof.reason + '; funds remain reserved'
+            );
+            continue;
+          }
+
+          const { data: proofData, error: proofError } = await supabaseAdmin.rpc(
+            'record_utxo_withdrawal_receipt_proof_lease',
+            {
+              p_withdrawal_id: w.id,
+              p_network: utxoNetwork,
+              p_tx_hash: w.tx_hash,
+              p_block_height: canonicalProof.blockHeight,
+              p_block_hash: canonicalProof.blockHash,
+              p_confirmations: canonicalProof.confirmations,
+              p_destination_address: w.to_address,
+              p_output_index: payoutEvidence.outputIndex,
+              p_amount_units: payoutEvidence.amountUnits,
+              p_fee_units: canonicalProof.feeUnits,
+              p_block_header_hex: canonicalProof.blockHeaderHex,
+              p_merkle_root: canonicalProof.merkleRoot,
+              p_merkle_branch: canonicalProof.merkleBranch,
+              p_merkle_position: canonicalProof.merklePosition,
+              p_confirmation_worker_id: confirmationWorkerId,
+            }
+          );
+          if (proofError || !proofData || proofData.success !== true) {
+            console.error(
+              '[Withdrawal Worker] ' + utxoNetwork + ' canonical payout proof was not persisted for ' + w.id + ':',
+              safeErrorLabel(proofError)
+            );
+            continue;
+          }
+
+          const { data: settlementData, error: confErr } = await supabaseAdmin.rpc(
+            'complete_onchain_withdrawal_with_confirmation_lease',
+            {
+              p_withdrawal_id: w.id,
+              p_tx_hash: w.tx_hash,
+              p_actual_gas_amount: canonicalProof.feeAmount,
+              p_gas_asset: utxoNetwork,
+              p_confirmation_worker_id: confirmationWorkerId,
+            }
+          );
+          if (confErr || !settlementData || settlementData.success !== true) {
+            console.error(
+              '[Withdrawal Worker] ' + utxoNetwork + ' settlement not confirmed for ' + w.id + ':',
+              safeErrorLabel(confErr)
+            );
+          } else {
+            confirmed++;
+          }
+        } catch (utxoErr) {
+          console.warn('[Withdrawal Worker] ' + utxoNetwork + ' confirmation check failed; settlement remains pending.', { withdrawalId: w.id, errorType: utxoErr instanceof Error ? utxoErr.name : 'UnknownError' });
         }
       }
     }
   } catch (err) {
-    console.error('[Withdrawal Worker] Error verifying submitted confirmations:', err);
+    console.error('[Withdrawal Worker] Error verifying submitted confirmations:', safeErrorLabel(err));
   }
 
   return { checked, confirmed };
@@ -1284,7 +1768,7 @@ export function startWithdrawalWorker(intervalMs: number = 15000): void {
       }
       await checkSubmittedWithdrawals();
     } catch (err) {
-      console.error('[Withdrawal Worker Loop Error]:', err);
+      console.error('[Withdrawal Worker Loop Error]:', safeErrorLabel(err));
     } finally {
       if (isWorkerRunning) {
         workerTimer = setTimeout(runLoop, intervalMs);

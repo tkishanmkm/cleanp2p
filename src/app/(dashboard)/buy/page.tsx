@@ -561,7 +561,7 @@ function P2PMarketplaceContent() {
     });
 
     return result;
-  }, [ads, amount, paymentMethod, selectedCoin, selectedFiat, selectedCountry, showTopRated, showVerifiedOnly, showRecentlyActive, showAcceptable, selectedTags, currentUserData, sortBy, prices, fiatRates, adCreators, isBuyPage]);
+  }, [ads, amount, paymentMethod, selectedCoin, selectedFiat, selectedCountry, showTopRated, showVerifiedOnly, showRecentlyActive, showAcceptable, selectedTags, currentUserData, sortBy, prices, fiatRates, adCreators, isBuyPage, targetAdType]);
   
   const handleToggle = (page: 'buy' | 'sell') => {
     router.push(`/${page}`);

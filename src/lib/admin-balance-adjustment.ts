@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
+import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SUPPORTED_ASSETS = new Set(['BTC', 'ETH', 'LTC', 'USDT', 'BNB', 'TRX']);
@@ -22,7 +23,7 @@ export interface AdminBalanceAdjustmentInput {
   targetUserId: string;
   asset: string;
   action: 'add' | 'subtract';
-  amount: number;
+  amount: string;
   reason: string;
   requestId: string;
 }
@@ -56,22 +57,26 @@ export async function adjustAdminWalletBalance(input: AdminBalanceAdjustmentInpu
   if (action !== 'add' && action !== 'subtract') {
     throw new AdminBalanceAdjustmentError('Action must be add or subtract.', 400, 'INVALID_ADJUSTMENT_ACTION');
   }
-  if (!Number.isFinite(input.amount) || input.amount <= 0 || Number(input.amount.toFixed(8)) !== input.amount) {
-    throw new AdminBalanceAdjustmentError('Amount must be positive with at most 8 decimal places.', 400, 'INVALID_ADJUSTMENT_AMOUNT');
+  const exactAmount = parseStrictDecimalAmount(input.amount, {
+    maxDecimals: 8,
+    maxIntegerDigits: 18,
+  });
+  if (!exactAmount || Number(exactAmount.decimal) > 500000) {
+    throw new AdminBalanceAdjustmentError('Amount must be positive, no greater than 500000, and have at most 8 fractional digits.', 400, 'INVALID_ADJUSTMENT_AMOUNT');
   }
-  if (reason.length < 10 || reason.length > 1000) {
-    throw new AdminBalanceAdjustmentError('Reason must contain between 10 and 1000 characters.', 400, 'INVALID_ADJUSTMENT_REASON');
+  if (reason.length < 10 || reason.length > 500) {
+    throw new AdminBalanceAdjustmentError('Reason must contain between 10 and 500 characters.', 400, 'INVALID_ADJUSTMENT_REASON');
   }
 
   const supabase = getSupabaseAdminClient();
-  const { data, error } = await supabase.rpc('admin_adjust_balance_atomic', {
+  const { data, error } = await supabase.rpc('admin_adjust_wallet_asset_balance', {
     p_admin_id: input.adminId,
     p_target_user_id: input.targetUserId,
-    p_asset: asset,
+    p_asset_symbol: asset,
     p_action: action,
-    p_amount: input.amount,
+    p_amount: exactAmount.decimal,
     p_reason: reason,
-    p_request_id: input.requestId,
+    p_idempotency_key: `admin_balance_adjust:${input.requestId}`,
   });
 
   if (error) {
@@ -90,7 +95,14 @@ export async function adjustAdminWalletBalance(input: AdminBalanceAdjustmentInpu
     );
   }
 
-  if (!data || data.success !== true || data.audit_logged !== true) {
+  if (
+    !data ||
+    data.success !== true ||
+    String(data.currency || '').toUpperCase() !== asset ||
+    data.action !== action ||
+    data.new_balance === undefined ||
+    data.new_balance === null
+  ) {
     throw new AdminBalanceAdjustmentError(
       'The database did not confirm both the balance adjustment and its audit record.',
       409,
@@ -105,7 +117,7 @@ export async function adjustAdminWalletBalance(input: AdminBalanceAdjustmentInpu
     requestId: input.requestId,
     asset,
     action,
-    amount: input.amount,
+    amount: exactAmount.decimal,
     balanceAfter: data.new_balance ?? data.balance_after ?? null,
     ledgerEntryId: data.ledger_entry_id ?? null,
   };

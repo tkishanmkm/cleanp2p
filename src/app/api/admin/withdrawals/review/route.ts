@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
@@ -7,8 +8,8 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: NextRequest) {
   try {
     const auth = await verifyServerAdmin(req);
-    if (!auth.authorized) {
-      return auth.response!;
+    if (!auth.authorized || !auth.adminId) {
+      return auth.response || NextResponse.json({ error: 'A verified administrator identity is required.' }, { status: 403 });
     }
     if (auth.supportAdmin === true) {
       return NextResponse.json(
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const adminId = auth.adminId || auth.user.id;
+    const adminId = auth.adminId;
     const supabaseAdmin = getSupabaseAdminClient();
 
     const body = await req.json().catch(() => null);
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest) {
       });
 
       if (rpcError) {
-        console.error('[Admin Withdrawal Review] Approval RPC failed:', rpcError.message);
+        console.error('[Admin Withdrawal Review] Approval RPC failed.', { errorCode: safeErrorLabel(rpcError) });
         return NextResponse.json({ error: 'Withdrawal approval failed; review the withdrawal status before retrying' }, { status: 500 });
       }
 
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest) {
       });
 
       if (rpcError) {
-        console.error('[Admin Withdrawal Review] Rejection/refund RPC failed:', rpcError.message);
+        console.error('[Admin Withdrawal Review] Rejection/refund RPC failed.', { errorCode: safeErrorLabel(rpcError) });
         return NextResponse.json({ error: 'Withdrawal rejection failed; reconciliation may be required' }, { status: 500 });
       }
 
@@ -84,7 +85,7 @@ export async function POST(req: NextRequest) {
       });
     }
   } catch (err) {
-    console.error('[Admin Withdrawal Review] Unexpected request failure:', err);
+    console.error('[Admin Withdrawal Review] Unexpected request failure.', { errorCode: safeErrorLabel(err) });
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

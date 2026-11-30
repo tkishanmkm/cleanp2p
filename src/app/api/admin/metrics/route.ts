@@ -10,7 +10,9 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   try {
     const auth = await verifyServerAdmin(req, { allowSupportReadOnly: true });
-    if (!auth.authorized) return auth.response!;
+    if (!auth.authorized || !auth.adminId) {
+      return auth.response || NextResponse.json({ success: false, error: 'A verified administrator identity is required.' }, { status: 403 });
+    }
     if (auth.supportAdmin === true || auth.supportReadOnly === true) {
       return NextResponse.json(
         { success: false, error: 'Full administrator access is required for platform-wide financial metrics.' },
@@ -49,9 +51,8 @@ export async function GET(req: NextRequest) {
     }
 
     // 2. Canonical wallet-asset liabilities. balance is already spendable;
-    // escrow/withdrawal columns are separate liability buckets and must not be
-    // subtracted from balance a second time. Alias columns are normalized with
-    // the same max-not-sum rule used by the customer wallet balance layer.
+    // in_escrow and in_withdrawal are separate liability buckets. Legacy
+    // locked_balance/reserved_balance aliases are intentionally not selected.
     let totalLockedEscrow = 0;
     let totalLockedWithdrawal = 0;
     let totalAvailable = 0;
@@ -59,7 +60,7 @@ export async function GET(req: NextRequest) {
     const assetsResult = await fetchAllSupabaseRows<any>(
       (from, to) => supabaseAdmin
         .from('wallet_assets')
-        .select('asset_symbol,balance,locked_balance,reserved_balance,in_escrow,in_withdrawal', { count: 'exact' })
+        .select('asset_symbol,balance,in_escrow,in_withdrawal', { count: 'exact' })
         .range(from, to),
       { pageSize: 1000, maxRows: 20000 }
     );
@@ -73,8 +74,6 @@ export async function GET(req: NextRequest) {
       if (String(asset.asset_symbol || '').trim().toUpperCase() !== 'USDT') continue;
       const numericValues = [
         asset.balance,
-        asset.locked_balance,
-        asset.reserved_balance,
         asset.in_escrow,
         asset.in_withdrawal,
       ];
@@ -138,7 +137,7 @@ export async function GET(req: NextRequest) {
     try {
       const ip = req.headers.get('x-forwarded-for')?.split(',')[0] || '127.0.0.1';
       await supabaseAdmin.from('admin_audit_logs').insert({
-        admin_id: auth.adminId || auth.user.id,
+        admin_id: auth.adminId,
         action: 'VIEW_METRICS',
         details: {
           path: '/api/admin/metrics',

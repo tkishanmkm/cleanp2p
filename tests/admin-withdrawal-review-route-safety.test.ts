@@ -2,17 +2,19 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const route = readFileSync('src/app/api/admin/withdrawals/review/route.ts', 'utf8');
-assert.match(route, /verifyServerAdmin/, 'admin review route must authenticate an authorized server admin');
-assert.match(route, /typeof withdrawalId !== 'string' \|\| !withdrawalId\.trim\(\)/,
-  'route rejects missing, non-string, and empty withdrawal IDs');
-assert.match(route, /Withdrawal approval failed; review the withdrawal status before retrying/,
-  'approval RPC errors use a generic response');
-assert.match(route, /Withdrawal rejection failed; reconciliation may be required/,
-  'refund RPC errors use a generic response');
-assert.doesNotMatch(route, /error:\s*rpcError\.message/,
-  'raw RPC errors are not returned to clients');
-assert.match(route, /Unexpected request failure:[\s\S]*?Internal server error/,
-  'unexpected exceptions are logged and sanitized');
-assert.match(route, /rpcData\.success !== true/,
-  'approval only returns success when the authoritative RPC confirms success');
-console.log('PASS: admin withdrawal review route safety checks.');
+assert.ok(route.includes('verifyServerAdmin(req)'), 'admin review route must authenticate a server-verified admin');
+assert.ok(route.includes('if (!auth.authorized || !auth.adminId)'), 'route requires both authorization and a verified admin ID');
+assert.ok(route.indexOf('if (!auth.authorized || !auth.adminId)') < route.indexOf('req.json'), 'authentication precedes body parsing');
+assert.ok(route.includes('if (auth.supportAdmin === true)'), 'support-admin cannot approve or refund withdrawals');
+assert.ok(route.includes('const adminId = auth.adminId'), 'actor identity is derived from the verified session');
+assert.ok(route.includes("const withdrawalId = typeof body.withdrawalId === 'string' ? body.withdrawalId.trim() : ''"));
+assert.ok(route.includes('const isWithdrawalIdValid = /^[0-9a-f]{8}-'), 'withdrawal ID is validated as a UUID');
+assert.ok(route.includes("if (!isWithdrawalIdValid || (action !== 'APPROVE' && action !== 'REJECT'))"), 'invalid IDs/actions are rejected before financial RPC calls');
+assert.ok(route.includes("rpc('approve_withdrawal'"));
+assert.ok(route.includes("rpc('reject_withdrawal_pending_approval'"));
+assert.equal((route.match(/p_admin_id: adminId/g) || []).length, 2, 'both approval and rejection RPCs receive the verified actor');
+assert.ok(route.includes('Withdrawal approval failed; review the withdrawal status before retrying'));
+assert.ok(route.includes('Withdrawal rejection failed; reconciliation may be required'));
+assert.ok(!route.includes('error: rpcError.message'), 'raw RPC errors are not returned to clients');
+assert.ok(route.includes('Unexpected request failure:') && route.includes("{ error: 'Internal server error'"));
+console.log('PASS: admin withdrawal review route actor, validation and fail-closed safety checks.');

@@ -5,6 +5,7 @@ import { useWallet } from '@/context/wallet-context';
 import type { CryptoCurrency } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { getWithdrawalFeeConfig, resolveWithdrawalFee } from '@/lib/fees';
+import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 
 interface WithdrawalDialogProps {
   isOpen: boolean;
@@ -39,11 +40,17 @@ export function WithdrawalDialog({
     e.preventDefault();
     setErrorMsg(null);
 
-    const numericAmount = parseFloat(amount);
-    if (!numericAmount || numericAmount <= 0) {
-      setErrorMsg('Please enter a valid amount.');
+    // UI accepts exact decimal text up to 18 places; the shared service
+    // applies the stricter asset/network-specific scale before any reservation.
+    const exactAmount = parseStrictDecimalAmount(amount, {
+      maxDecimals: 18,
+      maxIntegerDigits: 18,
+    });
+    if (!exactAmount) {
+      setErrorMsg('Please enter a positive decimal amount with supported precision.');
       return;
     }
+    const numericAmount = exactAmount.value;
 
     const totalRequired = numericAmount + feeCrypto;
     if (totalRequired > availableBalance) {
@@ -60,7 +67,7 @@ export function WithdrawalDialog({
 
     try {
       const crypto = (assetSymbol.toUpperCase() as CryptoCurrency) || 'USDT';
-      await requestWithdrawal(crypto, chain, destinationAddress.trim(), numericAmount, feeCrypto);
+      await requestWithdrawal(crypto, chain, destinationAddress.trim(), exactAmount.decimal, feeCrypto);
 
       toast({
         title: 'Withdrawal Submitted',
@@ -132,7 +139,8 @@ export function WithdrawalDialog({
               </button>
             </div>
             <input
-              type="number"
+              type="text"
+              inputMode="decimal"
               step="any"
               required
               value={amount}

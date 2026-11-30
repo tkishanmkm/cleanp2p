@@ -15,8 +15,8 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   try {
     const auth = await verifyServerAdmin(req);
-    if (!auth.authorized) {
-      return auth.response!;
+    if (!auth.authorized || !auth.adminId) {
+      return auth.response || NextResponse.json({ success: false, error: 'A verified administrator identity is required.' }, { status: 403 });
     }
     if (auth.supportAdmin === true || auth.supportReadOnly === true) {
       return NextResponse.json(
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
     const { action } = body;
 
     const adminEmail = auth.adminEmail || "";
-    const adminId = auth.adminId || auth.user.id;
+    const adminId = auth.adminId;
 
     if (!action || typeof action !== "string") {
       return NextResponse.json({ success: false, error: "Missing or invalid bulk action parameter." }, { status: 400 });

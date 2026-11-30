@@ -1,6 +1,7 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextRequest, NextResponse } from 'next/server';
-import { timingSafeEqual } from 'node:crypto';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
+import { isStrongInternalSecret, timingSafeEqualString } from '@/lib/security/worker-auth';
 import { getOrProvisionHDDepositAddress, SUPPORTED_ASSET_NETWORKS } from '@/lib/hd-wallet';
 
 // Asset/network compatibility is centrally enforced by the HD wallet module.
@@ -17,18 +18,13 @@ export async function POST(req: NextRequest) {
       req.headers.get('x-api-key') ||
       bearerMatch?.[1]?.trim() ||
       null;
-    const configuredSecret =
-      process.env.WALLET_PROVISIONING_SECRET ||
-      process.env.CHAIN_INGEST_SECRET ||
-      process.env.PROVISION_SERVICE_KEY ||
-      '';
-
-    const expectedSecretBytes = Buffer.from(configuredSecret.trim(), 'utf8');
-    const providedSecretBytes = Buffer.from((providedSecret || '').trim(), 'utf8');
+    // Wallet provisioning has its own credential. Never reuse chain-ingest
+    // authentication for arbitrary-user wallet provisioning or queue execution.
+    const configuredSecret = process.env.WALLET_PROVISIONING_SECRET || '';
     const hasValidServiceSecret =
-      expectedSecretBytes.length > 0 &&
-      expectedSecretBytes.length === providedSecretBytes.length &&
-      timingSafeEqual(expectedSecretBytes, providedSecretBytes);
+      isStrongInternalSecret(configuredSecret) &&
+      Boolean(providedSecret) &&
+      timingSafeEqualString((providedSecret || '').trim(), configuredSecret.trim());
 
     let isAuthorized = false;
     let authenticatedUserId: string | null = null;
@@ -196,7 +192,17 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 4. Fallback: Process queued provisioning jobs if batch execution requested
+    // Batch/queue execution can provision for arbitrary users and therefore
+    // requires the dedicated internal service secret. A normal authenticated
+    // user session is never sufficient to enter the service-role batch branch.
+    if (!hasValidServiceSecret) {
+      return NextResponse.json(
+        { success: false, code: 'INTERNAL_PROVISION_AUTH_REQUIRED', error: 'A valid internal provisioning secret is required for queue processing.' },
+        { status: 403 }
+      );
+    }
+
+    // 4. Fallback: Process queued provisioning jobs only for the internal service.
     const limit = Math.min(Math.max(Number(body?.limit) || 10, 1), 100);
     const supabaseAdmin = getSupabaseAdminClient();
 
@@ -261,7 +267,7 @@ export async function POST(req: NextRequest) {
           .maybeSingle();
 
         if (claimError) {
-          console.error(`[Wallet Provisioning] Could not claim queue job ${job.id}:`, claimError.message);
+          console.error('[Wallet Provisioning] Could not claim queue job.', { jobId: job.id, errorCode: safeErrorLabel(claimError) });
           continue;
         }
         if (!claimedJob) {
@@ -295,7 +301,7 @@ export async function POST(req: NextRequest) {
 
         processedCount++;
       } catch (jobErr: unknown) {
-        const errorMsg = (jobErr instanceof Error ? jobErr.message : String(jobErr)).slice(0, 1000);
+        const errorMsg = safeErrorLabel(jobErr);
         const { error: failureUpdateError } = await supabaseAdmin
           .from('wallet_provisioning')
           .update({
@@ -309,8 +315,8 @@ export async function POST(req: NextRequest) {
 
         if (failureUpdateError) {
           console.error(
-            `[Wallet Provisioning] Could not persist failure for queue job ${job.id}:`,
-            failureUpdateError.message
+            '[Wallet Provisioning] Could not persist failure for queue job.',
+            { jobId: job.id, errorCode: safeErrorLabel(failureUpdateError) }
           );
         }
       }

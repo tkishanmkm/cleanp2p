@@ -232,8 +232,8 @@ export async function POST(
         trade_id: actualTradeId,
         sender_id: userId,
         message: `Shared cloud link: ${externalUrl}`,
-        file_url: externalUrl,
-        attachment_url: externalUrl,
+        media_url: externalUrl,
+        media_type: 'document',
       });
       if (chatError) {
         console.error('Trade link chat insert rejected:', chatError.code || 'unknown');

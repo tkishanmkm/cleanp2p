@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { randomUUID } from 'node:crypto';
 import { ethers } from 'ethers';
 import { normalizeNetworkCode, SUPPORTED_EVM_CHAINS } from '@/lib/blockchain/providers';
@@ -283,10 +284,7 @@ async function executeIntegrityMonitor(): Promise<{ scanned: number; mismatches:
       }
       return result;
     }
-    console.error('[Deposit Integrity] Could not claim integrity checks:', {
-      code: error.code || null,
-      message: error.message || 'unknown database error',
-    });
+    console.error('[Deposit Integrity] Could not claim integrity checks:', { code: error.code || null });
     return result;
   }
 
@@ -339,7 +337,6 @@ async function executeIntegrityMonitor(): Promise<{ scanned: number; mismatches:
       console.error('[Deposit Integrity] Canonical block identity mismatch; manual review required.', {
         depositId: row.id,
         network: row.network,
-        txHash: row.tx_hash,
         blockNumber: row.block_number,
         provider: inspection.provider,
       });

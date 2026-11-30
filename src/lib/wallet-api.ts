@@ -6,8 +6,15 @@ export async function initiateTrade(payload: InitiateTradePayload): Promise<stri
   const { data: { session } } = await supabase.auth.getSession();
 
   const token = session?.access_token;
+  const idempotencyKey = typeof payload.idempotencyKey === 'string'
+    ? payload.idempotencyKey.trim()
+    : '';
+  if (!/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+    throw new Error('A persisted trade idempotency key is required.');
+  }
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'Idempotency-Key': idempotencyKey,
   };
 
   if (token) {

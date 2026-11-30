@@ -21,7 +21,6 @@ export default function MyAdsPage() {
   const { t } = useI18n();
 
   const [ads, setAds] = useState<any[]>([]);
-  const [userCoinBalances, setUserCoinBalances] = useState<Record<string, number>>({});
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -42,7 +41,6 @@ export default function MyAdsPage() {
       }
 
       let rawAds: any[] = [];
-      let fetchedBalances: Record<string, number> = {};
       // A successful API response with an explicit ads array is authoritative, including [].
       // Do not treat a legitimate empty list as a reason to resurrect stale legacy rows.
       let hasAuthoritativeAdsResponse = false;
@@ -63,7 +61,6 @@ export default function MyAdsPage() {
             rawAds = json.ads;
             hasAuthoritativeAdsResponse = true;
           }
-          if (json.balances) fetchedBalances = json.balances;
         }
       } catch (apiErr) {
         console.warn("API /api/p2p/my-ads error, fallback to direct query:", apiErr);
@@ -89,40 +86,6 @@ export default function MyAdsPage() {
         }
       }
 
-      // Also query live balances directly from client supabase to ensure accuracy
-      try {
-        const [
-          { data: walletAssets },
-          { data: userWallets }
-        ] = await Promise.all([
-          supabase.from('wallet_assets').select('*').eq('user_id', currentUser.id),
-          supabase.from('user_wallets').select('*').eq('user_id', currentUser.id),
-        ]);
-
-        if (walletAssets && Array.isArray(walletAssets)) {
-          walletAssets.forEach((wa: any) => {
-            const sym = String(wa.asset_symbol || wa.asset_code || wa.symbol || wa.crypto || '').toUpperCase();
-            const avail = Number(wa.available ?? wa.balance ?? 0) - Number(wa.locked_escrow ?? wa.locked_balance ?? 0);
-            if (sym && !isNaN(avail)) {
-              fetchedBalances[sym] = Math.max(fetchedBalances[sym] || 0, Math.max(0, avail));
-            }
-          });
-        }
-
-        if (userWallets && Array.isArray(userWallets)) {
-          userWallets.forEach((w: any) => {
-            const sym = String(w.asset_symbol || '').toUpperCase();
-            const avail = Number(w.available_balance ?? (Number(w.balance || 0) - Number(w.locked_balance || 0)));
-            if (sym && !isNaN(avail)) {
-              fetchedBalances[sym] = Math.max(fetchedBalances[sym] || 0, Math.max(0, avail));
-            }
-          });
-        }
-      } catch (balErr) {
-        console.warn('Live balance query error in my-ads:', balErr);
-      }
-
-      setUserCoinBalances(fetchedBalances);
       setAds(rawAds);
     } catch (err: any) {
       console.error('Error fetching my ads:', err);
@@ -184,19 +147,13 @@ export default function MyAdsPage() {
     const minLimit = Number(raw.min_limit ?? raw.min_amount ?? raw.minAmount ?? 0);
     const maxLimit = Number(raw.max_limit ?? raw.max_amount ?? raw.maxAmount ?? 0);
 
-    // Live available coin balance for Rule 3
+    // Display only the canonical WalletContext balance. Legacy user_wallets
+    // and ad snapshot amounts are not spendable-balance authorities.
     const contextBal = walletContextBalances[coin as CryptoCurrency]?.available;
-    const directBal = userCoinBalances[coin];
-    const adBal = raw.available_crypto ?? raw.available_amount;
-    
-    let liveCoinBalance = 0;
-    if (contextBal !== undefined && contextBal >= 0) {
-      liveCoinBalance = contextBal;
-    } else if (directBal !== undefined && directBal >= 0) {
-      liveCoinBalance = directBal;
-    } else if (adBal !== undefined && adBal >= 0) {
-      liveCoinBalance = Number(adBal);
-    }
+    const liveCoinBalance =
+      typeof contextBal === 'number' && Number.isFinite(contextBal) && contextBal >= 0
+        ? contextBal
+        : 0;
 
     let pMethods: string[] = ['Bank Transfer'];
     if (Array.isArray(raw.payment_methods)) pMethods = raw.payment_methods;

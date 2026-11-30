@@ -27,10 +27,10 @@ export default function AssignWalletSetPage() {
   const handleAssignSet = async () => {
     setIsProcessing(true);
     setProgress(0);
-    setLogs(['Starting process...']);
+    setLogs(['Starting integrity check...']);
 
     try {
-      setLogs((prev) => [...prev, 'Requesting the server-side monotonic wallet-index allocator...']);
+      setLogs((prev) => [...prev, 'Checking profile wallet-index integrity against the active signup allocator...']);
       setProgress(35);
 
       const response = await fetch('/api/admin/wallet-index/assign', {
@@ -41,42 +41,43 @@ export default function AssignWalletSetPage() {
       const result = await response.json().catch(() => null);
 
       if (!response.ok || result?.success !== true) {
-        throw new Error(result?.error || 'Wallet index allocation was rejected. No client-side update was attempted.');
+        throw new Error(result?.error || 'Wallet-index verification was rejected. No client-side update was attempted.');
       }
 
-      const assignedCount = Number(result.assignedCount);
+      const missingCount = Number(result.missingCount);
+      const invalidCount = Number(result.invalidCount);
       const remainingCount = Number(result.remainingCount);
-      if (!Number.isSafeInteger(assignedCount) || assignedCount < 0 ||
-          !Number.isSafeInteger(remainingCount) || remainingCount < 0) {
-        throw new Error('The server returned an invalid allocation summary. Reconciliation is required.');
+      if (!Number.isSafeInteger(missingCount) || missingCount < 0 ||
+          !Number.isSafeInteger(invalidCount) || invalidCount < 0 ||
+          !Number.isSafeInteger(remainingCount) || remainingCount < 0 ||
+          remainingCount !== missingCount + invalidCount) {
+        throw new Error('The server returned an invalid wallet-index integrity summary.');
       }
 
       setProgress(100);
       setLogs((prev) => [
         ...prev,
-        `Allocated ${assignedCount} distinct wallet derivation index(es).`,
-        `Last allocated index: ${result.lastWalletIndex ?? 'none'}.`,
-        `Profiles still missing an index: ${remainingCount}.`,
+        `Profiles missing an index: ${missingCount}.`,
+        `Profiles with invalid indexes: ${invalidCount}.`,
+        `Total profiles requiring repair: ${remainingCount}.`,
       ]);
 
       if (result.complete === true && remainingCount === 0) {
         toast({
-          title: 'Wallet Index Allocation Complete',
-          description: assignedCount === 0
-            ? 'Every profile already has a wallet derivation index.'
-            : `${assignedCount} profile(s) received distinct sequential wallet derivation indexes.`,
+          title: 'Wallet Index Check Complete',
+          description: 'No legacy profile requires backfill. New signups receive a monotonic index automatically.',
         });
       } else {
         toast({
           variant: 'destructive',
-          title: 'Allocation Requires Reconciliation',
-          description: `${remainingCount} profile(s) still have no wallet index. Do not provision addresses until the remaining rows are reconciled.`,
+          title: 'Wallet Index Repair Required',
+          description: `${remainingCount} profile(s) require index reconciliation. Do not provision addresses until the rows are repaired.`,
         });
       }
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Unknown allocation failure.';
-      console.error('Wallet index allocation failed:', error);
-      toast({ variant: 'destructive', title: 'Allocation Failed', description: message });
+      const message = error instanceof Error ? error.message : 'Unknown wallet-index verification failure.';
+      console.error('Wallet index verification failed:', error instanceof Error ? error.name : 'UnknownError');
+      toast({ variant: 'destructive', title: 'Index Check Failed', description: message });
       setLogs((prev) => [...prev, 'ERROR: ' + message]);
     } finally {
       setIsProcessing(false);
@@ -86,17 +87,15 @@ export default function AssignWalletSetPage() {
   return (
     <div className="grid gap-6">
       <div className="flex items-center">
-        <h1 className="text-lg font-semibold md:text-2xl">Wallet Index Allocation</h1>
+        <h1 className="text-lg font-semibold md:text-2xl">Wallet Index Integrity</h1>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Allocate Missing Wallet Indexes</CardTitle>
+          <CardTitle>Verify Wallet Indexes</CardTitle>
           <CardDescription className="flex items-start gap-2 pt-2">
             <AlertTriangle className="h-5 w-5 flex-shrink-0 text-amber-500" />
             <div>
-              This tool assigns each profile without a wallet derivation index a distinct value from the database's
-              monotonic allocation sequence. Existing indexes are never overwritten. Allocation is performed by a
-              server-authorized database function and is protected by the unique wallet-index constraint.
+              New profiles receive a unique monotonic wallet index during signup from the shared database sequence. This tool only verifies existing profiles for missing or invalid indexes; it never rewrites indexes or advances the sequence.
             </div>
           </CardDescription>
         </CardHeader>
@@ -123,21 +122,19 @@ export default function AssignWalletSetPage() {
                 ) : (
                   <DatabaseZap className="mr-2 h-4 w-4" />
                 )}
-                Allocate Missing Wallet Indexes
+                Verify Wallet Indexes
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>Are you sure?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This will allocate a distinct sequential wallet derivation index for each profile that is missing one.
-                  Existing indexes will remain unchanged. The action is blocked until the server-side allocator migration
-                  is installed and verified.
+                  This checks for missing or invalid wallet indexes. It does not change profile rows or advance the sequence. Any legacy gaps are blocked for a reviewed database repair.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={handleAssignSet}>Yes, Start Assignment</AlertDialogAction>
+                <AlertDialogAction onClick={handleAssignSet}>Run Integrity Check</AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>

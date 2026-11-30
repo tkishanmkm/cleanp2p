@@ -123,6 +123,14 @@ export default function MyTradesPage() {
         ) {
           effectiveStatus = 'completed';
         } else if (
+          rawStatus === 'expired' ||
+          escrowStatus === 'expired' ||
+          Boolean(raw.expired_at)
+        ) {
+          // Some historical expiry workers persisted CANCELLED status with expired_at.
+          // The explicit expiry timestamp must win over the generic cancelled flag.
+          effectiveStatus = 'expired';
+        } else if (
           rawStatus === 'cancelled' ||
           rawStatus === 'canceled' ||
           escrowStatus === 'cancelled' ||
@@ -139,12 +147,6 @@ export default function MyTradesPage() {
           Boolean(raw.marked_paid_at)
         ) {
           effectiveStatus = 'paid';
-        } else if (
-          rawStatus === 'expired' ||
-          escrowStatus === 'expired' ||
-          Boolean(raw.expired_at)
-        ) {
-          effectiveStatus = 'expired';
         } else {
           // Check payment window timer
           const createdAtMs = raw.created_at ? new Date(raw.created_at).getTime() : 0;

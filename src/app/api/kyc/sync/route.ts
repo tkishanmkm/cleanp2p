@@ -70,17 +70,20 @@ async function handleSync(req: NextRequest) {
 
     let sessionUser: { id: string; email?: string } | null = null;
     const authHeader = req.headers.get('authorization');
-    if (authHeader?.startsWith('Bearer ')) {
-      const token = authHeader.slice(7).trim();
-      if (token) {
-        const { data, error } = await admin.auth.getUser(token);
-        if (!error && data.user) sessionUser = { id: data.user.id, email: data.user.email };
+    if (authHeader !== null) {
+      const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+      const token = bearerMatch?.[1]?.trim() || null;
+      if (!token) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
-    }
-
-    if (!sessionUser) {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) sessionUser = { id: user.id, email: user.email };
+      const { data, error } = await admin.auth.getUser(token);
+      if (error || !data.user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      }
+      sessionUser = { id: data.user.id, email: data.user.email };
+    } else {
+      const { data: { user }, error } = await supabase.auth.getUser();
+      if (!error && user) sessionUser = { id: user.id, email: user.email };
     }
 
     if (!sessionUser) {
@@ -125,7 +128,7 @@ async function handleSync(req: NextRequest) {
 
     if (targetUserId !== sessionUser.id) {
       const adminAuth = await verifyServerAdmin(req);
-      if (!adminAuth.authorized) {
+      if (!adminAuth.authorized || !adminAuth.adminId || adminAuth.supportAdmin === true) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
     }

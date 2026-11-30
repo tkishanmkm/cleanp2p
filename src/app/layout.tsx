@@ -14,7 +14,7 @@ import { OnboardingModal } from '@/components/OnboardingModal';
 
 export const dynamic = 'force-dynamic';
 
-const WAYONES_SITE_URL = 'https://wayones.com';
+const WAYONES_SITE_URL = 'https://wayones.onrender.com';
 const WAYONES_DESCRIPTION =
   'Wayones is a secure peer-to-peer crypto marketplace with escrow protection for buyers and sellers.';
 

@@ -13,7 +13,7 @@ assert.match(action, /sellerStats: \{[\s\S]*?totalTrades,/);
 assert.match(action, /totalTrades,[\s\S]*?completedTrades,/);
 assert.doesNotMatch(action, /totalTrades \|\| 10|completedTrades \|\| 10|feedback_score \|\| 99|avg_release_minutes \|\| 3\.5/);
 assert.match(modal, /availablePaymentMethods\.length === 0/);
-assert.match(modal, /no configured payment methods/);
+assert.match(modal, /tradeInitiation\.noPaymentMethods/);
 assert.doesNotMatch(modal, /\["Bank Transfer"\]/);
 assert.doesNotMatch(modal, /\|\| "Bank Transfer"/);
 assert.match(modal, /usePlatformFeeSettings/);

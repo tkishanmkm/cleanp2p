@@ -15,6 +15,7 @@ import bs58 from 'bs58';
 import { networks } from 'bitcoinjs-lib';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseServiceClient } from '@/lib/supabase/service-role';
+import { resolvePublicXpubDerivationMode } from '@/lib/crypto/public-xpub-mode';
 
 // ============================================================================
 // Network Definitions (Mainnet)
@@ -200,7 +201,13 @@ let cachedMasterHDKey: HDKey | null = null;
  * at multiple known wallet indices. The xpub mode never reads the master mnemonic.
  */
 function isPublicXpubDerivationEnabled(): boolean {
-  return process.env.PUBLIC_XPUB_DERIVATION_ENABLED === 'true';
+  // Production web/API runtimes must never derive deposit addresses from the
+  // master mnemonic. The dedicated sweep worker has its own isolated signing
+  // path; this module provisions public deposit addresses only.
+  return resolvePublicXpubDerivationMode(
+    process.env.NODE_ENV,
+    process.env.PUBLIC_XPUB_DERIVATION_ENABLED,
+  );
 }
 
 function getConfiguredDepositAccountXpubs(): DepositAccountXpubs {

@@ -9,73 +9,14 @@ import { isValidTransferRpcResponse } from '@/lib/transfer-rpc-validation';
 import { getPlatformFeeSettings } from '@/lib/platform-fees';
 import { resolveDepositAddressOwner } from '@/lib/wallet/deposit-address-owner.server';
 import { DepositAddressOwnershipConflictError } from '@/lib/wallet/deposit-address-owner';
-
-function hasValidTransferAmountFormat(decimal: string): boolean {
-  if (!decimal || decimal.length > 27) return false;
-
-  let integerDigits = 0;
-  let fractionalDigits = 0;
-  let decimalSeen = false;
-
-  for (let index = 0; index < decimal.length; index += 1) {
-    const code = decimal.charCodeAt(index);
-    if (code === 46) {
-      if (decimalSeen || integerDigits === 0) return false;
-      decimalSeen = true;
-      continue;
-    }
-    if (code < 48 || code > 57) return false;
-    if (decimalSeen) {
-      fractionalDigits += 1;
-      if (fractionalDigits > 8) return false;
-    } else {
-      integerDigits += 1;
-      if (integerDigits > 18) return false;
-    }
-  }
-
-  return integerDigits > 0 && (!decimalSeen || fractionalDigits > 0);
-}
-
-function expandNumberToPlainDecimal(value: number): string {
-  const raw = value.toString().toLowerCase();
-  if (!raw.includes('e')) return raw;
-
-  const [coefficient, exponentText] = raw.split('e');
-  const exponent = Number(exponentText);
-  if (!Number.isInteger(exponent) || Math.abs(exponent) > 27) return '';
-
-  const [whole, fraction = ''] = coefficient.split('.');
-  const digits = `${whole}${fraction}`;
-  const decimalIndex = whole.length + exponent;
-
-  if (decimalIndex <= 0) {
-    return `0.${'0'.repeat(-decimalIndex)}${digits}`;
-  }
-  if (decimalIndex >= digits.length) {
-    return `${digits}${'0'.repeat(decimalIndex - digits.length)}`;
-  }
-  return `${digits.slice(0, decimalIndex)}.${digits.slice(decimalIndex)}`;
-}
+import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 
 function parseTransferAmount(value: unknown): { decimal: string; numeric: number } | null {
-  let decimal: string;
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value) || value <= 0) return null;
-    decimal = expandNumberToPlainDecimal(value);
-  } else if (typeof value === 'string') {
-    decimal = value.trim();
-  } else {
-    return null;
-  }
-
-  if (!hasValidTransferAmountFormat(decimal)) {
-    return null;
-  }
-
-  const numeric = Number(decimal);
-  if (!Number.isFinite(numeric) || numeric <= 0) return null;
-  return { decimal, numeric };
+  const parsed = parseStrictDecimalAmount(value, {
+    maxDecimals: 8,
+    maxIntegerDigits: 18,
+  });
+  return parsed ? { decimal: parsed.decimal, numeric: parsed.value } : null;
 }
 
 export async function POST(req: NextRequest) {
@@ -163,7 +104,7 @@ export async function POST(req: NextRequest) {
     // 1. Fetch sender profile & check banned / restricted / emergency frozen status
     const { data: senderProfile } = await admin
       .from('profiles')
-      .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, account_status, status, is_2fa_enabled, is_mfa_enabled, two_factor_enabled, totp_secret, two_factor_secret, is_verified, id_verified, kyc_status, verification_tier')
+      .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, is_on_hold, blocked_users, account_status, status, is_2fa_enabled, is_mfa_enabled, two_factor_enabled, totp_secret, two_factor_secret, is_verified, id_verified, kyc_status, verification_tier')
       .eq('id', user.id)
       .maybeSingle();
 
@@ -226,6 +167,8 @@ export async function POST(req: NextRequest) {
       is_suspended?: boolean | null;
       is_minor_restricted?: boolean | null;
       is_emergency_frozen?: boolean | null;
+      is_on_hold?: boolean | null;
+      blocked_users?: string[] | null;
       account_status?: string | null;
       status?: string | null;
     } | null = null;
@@ -237,7 +180,7 @@ export async function POST(req: NextRequest) {
     // 3a. Check by exact / case-insensitive username in profiles
     const { data: profByUsername } = await admin
       .from('profiles')
-      .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, account_status, status')
+      .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, is_on_hold, blocked_users, account_status, status')
       .ilike('username', escapedTargetPattern)
       .maybeSingle();
 
@@ -249,7 +192,7 @@ export async function POST(req: NextRequest) {
     if (!recipientProfile && isUuid) {
       const { data: profById } = await admin
         .from('profiles')
-        .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, account_status, status')
+        .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, is_on_hold, blocked_users, account_status, status')
         .eq('id', cleanTarget)
         .maybeSingle();
       if (profById) {
@@ -263,7 +206,7 @@ export async function POST(req: NextRequest) {
     if (!recipientProfile) {
       const { data: profByEmail, error: emailLookupError } = await admin
         .from('profiles')
-        .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, account_status, status')
+        .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, is_on_hold, blocked_users, account_status, status')
         .ilike('email', escapedTargetPattern)
         .maybeSingle();
       if (!emailLookupError && profByEmail) {
@@ -274,7 +217,7 @@ export async function POST(req: NextRequest) {
     if (!recipientProfile) {
       const { data: profByFullName, error: fullNameLookupError } = await admin
         .from('profiles')
-        .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, account_status, status')
+        .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, is_on_hold, blocked_users, account_status, status')
         .ilike('full_name', escapedTargetPattern)
         .maybeSingle();
       if (!fullNameLookupError && profByFullName) {
@@ -301,7 +244,7 @@ export async function POST(req: NextRequest) {
       if (depositAddressOwner) {
         const { data: profByAddr, error: profileLookupError } = await admin
           .from('profiles')
-          .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, account_status, status')
+          .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, is_on_hold, blocked_users, account_status, status')
           .eq('id', depositAddressOwner)
           .maybeSingle();
 
@@ -325,7 +268,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'You cannot transfer funds to yourself.' }, { status: 400 });
     }
 
-    // Block recipient if banned, restricted, or emergency frozen
+    const senderBlocksRecipient = Array.isArray(senderProfile.blocked_users)
+      && senderProfile.blocked_users.some((id: string) => id.toLowerCase() === recipientProfile!.id.toLowerCase());
+    const recipientBlocksSender = Array.isArray(recipientProfile.blocked_users)
+      && recipientProfile.blocked_users.some((id: string) => id.toLowerCase() === user.id.toLowerCase());
+    if (senderBlocksRecipient || recipientBlocksSender) {
+      return NextResponse.json({
+        error: 'This transfer is unavailable because one account has blocked the other.',
+        code: 'USER_BLOCKED_TRANSFER',
+      }, { status: 403 });
+    }
+
+    // Block recipient if banned, restricted, on hold, or emergency frozen
     if (isTransferAccountBlocked(recipientProfile)) {
       return NextResponse.json({
         error: `Cannot transfer: Recipient @${recipientProfile.username} is restricted or frozen on the platform.`,
@@ -382,6 +336,7 @@ export async function POST(req: NextRequest) {
       recipient_balance_after?: number | string;
       status?: string;
       idempotent_replay?: boolean;
+      code?: string;
       error?: string;
     }
 
@@ -391,7 +346,7 @@ export async function POST(req: NextRequest) {
       const errorMsg = transferData?.error || 'Failed to execute internal transfer.';
       return NextResponse.json({
         error: errorMsg,
-        code: 'TRANSFER_REJECTED',
+        code: transferData?.code || 'TRANSFER_REJECTED',
       }, { status: 400 });
     }
 

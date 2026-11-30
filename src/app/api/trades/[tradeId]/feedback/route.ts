@@ -11,8 +11,11 @@ export async function POST(
 
     let supabase = await createClient();
     const authHeader = req.headers.get('Authorization');
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.substring(7);
+    if (authHeader !== null && !/^Bearer\s+\S+$/i.test(authHeader)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (authHeader !== null) {
+      const token = authHeader.replace(/^Bearer\s+/i, '').trim();
       supabase = createBearerClient(token);
     }
 

@@ -8,6 +8,7 @@ import { isTier2User } from '@/lib/kyc';
 import { checkAdOwnerAvailability } from '@/lib/ad-owner-availability';
 import { checkNewTradeEligibility } from '@/lib/account-action-guard';
 import { validateAdFiatLimits } from '@/lib/trade-ad-limits';
+import { formatStrictDecimalAmount, parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -152,23 +153,37 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    let calculatedCrypto = Number(crypto_amount);
-    let numericFiat = Number(fiat_amount);
+    const hasRawCrypto = crypto_amount !== undefined && crypto_amount !== null && crypto_amount !== '';
+    const hasRawFiat = fiat_amount !== undefined && fiat_amount !== null && fiat_amount !== '';
+    const parsedCrypto = hasRawCrypto
+      ? parseStrictDecimalAmount(crypto_amount, { maxDecimals: 8, maxIntegerDigits: 18 })
+      : null;
+    const parsedFiat = hasRawFiat
+      ? parseStrictDecimalAmount(fiat_amount, { maxDecimals: 2, maxIntegerDigits: 18 })
+      : null;
 
-    if (!Number.isFinite(calculatedCrypto) || calculatedCrypto <= 0) {
-      if (Number.isFinite(numericFiat) && numericFiat > 0 && unitPrice > 0) {
-        calculatedCrypto = numericFiat / unitPrice;
-      }
+    if ((hasRawCrypto && !parsedCrypto) || (hasRawFiat && !parsedFiat)) {
+      return NextResponse.json({
+        error: 'Crypto amounts must be positive decimal strings with at most 8 fractional digits; fiat amounts must have at most 2.',
+        code: 'INVALID_AMOUNT_PRECISION',
+      }, { status: 400 });
     }
 
-    if (!Number.isFinite(calculatedCrypto) || calculatedCrypto <= 0) {
-      return NextResponse.json({ error: 'Invalid crypto amount.' }, { status: 400 });
+    if (!parsedCrypto && !parsedFiat) {
+      return NextResponse.json({ error: 'A valid crypto or fiat amount is required.' }, { status: 400 });
     }
 
-    calculatedCrypto = Number(calculatedCrypto.toFixed(8));
-    // Exact fiat amount invariant: fiat_amount = ROUND(crypto_amount * price, 2)
-    numericFiat = Number((calculatedCrypto * unitPrice).toFixed(2));
-    if (!Number.isFinite(calculatedCrypto) || calculatedCrypto <= 0 || !Number.isFinite(numericFiat) || numericFiat <= 0) {
+    let calculatedCrypto = parsedCrypto?.value ?? (parsedFiat!.value / unitPrice);
+    const cryptoDecimal = parsedCrypto?.decimal ?? formatStrictDecimalAmount(calculatedCrypto, 8);
+    if (!cryptoDecimal) {
+      return NextResponse.json({ error: 'Crypto amount is outside the supported precision range.' }, { status: 400 });
+    }
+    calculatedCrypto = Number(cryptoDecimal);
+
+    const numericFiat = Number((calculatedCrypto * unitPrice).toFixed(2));
+    const fiatDecimal = formatStrictDecimalAmount(numericFiat, 2);
+    if (!fiatDecimal || !Number.isFinite(calculatedCrypto) || calculatedCrypto <= 0 ||
+        !Number.isFinite(numericFiat) || numericFiat <= 0) {
       return NextResponse.json({ error: 'Trade amount is outside the supported numeric range.' }, { status: 400 });
     }
 
@@ -254,8 +269,8 @@ export async function POST(req: NextRequest) {
     // 8. Execute Atomic Escrow Lock & Trade Creation via Canonical Database RPC
     const { data: rpcResult, error: rpcError } = await supabase.rpc('initiate_trade_with_escrow', {
       p_ad_id: adIdentifier,
-      p_crypto_amount: calculatedCrypto,
-      p_fiat_amount: numericFiat,
+      p_crypto_amount: cryptoDecimal,
+      p_fiat_amount: fiatDecimal,
       p_fiat_currency: resolvedFiatCurrency,
       p_price: unitPrice,
       p_payment_method: resolvedPaymentMethod,
@@ -354,8 +369,9 @@ export async function POST(req: NextRequest) {
       const notifiedUsers = new Set((existingNotifs || []).map((n: any) => n.user_id));
 
       if (sellerId && !notifiedUsers.has(sellerId)) {
-        await supabase.from('notifications').insert({
+        await supabase.from('notifications').upsert({
           user_id: sellerId,
+          dedupe_key: `trade:${tradeId}:initiated:${sellerId}`,
           title: 'Trade Request Initiated',
           message: `New trade request #${publicId} opened: ${calculatedCrypto.toFixed(4)} ${formattedCoin} for ${numericFiat.toFixed(2)} ${resolvedFiatCurrency}.`,
           type: 'trade_initiated',
@@ -363,11 +379,12 @@ export async function POST(req: NextRequest) {
           read: false,
           metadata: { link: tradeLink },
           created_at: nowIso,
-        });
+        }, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true });
       }
       if (buyerId && buyerId !== sellerId && !notifiedUsers.has(buyerId)) {
-        await supabase.from('notifications').insert({
+        await supabase.from('notifications').upsert({
           user_id: buyerId,
+          dedupe_key: `trade:${tradeId}:initiated:${buyerId}`,
           title: 'Trade Request Initiated',
           message: `Trade #${publicId} opened successfully. Awaiting payment/escrow confirmation.`,
           type: 'trade_initiated',
@@ -375,7 +392,7 @@ export async function POST(req: NextRequest) {
           read: false,
           metadata: { link: tradeLink },
           created_at: nowIso,
-        });
+        }, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true });
       }
     } catch (notifErr) {
       console.warn('Trade notification creation notice:', notifErr);

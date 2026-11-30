@@ -513,8 +513,7 @@ export function AuthForm({ mode }: AuthFormProps) {
         </p>
       </div>
 
-      {/* Social login is limited to existing accounts until the identity-proof flow supports OAuth onboarding. */}
-      {mode === 'login' && (
+      {/* Social providers are available for both login and signup. */}
         <div className="space-y-2.5 mb-5">
         <button
           type="button"
@@ -563,7 +562,6 @@ export function AuthForm({ mode }: AuthFormProps) {
           <span>Continue with Discord</span>
         </button>
         </div>
-      )}
 
       <div className="relative my-4">
         <div className="absolute inset-0 flex items-center">

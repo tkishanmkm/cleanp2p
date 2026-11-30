@@ -1,51 +1,46 @@
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
-const fees = read("src/lib/fees.ts");
-const gasOracle = read("src/lib/gas-oracle.ts");
-const withdrawalService = read("src/lib/services/withdrawalService.ts");
-const dialog = read("src/components/wallets/withdraw-dialog.tsx");
-const sweeper = read("src/jobs/sweeperWorker.ts");
+const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8');
+const quote = read('src/lib/withdrawal-fee-quote.ts');
+const service = read('src/lib/services/withdrawalService.ts');
+const worker = read('src/jobs/withdrawalWorker.ts');
+const activeDialog = read('src/components/wallets/withdraw-dialog.tsx');
+const migration = read('supabase/migrations/20261102195301_repair_withdrawal_end_to_end_contract.sql');
 
-assert.match(fees, /updated_at/);
-assert.match(fees, /ageMs <= 10 \* 60_000/);
-assert.match(fees, /baseNetworkFeeCrypto = feeUsd \/ 2\.0/);
-assert.match(fees, /baseNetworkFeeCrypto = gasMetric\.estimated_fee_native \/ 2\.0/);
-assert.match(fees, /feeCrypto = Number\(\(baseNetworkFeeCrypto \* multiplier\)/);
+assert.ok(quote.includes('getWithdrawalFeeMultiplier'));
+assert.ok(quote.includes('withdrawal_fee_multiplier'));
+assert.ok(quote.includes('getLiveUsdPrice'));
+assert.ok(quote.includes("cache: 'no-store'"));
+assert.ok(quote.includes('AbortSignal.timeout'));
+assert.ok(quote.includes('feeCryptoText'));
+assert.ok(quote.includes('BigInt(whole + retained)') && quote.includes('+ 1n;'));
+assert.doesNotMatch(quote, /getCachedGasFees|FIXED_WITHDRAWAL_FEES_USD|baseFeeGwei = isBsc/);
 
-assert.match(gasOracle, /ageMs <= 10 \* 60_000/);
-assert.match(gasOracle, /ageMs <= 2 \* 60_000/);
-assert.match(gasOracle, /Dynamic on-demand fallback calculation/);
+assert.ok(quote.includes('getEvmHotWalletSigner(network)'));
+assert.ok(quote.includes('provider.getNetwork()'));
+assert.ok(quote.includes('provider.estimateGas({ from: address, to: destination, value })'));
+assert.ok(quote.includes('provider.estimateGas({ from: address, to: contractAddress, data })'));
+assert.ok(worker.includes('provider.estimateGas({ from: address, to: destination, value: nativeValue })'));
+assert.ok(worker.includes('provider.estimateGas({ from: address, to: contractAddress, data })'));
 
-assert.match(withdrawalService, /MIN_WITHDRAWAL_USD_NOT_MET/);
-assert.match(withdrawalService, /usdEquivalent < 5/);
-assert.match(withdrawalService, /is_restricted, is_suspended/);
-assert.match(withdrawalService, /userProfile\.is_restricted === true/);
-assert.doesNotMatch(withdrawalService, /account_status: 'restricted'/);
+assert.ok(quote.includes('triggerConstantContract'));
+assert.ok(quote.includes('triggerSmartContract'));
+assert.ok(quote.includes('getEnergyFee'));
+assert.ok(quote.includes('getTransactionFee'));
+assert.ok(quote.includes('estimate.energy_used'));
+assert.ok(quote.includes('raw_data_hex'));
+assert.ok(quote.includes('TRON_WITHDRAWAL_FEE_LIMIT_SUN'));
 
-assert.match(dialog, /withdrawAmt \* liveAssetPrice < 5/);
-assert.match(dialog, /t\('withdrawDialog\.minimumWithdrawalNotMet'\)/);
+assert.ok(service.includes('resolveAuthoritativeWithdrawalFee('));
+assert.ok(service.includes('validDestination'));
+assert.ok(service.includes('strictAmount.decimal'));
+assert.ok(service.includes('p_fee: feeInfo.feeCryptoText'));
+assert.ok(service.includes('WITHDRAWAL_FEE_QUOTE_UNAVAILABLE'));
+assert.ok(service.includes('calculateWithdrawalUsdEquivalent(assetSymbol, strictAmount.decimal)'));
+assert.ok(migration.includes('v_settings.withdrawal_fee_multiplier'));
+assert.ok(activeDialog.includes('const ENABLED_WITHDRAWAL_NETWORKS: Record<string, string[]> = {};'));
 
-assert.match(sweeper, /MIN_SWEEP_VALUE_USD = 5\.0/);
-assert.match(sweeper, /meetsMinimumSweepUsdValue\('USDT', balanceUsdt\)/);
-assert.match(sweeper, /meetsMinimumSweepUsdValue\('BTC', totalBtc\)/);
-assert.match(sweeper, /meetsMinimumSweepUsdValue\('LTC', totalLtc\)/);
-assert.match(sweeper, /meetsMinimumSweepUsdValue\('ETH', balanceEth\)/);
-assert.match(sweeper, /requireEvmHotWalletAddress/);
-assert.match(sweeper, /requireBitcoinHotWalletAddress/);
-assert.match(sweeper, /requireLitecoinHotWalletAddress/);
-assert.doesNotMatch(sweeper, /0x0000000000000000000000000000000000000000/);
-assert.doesNotMatch(sweeper, /bc1q00000000000000000000000000000000000000/);
-assert.doesNotMatch(sweeper, /ltc1q00000000000000000000000000000000000000/);
-
-const migration = read("supabase/migrations/20261026120000_harden_withdrawal_rpc_restrictions_and_minimum.sql");
-assert.match(migration, /request_withdrawal/);
-assert.match(migration, /v_is_restricted OR v_is_suspended/);
-assert.match(migration, /MIN_WITHDRAWAL_USD_NOT_MET/);
-assert.match(migration, /SET is_restricted = true, status = ''restricted''/);
-assert.match(migration, /SET search_path =/);
-
-console.log("PASS: withdrawal minimum, price freshness, single 2x multiplier, sweep minimum, and hot-wallet fail-closed contracts");
-console.log("NOTE: these are static checks only; withdrawal signer, dispatch, receipt and reconciliation release gates remain separate.");
+console.log('PASS: server withdrawal fee quote is live, destination/amount-bound, network-specific and fails closed without authoritative inputs.');
+console.log('NOTE: source-contract checks do not certify a live chain RPC, quote freshness or end-to-end payout settlement.');

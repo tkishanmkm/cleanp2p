@@ -43,11 +43,13 @@ import { SUPPORTED_CRYPTOS } from '@/lib/constants';
 import { CoinBadgeLogo } from '@/components/wallets/coin-badge-logo';
 import { usePlatformFeeSettings } from '@/hooks/use-platform-fees';
 import { useI18n } from '@/context/i18n-context';
+import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
+import { clearSessionIdempotencyKey, getOrCreateSessionIdempotencyKey } from '@/lib/idempotency-client';
 
 const createTransferSchema = (t: (key: string) => string) => z.object({
   recipientUsername: z.string().min(2, t('transferPage.schemaRecipientRequired')),
   crypto: z.string().min(1, t('transferPage.schemaCryptoRequired')),
-  amount: z.coerce.number().positive(t('transferPage.schemaAmountPositive')),
+  amount: z.string().refine((value) => parseStrictDecimalAmount(value, { maxDecimals: 8, maxIntegerDigits: 18 }) !== null, t('transferPage.schemaAmountPositive')),
   totpCode: z.string().optional(),
 });
 
@@ -136,7 +138,7 @@ export default function TransferPage() {
 
   const form = useForm<TransferFormValues>({
     resolver: zodResolver(transferSchema),
-    defaultValues: { recipientUsername: '', crypto: 'BTC', amount: 0, totpCode: '' },
+    defaultValues: { recipientUsername: '', crypto: 'BTC', amount: '', totpCode: '' },
   });
 
   const watchedCrypto = form.watch('crypto') as CryptoCurrency;
@@ -146,7 +148,7 @@ export default function TransferPage() {
   }, [watchedCrypto, balances]);
 
   const recipientUsernameValue = form.watch('recipientUsername');
-  const watchedAmount = Number(form.watch('amount') || 0);
+  const watchedAmount = parseStrictDecimalAmount(form.watch('amount'), { maxDecimals: 8, maxIntegerDigits: 18 })?.value ?? 0;
 
   const feeRate = platformFees ? platformFees.platformFeePercent / 100 : 0;
   const feeAmount = useMemo(() => {
@@ -209,7 +211,9 @@ export default function TransferPage() {
     }
     setIsProcessing(true);
 
-    const requiredTotal = Number((values.amount * (1 + feeRate)).toFixed(8));
+    const parsedAmount = parseStrictDecimalAmount(values.amount, { maxDecimals: 8, maxIntegerDigits: 18 });
+    if (!parsedAmount) { setIsProcessing(false); return; }
+    const requiredTotal = Number((parsedAmount.value * (1 + feeRate)).toFixed(8));
     if (requiredTotal > availableBalance) {
       form.setError('amount', {
         message: t('transferPage.insufficientBalance').replace('{total}', requiredTotal.toFixed(8)).replace('{asset}', String(watchedCrypto)).replace('{feePercent}', platformFees.platformFeePercent.toFixed(2)).replace('{feeAmount}', feeAmount.toFixed(8)).replace('{available}', availableBalance.toFixed(8)),
@@ -225,22 +229,39 @@ export default function TransferPage() {
     }
 
     try {
+      const transferFingerprint = JSON.stringify([
+        authUser.uid,
+        values.recipientUsername.trim(),
+        values.crypto.toUpperCase(),
+        parsedAmount.value.toFixed(8),
+      ]);
+      const idempotencyKey = await getOrCreateSessionIdempotencyKey(
+        'pax:idem:v1:transfer-page',
+        transferFingerprint,
+      );
       const transferId = await sendCoinToUser(
         { uid: authUser.uid, displayName: profile?.username || authUser.displayName || 'User' },
         values.recipientUsername,
         values.crypto as CryptoCurrency,
-        values.amount,
-        values.totpCode?.trim()
+        parsedAmount.decimal,
+        values.totpCode?.trim(),
+        idempotencyKey
       );
+      clearSessionIdempotencyKey('pax:idem:v1:transfer-page', idempotencyKey);
 
       toast({
         title: t('transferPage.completedTitle'),
         description: t('transferPage.successDescription').replace('{amount}', String(values.amount)).replace('{asset}', String(values.crypto)).replace('{username}', values.recipientUsername.replace(/^@/, '')).replace('{feePercent}', platformFees.platformFeePercent.toFixed(2)).replace('{feeAmount}', feeAmount.toFixed(8)).replace('{total}', requiredTotal.toFixed(8)).replace('{id}', String(transferId)),
       });
 
-      form.reset({ recipientUsername: '', crypto: values.crypto, amount: 0, totpCode: '' });
+      form.reset({ recipientUsername: '', crypto: values.crypto, amount: '', totpCode: '' });
       setSearchResults([]);
-      await loadBalances();
+      try {
+        await loadBalances();
+      } catch (refreshError) {
+        // The transfer RPC already returned a confirmed transfer ID.
+        console.warn('Transfer completed; balance refresh will retry on next view.', refreshError);
+      }
       setHistoryKey((prev) => prev + 1);
     } catch (error: any) {
       const msg = error.message || t('transferPage.couldNotComplete');
@@ -421,7 +442,7 @@ export default function TransferPage() {
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => form.setValue('amount', maxTransferableAmount)}
+                            onClick={() => form.setValue('amount', maxTransferableAmount.toFixed(8))}
                             className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
                             title={t('transferPage.maxFeeTitle').replace('{fee}', platformFees?.platformFeePercent.toFixed(2) ?? '-')}
                           >
@@ -432,8 +453,8 @@ export default function TransferPage() {
                       <FormControl>
                         <Input
                           id="transfer-amount-input"
-                          type="number"
-                          step="any"
+                          type="text"
+                          inputMode="decimal"
                           placeholder={t('transferPage.amountPlaceholder')}
                           {...field}
                           className="font-mono text-sm"

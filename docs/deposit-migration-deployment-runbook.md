@@ -51,7 +51,7 @@ After the full migration-history reconciliation, execute all approved pending mi
 
 | Order | Migration | Purpose |
 |---:|---|---|
-| Prior | `20261104120000_withdrawal_confirmation_and_control_flags.sql` | Earlier pending migration in the local release inventory; apply in version order before the deposit schema migration |
+| Applied | `20261123121107_withdrawal_confirmation_and_control_flags.sql` | Already recorded in the live ledger; the older `20261104120000...` exact duplicate is archived and must not be applied |
 | 1 | `20261104130000_deposit_confirmation_contract.sql` | Adds confirmation leases and canonical block identity; creates registration, claim, release and leased-credit RPCs |
 | 2 | `20261105250000_atomic_buy_ad_creation.sql` | Installs the authenticated, transaction-atomic BUY-ad creation RPC across `ads` and `p2p_ads`, using current reference pricing and server-owned lifecycle fields; SELL remains blocked |
 | 3 | `20261105300000_harden_marketplace_rls_and_dml.sql` | Removes client INSERT/UPDATE/DELETE privileges on marketplace tables and preserves RLS-filtered public/owner reads plus the narrow authenticated creation RPC |
@@ -64,9 +64,9 @@ After the full migration-history reconciliation, execute all approved pending mi
 | 10 | `20261108031000_restore_atomic_user_2fa_contracts.sql` | Restores atomic user 2FA enrollment, disable and recovery-code consumption; enforces unique active recovery hashes |
 | 11 | `20261108032000_restore_atomic_admin_2fa_contracts.sql` | Restores atomic admin 2FA enrollment, disable and recovery with canonical admin identity and account-state checks |
 | 12 | `20261108033000_restore_support_admin_emergency_contracts.sql` | Restores support grants, bounded emergency sessions, session revocation on disable, and transaction-bound audit |
-| 13 | `20261108040000_add_restricted_user_status.sql` | Adds the `restricted` value already exposed by the admin API; this enum-only migration must commit before the status RPC migration |
+| 13 | `20261108040000_add_restricted_user_status.sql` | Adds the `restricted` value; the earlier duplicate `20261102000000...` is archived. This enum-only migration must commit before the status RPC migration |
 | 14 | `20261108041000_restore_admin_user_action_contracts.sql` | Restores strict-actor admin role/status and freeze/unfreeze wrappers; serializes role changes and protects the last active administrator |
-| 15 | `20261108042000_restore_admin_mark_paid_authorized_rpc.sql` | Restores the server-only mark-paid wrapper around the canonical trade state transition with mandatory audit |
+| 15 | `20261108042000_restore_admin_mark_paid_authorized_rpc.sql` | Retained stronger full-admin mark-paid wrapper with mandatory audit; supersedes the archived weaker `20261107230000...` predecessor |
 | 16 | `20261108043000_restore_atomic_admin_dispute_settlement.sql` | Restores audited admin dispute settlement via canonical release/cancel RPCs; its runtime feature flag must remain off pending isolated financial validation |
 | 17 | `20261108050000_restore_trade_event_and_chat_limit_tables.sql` | Restores server-only trade system-event persistence and chat-limit support-request idempotency tables |
 | 18 | `20261108051000_restore_admin_wallet_and_deposit_address_registries.sql` | Restores admin-only platform wallet reads and the strict full-admin rotating deposit-address registry |
@@ -85,15 +85,15 @@ After the full migration-history reconciliation, execute all approved pending mi
 | 31 | `20261108170000_allow_authorized_offline_ad_replay.sql` | Lets an already-created trade participant reach escrow replay before current advertiser-online checks, while restricting the bypass to the authenticated participant and requiring fully active caller eligibility before offline-attempt side effects |
 | 32 | `20261108180000_empty_trade_dependency_search_paths.sql` | Sets empty search_path on the two KYC-volume helpers, pending-withdrawal helper and both trade-expiry SECURITY DEFINER functions after verifying qualified references; preserves bodies, owners and grants |
 | 33 | `20261108190000_empty_profile_trigger_search_paths.sql` | Sets empty search_path on 13 profile/KYC/trigger SECURITY DEFINER helpers after checking exact source anchors; preserves function bodies, owners and grants |
-| 34 | `20261108200000_empty_wallet_provisioning_search_path.sql` | Sets empty search_path on the active service-role-only `provision_user_wallets_atomic` RPC after checking all wallet/address table and custom-type references; preserves its body, owner and grants |
+| Applied | `20261119074350_empty_wallet_provisioning_search_path.sql` | Already recorded in the live ledger; the older `20261108200000...` exact duplicate is archived and must not be applied |
 
 This table shows the currently mapped ordered deposit, trade-opening, identity, support-admin, administrator-action, supporting-table, Wayones-branding, profile-privacy, wallet-index, administrator KYC/withdrawal-lock, atomic BUY-ad creation, marketplace DML lock-down, atomic advertisement status, terminal soft-delete, trade-opening row-lock, atomic bulk-ad-control, atomic content-edit, escrow replay eligibility, deterministic ad locking, offline-guard idempotent retry, trade/KYC dependency, profile/trigger and wallet-provisioning search-path hardening sequence, **not permission to skip other pending migrations**. In the actual release, all approved migration versions between the current production head and the latest listed migration must be reconciled and applied in ascending order. In particular, the direct-credit ACL revocation must complete before any deposit scanner or confirmation worker is restarted.
 
 ### Sweep and EVM gas-funding dependency chain
 
-The current sweeper worker requires the following migration candidates to be installed in their normal ascending version order before the current worker release is deployed or resumed: `20261104150000_claim_sweep_reconciliation.sql`, `20261104160000_restore_deposit_sweep_nonce_allocator.sql`, `20261104170000_bind_hot_wallet_nonces_to_funding_operations.sql`, `20261104180000_record_evm_gas_funding_receipts.sql`, `20261105100000_harden_signed_evm_sweep_persistence.sql`, `20261105110000_bind_evm_sweep_intent.sql`, `20261105120000_bind_btc_ltc_sweep_intent.sql`, `20261105130000_protect_signed_utxo_reservations.sql`, `20261105160000_bind_reserved_utxo_values.sql`, `20261105170000_preserve_reserved_withdrawal_nonces.sql`, `20261105180000_serialize_shared_evm_hot_wallet_nonce_stream.sql`, `20261105190000_require_persisted_evm_withdrawal_receipts.sql`, `20261105200000_record_unresolved_evm_withdrawal_nonce_incidents.sql`, `20261105210000_record_unresolved_evm_gas_funding_nonce_incidents.sql`, `20261106112502_harden_evm_gas_funding_receipt_finality.sql`, `20261106114027_fence_sweeper_worker_leases_and_gas_funding_claims.sql`, `20261107100000_fence_shared_evm_nonce_recovery_claims.sql`, `20261107120000_revoke_direct_hot_wallet_nonce_allocators.sql`, `20261107130000_revoke_direct_nonce_and_sweeper_table_writes.sql`, `20261107140000_repair_sweep_operations_ready_to_broadcast_status.sql`, `20261107150000_harden_sweep_status_and_tron_cleanup_rpcs.sql`, and `20261107160000_restrict_legacy_financial_mutation_helpers.sql`. This is a dependency map, not an alternative migration order: reconcile and apply every approved intervening migration in ascending version order. Do not resume the sweep or gas-funding worker until the relevant preflights in Section 5 pass.
+The current sweeper worker requires the following migration candidates to be installed in their normal ascending version order before the current worker release is deployed or resumed: `20261104150000_claim_sweep_reconciliation.sql`, `20261129053416_restore_deposit_sweep_nonce_allocator.sql`, `20261129053425_bind_hot_wallet_nonces_to_funding_operations.sql`, `20261129053222_record_evm_gas_funding_receipts.sql`, `20261105100000_harden_signed_evm_sweep_persistence.sql`, `20261105110000_bind_evm_sweep_intent.sql`, `20261105120000_bind_btc_ltc_sweep_intent.sql`, `20261105130000_protect_signed_utxo_reservations.sql`, `20261105160000_bind_reserved_utxo_values.sql`, `20261129053433_preserve_reserved_withdrawal_nonces.sql`, `20261129053441_serialize_shared_evm_hot_wallet_nonce_stream.sql`, `20261129053233_require_persisted_evm_withdrawal_receipts.sql`, `20261129053244_record_unresolved_evm_withdrawal_nonce_incidents.sql`, `20261129053249_record_unresolved_evm_gas_funding_nonce_incidents.sql`, `20261129053258_harden_evm_gas_funding_receipt_finality.sql`, `20261129053306_fence_sweeper_worker_leases_and_gas_funding_claims.sql`, `20261129053505_fence_shared_evm_nonce_recovery_claims.sql`, `20261129053857_revoke_direct_hot_wallet_nonce_allocators.sql`, `20261129053750_revoke_direct_nonce_and_sweeper_table_writes.sql`, `20261129053733_repair_sweep_operations_ready_to_broadcast_status.sql`, `20261129053742_harden_sweep_status_and_tron_cleanup_rpcs.sql`, and `20261107160000_restrict_legacy_financial_mutation_helpers.sql`. This is a dependency map, not an alternative migration order: reconcile and apply every approved intervening migration in ascending version order. Do not resume the sweep or gas-funding worker until the relevant preflights in Section 5 pass.
 
-Apply each migration file separately using the approved Supabase migration mechanism and confirm its version appears in migration history before proceeding. The enum-only `20261108040000_add_restricted_user_status.sql` is a standalone migration and must be fully committed before `20261108041000` is applied. Stop on the first error; do not continue with later migrations.
+Apply each migration file separately using the approved Supabase migration mechanism and confirm its version appears in migration history before proceeding. The enum-only `20261108040000_add_restricted_user_status.sql` is a standalone migration and must be fully committed before `20261108041000` is applied. The earlier duplicate `20261102000000` candidate is archived. Stop on the first error; do not continue with later migrations.
 
 ## 3. Pre-deployment gates
 
@@ -145,7 +145,7 @@ If any pre-deployment gate cannot be verified, stop without applying migrations.
 29. Apply `20261108170000_allow_authorized_offline_ad_replay.sql` only after `20261108020000_guard_offline_ad_trade_opening.sql` and the canonical `trades.idempotency_key`/participant columns are present. It lets an existing trade participant reach escrow replay even when the advertisement has since paused or its owner went offline. Caller eligibility is still checked first; new trades still require the normal online flag and fresh heartbeat, and escrow performs its full fingerprint, ad, participant and amount checks. The patch preserves the availability RPC's owner, SECURITY DEFINER, empty `search_path` and grants.
 30. Apply `20261108180000_empty_trade_dependency_search_paths.sql` after confirming all five target functions have the exact existing owner, SECURITY DEFINER, current search_path, schema-qualified object references and role grants. It sets only their search_path to empty for the two KYC-volume helpers, pending-withdrawal helper and both trade-expiry functions. It does not replace function bodies or change ownership, execution ACLs or financial behavior.
 31. Apply `20261108190000_empty_profile_trigger_search_paths.sql` after confirming all 13 target helpers retain the exact owner, SECURITY DEFINER, previous search_path and grants. The reviewed references are schema-qualified or are trigger-record/builtin-only; the migration changes only the search_path and verifies that function bodies, owners and grants remain unchanged. Financial movement, deposit-credit and sweep RPCs remain outside this batch pending their separate source, ACL and migration-order review.
-32. Apply `20261108200000_empty_wallet_provisioning_search_path.sql` after confirming `provision_user_wallets_atomic(uuid,integer,text,text,text,text)` retains its exact postgres owner, SECURITY DEFINER flag, `public, auth, pg_temp` path and service-role-only grant. Its wallet/address tables, `public.chain_network` type and non-catalog references are schema-qualified; the migration changes only the path and asserts the original function body and grants are unchanged.
+32. Historical candidate `20261108200000_empty_wallet_provisioning_search_path.sql` is archived as an exact duplicate of `20261119074350`, which is already applied. Do not apply the archived file again.
 33. After the Vault configuration is complete, schedule the media cleanup cron once by running `SELECT public.schedule_account_deletion_media_cleanup();` as `postgres`. Do not expose this helper to application roles.
 34. After every approved migration is applied, run all thirty-three SQL preflights in Section 5. Do not resume deposit, sweep or gas-funding workers, or trade-opening routes, if any preflight fails.
 35. Deploy the compatible application release containing the public-profile projection reads, atomic wallet-index allocator, atomic admin KYC/withdrawal-lock operations, atomic ad status mirroring, soft deletion, trade-opening row locking, bulk ad controls, atomic ad content edits, serialized ten-ad BUY creation, cross-store public ad ID trade resolution, pre-replay account eligibility and deterministic escrow ad-row locking, consistent advertiser availability checks across all trade entry points, authoritative Tier 1 BUY-volume gating, the offline idempotent-replay bypass, empty search_path on the reviewed trade/KYC dependency, profile/trigger helpers and wallet provisioning RPC, leased deposit worker path, integrity monitor/quorum logic, 2FA, support-admin, admin-action, table dependencies and Wayones global branding.
@@ -295,7 +295,7 @@ No live financial transaction is required to establish these database and code-l
 
 ---
 
-**Current decision:** **NO-GO for production migration execution.** The historical migration-file reconciliation gate remains open. Confirmed production blockers include the deposit confirmation/integrity RPCs, presence and offline-ad trade-opening contracts, atomic BUY-ad creation and marketplace DML hardening, canonical escrow replay/account/row-lock hardening, 2FA lifecycle/rate-limit, support-admin, guarded admin account/trade RPCs, supporting tables and the public-profile projection. The current sweeper worker's intent-bound EVM and BTC/LTC persistence RPCs, UTXO value-binding columns/triggers, operation-bound gas nonce allocator, finality-aware receipt RPC and nonce-incident RPC are also missing from the live catalog; older signed-persistence overloads remain. The legacy generic hot-wallet nonce allocators and several sweep worker RPCs still have service-role grants or public search paths that the pending hardening migrations must correct. The listed forward migrations and thirty-three preflight scripts are prepared locally only; no migration in this local release batch has been applied to production. Supabase Vault lacks `paxones_app_url` and `paxones_cron_secret`, so account-deletion media cleanup is not enabled. Keep admin dispute settlement feature-disabled.
+**Historical decision as of 2026-11-23:** **NO-GO for production migration execution.** The historical migration-file reconciliation gate remains open. Confirmed production blockers include the deposit confirmation/integrity RPCs, presence and offline-ad trade-opening contracts, atomic BUY-ad creation and marketplace DML hardening, canonical escrow replay/account/row-lock hardening, 2FA lifecycle/rate-limit, support-admin, guarded admin account/trade RPCs, supporting tables and the public-profile projection. The current sweeper worker's intent-bound EVM and BTC/LTC persistence RPCs, UTXO value-binding columns/triggers, operation-bound gas nonce allocator, finality-aware receipt RPC and nonce-incident RPC are also missing from the live catalog; older signed-persistence overloads remain. The legacy generic hot-wallet nonce allocators and several sweep worker RPCs still have service-role grants or public search paths that the pending hardening migrations must correct. The listed forward migrations and thirty-three preflight scripts are prepared locally only; some migrations from the prior candidate inventory are now recorded as applied; the remaining local-only candidates are still unapplied and must be reconciled individually. Supabase Vault lacks `paxones_app_url` and `paxones_cron_secret`, so account-deletion media cleanup is not enabled. Keep admin dispute settlement feature-disabled.
 
 See [the production migration reconciliation audit](production-migration-reconciliation.md) for confirmed missing RPC/table dependencies and superseded historical candidates.
 
@@ -304,13 +304,13 @@ See [the production migration reconciliation audit](production-migration-reconci
 Inventory only; this list records the 90 tracked local SQL files with versions greater than `20261103204401` after the current ad-lifecycle forward migrations are committed. It is **not** a blanket approval to apply them. Each file remains subject to the historical-file reconciliation and review gates above. If the release inventory changes, regenerate this list before a production window.
 
 ```text
-20261104120000_withdrawal_confirmation_and_control_flags.sql
+# archived duplicate: replacement 20261123121107 is applied
 20261104130000_deposit_confirmation_contract.sql
 20261104140000_least_privilege_financial_reads.sql
 20261104150000_claim_sweep_reconciliation.sql
-20261104160000_restore_deposit_sweep_nonce_allocator.sql
-20261104170000_bind_hot_wallet_nonces_to_funding_operations.sql
-20261104180000_record_evm_gas_funding_receipts.sql
+20261129053416_restore_deposit_sweep_nonce_allocator.sql
+20261129053425_bind_hot_wallet_nonces_to_funding_operations.sql
+20261129053222_record_evm_gas_funding_receipts.sql
 20261104202853_restrict_direct_check_is_admin_rpc_access.sql
 20261105100000_harden_signed_evm_sweep_persistence.sql
 20261105110000_bind_evm_sweep_intent.sql
@@ -319,11 +319,11 @@ Inventory only; this list records the 90 tracked local SQL files with versions g
 20261105140000_proven_utxo_conflict_resolution.sql
 20261105150000_require_utxo_finality_proof.sql
 20261105160000_bind_reserved_utxo_values.sql
-20261105170000_preserve_reserved_withdrawal_nonces.sql
-20261105180000_serialize_shared_evm_hot_wallet_nonce_stream.sql
-20261105190000_require_persisted_evm_withdrawal_receipts.sql
-20261105200000_record_unresolved_evm_withdrawal_nonce_incidents.sql
-20261105210000_record_unresolved_evm_gas_funding_nonce_incidents.sql
+20261129053433_preserve_reserved_withdrawal_nonces.sql
+20261129053441_serialize_shared_evm_hot_wallet_nonce_stream.sql
+20261129053233_require_persisted_evm_withdrawal_receipts.sql
+20261129053244_record_unresolved_evm_withdrawal_nonce_incidents.sql
+20261129053249_record_unresolved_evm_gas_funding_nonce_incidents.sql
 20261105220000_reconcile_authoritative_fee_configuration.sql
 20261105230000_admin_platform_controls_atomic.sql
 20261105240000_enforce_verified_registration.sql
@@ -335,24 +335,24 @@ Inventory only; this list records the 90 tracked local SQL files with versions g
 20261105310000_enforce_sell_ad_escrow_interlock.sql
 20261105320000_restrict_financial_table_dml.sql
 20261105330000_harden_remaining_financial_and_feedback_policies.sql
-20261106000000_harden_paired_withdrawal_settlement.sql
+20261129053557_harden_paired_withdrawal_settlement.sql
 20261106010000_restrict_legacy_trade_chat_client_writes.sql
 20261106020000_lock_trade_counterparty_withdrawal_state.sql
 20261106030000_retire_legacy_admin_escrow_rpcs_and_harden_expiry_search_path.sql
 20261106040000_install_atomic_admin_dispute_settlement.sql
 20261106050000_retire_legacy_wallet_transfer_rpc_and_verify_transfer_contract.sql
 20261106060000_harden_withdrawal_admin_review_identity_and_paired_state.sql
-20261106070000_prevent_refund_with_durable_withdrawal_state.sql
-20261106080000_gate_stale_withdrawal_claims_on_nonce_state.sql
-20261106112502_harden_evm_gas_funding_receipt_finality.sql
-20261106114027_fence_sweeper_worker_leases_and_gas_funding_claims.sql
+20261129053605_prevent_refund_with_durable_withdrawal_state.sql
+20261129053449_gate_stale_withdrawal_claims_on_nonce_state.sql
+20261129053258_harden_evm_gas_funding_receipt_finality.sql
+20261129053306_fence_sweeper_worker_leases_and_gas_funding_claims.sql
 20261106115041_withdrawal_reconciliation_canonical_aggregation.sql
 20261106121000_fence_withdrawal_confirmation_scheduler_claims.sql
-20261107100000_fence_shared_evm_nonce_recovery_claims.sql
-20261107120000_revoke_direct_hot_wallet_nonce_allocators.sql
-20261107130000_revoke_direct_nonce_and_sweeper_table_writes.sql
-20261107140000_repair_sweep_operations_ready_to_broadcast_status.sql
-20261107150000_harden_sweep_status_and_tron_cleanup_rpcs.sql
+20261129053505_fence_shared_evm_nonce_recovery_claims.sql
+20261129053857_revoke_direct_hot_wallet_nonce_allocators.sql
+20261129053750_revoke_direct_nonce_and_sweeper_table_writes.sql
+20261129053733_repair_sweep_operations_ready_to_broadcast_status.sql
+20261129053742_harden_sweep_status_and_tron_cleanup_rpcs.sql
 20261107160000_restrict_legacy_financial_mutation_helpers.sql
 20261107170000_snapshot_transfer_fee_rate_in_authoritative_receipt.sql
 20261107180000_restrict_legacy_trade_kyc_helper_execution.sql
@@ -361,7 +361,7 @@ Inventory only; this list records the 90 tracked local SQL files with versions g
 20261107210306_guard_terminal_deposit_registration_replay.sql
 20261107211754_revoke_direct_deposit_credit_rpc_execution.sql
 20261107220000_guard_admin_trade_cancellation_on_open_dispute.sql
-20261107230000_restore_admin_mark_paid_authorized_rpc.sql
+# archived weaker predecessor: retained candidate is 20261108042000
 20261107235500_restore_didit_webhook_event_leases.sql
 20261108001000_retire_legacy_didit_kyc_status_writer.sql
 20261108002000_secure_didit_kyc_session_initiation.sql
@@ -393,19 +393,19 @@ Inventory only; this list records the 90 tracked local SQL files with versions g
 20261108170000_allow_authorized_offline_ad_replay.sql
 20261108180000_empty_trade_dependency_search_paths.sql
 20261108190000_empty_profile_trigger_search_paths.sql
-20261108200000_empty_wallet_provisioning_search_path.sql
+# archived duplicate: replacement 20261119074350 is applied
 ```
 
 
-## Current deployment state — 2026-11-23
+Historical deployment state - 2026-11-23; see the current status below
 
-The historical migration inventory above is a prior candidate inventory, not an instruction to replay it. Supabase paxonesflow now records 151 applied versions. Every applied version has a matching SQL source file under supabase/migrations in the cleanp2p main branch. There are 293 local SQL files whose versions are not recorded as applied. Do not run a blanket database push: reconcile each intervening version against the live schema and dependent RPC signatures first.
+The historical migration inventory above is a prior candidate inventory, not an instruction to replay it. As of 2026-11-28, Supabase paxonesflow records 156 applied versions through `20261123164252`. Every applied version has a matching SQL source file under supabase/migrations in the cleanp2p main branch. The active `supabase/migrations` folder contains 439 SQL files; 283 versions are not recorded as applied (107 predate the first applied version, 174 are interleaved within the applied range, and 2 are newer than the production head). Eleven empty, exact-duplicate, superseded, or stale-schema candidates are preserved outside the active migration folder. Do not run a blanket database push: reconcile each intervening version against the live schema and dependent RPC signatures first.
 
 The current deposit-specific applied versions are 20261123153730, 20261123153743, 20261123153824, 20261123154441 and 20261123154456. They install pending registration, address-owner resolution, confirmation leases, block identity, chain-integrity monitor, terminal replay protection and raw-credit ACL restriction. Scanner registration does not credit a balance. Only the lease-checked confirmation wrapper may call the raw credit primitive, which is now postgres-only.
 
 The marketplace versions 20261123155908, 20261123155929, 20261123155955 and 20261123160000 install client DML lockdown, atomic BUY-ad creation, SELL escrow interlock and ten-active-ad limit. BUY creation remains fail-closed while crypto_market_prices has no quote newer than ten minutes. SELL remains blocked until atomic per-ad inventory reservation and restore is implemented.
 
-The current live project is empty of Auth users, profiles, wallets, ads and on-chain deposit records; four active deposit_addresses records refer to a missing Auth owner and are deliberately skipped. No signer/broadcast/credit operation was performed. The standalone worker is configured fail-closed and all feature flags are off. Do not use the historical order above to enable financial workers.
+A 2026-11-28 read-only check confirms profiles, wallets and user_deposit_addresses are empty; all four legacy deposit_addresses rows have no matching profile or auth.users owner and remain orphaned. No row was reassigned or modified. No signer/broadcast/credit operation was performed. The standalone worker is configured fail-closed and all feature flags are off. Do not use the historical order above to enable financial workers.
 
 
 ## Internal transfer and escrow fee contract — 2026-11-23

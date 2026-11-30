@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
@@ -7,8 +8,8 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: NextRequest) {
   try {
     const auth = await verifyServerAdmin(req);
-    if (!auth.authorized) {
-      return auth.response!;
+    if (!auth.authorized || !auth.adminId) {
+      return auth.response || NextResponse.json({ error: 'A verified administrator identity is required.' }, { status: 403 });
     }
     if (auth.supportAdmin === true) {
       return NextResponse.json(
@@ -17,14 +18,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const callerId = auth.adminId || auth.user.id;
+    const callerId = auth.adminId;
     const supabaseAdmin = getSupabaseAdminClient();
 
     // Parse request payload
     const body = await req.json().catch(() => ({}));
     const { withdrawalId } = body;
 
-    if (!withdrawalId || typeof withdrawalId !== 'string') {
+    if (
+      typeof withdrawalId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(withdrawalId.trim())
+    ) {
       return NextResponse.json(
         { error: 'Bad Request: Missing or invalid withdrawalId.' },
         { status: 400 }
@@ -38,7 +42,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (rpcError) {
-      console.error('[Admin Withdrawal Approval] RPC failed:', rpcError.message);
+      console.error('[Admin Withdrawal Approval] RPC failed.', { errorCode: safeErrorLabel(rpcError) });
       return NextResponse.json(
         { error: 'Withdrawal approval failed; verify the withdrawal status before retrying.' },
         { status: 500 }
@@ -70,9 +74,9 @@ export async function POST(req: NextRequest) {
       message: 'Withdrawal approved and queued for broadcast.',
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown server error.';
+    console.error('[Admin Withdrawal Approval] Unexpected request failure.', { errorCode: safeErrorLabel(err) });
     return NextResponse.json(
-      { error: `Internal Server Error: ${message}` },
+      { error: 'Internal server error.' },
       { status: 500 }
     );
   }

@@ -271,15 +271,16 @@ export async function POST(
       // Notification for seller
       if (trade?.seller_id) {
         try {
-          await adminClient.from('notifications').insert({
+          await adminClient.from('notifications').upsert({
             user_id: trade.seller_id,
+            dedupe_key: `trade:${actualTradeId}:paid:${trade.seller_id}`,
             title: 'Payment Marked as Paid',
             message: `Buyer @${buyerName} has marked trade as paid. Please verify receiving account before releasing.`,
             type: 'trade_action',
             is_read: false,
             metadata: { link: `/trade/${actualTradeId}` },
             created_at: now
-          }).select().maybeSingle();
+          }, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true }).select().maybeSingle();
         } catch (notifErr) {
           console.warn('Notification insert warning:', notifErr);
         }
@@ -381,15 +382,16 @@ export async function POST(
 
       if (trade?.buyer_id) {
         try {
-          await adminClient.from('notifications').insert({
+          await adminClient.from('notifications').upsert({
             user_id: trade.buyer_id,
+            dedupe_key: `trade:${actualTradeId}:released:${trade.buyer_id}`,
             title: 'Escrow Released',
             message: `@${sellerName} released ${coinAmount} ${coinSymbol} to your wallet.`,
             type: 'trade_action',
             is_read: false,
             metadata: { link: `/trade/${actualTradeId}` },
             created_at: now
-          }).select().maybeSingle();
+          }, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true }).select().maybeSingle();
         } catch (notifErr) {
           console.warn('Notification insert warning:', notifErr);
         }
@@ -435,15 +437,16 @@ export async function POST(
       const counterpartyId = user.id === trade?.buyer_id ? trade?.seller_id : trade?.buyer_id;
       if (counterpartyId) {
         try {
-          await adminClient.from('notifications').insert({
+          await adminClient.from('notifications').upsert({
             user_id: counterpartyId,
+            dedupe_key: `trade:${actualTradeId}:cancelled:${counterpartyId}`,
             title: 'Trade Cancelled',
             message: `Trade has been cancelled. Any locked escrow has been refunded to the seller.`,
             type: 'trade_action',
             is_read: false,
             metadata: { link: `/trade/${actualTradeId}` },
             created_at: now
-          }).select().maybeSingle();
+          }, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true }).select().maybeSingle();
         } catch (notifErr) {
           console.warn('Notification insert warning:', notifErr);
         }
@@ -541,15 +544,16 @@ export async function POST(
       const participantIds = [trade.buyer_id, trade.seller_id].filter(Boolean);
       for (const pid of participantIds) {
         try {
-          await adminClient.from('notifications').insert({
+          await adminClient.from('notifications').upsert({
             user_id: pid,
+            dedupe_key: `trade:${actualTradeId}:expired:${pid}`,
             title: 'Trade Expired',
             message: 'Trade payment window expired. Any locked escrow deposit has been refunded to the seller.',
             type: 'trade_action',
             is_read: false,
             metadata: { link: `/trade/${actualTradeId}` },
             created_at: now,
-          }).select().maybeSingle();
+          }, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true }).select().maybeSingle();
         } catch (_) {}
       }
 

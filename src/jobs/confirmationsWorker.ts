@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { supabaseService as serviceRoleClient } from '@/lib/supabase/service-role';
 import { randomUUID } from 'node:crypto';
 import { ethers } from 'ethers';
@@ -184,7 +185,7 @@ async function fetchOnChainConfirmations(
         fromAddress: verifiedEvent.fromAddress,
       };
     } catch (tronErr) {
-      console.warn(`Tron confirmation query error for ${txHash}:`, tronErr);
+      console.warn('[Confirmations Worker] TRON provider query failed; deposit confirmation deferred.', { network: norm });
       return null;
     }
   }
@@ -217,7 +218,7 @@ async function fetchOnChainConfirmations(
         blockHash: verified.blockHash,
       };
     } catch (utxoErr) {
-      console.warn(`${norm} deposit verification failed for ${txHash}:`, utxoErr);
+      console.warn('[Confirmations Worker] UTXO provider verification failed; deposit confirmation deferred.', { network: norm });
       return null;
     }
   }
@@ -270,7 +271,7 @@ async function fetchOnChainConfirmations(
     }
     return verified;
   } catch (err: any) {
-    console.warn(`EVM confirmation check failed for ${txHash} on ${network}:`, err?.message);
+    console.warn('[Confirmations Worker] EVM provider check failed; deposit confirmation deferred.', { network });
     return null;
   }
 }
@@ -307,7 +308,7 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
       }
     );
     if (claimError) {
-      console.error('[Confirmations Worker] Could not claim pending deposits:', claimError.message);
+      console.error('[Confirmations Worker] Could not claim pending deposits.', { errorCode: safeErrorLabel(claimError) });
       result.failedCount++;
       return result;
     }
@@ -447,7 +448,7 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
         });
 
         if (rpcErr) {
-          console.error(`RPC process_deposit_atomic failed for ${deposit.tx_hash}:`, rpcErr);
+          console.error('[Confirmations Worker] Deposit credit RPC failed.', { depositId: deposit.id, code: typeof rpcErr?.code === 'string' ? rpcErr.code : 'UNKNOWN' });
           result.failedCount++;
           result.details.push({
             depositId: deposit.id,
@@ -457,7 +458,7 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             newConfirmations: currentConfirmations,
             requiredConfirmations: requiredConfs,
             status: 'ERROR',
-            error: rpcErr.message || 'Deposit credit RPC failed.',
+            error: 'Deposit credit RPC failed; reconcile using the deposit reference.',
           });
         } else {
           const parsedRes = typeof rpcData === 'string' ? JSON.parse(rpcData) : rpcData;
@@ -503,7 +504,7 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
           }
         }
       } catch (depositErr: any) {
-        console.error(`Error processing pending deposit ${deposit.tx_hash}:`, depositErr);
+        console.error('[Confirmations Worker] Pending deposit processing failed.', { depositId: deposit.id, errorType: depositErr instanceof Error ? depositErr.name : 'UnknownError' });
         result.failedCount++;
         result.details.push({
           depositId: deposit.id,
@@ -522,7 +523,7 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
 
     return result;
   } catch (err: any) {
-    console.error('Fatal error in runConfirmationsWorker:', err);
+    console.error('Fatal error in runConfirmationsWorker.', { errorCode: safeErrorLabel(err) });
     result.failedCount++;
     return result;
   }
@@ -553,10 +554,10 @@ export function startConfirmationsWorker(intervalMs: number = 30000): void {
   }
 
   console.log(`Starting confirmations worker polling every ${intervalMs}ms...`);
-  runConfirmationsWorker().catch((err) => console.error('Initial confirmations worker run failed:', err));
+  runConfirmationsWorker().catch((err) => console.error('Initial confirmations worker run failed.', { errorCode: safeErrorLabel(err) }));
 
   workerIntervalHandle = setInterval(() => {
-    runConfirmationsWorker().catch((err) => console.error('Periodic confirmations worker run failed:', err));
+    runConfirmationsWorker().catch((err) => console.error('Periodic confirmations worker run failed.', { errorCode: safeErrorLabel(err) }));
   }, intervalMs);
 }
 

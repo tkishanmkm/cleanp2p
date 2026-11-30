@@ -12,6 +12,7 @@ const off = {
   marketPrices: false,
   ledgerReconciliation: false,
   depositIntegrityMonitor: false,
+  confirmedSweepMonitor: false,
 };
 
 test('all daemon capabilities default to disabled when no environment flags are supplied', () => {
@@ -81,6 +82,19 @@ test('each read-only/ingress capability is individually opt-in', () => {
     hotWalletMonitor: true,
   });
   assert.equal(hasAnyWorkerFeatureEnabled(flags), true);
+});
+
+test('confirmed sweep finality monitoring is independently opt-in and observation-only', () => {
+  assert.equal(resolveWorkerFeatureFlags({}).confirmedSweepMonitor, false);
+  const enabled = resolveWorkerFeatureFlags({
+    WAYONES_WORKER_ENABLE_CONFIRMED_SWEEP_MONITOR: 'true',
+  });
+  assert.equal(enabled.confirmedSweepMonitor, true);
+  assert.equal(enabled.depositSweeper, false);
+  assert.equal(hasAnyWorkerFeatureEnabled(enabled), true);
+  assert.deepEqual(resolveWorkerFeatureFlags({
+    WAYONES_WORKER_ENABLE_CONFIRMED_SWEEP_MONITOR: '1',
+  }), off);
 });
 
 test('only the literal true enables a worker flag', () => {

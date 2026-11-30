@@ -1,0 +1,4727 @@
+{
+  "sourceFiles": 621,
+  "unsafeConsoleCalls": 588,
+  "hits": [
+    {
+      "file": "src/app/(dashboard)/ads/create/page.tsx",
+      "line": 388,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching auth user:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/ads/create/page.tsx",
+      "line": 517,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Could not fetch market price:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/ads/create/page.tsx",
+      "line": 889,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Runtime error:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/ads/edit/[adId]/page.tsx",
+      "line": 479,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Session check error:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/ads/edit/[adId]/page.tsx",
+      "line": 659,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching ad to edit:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/ads/edit/[adId]/page.tsx",
+      "line": 884,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Update error:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/buy/page.tsx",
+      "line": 222,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Allowance fetch warning:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/buy/page.tsx",
+      "line": 417,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching ads:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/page.tsx",
+      "line": 226,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching active trades on dashboard:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/my-ads/page.tsx",
+      "line": 66,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"API /api/p2p/my-ads error, fallback to direct query:\" | apiErr"
+    },
+    {
+      "file": "src/app/(dashboard)/my-ads/page.tsx",
+      "line": 77,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "\"My Ads p2p_ads fetch error, fallback to ads table:\" | error.message"
+    },
+    {
+      "file": "src/app/(dashboard)/my-ads/page.tsx",
+      "line": 91,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching my ads:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/my-tickets/page.tsx",
+      "line": 90,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching support tickets:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/sell/page.tsx",
+      "line": 391,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching ads:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/trades/page.tsx",
+      "line": 192,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching trades:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/trades/page.tsx",
+      "line": 274,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'CSV export deposits fetch notice:' | depErr"
+    },
+    {
+      "file": "src/app/(dashboard)/trades/page.tsx",
+      "line": 304,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'CSV export withdrawals fetch notice:' | wErr"
+    },
+    {
+      "file": "src/app/(dashboard)/trades/page.tsx",
+      "line": 317,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to generate CSV export:' | csvError"
+    },
+    {
+      "file": "src/app/(dashboard)/transfer/page.tsx",
+      "line": 131,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to load user balances for transfer:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/transfer/page.tsx",
+      "line": 182,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error searching users:' | err"
+    },
+    {
+      "file": "src/app/(dashboard)/transfer/page.tsx",
+      "line": 263,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Transfer completed; balance refresh will retry on next view.' | refreshError"
+    },
+    {
+      "file": "src/app/(dashboard)/wallets/page.tsx",
+      "line": 465,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Could not fetch Supabase withdrawals:' | err"
+    },
+    {
+      "file": "src/app/(full-page)/settings/identity/page.tsx",
+      "line": 32,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error loading profile:' | err"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 51,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Marketplace Supabase Query Error]:' | error"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 74,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Marketplace Public Profile Query Error]:' | publicProfilesError"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 96,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Marketplace Server Action Exception]:' | err"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 126,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[getAdDetails] p2p_ads admin query notice:' | err"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 143,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[getAdDetails] ads admin query notice:' | err"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 161,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[getAdDetails] user client p2p query notice:' | err"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 179,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[getAdDetails] profile fetch notice:' | err"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 269,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to fetch trade stats:' | tradeStatsErr"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 299,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "`[Ad Load Server Action Exception - ID: ${adId}]:` | err"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 476,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[createTradeOrderWithEscrow] Unable to verify platform fee settings:' | feeError"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 695,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[createTradeOrderWithEscrow] RPC initiate_trade_with_escrow error:' | rpcError"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 771,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[createTradeOrderWithEscrow] Notification creation notice:' | notifErr"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 790,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[createTradeOrderWithEscrow] Email notification failure:' | result.error"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 796,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[createTradeOrderWithEscrow] Email notification exception:' | emailErr"
+    },
+    {
+      "file": "src/app/ad/actions.ts",
+      "line": 804,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[CreateTradeOrder Exception]:' | err"
+    },
+    {
+      "file": "src/app/ad/[adId]/page.tsx",
+      "line": 70,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching profile:' | err"
+    },
+    {
+      "file": "src/app/ad/[adId]/page.tsx",
+      "line": 120,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching feedbacks:' | err"
+    },
+    {
+      "file": "src/app/ad/[adId]/page.tsx",
+      "line": 133,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'RPC get_seller_trade_stats fallback:' | err"
+    },
+    {
+      "file": "src/app/adminnarayan/ads/page.tsx",
+      "line": 103,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching ads:' | error"
+    },
+    {
+      "file": "src/app/adminnarayan/ads/page.tsx",
+      "line": 147,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching ad stats:' | error"
+    },
+    {
+      "file": "src/app/adminnarayan/deposits/page.tsx",
+      "line": 51,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"User search error:\" | err"
+    },
+    {
+      "file": "src/app/adminnarayan/disputes/[tradeId]/page.tsx",
+      "line": 105,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Failed to fetch admin trade dispute chat:\" | err"
+    },
+    {
+      "file": "src/app/adminnarayan/escrow/page.tsx",
+      "line": 66,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "'Escrow ledger query note:' | error.message"
+    },
+    {
+      "file": "src/app/adminnarayan/layout.tsx",
+      "line": 40,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[ADMIN LAYOUT STATS FETCH ERROR]:\" | err"
+    },
+    {
+      "file": "src/app/adminnarayan/merchants/page.tsx",
+      "line": 69,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error loading merchants:' | err"
+    },
+    {
+      "file": "src/app/adminnarayan/search/page.tsx",
+      "line": 102,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Global search error:\" | err"
+    },
+    {
+      "file": "src/app/adminnarayan/settings/actions.ts",
+      "line": 43,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[updateAppSettingsAction] Atomic settings/audit RPC failed:\" | error?.code || \"invalid_rpc_response\""
+    },
+    {
+      "file": "src/app/adminnarayan/settings/actions.ts",
+      "line": 106,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[updateWithdrawalGovernanceAction] Atomic settings/audit RPC failed:\" | error?.code || \"invalid_rpc_response\""
+    },
+    {
+      "file": "src/app/adminnarayan/settings/assign-wallet-set/page.tsx",
+      "line": 78,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Wallet index allocation failed:' | error"
+    },
+    {
+      "file": "src/app/adminnarayan/settings/data/page.tsx",
+      "line": 56,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "`Could not export table ${tableName}:` | err"
+    },
+    {
+      "file": "src/app/adminnarayan/settings/data/page.tsx",
+      "line": 73,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Export failed:' | error"
+    },
+    {
+      "file": "src/app/adminnarayan/settings/data/page.tsx",
+      "line": 110,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "`Upsert error for table ${tableName}:` | error.message"
+    },
+    {
+      "file": "src/app/adminnarayan/settings/data/page.tsx",
+      "line": 113,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "`Table import error ${tableName}:` | tableErr"
+    },
+    {
+      "file": "src/app/adminnarayan/settings/data/page.tsx",
+      "line": 118,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Import failed:' | error"
+    },
+    {
+      "file": "src/app/adminnarayan/settings/deposit-address-sets/page.tsx",
+      "line": 91,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching address set:' | err"
+    },
+    {
+      "file": "src/app/adminnarayan/settings/PlatformSettingsSwitchboard.tsx",
+      "line": 217,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Failed to refresh settings:\" | err"
+    },
+    {
+      "file": "src/app/adminnarayan/settings/PlatformSettingsSwitchboard.tsx",
+      "line": 234,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Failed to fetch user blocks:\" | err"
+    },
+    {
+      "file": "src/app/adminnarayan/settings/PlatformSettingsSwitchboard.tsx",
+      "line": 294,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Error updating platform control:\" | err"
+    },
+    {
+      "file": "src/app/adminnarayan/settings/PlatformSettingsSwitchboard.tsx",
+      "line": 338,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Bulk action failed:\" | err"
+    },
+    {
+      "file": "src/app/adminnarayan/support/page.tsx",
+      "line": 95,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching support tickets:' | error"
+    },
+    {
+      "file": "src/app/adminnarayan/trades/[tradeId]/page.tsx",
+      "line": 106,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[TRADE MODERATOR] Secure trade lookup failed.\" | error"
+    },
+    {
+      "file": "src/app/adminnarayan/trades/[tradeId]/page.tsx",
+      "line": 166,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[TRADE MODERATOR] Secure join action failed.\" | error"
+    },
+    {
+      "file": "src/app/adminnarayan/trades/[tradeId]/page.tsx",
+      "line": 195,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[TRADE MODERATOR] Secure message action failed.\" | error"
+    },
+    {
+      "file": "src/app/adminnarayan/transfers/page.tsx",
+      "line": 82,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching transfers:' | error"
+    },
+    {
+      "file": "src/app/adminnarayan/users/actions.ts",
+      "line": 33,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[updateUserRoleAction] Actor-bound role RPC failed:\" | error?.code || \"invalid_rpc_response\""
+    },
+    {
+      "file": "src/app/adminnarayan/users/actions.ts",
+      "line": 69,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[toggleUserSuspensionAction] Actor-bound status RPC failed:\" | error?.code || \"invalid_rpc_response\""
+    },
+    {
+      "file": "src/app/adminnarayan/users/actions.ts",
+      "line": 114,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[toggleUserBanStatus] Actor-bound status RPC failed:\" | error?.code || \"invalid_rpc_response\""
+    },
+    {
+      "file": "src/app/adminnarayan/users/page.tsx",
+      "line": 61,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"API users fetch fallback to client Supabase:\" | apiErr"
+    },
+    {
+      "file": "src/app/adminnarayan/users/page.tsx",
+      "line": 71,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Error fetching profiles:\" | error"
+    },
+    {
+      "file": "src/app/adminnarayan/users/[userId]/page.tsx",
+      "line": 125,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"API user fetch fallback to client DB:\" | apiErr"
+    },
+    {
+      "file": "src/app/adminnarayan/wallets/page.tsx",
+      "line": 95,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching authoritative admin wallet metrics:' | error"
+    },
+    {
+      "file": "src/app/adminnarayan/withdrawals/page.tsx",
+      "line": 253,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching withdrawals:' | error"
+    },
+    {
+      "file": "src/app/adminnarayan/withdrawals/page.tsx",
+      "line": 300,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Could not retrieve Supabase session token:' | err"
+    },
+    {
+      "file": "src/app/adminnarayan/withdrawals/page.tsx",
+      "line": 345,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Could not retrieve Supabase session token:' | err"
+    },
+    {
+      "file": "src/app/api/admin/alerts/route.ts",
+      "line": 27,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "'[Admin Alerts] Fetch warning:' | error.message"
+    },
+    {
+      "file": "src/app/api/admin/alerts/route.ts",
+      "line": 65,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Admin Alerts] Atomic audited resolution failed:' | rpcError.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/admin/audit-logs/route.ts",
+      "line": 73,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Admin Audit Logs API] Error fetching logs:' | err"
+    },
+    {
+      "file": "src/app/api/admin/auth/2fa-challenge/route.ts",
+      "line": 101,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[ADMIN_2FA_CHALLENGE] Canonical admin lookup failed:' | adminVerificationError.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/admin/auth/2fa-challenge/route.ts",
+      "line": 240,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Admin 2FA] Atomic recovery rotation failed:' | rotateError?.code || null"
+    },
+    {
+      "file": "src/app/api/admin/auth/2fa-challenge/route.ts",
+      "line": 321,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Admin 2FA Challenge Error:' | err"
+    },
+    {
+      "file": "src/app/api/admin/auth/verify-captcha/route.ts",
+      "line": 104,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[ADMIN CAPTCHA] Provider verification failed:' | error instanceof Error ? error.name : 'UnknownError'"
+    },
+    {
+      "file": "src/app/api/admin/auth/verify-captcha/route.ts",
+      "line": 126,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[ADMIN CAPTCHA] Server error:' | error instanceof Error ? error.name : 'UnknownError'"
+    },
+    {
+      "file": "src/app/api/admin/branding/route.ts",
+      "line": 58,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Branding API] Read failed:' | error"
+    },
+    {
+      "file": "src/app/api/admin/branding/route.ts",
+      "line": 95,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Branding API] Write failed:' | error"
+    },
+    {
+      "file": "src/app/api/admin/dashboard/overview/route.ts",
+      "line": 41,
+      "unsafe": [
+        "raw-error-property"
+      ],
+      "args": "'Initial reconciliation run warning:' | e.message"
+    },
+    {
+      "file": "src/app/api/admin/merchant/route.ts",
+      "line": 40,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error updating merchant profile:' | updateErr"
+    },
+    {
+      "file": "src/app/api/admin/merchant/route.ts",
+      "line": 64,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'POST /api/admin/merchant error:' | err"
+    },
+    {
+      "file": "src/app/api/admin/metrics/route.ts",
+      "line": 177,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Admin Metrics API] Unhandled error:' | err"
+    },
+    {
+      "file": "src/app/api/admin/platform-controls/bulk/route.ts",
+      "line": 157,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[POST /api/admin/platform-controls/bulk] Error:\" | err"
+    },
+    {
+      "file": "src/app/api/admin/platform-settings/route.ts",
+      "line": 128,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[AdminPlatformSettings] Atomic platform-control update failed:\" | updateError?.code || \"invalid_rpc_response\""
+    },
+    {
+      "file": "src/app/api/admin/platform-settings/route.ts",
+      "line": 146,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[AdminPlatformSettings] Control update committed but settings refresh failed:\" | refreshError"
+    },
+    {
+      "file": "src/app/api/admin/reconciliation/wallet-ledger/route.ts",
+      "line": 26,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Admin Wallet Ledger Reconciliation] Report failed:' | error"
+    },
+    {
+      "file": "src/app/api/admin/search/route.ts",
+      "line": 202,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[API/ADMIN/SEARCH] Error:\" | err"
+    },
+    {
+      "file": "src/app/api/admin/security/2fa/disable/route.ts",
+      "line": 108,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Admin 2FA] Atomic disable failed:' | disableError?.code || null"
+    },
+    {
+      "file": "src/app/api/admin/security/2fa/enroll/route.ts",
+      "line": 67,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to save pending admin 2FA secret:' | saveSecretError?.code || null"
+    },
+    {
+      "file": "src/app/api/admin/security/2fa/enroll/route.ts",
+      "line": 88,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'2FA Enrollment Error:' | error"
+    },
+    {
+      "file": "src/app/api/admin/security/2fa/recover/route.ts",
+      "line": 55,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[ADMIN_2FA_RECOVERY] Canonical admin lookup failed:' | adminVerificationError.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/admin/security/2fa/recover/route.ts",
+      "line": 110,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Atomic administrator 2FA recovery failed:' | recoveryUpdateError?.code || null"
+    },
+    {
+      "file": "src/app/api/admin/security/2fa/recover/route.ts",
+      "line": 129,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'2FA Recover Error:' | error"
+    },
+    {
+      "file": "src/app/api/admin/security/2fa/verify-enable/route.ts",
+      "line": 115,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to atomically enable admin 2FA:' | enableError?.code || null"
+    },
+    {
+      "file": "src/app/api/admin/security/2fa/verify-enable/route.ts",
+      "line": 135,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'2FA Enable Error:' | error"
+    },
+    {
+      "file": "src/app/api/admin/security/status/route.ts",
+      "line": 32,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[ADMIN_SECURITY_STATUS] Audit read failed:' | logsError?.code || 'invalid_response'"
+    },
+    {
+      "file": "src/app/api/admin/security/status/route.ts",
+      "line": 41,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[ADMIN_SECURITY_STATUS] Read failed:' | error instanceof Error ? error.name : 'UnknownError'"
+    },
+    {
+      "file": "src/app/api/admin/security/theme/route.ts",
+      "line": 37,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[ADMIN_THEME] Preference update failed:' | updateError?.code || 'no_row_updated'"
+    },
+    {
+      "file": "src/app/api/admin/security/theme/route.ts",
+      "line": 62,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[ADMIN_THEME] Update failed:' | error instanceof Error ? error.name : 'UnknownError'"
+    },
+    {
+      "file": "src/app/api/admin/support-admins/emergency/activate/route.ts",
+      "line": 46,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SUPPORT_EMERGENCY_ACTIVATE] Eligibility lookup failed:' | grantError?.code || profileError?.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/admin/support-admins/emergency/activate/route.ts",
+      "line": 66,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SUPPORT_EMERGENCY_ACTIVATE] Canonical admin lookup failed:' | adminVerificationError.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/admin/support-admins/emergency/activate/route.ts",
+      "line": 153,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SUPPORT_EMERGENCY_ACTIVATE] Activation RPC rejected:' | error?.code || 'invalid_rpc_response'"
+    },
+    {
+      "file": "src/app/api/admin/support-admins/emergency/activate/route.ts",
+      "line": 173,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SUPPORT_EMERGENCY_ACTIVATE] Unexpected failure:' | error instanceof Error ? error.name : 'UnknownError'"
+    },
+    {
+      "file": "src/app/api/admin/support-admins/restrict-user/route.ts",
+      "line": 46,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[SUPPORT_RESTRICT_REQUEST] target lookup failed:\" | targetError.code || \"unknown\""
+    },
+    {
+      "file": "src/app/api/admin/support-admins/restrict-user/route.ts",
+      "line": 59,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[SUPPORT_RESTRICT_REQUEST] admin-target check failed:\" | adminLookupError.code || \"unknown\""
+    },
+    {
+      "file": "src/app/api/admin/support-admins/restrict-user/route.ts",
+      "line": 87,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[SUPPORT_RESTRICT_REQUEST] activity insert failed:\" | activityError?.code || \"unknown\""
+    },
+    {
+      "file": "src/app/api/admin/support-admins/route.ts",
+      "line": 25,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[SUPPORT_ADMIN_MANAGEMENT] list/activity query failed:\" | error?.code || activityError?.code || \"unknown\""
+    },
+    {
+      "file": "src/app/api/admin/support-admins/route.ts",
+      "line": 58,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[SUPPORT_ADMIN_MANAGEMENT] configure RPC failed:\" | error?.code || \"unsuccessful_rpc_result\""
+    },
+    {
+      "file": "src/app/api/admin/support-admins/status/route.ts",
+      "line": 21,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[SUPPORT_ADMIN_STATUS] grant lookup failed:\" | grantError.code || \"unknown\""
+    },
+    {
+      "file": "src/app/api/admin/support-admins/status/route.ts",
+      "line": 40,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[SUPPORT_ADMIN_STATUS] session lookup failed:\" | sessionError.code || \"unknown\""
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 174,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[API/ADMIN/TRADE] Error:\" | err"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 252,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[API/ADMIN/TRADE_ACTION] Trade lookup failed.\" | { code: error.code || null }"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 260,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[API/ADMIN/TRADE_ACTION] Trade lookup by trade_id failed.\" | { code: error.code || null }"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 281,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[API/ADMIN/TRADE_ACTION] Admin mark-paid rejected.\" | { code: rpcErr?.code || null }"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 345,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[Moderator Join] Participation table notice:\" | partErr"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 363,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[Moderator Join] Canonical chat message insert failed.\" | { code: joinMessageError.code || null }"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 376,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[Moderator Join] Compatibility chat copy could not be written.\" | { code: compatibilityJoinMessageError.code || null }"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 396,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[Moderator Join] Audit record insert failed.\" | { code: joinAuditError.code || null, tradeId: trade.id }"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 413,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Moderator join notification insert error:\" | notifErr"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 444,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[Moderator Message] Canonical chat insert failed.\" | { code: moderatorMessageError.code || null }"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 457,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[Moderator Message] Compatibility chat copy could not be written.\" | { code: compatibilityMessageError.code || null }"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 470,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[Moderator Message] Audit record insert failed.\" | { code: messageAuditError.code || null, tradeId: trade.id }"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 487,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Moderator message notification insert error:\" | notifErr"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 566,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[API/ADMIN/TRADE_ACTION] Canonical trade state could not be verified after settlement.\" | {\r\n          tradeId: trade.id,\r\n          code: settledTradeReadError?.code || null,\r\n        }"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 583,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[API/ADMIN/TRADE_ACTION] Dispute status sync failed after settlement.\" | {\r\n          tradeId: trade.id,\r\n          code: disputeUpdateError.code || null,\r\n        }"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 602,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[API/ADMIN/TRADE_ACTION] Moderator message insert failed after settlement.\" | {\r\n          tradeId: trade.id,\r\n          code: chatMessageError.code || null,\r\n        }"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 628,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[API/ADMIN/TRADE_ACTION] Audit log insert failed after settlement.\" | {\r\n          tradeId: trade.id,\r\n          code: auditLogError.code || null,\r\n        }"
+    },
+    {
+      "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+      "line": 655,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[API/ADMIN/TRADE_ACTION] Error:\" | err"
+    },
+    {
+      "file": "src/app/api/admin/transfers/route.ts",
+      "line": 30,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[ADMIN_TRANSFERS] Transfer read failed:' | error?.code || 'invalid_response'"
+    },
+    {
+      "file": "src/app/api/admin/transfers/route.ts",
+      "line": 42,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[ADMIN_TRANSFERS] Unexpected read failure:' | error instanceof Error ? error.name : 'UnknownError'"
+    },
+    {
+      "file": "src/app/api/admin/user-blocks/route.ts",
+      "line": 33,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[GET /api/admin/user-blocks] Error:\" | error"
+    },
+    {
+      "file": "src/app/api/admin/user-blocks/route.ts",
+      "line": 81,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[GET /api/admin/user-blocks] Internal error:\" | err"
+    },
+    {
+      "file": "src/app/api/admin/user-blocks/route.ts",
+      "line": 132,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[POST /api/admin/user-blocks] Internal error:\" | err"
+    },
+    {
+      "file": "src/app/api/admin/users/route.ts",
+      "line": 318,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[API/ADMIN/USERS] Internal error:\" | error instanceof Error ? error.name : \"UnknownError\""
+    },
+    {
+      "file": "src/app/api/admin/users/[userId]/route.ts",
+      "line": 258,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[API/ADMIN/USER_DETAILS] Error:\" | err"
+    },
+    {
+      "file": "src/app/api/admin/users/[userId]/route.ts",
+      "line": 346,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[ADMIN_USER_STATUS] Atomic status RPC failed\" | { code: rpcError?.code || null }"
+    },
+    {
+      "file": "src/app/api/admin/users/[userId]/route.ts",
+      "line": 385,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[ADMIN_USER_ROLE] Atomic role RPC failed\" | { code: rpcError?.code || null }"
+    },
+    {
+      "file": "src/app/api/admin/users/[userId]/route.ts",
+      "line": 411,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[ADMIN_USER_KYC] Atomic KYC lifecycle RPC failed:\" | {\r\n          code: kycError?.code || null,\r\n          action,\r\n        }"
+    },
+    {
+      "file": "src/app/api/admin/users/[userId]/route.ts",
+      "line": 457,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[ADMIN_USER_WITHDRAWAL_LOCK] Atomic lock RPC failed:\" | {\r\n          code: lockError?.code || null,\r\n          locked: lock,\r\n        }"
+    },
+    {
+      "file": "src/app/api/admin/users/[userId]/route.ts",
+      "line": 483,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[API/ADMIN/USER_ACTION] Error:\" | err"
+    },
+    {
+      "file": "src/app/api/admin/wallet-index/assign/route.ts",
+      "line": 22,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[ADMIN WALLET INDEX] Allocation RPC failed:\" | error.code || \"UNKNOWN\""
+    },
+    {
+      "file": "src/app/api/admin/wallet-index/assign/route.ts",
+      "line": 55,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[ADMIN WALLET INDEX] Remaining-profile reconciliation failed:\" | remainingError?.code || \"UNKNOWN\""
+    },
+    {
+      "file": "src/app/api/admin/wallet-index/assign/route.ts",
+      "line": 70,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[ADMIN WALLET INDEX] Unexpected allocation failure:\" | error"
+    },
+    {
+      "file": "src/app/api/admin/wallets/route.ts",
+      "line": 272,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[API/ADMIN/WALLETS] Error:\" | error instanceof Error ? error.name : \"UnknownError\""
+    },
+    {
+      "file": "src/app/api/ads/create/route.ts",
+      "line": 54,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[ADS_CREATE] account eligibility lookup failed:' | accountProfileError?.code || 'profile_missing'"
+    },
+    {
+      "file": "src/app/api/ads/create/route.ts",
+      "line": 459,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[ADS_CREATE] Atomic ad creation RPC rejected:' | rpcError?.code || 'invalid_rpc_response'"
+    },
+    {
+      "file": "src/app/api/ads/create/route.ts",
+      "line": 514,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Unhandled Server Error in /api/ads/create]:' | err"
+    },
+    {
+      "file": "src/app/api/ads/[adId]/route.ts",
+      "line": 75,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to fetch profile in ad GET:' | profileErr"
+    },
+    {
+      "file": "src/app/api/ads/[adId]/route.ts",
+      "line": 213,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error in /api/ads/[adId] GET:' | err"
+    },
+    {
+      "file": "src/app/api/ads/[adId]/route.ts",
+      "line": 310,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error in DELETE /api/ads/[adId]:' | err"
+    },
+    {
+      "file": "src/app/api/ads/[adId]/route.ts",
+      "line": 469,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error in PATCH /api/ads/[adId]:' | err"
+    },
+    {
+      "file": "src/app/api/ads/[adId]/route.ts",
+      "line": 887,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error in PUT /api/ads/[adId]:' | err"
+    },
+    {
+      "file": "src/app/api/ads/[adId]/toggle/route.ts",
+      "line": 190,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[PATCH /api/ads/[adId]/toggle] Atomic status RPC failed:' | {\r\n        code: statusError?.code || null,\r\n        canonicalRowResolved: Boolean(p2pAdsRow),\r\n        legacyRowResolved: Boolean(adsRow),\r\n      }"
+    },
+    {
+      "file": "src/app/api/ads/[adId]/toggle/route.ts",
+      "line": 245,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[PATCH /api/ads/[adId]/toggle] Unexpected status-change failure:' | err"
+    },
+    {
+      "file": "src/app/api/auth/2fa/disable/route.ts",
+      "line": 143,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[User 2FA] Atomic disable operation failed:' | disableError?.code || null"
+    },
+    {
+      "file": "src/app/api/auth/2fa/generate/route.ts",
+      "line": 184,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[User 2FA] Pending enrollment persistence failed:' | upsertErr?.code || null"
+    },
+    {
+      "file": "src/app/api/auth/2fa/login-verify/route.ts",
+      "line": 219,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error during login 2FA verification:' | err"
+    },
+    {
+      "file": "src/app/api/auth/2fa/status/route.ts",
+      "line": 31,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching 2FA status:' | err"
+    },
+    {
+      "file": "src/app/api/auth/2fa/verify/route.ts",
+      "line": 184,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[User 2FA] Atomic enrollment/rotation failed:' | enableError?.code || null"
+    },
+    {
+      "file": "src/app/api/auth/2fa/verify/route.ts",
+      "line": 299,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error verifying 2FA:' | err"
+    },
+    {
+      "file": "src/app/api/auth/callback/route.ts",
+      "line": 12,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'OAuth Callback Error:' | error | errorDescription"
+    },
+    {
+      "file": "src/app/api/auth/callback/route.ts",
+      "line": 65,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[OAuth Callback] Error checking/creating OAuth profile:' | profileErr"
+    },
+    {
+      "file": "src/app/api/auth/callback/route.ts",
+      "line": 86,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[OAuth Callback] Wallet provisioning was rejected:' | {\r\n              status: provisionResponse.status,\r\n              code: provisionResult?.code || null,\r\n              error: provisionResult?.error || 'No error details returned',\r\n              userId: data.user.id,\r\n            }"
+    },
+    {
+      "file": "src/app/api/auth/callback/route.ts",
+      "line": 94,
+      "unsafe": [
+        "raw-error-object",
+        "raw-error-property"
+      ],
+      "args": "'[OAuth Callback] Auto-provisioning failed:' | provErr instanceof Error ? provErr.message : 'unknown error'"
+    },
+    {
+      "file": "src/app/api/auth/callback/route.ts",
+      "line": 98,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Session exchange error:' | exchangeErr"
+    },
+    {
+      "file": "src/app/api/auth/complete-profile/route.ts",
+      "line": 136,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[PROFILE COMPLETE] Duplicate identity query failed' | {\r\n        code: duplicateByDob.error?.code || duplicateByDateOfBirth.error?.code || null,\r\n      }"
+    },
+    {
+      "file": "src/app/api/auth/complete-profile/route.ts",
+      "line": 156,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[PROFILE COMPLETE] Duplicate identity suspension could not be persisted' | {\r\n          code: suspendError?.code || null,\r\n          rows: Array.isArray(suspendedRows) ? suspendedRows.length : null,\r\n        }"
+    },
+    {
+      "file": "src/app/api/auth/complete-profile/route.ts",
+      "line": 226,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[PROFILE COMPLETE] Profile update failed' | {\r\n        code: updateError?.code || null,\r\n        rows: Array.isArray(updatedProfiles) ? updatedProfiles.length : null,\r\n      }"
+    },
+    {
+      "file": "src/app/api/auth/complete-profile/route.ts",
+      "line": 248,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[PROFILE COMPLETE] Request failed' | {\r\n      error: error instanceof Error ? error.name : 'UnknownError',\r\n    }"
+    },
+    {
+      "file": "src/app/api/auth/forgot-password/route.ts",
+      "line": 129,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[PASSWORD RECOVERY] Profile lookup failed' | { code: profileError.code || null }"
+    },
+    {
+      "file": "src/app/api/auth/forgot-password/route.ts",
+      "line": 166,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[PASSWORD RECOVERY] Legacy security answer upgrade failed' | {\r\n            code: upgradeError?.code || null,\r\n          }"
+    },
+    {
+      "file": "src/app/api/auth/forgot-password/route.ts",
+      "line": 187,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[PASSWORD RECOVERY] Auth reset request failed' | { code: resetError.code || null }"
+    },
+    {
+      "file": "src/app/api/auth/forgot-password/route.ts",
+      "line": 195,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[PASSWORD RECOVERY] Request failed' | {\r\n      error: error instanceof Error ? error.name : 'UnknownError',\r\n    }"
+    },
+    {
+      "file": "src/app/api/auth/reset-password/route.ts",
+      "line": 107,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[RESET PASSWORD] Profile lookup failed' | { code: profileError?.code || null }"
+    },
+    {
+      "file": "src/app/api/auth/reset-password/route.ts",
+      "line": 166,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[RESET PASSWORD] Could not persist security state and withdrawal hold' | {\r\n        code: profileUpdateError?.code || null,\r\n        rows: Array.isArray(updatedRows) ? updatedRows.length : null,\r\n      }"
+    },
+    {
+      "file": "src/app/api/auth/reset-password/route.ts",
+      "line": 178,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[RESET PASSWORD] Auth password update failed' | {\r\n        code: passwordUpdateError.code || null,\r\n      }"
+    },
+    {
+      "file": "src/app/api/auth/reset-password/route.ts",
+      "line": 194,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[RESET PASSWORD] Request failed' | {\r\n      error: error instanceof Error ? error.name : 'UnknownError',\r\n    }"
+    },
+    {
+      "file": "src/app/api/auth/validate-registration/route.ts",
+      "line": 139,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[REGISTRATION_CHECK] hCaptcha verification unavailable:' | error"
+    },
+    {
+      "file": "src/app/api/auth/validate-registration/route.ts",
+      "line": 208,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[REGISTRATION_CHECK] One-time registration proof could not be issued:' | proofIssueError?.code || 'invalid_rpc_response'"
+    },
+    {
+      "file": "src/app/api/auth/validate-registration/route.ts",
+      "line": 232,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[REGISTRATION_CHECK] Server exception:' | err"
+    },
+    {
+      "file": "src/app/api/cron/indexer/route.ts",
+      "line": 52,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[CRON INDEXER ERROR]:' | error"
+    },
+    {
+      "file": "src/app/api/cron/process-account-deletion-cleanup/route.ts",
+      "line": 66,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Account deletion cleanup queue query failed:' | queueError"
+    },
+    {
+      "file": "src/app/api/cron/update-prices/route.ts",
+      "line": 34,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Market Prices Cron Route] Execution error:' | err"
+    },
+    {
+      "file": "src/app/api/internal/chain-ingest/route.ts",
+      "line": 192,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Chain Ingest] Canonical pending-registration RPC failed:' | {\r\n        code: rpcErr.code || 'UNKNOWN',\r\n      }"
+    },
+    {
+      "file": "src/app/api/jobs/blockchain-sync/route.ts",
+      "line": 71,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Blockchain Sync Cron] Unhandled error during sync cycle:' | err"
+    },
+    {
+      "file": "src/app/api/kyc/initiate/route.ts",
+      "line": 198,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[KYC INITIATE] Secure session registration RPC is unavailable.' | {\r\n        code: initiationProbeError?.code || null,\r\n      }"
+    },
+    {
+      "file": "src/app/api/kyc/initiate/route.ts",
+      "line": 232,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[KYC INITIATE] Could not clear stale verification flags' | {\r\n          code: resetError?.code || null,\r\n          rows: Array.isArray(resetRows) ? resetRows.length : null,\r\n        }"
+    },
+    {
+      "file": "src/app/api/kyc/initiate/route.ts",
+      "line": 308,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[KYC INITIATE] Profile compliance-data write failed' | {\r\n        code: profileUpdateError?.code || null,\r\n        rows: Array.isArray(updatedProfiles) ? updatedProfiles.length : null,\r\n      }"
+    },
+    {
+      "file": "src/app/api/kyc/initiate/route.ts",
+      "line": 332,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[KYC INITIATE] Verification provider request failed:' | fetchErr?.name || 'unknown error'"
+    },
+    {
+      "file": "src/app/api/kyc/initiate/route.ts",
+      "line": 382,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[KYC INITIATE] Secure session registration failed:' | { code: initiationError.code || null }"
+    },
+    {
+      "file": "src/app/api/kyc/sync/route.ts",
+      "line": 143,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[KYC SYNC] Profile lookup failed' | { code: profileError?.code || null }"
+    },
+    {
+      "file": "src/app/api/kyc/sync/route.ts",
+      "line": 198,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[KYC SYNC] Provider status lookup unavailable' | {\r\n          error: providerError instanceof Error ? providerError.name : 'UnknownError',\r\n        }"
+    },
+    {
+      "file": "src/app/api/kyc/sync/route.ts",
+      "line": 233,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[KYC SYNC] Read-only status check failed' | {\r\n      error: error instanceof Error ? error.name : 'UnknownError',\r\n    }"
+    },
+    {
+      "file": "src/app/api/media/avatar/[userId]/route.ts",
+      "line": 96,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Profile fetch error in avatar media proxy:' | dbErr"
+    },
+    {
+      "file": "src/app/api/media/avatar/[userId]/route.ts",
+      "line": 201,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Avatar proxy error:' | error"
+    },
+    {
+      "file": "src/app/api/p2p/ads/route.ts",
+      "line": 62,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[P2P_AD_CREATE] account eligibility lookup failed:' | accountProfileError?.code || 'profile_missing'"
+    },
+    {
+      "file": "src/app/api/p2p/ads/route.ts",
+      "line": 303,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[P2P_AD_CREATE] Atomic ad creation RPC rejected:' | rpcError?.code || 'invalid_rpc_response'"
+    },
+    {
+      "file": "src/app/api/p2p/ads/route.ts",
+      "line": 359,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Unhandled ad creation error:' | err"
+    },
+    {
+      "file": "src/app/api/p2p/ads/[id]/route.ts",
+      "line": 115,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error in GET /api/p2p/ads/[id]:' | err"
+    },
+    {
+      "file": "src/app/api/p2p/ads/[id]/route.ts",
+      "line": 511,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error updating ad:' | err"
+    },
+    {
+      "file": "src/app/api/p2p/ads/[id]/route.ts",
+      "line": 589,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error deleting ad:' | err"
+    },
+    {
+      "file": "src/app/api/p2p/market-prices/route.ts",
+      "line": 30,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Market Prices API] Database query error:' | error"
+    },
+    {
+      "file": "src/app/api/p2p/market-prices/route.ts",
+      "line": 77,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Market Prices API] Unexpected error:' | err"
+    },
+    {
+      "file": "src/app/api/p2p/my-ads/route.ts",
+      "line": 120,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Unable to load owned ads from the canonical ad sources:' | queryError.code || 'UNKNOWN'"
+    },
+    {
+      "file": "src/app/api/p2p/my-ads/route.ts",
+      "line": 147,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Canonical wallet lookup failed for owned ads:' | walletAssetsError.code || 'UNKNOWN'"
+    },
+    {
+      "file": "src/app/api/p2p/my-ads/route.ts",
+      "line": 171,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Canonical wallet balance lookup failed for my-ads:' | balErr"
+    },
+    {
+      "file": "src/app/api/p2p/my-ads/route.ts",
+      "line": 195,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching user ads:' | err"
+    },
+    {
+      "file": "src/app/api/p2p/orders/create/route.ts",
+      "line": 168,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[POST /api/p2p/orders/create] Buyer profile eligibility lookup failed:' | profileError.code || 'UNKNOWN'"
+    },
+    {
+      "file": "src/app/api/p2p/orders/create/route.ts",
+      "line": 268,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[POST /api/p2p/orders/create] RPC error:' | { code: error.code || 'UNKNOWN' }"
+    },
+    {
+      "file": "src/app/api/p2p/orders/create/route.ts",
+      "line": 300,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error creating order trade:' | err"
+    },
+    {
+      "file": "src/app/api/p2p/trade/cancel/route.ts",
+      "line": 65,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[p2p/trade/cancel] Unable to verify trade participant access.' | { code: tradeError.code }"
+    },
+    {
+      "file": "src/app/api/p2p/trade/pay/route.ts",
+      "line": 44,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[P2P_TRADE_PAY] Trade lookup failed:' | tradeError.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/p2p/trade/pay/route.ts",
+      "line": 63,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[P2P_TRADE_PAY] Canonical payment RPC failed:' | error.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/p2p/trade/release/route.ts",
+      "line": 59,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[p2p/trade/release] Unable to verify seller ownership.' | { code: tradeError.code }"
+    },
+    {
+      "file": "src/app/api/p2p/trade/release/route.ts",
+      "line": 76,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[p2p/trade/release] Unable to verify seller security settings' | { code: profileError?.code || null }"
+    },
+    {
+      "file": "src/app/api/p2p/trade/release/route.ts",
+      "line": 118,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[p2p/trade/release] Escrow release RPC rejected' | { code: error?.code || null }"
+    },
+    {
+      "file": "src/app/api/p2p/trades/[tradeId]/cancel/route.ts",
+      "line": 50,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[p2p/trades/cancel] Unable to verify trade participant access.' | { code: tradeError.code }"
+    },
+    {
+      "file": "src/app/api/p2p/trades/[tradeId]/cancel/route.ts",
+      "line": 68,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[p2p/trades/cancel] RPC rejected cancellation' | { code: error?.code || null }"
+    },
+    {
+      "file": "src/app/api/p2p/trades/[tradeId]/dispute/route.ts",
+      "line": 51,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[P2P dispute] RPC failed:' | { code: error.code || 'UNKNOWN' }"
+    },
+    {
+      "file": "src/app/api/p2p/trades/[tradeId]/pay/route.ts",
+      "line": 47,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[p2p/trades/pay] Unable to verify trade buyer.' | { code: tradeError.code || null }"
+    },
+    {
+      "file": "src/app/api/p2p/trades/[tradeId]/pay/route.ts",
+      "line": 81,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[p2p/trades/pay] mark_p2p_trade_paid failed' | {\r\n        code: error.code ?? 'unknown',\r\n      }"
+    },
+    {
+      "file": "src/app/api/p2p/trades/[tradeId]/release/route.ts",
+      "line": 56,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[p2p/trades/release] Unable to verify seller ownership.' | { code: tradeError.code }"
+    },
+    {
+      "file": "src/app/api/p2p/trades/[tradeId]/release/route.ts",
+      "line": 73,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[p2p/trades/release] Unable to verify seller security settings' | { code: profileError?.code || null }"
+    },
+    {
+      "file": "src/app/api/p2p/trades/[tradeId]/release/route.ts",
+      "line": 112,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[p2p/trades/release] Escrow release RPC rejected' | { code: error?.code || null }"
+    },
+    {
+      "file": "src/app/api/platform/fees/route.ts",
+      "line": 20,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[Platform fees] Failed to load canonical fee settings:\" | error"
+    },
+    {
+      "file": "src/app/api/trade/feedback/route.ts",
+      "line": 70,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[TRADE_FEEDBACK] Trade access lookup failed.' | { code: tradeError.code || null }"
+    },
+    {
+      "file": "src/app/api/trade/feedback/route.ts",
+      "line": 86,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[TRADE_FEEDBACK] Canonical feedback read failed.' | { code: feedbackError.code || null }"
+    },
+    {
+      "file": "src/app/api/trade/feedback/route.ts",
+      "line": 99,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[TRADE_FEEDBACK] Reviewer label lookup failed.' | { code: reviewerError.code || null }"
+    },
+    {
+      "file": "src/app/api/trade/feedback/route.ts",
+      "line": 118,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[TRADE_FEEDBACK] Read failed:' | error instanceof Error ? error.name : 'UnknownError'"
+    },
+    {
+      "file": "src/app/api/trade/feedback/route.ts",
+      "line": 157,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[TRADE_FEEDBACK] Trade lookup failed.' | { code: tradeError.code || null }"
+    },
+    {
+      "file": "src/app/api/trade/feedback/route.ts",
+      "line": 197,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[TRADE_FEEDBACK] Duplicate lookup failed.' | { code: existingError.code || null }"
+    },
+    {
+      "file": "src/app/api/trade/feedback/route.ts",
+      "line": 222,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[TRADE_FEEDBACK] Canonical feedback insert failed.' | { code: insertError?.code || null }"
+    },
+    {
+      "file": "src/app/api/trade/feedback/route.ts",
+      "line": 244,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[TRADE_FEEDBACK] Chat notice could not be posted.' | { code: messageError.code || null }"
+    },
+    {
+      "file": "src/app/api/trade/feedback/route.ts",
+      "line": 251,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[TRADE_FEEDBACK] Submit failed:' | error instanceof Error ? error.name : 'UnknownError'"
+    },
+    {
+      "file": "src/app/api/trade/media/route.ts",
+      "line": 243,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching trade media proxy:' | { name: error?.name || 'UnknownError' }"
+    },
+    {
+      "file": "src/app/api/trade/report/route.ts",
+      "line": 38,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Trade report table insert note:' | error"
+    },
+    {
+      "file": "src/app/api/trades/create/route.ts",
+      "line": 202,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Trade Creation] Buyer profile eligibility lookup failed:' | buyerProfileError.code || 'UNKNOWN'"
+    },
+    {
+      "file": "src/app/api/trades/create/route.ts",
+      "line": 283,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Trade Creation] Escrow RPC failed:' | { code: rpcError.code || 'UNKNOWN' }"
+    },
+    {
+      "file": "src/app/api/trades/create/route.ts",
+      "line": 334,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Trade Creation] Public seller username lookup failed:' | sellerProfileError.code || 'UNKNOWN'"
+    },
+    {
+      "file": "src/app/api/trades/create/route.ts",
+      "line": 353,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Auto-reply message creation notice:' | autoReplyErr"
+    },
+    {
+      "file": "src/app/api/trades/create/route.ts",
+      "line": 398,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Trade notification creation notice:' | notifErr"
+    },
+    {
+      "file": "src/app/api/trades/create/route.ts",
+      "line": 418,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Trade Creation] Email notification failure notice:' | emailErr"
+    },
+    {
+      "file": "src/app/api/trades/create/route.ts",
+      "line": 421,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Trade Creation] Email trigger notice:' | emailTriggerErr"
+    },
+    {
+      "file": "src/app/api/trades/create/route.ts",
+      "line": 433,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error creating trade:' | err"
+    },
+    {
+      "file": "src/app/api/trades/initiate/route.ts",
+      "line": 272,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[trades/initiate] Escrow RPC failed:' | { code: rpcError.code || 'UNKNOWN' }"
+    },
+    {
+      "file": "src/app/api/trades/initiate/route.ts",
+      "line": 349,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Trades/Initiate] Email notification failure notice:' | emailErr"
+    },
+    {
+      "file": "src/app/api/trades/initiate/route.ts",
+      "line": 352,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Trades/Initiate] Email trigger notice:' | emailTriggerErr"
+    },
+    {
+      "file": "src/app/api/trades/initiate/route.ts",
+      "line": 366,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error initiating trade:' | err"
+    },
+    {
+      "file": "src/app/api/trades/route.ts",
+      "line": 54,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching trades in GET /api/trades:' | { code: error.code || 'UNKNOWN' }"
+    },
+    {
+      "file": "src/app/api/trades/route.ts",
+      "line": 75,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error in GET /api/trades:' | { name: err?.name || 'UnknownError' }"
+    },
+    {
+      "file": "src/app/api/trades/route.ts",
+      "line": 175,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[POST /api/trades] Canonical ad lookup failed:' | { code: p2pLookupError.code || 'UNKNOWN' }"
+    },
+    {
+      "file": "src/app/api/trades/route.ts",
+      "line": 195,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[POST /api/trades] Legacy ad lookup failed:' | { code: primaryLookupError.code || 'UNKNOWN' }"
+    },
+    {
+      "file": "src/app/api/trades/route.ts",
+      "line": 307,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[POST /api/trades] RPC initiate_trade_with_escrow error:' | { code: rpcError.code || 'UNKNOWN' }"
+    },
+    {
+      "file": "src/app/api/trades/route.ts",
+      "line": 361,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[API/Trades] Email notification failure notice:' | emailErr"
+    },
+    {
+      "file": "src/app/api/trades/route.ts",
+      "line": 364,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[API/Trades] Email trigger notice:' | emailTriggerErr"
+    },
+    {
+      "file": "src/app/api/trades/route.ts",
+      "line": 376,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Trade creation API error:' | { name: err?.name || 'UnknownError' }"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+      "line": 194,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[actions/MARK_PAID] Notice resolving advertisement payment methods:' | adLookupErr"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+      "line": 268,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'System message insert warning:' | sysErr"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+      "line": 285,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Notification insert warning:' | notifErr"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+      "line": 325,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[trades/actions] Unable to verify seller security settings' | { code: profileError?.code || null }"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+      "line": 362,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[trades/actions] release_trade_escrow RPC rejected' | { code: rpcError?.code || null }"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+      "line": 380,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'System message insert warning:' | msgErr"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+      "line": 396,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Notification insert warning:' | notifErr"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+      "line": 424,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[trades/actions] cancel_p2p_trade RPC rejected' | { code: rpcError?.code || null }"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+      "line": 434,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'System message insert warning:' | msgErr"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+      "line": 451,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Notification insert warning:' | notifErr"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+      "line": 541,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'System message insert warning:' | msgErr"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+      "line": 565,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error in trade action handler:' | err"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/dispute/route.ts",
+      "line": 73,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[trade dispute] Trade lookup failed' | { code: tradeError.code ?? 'unknown' }"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/dispute/route.ts",
+      "line": 103,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[trade dispute] RPC failed' | { code: rpcError.code ?? 'unknown' }"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/dispute/route.ts",
+      "line": 149,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[trade dispute] Notification insert failed' | { code: error.code ?? 'unknown' }"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/feedback/route.ts",
+      "line": 83,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[TRADE_FEEDBACK] Existing feedback lookup failed.' | { code: existingFeedbackError.code || null }"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/feedback/route.ts",
+      "line": 100,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[TRADE_FEEDBACK] Feedback insert failed.' | { code: fbErr.code || null }"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/feedback/route.ts",
+      "line": 113,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[TRADE_FEEDBACK] Notice could not be posted.' | { code: messageError.code || null }"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/feedback/route.ts",
+      "line": 118,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Feedback error:' | err"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/files/upload/route.ts",
+      "line": 226,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Trade cloud-link metadata insert failed:' | error?.code || 'no_record_returned'"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/files/upload/route.ts",
+      "line": 239,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Trade link chat insert rejected:' | chatError.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/files/upload/route.ts",
+      "line": 241,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Trade cloud-link metadata rollback failed:' | rollbackError.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/files/upload/route.ts",
+      "line": 349,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Watermark processing bypassed:' | watermarkErr"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/files/upload/route.ts",
+      "line": 362,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Private trade storage upload failed:' | storageError"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/files/upload/route.ts",
+      "line": 385,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Trade attachment metadata insert failed:' | dbError?.code || 'no_record_returned'"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/files/upload/route.ts",
+      "line": 404,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Trade attachment chat insert rejected:' | chatError.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/files/upload/route.ts",
+      "line": 409,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Trade attachment metadata rollback failed:' | fileRollbackError.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/files/upload/route.ts",
+      "line": 431,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error handling trade file upload:' | err"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/files/[fileId]/route.ts",
+      "line": 113,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error in trade file access:' | error"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/messages/route.ts",
+      "line": 38,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[TRADE_MESSAGES] trade lookup failed:\" | tradeError.code || \"unknown\""
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/messages/route.ts",
+      "line": 58,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[TRADE_MESSAGES] message query failed:\" | messageError.code || \"unknown\""
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/system-message/route.ts",
+      "line": 237,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[System Event] buyer profile lookup failed:' | bpErr?.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/system-message/route.ts",
+      "line": 262,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[System Event] seller profile lookup failed:' | spErr?.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/system-message/route.ts",
+      "line": 348,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[System Event] dedupe lookup failed:' | existingError.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/system-message/route.ts",
+      "line": 376,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[System Event] insert failed:' | insertError.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/system-message/route.ts",
+      "line": 382,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[System Event] request failed:' | error?.code || 'unexpected_error'"
+    },
+    {
+      "file": "src/app/api/trades/[tradeId]/system-message/route.ts",
+      "line": 430,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[System Event] read failed:' | error.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/upload/trade-media/route.ts",
+      "line": 217,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Trade media] Attachment metadata insert failed:' | fileRecordError.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/upload/trade-media/route.ts",
+      "line": 244,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'B2 trade media upload error:' | err"
+    },
+    {
+      "file": "src/app/api/user/banned-withdrawal/route.ts",
+      "line": 97,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Final withdrawal fatal error:' | err"
+    },
+    {
+      "file": "src/app/api/user/block/route.ts",
+      "line": 165,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'System message error during block:' | msgErr"
+    },
+    {
+      "file": "src/app/api/user/block/route.ts",
+      "line": 194,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error in /api/user/block:' | error"
+    },
+    {
+      "file": "src/app/api/user/delete-account/route.ts",
+      "line": 43,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Account deletion trade-safety check failed:' | tradesError"
+    },
+    {
+      "file": "src/app/api/user/delete-account/route.ts",
+      "line": 98,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Account deletion request could not be saved:' | profileError"
+    },
+    {
+      "file": "src/app/api/user/delete-account/route.ts",
+      "line": 119,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Account deletion ad deactivation issue:' | {\r\n        p2pAdsError: p2pAdsResult.error,\r\n        canonicalAdsError: canonicalAdsResult.error,\r\n      }"
+    },
+    {
+      "file": "src/app/api/user/delete-account/route.ts",
+      "line": 136,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Auth ban could not be confirmed for deletion request:' | authBanError"
+    },
+    {
+      "file": "src/app/api/user/delete-account/route.ts",
+      "line": 168,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Account deletion request error:' | err"
+    },
+    {
+      "file": "src/app/api/user/merchant-apply/route.ts",
+      "line": 30,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'POST /api/user/merchant-apply failed closed:' | error"
+    },
+    {
+      "file": "src/app/api/user/profile/avatar/route.ts",
+      "line": 41,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Auth metadata update error (non-fatal):' | authMetaErr"
+    },
+    {
+      "file": "src/app/api/user/profile/avatar/route.ts",
+      "line": 51,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'B2 avatar deletion warning:' | b2Err"
+    },
+    {
+      "file": "src/app/api/user/profile/avatar/route.ts",
+      "line": 59,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error deleting avatar:' | err"
+    },
+    {
+      "file": "src/app/api/user/profile/avatar/route.ts",
+      "line": 106,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'B2 upload failed or unconfigured, falling back to data URI:' | b2Err"
+    },
+    {
+      "file": "src/app/api/user/profile/avatar/route.ts",
+      "line": 136,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Auth metadata update error (non-fatal):' | authMetaErr"
+    },
+    {
+      "file": "src/app/api/user/profile/avatar/route.ts",
+      "line": 146,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error uploading avatar:' | err"
+    },
+    {
+      "file": "src/app/api/user/profile/route.ts",
+      "line": 103,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error in /api/user/profile:' | err"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 66,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching profile in /api/user/settings:' | error"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 113,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'GET /api/user/settings unexpected error:' | err instanceof Error ? err.name : 'UnknownError'"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 200,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SETTINGS] Username availability check failed' | { code: existingError.code || null }"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 224,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SETTINGS] Username update failed' | {\r\n            code: updateErr?.code || null,\r\n            rows: Array.isArray(updatedRows) ? updatedRows.length : null,\r\n          }"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 237,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SETTINGS] Username Auth metadata projection failed' | { code: metadataError.code || null }"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 245,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SETTINGS] Username ad projection failed' | { code: adsError.code || null }"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 286,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SETTINGS] Avatar update failed' | {\r\n            code: updateErr?.code || null,\r\n            rows: Array.isArray(updatedRows) ? updatedRows.length : null,\r\n          }"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 302,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SETTINGS] Avatar Auth metadata projection failed' | { code: metadataError.code || null }"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 412,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SETTINGS] Duplicate identity lookup failed' | {\r\n                code: duplicateDob.error?.code || duplicateDateOfBirth.error?.code || null,\r\n              }"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 432,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SETTINGS] Duplicate identity suspension failed' | { code: suspendError?.code || null }"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 457,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SETTINGS] Personal information update failed' | {\r\n            code: updateErr?.code || null,\r\n            rows: Array.isArray(updatedRows) ? updatedRows.length : null,\r\n          }"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 506,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SETTINGS] Country update failed' | { code: updateErr?.code || null }"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 527,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SETTINGS] Currency update failed' | { code: updateErr?.code || null }"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 623,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SETTINGS] Security answer update failed' | {\r\n            code: updateErr?.code || null,\r\n            rows: Array.isArray(updatedRows) ? updatedRows.length : null,\r\n          }"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 722,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[SETTINGS] Password-change security hold failed' | {\r\n            code: holdError?.code || null,\r\n            rows: Array.isArray(heldRows) ? heldRows.length : null,\r\n          }"
+    },
+    {
+      "file": "src/app/api/user/settings/route.ts",
+      "line": 755,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'PATCH /api/user/settings unexpected error:' | err instanceof Error ? err.name : 'UnknownError'"
+    },
+    {
+      "file": "src/app/api/user/update-username/route.ts",
+      "line": 94,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Could not update auth user_metadata:' | metaErr"
+    },
+    {
+      "file": "src/app/api/users/search/route.ts",
+      "line": 34,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error searching profiles:' | error"
+    },
+    {
+      "file": "src/app/api/users/search/route.ts",
+      "line": 41,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'GET /api/users/search error:' | err"
+    },
+    {
+      "file": "src/app/api/users/[username]/route.ts",
+      "line": 33,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[PUBLIC_PROFILE] Public profile lookup failed:' | error.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/users/[username]/route.ts",
+      "line": 82,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[PUBLIC_PROFILE] A feedback source was unavailable.' | {\r\n          canonicalCode: canonicalResult.error?.code || null,\r\n          legacyCode: legacyResult.error?.code || null,\r\n        }"
+    },
+    {
+      "file": "src/app/api/users/[username]/route.ts",
+      "line": 88,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[PUBLIC_PROFILE] Feedback statistics could not be loaded.' | feedbackError"
+    },
+    {
+      "file": "src/app/api/users/[username]/route.ts",
+      "line": 124,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching public user profile:' | error"
+    },
+    {
+      "file": "src/app/api/wallet/balance/route.ts",
+      "line": 68,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[wallet balance] Authoritative wallet_assets read failed.' | {\n        code: walletAssetsError.code || 'UNKNOWN',\n      }"
+    },
+    {
+      "file": "src/app/api/wallet/balance/route.ts",
+      "line": 104,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Unhandled balance fetch error:' | err"
+    },
+    {
+      "file": "src/app/api/wallet/balances/route.ts",
+      "line": 37,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[WALLET_BALANCES] Address ownership lookup failed:' | walletOwners.error?.code || depositOwners.error?.code || legacyDepositOwners.error?.code || 'unknown'"
+    },
+    {
+      "file": "src/app/api/wallet/balances/route.ts",
+      "line": 70,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[WALLET_BALANCES] Canonical wallet balance read failed:' | assetError?.code || 'invalid_response'"
+    },
+    {
+      "file": "src/app/api/wallet/balances/route.ts",
+      "line": 99,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[WALLET_BALANCES] Unexpected failure:' | error instanceof Error ? error.name : 'UnknownError'"
+    },
+    {
+      "file": "src/app/api/wallet/history/deposits/route.ts",
+      "line": 186,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[DEPOSIT_HISTORY] Read failed:' | error instanceof Error ? error.name : 'UnknownError'"
+    },
+    {
+      "file": "src/app/api/wallet/history/transfers/route.ts",
+      "line": 66,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching transfer history:' | error"
+    },
+    {
+      "file": "src/app/api/wallet/history/transfers/route.ts",
+      "line": 89,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Public trader-name lookup failed for transfer history:' | profileError.code || 'UNKNOWN'"
+    },
+    {
+      "file": "src/app/api/wallet/history/transfers/route.ts",
+      "line": 98,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error batch-resolving profiles for transfers:' | profErr"
+    },
+    {
+      "file": "src/app/api/wallet/history/transfers/route.ts",
+      "line": 141,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Unexpected error in transfer history API:' | err"
+    },
+    {
+      "file": "src/app/api/wallet/history/withdrawals/route.ts",
+      "line": 66,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching withdrawal history:' | error"
+    },
+    {
+      "file": "src/app/api/wallet/history/withdrawals/route.ts",
+      "line": 100,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Unexpected error in withdrawal history API:' | err"
+    },
+    {
+      "file": "src/app/api/wallet/resolve-deposit-recipient/route.ts",
+      "line": 90,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[wallet/resolve-deposit-recipient] Public profile lookup failed.' | {\r\n        code: recipientError.code || null,\r\n      }"
+    },
+    {
+      "file": "src/app/api/wallet/transfer/route.ts",
+      "line": 297,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Internal Transfer] Fee settings could not be verified:' | feeError"
+    },
+    {
+      "file": "src/app/api/wallet/transfer/route.ts",
+      "line": 314,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Internal Transfer] RPC execute_internal_transfer error:' | rpcError"
+    },
+    {
+      "file": "src/app/api/wallet/transfer/route.ts",
+      "line": 397,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Sender transfer notification insert notice:' | notifErr"
+    },
+    {
+      "file": "src/app/api/wallet/transfer/route.ts",
+      "line": 431,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Transfer API route error:' | err"
+    },
+    {
+      "file": "src/app/api/wallets/deposit-address/route.ts",
+      "line": 57,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Deposit address cookie session auth check:\" | err"
+    },
+    {
+      "file": "src/app/api/wallets/deposit-address/route.ts",
+      "line": 155,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Deposit address error:\" | err"
+    },
+    {
+      "file": "src/app/api/wallets/provision-address/route.ts",
+      "line": 64,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Cookie session resolution warning:\" | cookieErr"
+    },
+    {
+      "file": "src/app/api/wallets/provision-address/route.ts",
+      "line": 153,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"deposit_addresses lookup warning:\" | lookupError"
+    },
+    {
+      "file": "src/app/api/wallets/provision-address/route.ts",
+      "line": 208,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Error in /api/wallets/provision-address route:\" | err"
+    },
+    {
+      "file": "src/app/api/webhooks/alchemy/route.ts",
+      "line": 205,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Webhook processing error:' | err"
+    },
+    {
+      "file": "src/app/api/webhooks/blockcypher/route.ts",
+      "line": 83,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Blockcypher Webhook] Pending registration RPC failed:' | {\r\n          code: rpcErr.code || 'UNKNOWN',\r\n          outputIndex,\r\n        }"
+    },
+    {
+      "file": "src/app/api/webhooks/deposit/route.ts",
+      "line": 366,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Deposit Webhook] Pending deposit registration RPC failed.' | { outputIndex, code: typeof rpcErr?.code === 'string' ? rpcErr.code : 'UNKNOWN' }"
+    },
+    {
+      "file": "src/app/api/webhooks/deposit/route.ts",
+      "line": 403,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'❌ [Deposit Webhook] Error processing event:' | error"
+    },
+    {
+      "file": "src/app/api/webhooks/didit/route.ts",
+      "line": 145,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[DIDIT WEBHOOK] Could not finalize durable event claim' | { code: error?.code || null, success }"
+    },
+    {
+      "file": "src/app/api/webhooks/didit/route.ts",
+      "line": 151,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[DIDIT WEBHOOK] Durable event finalization threw an exception' | error"
+    },
+    {
+      "file": "src/app/api/webhooks/didit/route.ts",
+      "line": 322,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[DIDIT WEBHOOK] Durable event claim failed' | { code: claimError?.code || null }"
+    },
+    {
+      "file": "src/app/api/webhooks/didit/route.ts",
+      "line": 368,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[DIDIT WEBHOOK] Atomic KYC state application failed' | { code: error?.code || null }"
+    },
+    {
+      "file": "src/app/api/webhooks/didit/route.ts",
+      "line": 625,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[DIDIT WEBHOOK] Duplicate identity lookup failed; refusing automatic approval' | { code: duplicateLookupError.code || null }"
+    },
+    {
+      "file": "src/app/api/webhooks/didit/route.ts",
+      "line": 707,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Non-fatal: KYC approval notification:' | notifErr"
+    },
+    {
+      "file": "src/app/api/webhooks/didit/route.ts",
+      "line": 741,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[DIDIT WEBHOOK] Unable to read KYC retry state' | { code: userProfileError?.code || null }"
+    },
+    {
+      "file": "src/app/api/webhooks/didit/route.ts",
+      "line": 791,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Non-fatal: notification failed:' | notifErr"
+    },
+    {
+      "file": "src/app/api/webhooks/didit/route.ts",
+      "line": 823,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Non-fatal: notification failed:' | notifErr"
+    },
+    {
+      "file": "src/app/api/webhooks/didit/route.ts",
+      "line": 853,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Non-fatal: notification failed:' | notifErr"
+    },
+    {
+      "file": "src/app/api/webhooks/didit/route.ts",
+      "line": 881,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Non-fatal: notification failed:' | notifErr"
+    },
+    {
+      "file": "src/app/api/webhooks/didit/route.ts",
+      "line": 909,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[DIDIT WEBHOOK ERROR]:' | err"
+    },
+    {
+      "file": "src/app/api/webhooks/litecoin/route.ts",
+      "line": 85,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[LTC Webhook] Canonical pending-registration RPC failed:' | {\r\n        code: rpcErr.code || 'UNKNOWN',\r\n      }"
+    },
+    {
+      "file": "src/app/api/workers/deposit-listener/route.ts",
+      "line": 47,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[DEPOSIT_LISTENER] Canonical ingestion failed:' | error instanceof Error ? error.name : 'UnknownError'"
+    },
+    {
+      "file": "src/app/api/workers/deposit-sweep/route.ts",
+      "line": 25,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Deposit sweep GET error:' | err"
+    },
+    {
+      "file": "src/app/api/workers/deposit-worker/route.ts",
+      "line": 25,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Deposit worker error:' | error"
+    },
+    {
+      "file": "src/app/auth/callback/route.ts",
+      "line": 61,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Auth Callback] Error checking/creating OAuth profile:' | profileErr"
+    },
+    {
+      "file": "src/app/auth/callback/route.ts",
+      "line": 84,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Auth Callback] Wallet provisioning was rejected:' | {\r\n              status: provisionResponse.status,\r\n              code: provisionResult?.code || null,\r\n              error: provisionResult?.error || 'No error details returned',\r\n              userId: data.user.id,\r\n            }"
+    },
+    {
+      "file": "src/app/auth/callback/route.ts",
+      "line": 92,
+      "unsafe": [
+        "raw-error-object",
+        "raw-error-property"
+      ],
+      "args": "'[Auth Callback] Wallet provisioning failed:' | err instanceof Error ? err.message : 'unknown error'"
+    },
+    {
+      "file": "src/app/auth/callback/route.ts",
+      "line": 122,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "'[Auth Callback] exchangeCodeForSession error:' | error?.message"
+    },
+    {
+      "file": "src/app/auth/callback/route.ts",
+      "line": 127,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Auth Callback] Unexpected error during code exchange:' | err"
+    },
+    {
+      "file": "src/app/dashboard/banned/page.tsx",
+      "line": 78,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error loading banned user data:' | err"
+    },
+    {
+      "file": "src/app/dashboard/kyc/callback/page.tsx",
+      "line": 31,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'KYC sync attempt notice:' | syncErr"
+    },
+    {
+      "file": "src/app/dashboard/kyc/callback/page.tsx",
+      "line": 43,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to fetch profile status:' | err"
+    },
+    {
+      "file": "src/app/dashboard/wallet/page.tsx",
+      "line": 46,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to load wallet data' | err"
+    },
+    {
+      "file": "src/app/error.tsx",
+      "line": 13,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'App runtime error:' | error"
+    },
+    {
+      "file": "src/app/merchants/page.tsx",
+      "line": 53,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error loading merchant profile:' | err"
+    },
+    {
+      "file": "src/app/onboarding/page.tsx",
+      "line": 51,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to load user for onboarding:' | err"
+    },
+    {
+      "file": "src/app/profile/page.tsx",
+      "line": 302,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[PROFILE] Feedback source warning.' | {\r\n          canonicalCode: canonicalFeedbackResult.error?.code || null,\r\n          legacyCode: legacyFeedbackResult.error?.code || null,\r\n        }"
+    },
+    {
+      "file": "src/app/profile/page.tsx",
+      "line": 342,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to load full private profile:' | err"
+    },
+    {
+      "file": "src/app/reset-password/page.tsx",
+      "line": 142,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Reset Password] Session check error:' | err"
+    },
+    {
+      "file": "src/app/settings/page.tsx",
+      "line": 531,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Settings load failed:' | err"
+    },
+    {
+      "file": "src/app/settings/page.tsx",
+      "line": 968,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'MFA generate error:' | err"
+    },
+    {
+      "file": "src/app/trade/initiate/[adId]/page.tsx",
+      "line": 40,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to fetch ad:' | err"
+    },
+    {
+      "file": "src/app/trade/[id]/page.tsx",
+      "line": 218,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error loading trade:' | err"
+    },
+    {
+      "file": "src/app/user/[username]/page.tsx",
+      "line": 46,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error loading public user profile:' | error"
+    },
+    {
+      "file": "src/app/users/[username]/page.tsx",
+      "line": 71,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error querying user ads:' | err"
+    },
+    {
+      "file": "src/app/users/[username]/page.tsx",
+      "line": 196,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Trades stats query notice:' | tradeErr"
+    },
+    {
+      "file": "src/app/users/[username]/page.tsx",
+      "line": 286,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Feedback query warning:' | fbErr"
+    },
+    {
+      "file": "src/app/users/[username]/UserProfileClient.tsx",
+      "line": 252,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Realtime profile refresh notice:' | err"
+    },
+    {
+      "file": "src/components/admin/adjust-balance-dialog.tsx",
+      "line": 107,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Balance adjustment failed:' | error"
+    },
+    {
+      "file": "src/components/admin/AlertsBanner.tsx",
+      "line": 26,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to fetch system alerts:' | err"
+    },
+    {
+      "file": "src/components/admin/AlertsBanner.tsx",
+      "line": 52,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to dismiss alert:' | err"
+    },
+    {
+      "file": "src/components/admin/global-search.tsx",
+      "line": 79,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Global search error:\" | err"
+    },
+    {
+      "file": "src/components/admin/OperationalDashboard.tsx",
+      "line": 76,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed fetching admin metrics:' | err"
+    },
+    {
+      "file": "src/components/auth/auth-form.tsx",
+      "line": 97,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "`${provider} OAuth error:` | err"
+    },
+    {
+      "file": "src/components/auth/auth-form.tsx",
+      "line": 232,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "'Sign-up error:' | error.message"
+    },
+    {
+      "file": "src/components/auth/auth-form.tsx",
+      "line": 271,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "'Login error:' | error.message"
+    },
+    {
+      "file": "src/components/auth/auth-form.tsx",
+      "line": 330,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Auth exception:' | err"
+    },
+    {
+      "file": "src/components/auth/authenticator-setup.tsx",
+      "line": 47,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'2FA generation error:' | err"
+    },
+    {
+      "file": "src/components/dashboard/DepositAddresses.tsx",
+      "line": 35,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to load deposit addresses:' | err"
+    },
+    {
+      "file": "src/components/dashboard/header.tsx",
+      "line": 318,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "'Trades fetch notice:' | error.message || error"
+    },
+    {
+      "file": "src/components/dashboard/header.tsx",
+      "line": 389,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "'Notice fetching user trades for header:' | err?.message || err"
+    },
+    {
+      "file": "src/components/dashboard/sidebar.tsx",
+      "line": 87,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching admin sidebar counts:' | err"
+    },
+    {
+      "file": "src/components/DiscordAuthButton.tsx",
+      "line": 28,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Discord OAuth error:' | err"
+    },
+    {
+      "file": "src/components/ErrorBoundary.tsx",
+      "line": 28,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Uncaught error:\" | error | errorInfo"
+    },
+    {
+      "file": "src/components/ManageAds.tsx",
+      "line": 76,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Native share failed, opening modal fallback:' | err"
+    },
+    {
+      "file": "src/components/ManageAds.tsx",
+      "line": 116,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to toggle ad status:' | err"
+    },
+    {
+      "file": "src/components/ManageAds.tsx",
+      "line": 139,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to delete ad:' | err"
+    },
+    {
+      "file": "src/components/notifications/notification-bell.tsx",
+      "line": 262,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Recent trades fetch in bell notice:' | err"
+    },
+    {
+      "file": "src/components/notifications-provider.tsx",
+      "line": 53,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to load notifications:' | err"
+    },
+    {
+      "file": "src/components/OnboardingGuard.tsx",
+      "line": 46,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'OnboardingGuard status check:' | err"
+    },
+    {
+      "file": "src/components/OnboardingModal.tsx",
+      "line": 62,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to check onboarding:' | err"
+    },
+    {
+      "file": "src/components/p2p/active-trades-list.tsx",
+      "line": 200,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching active trades:' | err"
+    },
+    {
+      "file": "src/components/p2p/ad-feed.tsx",
+      "line": 77,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Error fetching ads:\" | error | p2pError"
+    },
+    {
+      "file": "src/components/p2p/ad-feed.tsx",
+      "line": 113,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Error fetching public trader profiles:\" | profileError"
+    },
+    {
+      "file": "src/components/p2p/ad-feed.tsx",
+      "line": 124,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Error fetching ads:\" | err"
+    },
+    {
+      "file": "src/components/p2p/create-ad-form.tsx",
+      "line": 242,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Failed to load balances:\" | err"
+    },
+    {
+      "file": "src/components/p2p/create-ad-form.tsx",
+      "line": 455,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "error"
+    },
+    {
+      "file": "src/components/p2p/feedback-card.tsx",
+      "line": 30,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching country for feedback author:' | err"
+    },
+    {
+      "file": "src/components/p2p/my-posted-ads.tsx",
+      "line": 82,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Error loading user ads:\" | result.error"
+    },
+    {
+      "file": "src/components/p2p/my-posted-ads.tsx",
+      "line": 92,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Public trader profile is unavailable while loading owned ads:\" | profileError.code"
+    },
+    {
+      "file": "src/components/p2p/my-posted-ads.tsx",
+      "line": 101,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Failed to load user ads:\" | err"
+    },
+    {
+      "file": "src/components/p2p/trade-initiation-modal.tsx",
+      "line": 255,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Trade creation failed:\" | err"
+    },
+    {
+      "file": "src/components/providers/auth-provider.tsx",
+      "line": 63,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to fetch user profile:' | err"
+    },
+    {
+      "file": "src/components/providers/auth-provider.tsx",
+      "line": 93,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Supabase getSession returned error:' | error"
+    },
+    {
+      "file": "src/components/providers/auth-provider.tsx",
+      "line": 108,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Profile fetch error during init:' | err"
+    },
+    {
+      "file": "src/components/providers/auth-provider.tsx",
+      "line": 116,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Unhandled exception in initializeAuth:' | err"
+    },
+    {
+      "file": "src/components/providers/auth-provider.tsx",
+      "line": 145,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Profile fetch error on auth state change:' | pErr"
+    },
+    {
+      "file": "src/components/providers/auth-provider.tsx",
+      "line": 151,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error in onAuthStateChange handler:' | eventErr"
+    },
+    {
+      "file": "src/components/providers/auth-provider.tsx",
+      "line": 160,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to register auth state listener:' | listenerErr"
+    },
+    {
+      "file": "src/components/providers/UserPresenceProvider.tsx",
+      "line": 18,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Presence update was not accepted:' | error.code"
+    },
+    {
+      "file": "src/components/providers/UserPresenceProvider.tsx",
+      "line": 65,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Presence update was not accepted:' | presenceError.code"
+    },
+    {
+      "file": "src/components/settings/blocked-users-management.tsx",
+      "line": 76,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching blocked users:' | err"
+    },
+    {
+      "file": "src/components/settings/blocked-users-management.tsx",
+      "line": 111,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "err"
+    },
+    {
+      "file": "src/components/settings/change-password-form.tsx",
+      "line": 89,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "error"
+    },
+    {
+      "file": "src/components/settings/profile-settings.tsx",
+      "line": 82,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error updating profile picture:' | error"
+    },
+    {
+      "file": "src/components/settings/profile-settings.tsx",
+      "line": 107,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error deleting profile picture:' | error"
+    },
+    {
+      "file": "src/components/settings/session-management.tsx",
+      "line": 60,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching sessions:' | err"
+    },
+    {
+      "file": "src/components/trade/counterparty-info-panel.tsx",
+      "line": 199,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching counterparty stats:' | err"
+    },
+    {
+      "file": "src/components/trade/trade-chat.tsx",
+      "line": 657,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to preview text/csv file:' | err"
+    },
+    {
+      "file": "src/components/trade/trade-chat.tsx",
+      "line": 1046,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Auto-claiming funds failed:' | error"
+    },
+    {
+      "file": "src/components/trade/trade-details.tsx",
+      "line": 699,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to check 2FA status:' | err"
+    },
+    {
+      "file": "src/components/TradeRoom.tsx",
+      "line": 188,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to send message:' | err"
+    },
+    {
+      "file": "src/components/wallet/TransactionHistory.tsx",
+      "line": 80,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to load transaction history:' | err"
+    },
+    {
+      "file": "src/components/wallets/deposit-dialog.tsx",
+      "line": 197,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Deposit address retrieval failed:\" | err"
+    },
+    {
+      "file": "src/components/wallets/deposit-section.tsx",
+      "line": 31,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to copy text:' | err"
+    },
+    {
+      "file": "src/components/wallets/transfer-dialog.tsx",
+      "line": 342,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Transfer completed; balance refresh will retry on next view.' | refreshError"
+    },
+    {
+      "file": "src/components/wallets/transfer-history-table.tsx",
+      "line": 148,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'API history fetch notice, falling back to direct Supabase query:' | apiErr"
+    },
+    {
+      "file": "src/components/wallets/transfer-history-table.tsx",
+      "line": 213,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Could not fetch Supabase transfers:' | err"
+    },
+    {
+      "file": "src/components/wallets/withdraw-dialog.tsx",
+      "line": 147,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to load dynamic gas fee estimate:' | err"
+    },
+    {
+      "file": "src/context/branding-context.tsx",
+      "line": 102,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Notice loading branding config from server:' | err"
+    },
+    {
+      "file": "src/context/price-context.tsx",
+      "line": 131,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Notice: Market prices refresh could not complete live fetch.' | err"
+    },
+    {
+      "file": "src/context/wallet-context.tsx",
+      "line": 131,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[WalletProvider] /api/wallet/balance fetch note:' | apiErr"
+    },
+    {
+      "file": "src/context/wallet-context.tsx",
+      "line": 149,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[WalletProvider] Error fetching live balances:' | err"
+    },
+    {
+      "file": "src/hooks/usePresence.ts",
+      "line": 17,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Presence update was not accepted:' | error.code"
+    },
+    {
+      "file": "src/hooks/usePresenceHeartbeat.ts",
+      "line": 17,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Presence update was not accepted:' | error.code"
+    },
+    {
+      "file": "src/hooks/useRealtimeWallets.ts",
+      "line": 49,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[useRealtimeWallets] Failed to fetch initial assets:' | err"
+    },
+    {
+      "file": "src/hooks/useUserWallet.ts",
+      "line": 30,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to load deposit addresses' | err"
+    },
+    {
+      "file": "src/hooks/useUserWallets.ts",
+      "line": 95,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to hydrate user wallets:' | err"
+    },
+    {
+      "file": "src/jobs/confirmationsWorker.ts",
+      "line": 323,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Confirmations Worker] Could not release a deposit lease:' | {\n          depositId,\n          code: error.code || null,\n        }"
+    },
+    {
+      "file": "src/jobs/confirmationsWorker.ts",
+      "line": 451,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Confirmations Worker] Deposit credit RPC failed.' | { depositId: deposit.id, code: typeof rpcErr?.code === 'string' ? rpcErr.code : 'UNKNOWN' }"
+    },
+    {
+      "file": "src/jobs/confirmationsWorker.ts",
+      "line": 507,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Confirmations Worker] Pending deposit processing failed.' | { depositId: deposit.id, errorType: depositErr instanceof Error ? depositErr.name : 'UnknownError' }"
+    },
+    {
+      "file": "src/jobs/confirmationsWorker.ts",
+      "line": 526,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Fatal error in runConfirmationsWorker:' | err"
+    },
+    {
+      "file": "src/jobs/confirmationsWorker.ts",
+      "line": 557,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Initial confirmations worker run failed:' | err"
+    },
+    {
+      "file": "src/jobs/confirmationsWorker.ts",
+      "line": 560,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Periodic confirmations worker run failed:' | err"
+    },
+    {
+      "file": "src/jobs/depositIngestion.ts",
+      "line": 202,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Deposit Ingestion] Error querying monitored deposit addresses; failing closed:' | err"
+    },
+    {
+      "file": "src/jobs/depositIntegrityWorker.ts",
+      "line": 287,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Deposit Integrity] Could not claim integrity checks:' | { code: error.code || null }"
+    },
+    {
+      "file": "src/jobs/depositIntegrityWorker.ts",
+      "line": 327,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Deposit Integrity] Could not complete leased check:' | {\n        depositId: row.id,\n        code: completeError?.code || null,\n        leaseCompleted: completed === true,\n      }"
+    },
+    {
+      "file": "src/jobs/sweeperWorker.ts",
+      "line": 788,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Sweeper Gas Recovery] Receipt query failed; exact-byte recovery remains active.' | { sweepId, network: normNet, errorType: qErr instanceof Error ? qErr.name : 'UnknownError' }"
+    },
+    {
+      "file": "src/jobs/sweeperWorker.ts",
+      "line": 823,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Sweeper Gas Recovery] Exact-byte rebroadcast failed; recovery remains required.' | { sweepId, network: normNet, errorType: rebroadcastErr instanceof Error ? rebroadcastErr.name : 'UnknownError' }"
+    },
+    {
+      "file": "src/jobs/sweeperWorker.ts",
+      "line": 1568,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Tron Resource Pool] Exact persisted delegation rebroadcast returned an ambiguous response.' | { sweepId, errorType: rebroadcastErr instanceof Error ? rebroadcastErr.name : 'UnknownError' }"
+    },
+    {
+      "file": "src/jobs/sweeperWorker.ts",
+      "line": 1666,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Tron Resource Pool] Delegation broadcast is ambiguous; retaining DELEGATING state for recovery.' | { sweepId, errorType: broadcastErr instanceof Error ? broadcastErr.name : 'UnknownError' }"
+    },
+    {
+      "file": "src/jobs/sweeperWorker.ts",
+      "line": 1859,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Tron Resource Pool] Undelegation broadcast failed or is ambiguous; retaining recovery state.' | { sweepId, errorType: broadcastErr instanceof Error ? broadcastErr.name : 'UnknownError' }"
+    },
+    {
+      "file": "src/jobs/sweeperWorker.ts",
+      "line": 2966,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[LTC Sweeper Broadcast Exception] Broadcast is ambiguous; recovery state retained.' | { sweepId, network: 'LTC', errorType: broadcastErr instanceof Error ? broadcastErr.name : 'UnknownError' }"
+    },
+    {
+      "file": "src/jobs/sweeperWorker.ts",
+      "line": 2991,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[LTC Sweeper Error] Sweep failed.' | { sweepId, network: 'LTC', errorType: err instanceof Error ? err.name : 'UnknownError' }"
+    },
+    {
+      "file": "src/jobs/sweeperWorker.ts",
+      "line": 3109,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "`[EVM Sweeper] Failed to persist receipt recovery hold for ${sweepId}:` | error || data"
+    },
+    {
+      "file": "src/jobs/sweeperWorker.ts",
+      "line": 3208,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[EVM Sweeper Broadcast Exception] Native-asset broadcast is ambiguous; recovery state retained.' | { sweepId, network: normNet, errorType: broadcastErr instanceof Error ? broadcastErr.name : 'UnknownError' }"
+    },
+    {
+      "file": "src/jobs/sweeperWorker.ts",
+      "line": 3474,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Sweeper Error] Deposit sweep failed.' | { sweepId, network, errorType: err instanceof Error ? err.name : 'UnknownError' }"
+    },
+    {
+      "file": "src/jobs/sweeperWorker.ts",
+      "line": 4385,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "`[Sweeper Recovery] EVM GAS_FUNDING retry for ${sweepId} remains unresolved: ${resumed.error || 'unknown worker failure'}`"
+    },
+    {
+      "file": "src/jobs/sweeperWorker.ts",
+      "line": 4565,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[EVM Sweeper Broadcast Exception during READY_TO_BROADCAST recovery] Operation remains in recovery.' | { sweepId, errorType: broadcastErr instanceof Error ? broadcastErr.name : 'UnknownError' }"
+    },
+    {
+      "file": "src/jobs/sweeperWorker.ts",
+      "line": 4872,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[BTC/LTC Sweeper Broadcast Exception during READY_TO_BROADCAST recovery] Operation remains in recovery.' | { sweepId, network: net, errorType: broadcastErr instanceof Error ? broadcastErr.name : 'UnknownError' }"
+    },
+    {
+      "file": "src/jobs/withdrawalWorker.ts",
+      "line": 314,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[Withdrawal Worker] Queue claim RPC failed:\" | { code: databaseError.code || \"UNKNOWN_DATABASE_ERROR\" }"
+    },
+    {
+      "file": "src/jobs/withdrawalWorker.ts",
+      "line": 1701,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Withdrawal Worker] ' + utxoNetwork + ' confirmation check failed; settlement remains pending.' | { withdrawalId: w.id, errorType: utxoErr instanceof Error ? utxoErr.name : 'UnknownError' }"
+    },
+    {
+      "file": "src/jobs/withdrawalWorker.ts",
+      "line": 1767,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[Withdrawal Worker Loop] Dispatch stopped:\" | batchResult.error"
+    },
+    {
+      "file": "src/lib/2fa.ts",
+      "line": 32,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'2FA verification error:' | err instanceof Error ? err.name : 'UnknownError'"
+    },
+    {
+      "file": "src/lib/account-action-guard.ts",
+      "line": 50,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[NEW_TRADE_ELIGIBILITY] profile lookup failed:\" | error?.code || \"profile_missing\""
+    },
+    {
+      "file": "src/lib/ad-owner-availability.ts",
+      "line": 6,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Advertisement availability check failed:' | error.code || 'UNKNOWN'"
+    },
+    {
+      "file": "src/lib/admin-2fa-crypto.ts",
+      "line": 261,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Admin 2FA] TOTP role-separation migration failed:' | updateError.code || 'database_error'"
+    },
+    {
+      "file": "src/lib/admin-2fa-rate-limit.ts",
+      "line": 66,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Admin 2FA] Rate-limit check failed:' | error.code || 'unknown'"
+    },
+    {
+      "file": "src/lib/admin-2fa-rate-limit.ts",
+      "line": 79,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Admin 2FA] Could not reset persistent rate limit:' | error?.code || null"
+    },
+    {
+      "file": "src/lib/admin-balance-adjustment.ts",
+      "line": 84,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[admin balance adjustment] Atomic RPC failed.' | {\r\n      code: error.code || 'UNKNOWN',\r\n      targetUserId: input.targetUserId,\r\n      requestId: input.requestId,\r\n    }"
+    },
+    {
+      "file": "src/lib/admin-security.ts",
+      "line": 92,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to write admin security audit log:' | error.code || 'database_error'"
+    },
+    {
+      "file": "src/lib/auth.ts",
+      "line": 331,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Signup profile update was not applied; sequence-backed auth trigger reconciliation is required.' | {\n          code: updateProfileError?.code || null,\n          userId: data.user.id,\n        }"
+    },
+    {
+      "file": "src/lib/auth.ts",
+      "line": 410,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Signup profile update was not applied; sequence-backed auth trigger reconciliation is required.' | {\n            code: updateProfileError?.code || null,\n            userId: data.user.id,\n          }"
+    },
+    {
+      "file": "src/lib/b2.ts",
+      "line": 137,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Sharp avatar compression failed, falling back to original buffer:' | err"
+    },
+    {
+      "file": "src/lib/b2.ts",
+      "line": 198,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Trade image compression failed, using original:' | sharpErr"
+    },
+    {
+      "file": "src/lib/b2.ts",
+      "line": 222,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Document compression fallback:' | gzipErr"
+    },
+    {
+      "file": "src/lib/b2.ts",
+      "line": 395,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to save encrypted KYC address data to B2:' | err instanceof Error ? err.name : 'unknown_error'"
+    },
+    {
+      "file": "src/lib/b2.ts",
+      "line": 503,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Backblaze private/public object download failed:' | err instanceof Error ? err.name : 'unknown_error'"
+    },
+    {
+      "file": "src/lib/b2.ts",
+      "line": 523,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Backblaze object deletion failed:' | err instanceof Error ? err.name : 'unknown_error'"
+    },
+    {
+      "file": "src/lib/blockchain/providers.ts",
+      "line": 402,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Fee Estimation] Failed to fetch live fee data, falling back to network standard:' | err"
+    },
+    {
+      "file": "src/lib/email/tradeEmailService.ts",
+      "line": 517,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "`[tradeEmailService] Exception dispatching email to ${target.role}:` | dispatchErr instanceof Error ? dispatchErr.name : 'UnknownError'"
+    },
+    {
+      "file": "src/lib/email/tradeEmailService.ts",
+      "line": 533,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[tradeEmailService] Unexpected error in sendNewTradeNotificationEmail:' | err instanceof Error ? err.name : 'UnknownError'"
+    },
+    {
+      "file": "src/lib/gas-oracle.ts",
+      "line": 283,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "`Failed to estimate gas fee for ${item.crypto}/${item.network}:` | err"
+    },
+    {
+      "file": "src/lib/hooks/useUserProfile.ts",
+      "line": 58,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Error fetching public user profile:\" | err"
+    },
+    {
+      "file": "src/lib/kyc.ts",
+      "line": 57,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[KYC] Error querying user buy trades:' | error"
+    },
+    {
+      "file": "src/lib/kyc.ts",
+      "line": 80,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[KYC] Exception calculating cumulative buy volume:' | err"
+    },
+    {
+      "file": "src/lib/kyc.ts",
+      "line": 102,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[KYC] Error fetching user profile for tier info:' | err"
+    },
+    {
+      "file": "src/lib/notifications.ts",
+      "line": 32,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Notification auto-clean notice:' | cleanupErr"
+    },
+    {
+      "file": "src/lib/notifications.ts",
+      "line": 44,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error fetching notifications:' | error"
+    },
+    {
+      "file": "src/lib/notifications.ts",
+      "line": 64,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to get notifications:' | err"
+    },
+    {
+      "file": "src/lib/notifications.ts",
+      "line": 80,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error marking notification as read:' | error"
+    },
+    {
+      "file": "src/lib/notifications.ts",
+      "line": 85,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to update notification:' | err"
+    },
+    {
+      "file": "src/lib/notifications.ts",
+      "line": 102,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error marking all notifications as read:' | error"
+    },
+    {
+      "file": "src/lib/notifications.ts",
+      "line": 107,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to mark all as read:' | err"
+    },
+    {
+      "file": "src/lib/notifications.ts",
+      "line": 147,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error creating notification:' | error"
+    },
+    {
+      "file": "src/lib/notifications.ts",
+      "line": 152,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to create notification:' | err"
+    },
+    {
+      "file": "src/lib/platform-bulk-actions.ts",
+      "line": 49,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[runAtomicBulkAdAction] Database transaction rejected:' | {\r\n        action,\r\n        code: error.code || 'unknown',\r\n      }"
+    },
+    {
+      "file": "src/lib/platform-bulk-actions.ts",
+      "line": 169,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[banAllUsers] RPC Error:\" | rpcErr"
+    },
+    {
+      "file": "src/lib/platform-bulk-actions.ts",
+      "line": 189,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[banAllUsers] Error:\" | err"
+    },
+    {
+      "file": "src/lib/platform-bulk-actions.ts",
+      "line": 209,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[unbanAllUsers] RPC Error:\" | rpcErr"
+    },
+    {
+      "file": "src/lib/platform-bulk-actions.ts",
+      "line": 227,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[unbanAllUsers] Error:\" | err"
+    },
+    {
+      "file": "src/lib/platform-bulk-actions.ts",
+      "line": 254,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[restrictAllUsers] RPC Error:\" | rpcErr"
+    },
+    {
+      "file": "src/lib/platform-bulk-actions.ts",
+      "line": 274,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[restrictAllUsers] Error:\" | err"
+    },
+    {
+      "file": "src/lib/platform-bulk-actions.ts",
+      "line": 294,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[unrestrictAllUsers] RPC Error:\" | rpcErr"
+    },
+    {
+      "file": "src/lib/platform-bulk-actions.ts",
+      "line": 312,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[unrestrictAllUsers] Error:\" | err"
+    },
+    {
+      "file": "src/lib/platform-bulk-actions.ts",
+      "line": 340,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[adminUnblockUserBlock] Atomic RPC failed:\" | { code: error.code || \"unknown\" }"
+    },
+    {
+      "file": "src/lib/platform-guard.ts",
+      "line": 68,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[PlatformGuard] Error verifying admin status:\" | err"
+    },
+    {
+      "file": "src/lib/platform-guard.ts",
+      "line": 85,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[PlatformGuard] Failed to fetch settings, applying fail-closed policy:\" | err"
+    },
+    {
+      "file": "src/lib/platform-settings.ts",
+      "line": 151,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[PlatformSettings] Failed to fetch required controls:\" | err"
+    },
+    {
+      "file": "src/lib/platform-settings.ts",
+      "line": 316,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "`[isFeaturePrevented] Fail-closed check for ${feature}:` | err"
+    },
+    {
+      "file": "src/lib/platform-settings.ts",
+      "line": 370,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[checkUserActiveTrades] Error checking user trades:\" | err"
+    },
+    {
+      "file": "src/lib/sdk/p2p-client.ts",
+      "line": 80,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "'[Escrow Release Error]:' | err.message || err"
+    },
+    {
+      "file": "src/lib/server-admin-auth.ts",
+      "line": 83,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[verifyServerAdmin] profile authorization lookup failed:\" | profileError.code || \"unknown\""
+    },
+    {
+      "file": "src/lib/server-admin-auth.ts",
+      "line": 131,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[verifyServerAdmin] canonical admin verification failed:\" | adminVerificationError.code || \"unknown\""
+    },
+    {
+      "file": "src/lib/server-admin-auth.ts",
+      "line": 155,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[verifyServerAdmin] support-admin grant lookup failed:\" | supportGrantError.code || \"unknown\""
+    },
+    {
+      "file": "src/lib/server-admin-auth.ts",
+      "line": 178,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[verifyServerAdmin] support-admin session lookup failed:\" | sessionError.code || \"unknown\""
+    },
+    {
+      "file": "src/lib/server-admin-auth.ts",
+      "line": 328,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"[verifyServerAdmin] support emergency audit failed:\" | activityError.code || \"unknown\""
+    },
+    {
+      "file": "src/lib/services/escrowService.ts",
+      "line": 61,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[EscrowService] initiate_trade_with_escrow RPC error:' | error"
+    },
+    {
+      "file": "src/lib/services/withdrawalService.ts",
+      "line": 702,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Withdrawal] Notification insert failed after committed reservation:' | notificationError"
+    },
+    {
+      "file": "src/lib/telemetry.ts",
+      "line": 117,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[TELEMETRY] User security audit insert failed:' | error.code || 'database_error'"
+    },
+    {
+      "file": "src/lib/telemetry.ts",
+      "line": 120,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[TELEMETRY] Failed to record security event:' | err"
+    },
+    {
+      "file": "src/lib/trade-metrics.ts",
+      "line": 139,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Error calculating user trade metrics:' | err"
+    },
+    {
+      "file": "src/lib/trade-system-messages.ts",
+      "line": 1605,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "error.message"
+    },
+    {
+      "file": "src/lib/trade-system-messages.ts",
+      "line": 1626,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "'Failed to send trade system event:' | error.message"
+    },
+    {
+      "file": "src/lib/trade-system-messages.ts",
+      "line": 1632,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "'Failed to send trade system event:' | error.message"
+    },
+    {
+      "file": "src/lib/trade-system-messages.ts",
+      "line": 1944,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Trade system event was not persisted:' | result?.error || 'request rejected'"
+    },
+    {
+      "file": "src/lib/trade-system-messages.ts",
+      "line": 1963,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Failed to persist trade system event:' | error.code || 'unknown'"
+    },
+    {
+      "file": "src/lib/user-2fa-crypto.ts",
+      "line": 185,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[User 2FA] Legacy TOTP encryption migration failed:' | updateError.code || 'database_error'"
+    },
+    {
+      "file": "src/lib/user-2fa-crypto.ts",
+      "line": 306,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[User 2FA] Atomic recovery-code consumption failed:' | error.code || 'unknown'"
+    },
+    {
+      "file": "src/lib/user-2fa-rate-limit.ts",
+      "line": 55,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[User 2FA] Rate-limit check failed:' | error.code || 'unknown'"
+    },
+    {
+      "file": "src/lib/user-2fa-rate-limit.ts",
+      "line": 66,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[User 2FA] Could not reset persistent rate limit:' | error?.code || null"
+    },
+    {
+      "file": "src/lib/users.ts",
+      "line": 63,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'createUserSession failed:' | error.code || 'database_error'"
+    },
+    {
+      "file": "src/lib/users.ts",
+      "line": 68,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'createUserSession failed:' | err instanceof Error ? err.name : 'UnknownError'"
+    },
+    {
+      "file": "src/lib/wallet.ts",
+      "line": 65,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'/api/wallet/balance query notice:' | err"
+    },
+    {
+      "file": "src/lib/wallet.ts",
+      "line": 92,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"wallet_assets query error:\" | err"
+    },
+    {
+      "file": "src/lib/wallet.ts",
+      "line": 115,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Supabase getUserDepositAddress db check failed:\" | err"
+    },
+    {
+      "file": "src/lib/wallet.ts",
+      "line": 133,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"API getUserDepositAddress failed:\" | apiErr"
+    },
+    {
+      "file": "src/lib/wallet.ts",
+      "line": 241,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Failed to cancel trade:\" | err"
+    },
+    {
+      "file": "src/lib/wallet.ts",
+      "line": 292,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Failed to mark trade as paid:\" | err"
+    },
+    {
+      "file": "src/lib/wallet.ts",
+      "line": 319,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"Failed to release funds from escrow:\" | err"
+    },
+    {
+      "file": "src/middleware.ts",
+      "line": 238,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "'Platform emergency control state unavailable:' | sysSettingsError?.message || 'emergency_mode setting missing'"
+    },
+    {
+      "file": "src/middleware.ts",
+      "line": 261,
+      "unsafe": [
+        "raw-error-property",
+        "raw-error-object"
+      ],
+      "args": "'Unable to verify administrator access during platform lockdown:' | adminCheckError.message"
+    },
+    {
+      "file": "src/middleware.ts",
+      "line": 350,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Platform emergency control enforcement failed:' | mErr"
+    },
+    {
+      "file": "src/services/walletApi.ts",
+      "line": 68,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "\"provisionDepositAddress client error:\" | err"
+    },
+    {
+      "file": "src/utils/supabase/middleware.ts",
+      "line": 48,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'Middleware updateSession non-blocking error:' | err"
+    },
+    {
+      "file": "src/worker.ts",
+      "line": 236,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Worker Uncaught Exception]:' | error"
+    },
+    {
+      "file": "src/worker.ts",
+      "line": 239,
+      "unsafe": [
+        "raw-error-object"
+      ],
+      "args": "'[Worker Fatal Startup Error]:' | error"
+    }
+  ]
+}

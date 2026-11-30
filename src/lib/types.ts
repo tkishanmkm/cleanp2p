@@ -114,10 +114,11 @@ export interface P2PAd {
 
 export interface InitiateTradePayload {
   adId: string;
-  cryptoAmount: number;
-  fiatAmount: number;
+  cryptoAmount: string;
+  fiatAmount: string;
   fiatAmountInUSD: number;
   paymentMethod: string;
+  idempotencyKey: string;
 }
 
 export type SupportedCrypto = {

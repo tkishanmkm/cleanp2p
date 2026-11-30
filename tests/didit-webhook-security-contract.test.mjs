@@ -21,7 +21,7 @@ test('webhook streams and bounds the request body before parsing JSON', () => {
 });
 
 test('webhook requires a fresh timestamp bound to the signed payload', () => {
-  assert.match(source, /!tsHeader \|\| !\/\^\\d\{10\}\(\?:\\\.\\d\{1,3\}\)\?\$\//);
+  assert.match(source, /!tsHeader \|\| !\/\^\\d\{10\}\$\//);
   assert.match(source, /Math\.abs\(Date\.now\(\) \/ 1000 - ts\) > 300/);
   assert.match(source, /String\(bodyTimestamp\) !== tsHeader\.trim\(\)/);
 });

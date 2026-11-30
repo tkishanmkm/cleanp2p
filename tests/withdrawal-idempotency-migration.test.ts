@@ -124,7 +124,7 @@ assert.match(service, /replayLookup\.found === true[\s\S]*?return \{[\s\S]*?with
   'exact retries must return the original withdrawal instead of reserving again');
 assert.ok(
   service.indexOf("'get_withdrawal_idempotency_replay'") <
-  service.indexOf('const feeInfo = await resolveAuthoritativeWithdrawalFee') &&
+  service.indexOf('feeInfo = await resolveAuthoritativeWithdrawalFee(') &&
   service.indexOf("'get_withdrawal_idempotency_replay'") <
   service.indexOf("'request_withdrawal_idempotent'"),
   'replay lookup must happen before fresh fee checks and atomic reservation'
@@ -153,10 +153,9 @@ assert.match(retryStore, /readRecord\(storage, storageKey\)\?\.key === expectedK
 assert.match(retryStore, /navigator\.locks\.request/i,
   'same-intent concurrent submissions must use Web Locks where supported');
 
-assert.equal((processor.match(/settlementResult\?\.success !== true/g) || []).length, 4,
-  'all four chain handlers must require an explicit successful settlement RPC result');
-assert.equal((processor.match(/broadcast, but settlement persistence failed/g) || []).length, 4,
-  'all four chain handlers must surface post-broadcast settlement failures for reconciliation');
+assert.match(processor, /function legacyPayoutDisabled\(\): Error/);
+assert.equal((processor.match(/throw legacyPayoutDisabled\(\);/g) || []).length, 6,
+  'all six legacy signing, broadcast and batch entry points must fail closed before side effects');
 
 assert.match(settlementMigration, /Confirmed transaction hash is required to complete withdrawal/i,
   'completion must require a non-empty transaction hash');
@@ -229,8 +228,13 @@ assert.match(tronProvider, /const receiptResult = String\([\s\S]*?receiptResult 
   'TRON transaction outcome must come from an explicit receipt result');
 assert.match(withdrawalWorker, /success === false && confirmations >= TRON_CONFIG\.requiredConfirmations/,
   'TRON refunds must require an explicit failed transaction outcome after required confirmations');
-assert.match(withdrawalWorker, /txData\.status\?\.confirmed === true/, 'BTC/LTC confirmation must be explicit');
-assert.match(withdrawalWorker, /Number\.isSafeInteger\(txData\.fee\)/, 'BTC/LTC settlement must reject malformed fee data');
+assert.match(withdrawalWorker, /tx\.status\?\.confirmed !== true/, 'BTC/LTC confirmation must be explicit and indeterminate states must remain unconfirmed');
+assert.match(withdrawalWorker, /Number\.isSafeInteger\(tx\.fee\)/, 'BTC/LTC settlement must reject malformed fee data');
+assert.match(withdrawalWorker, /verifyUtxoMerkleInclusionProof/, 'BTC/LTC settlement must prove transaction inclusion in the canonical block');
+assert.match(withdrawalWorker, /rawTransactionResponse/, 'BTC/LTC payout outputs must come from raw serialized transaction bytes');
+assert.match(withdrawalWorker, /\/tx\/.*\/hex/, 'BTC/LTC settlement must fetch raw transaction serialization');
+assert.match(withdrawalWorker, /verifyBitcoinLikePayoutEvidence\([\s\S]*?rawTransactionHex[\s\S]*?utxoNetwork/, 'BTC/LTC destination and amount must be decoded from the txid-bound raw bytes');
+assert.match(withdrawalWorker, /merkle-proof/, 'BTC/LTC settlement must fetch the transaction Merkle proof');
 assert.match(withdrawalWorker, /confirmations >= chain.requiredConfirmations && status === 1/,
   'EVM settlement must require an explicit successful receipt status');
 assert.doesNotMatch(withdrawalWorker, /confirmations >= chain.requiredConfirmations && status !== 0/,
@@ -276,10 +280,8 @@ assert.match(withdrawalWorker, /rpc\('record_onchain_withdrawal_broadcast',[\s\S
   'EVM broadcast must persist its transaction hash through the atomic transition');
 assert.match(withdrawalWorker, /txHash,[\s\S]*?nonce,[\s\S]*?status: 'BROADCASTED'/i,
   'EVM dispatch result must report broadcasted, not completed, before confirmations');
-assert.match(withdrawalWorker, /p_gas_asset: 'BTC',[\s\S]*?settlementData\.success !== true[\s\S]*?confirmed\+\+/i,
-  'BTC worker must only count settlement as confirmed when the RPC reports success');
-assert.match(withdrawalWorker, /p_gas_asset: 'LTC',[\s\S]*?settlementData\.success !== true[\s\S]*?confirmed\+\+/i,
-  'LTC worker must only count settlement as confirmed when the RPC reports success');
+assert.match(withdrawalWorker, /const utxoNetwork = normNet;[\s\S]*?p_gas_asset: utxoNetwork,[\s\S]*?settlementData\.success !== true[\s\S]*?confirmed\+\+/i,
+  'BTC/LTC worker must count settlement only when the canonical proof-backed RPC confirms success');
 assert.match(withdrawalWorker, /EVM transaction reverted on-chain on network \$\{w\.network\}`[\s\S]*?p_is_verified_unbroadcast: true/i,
   'current refund contract must receive the verified-failure flag only after EVM receipt proof');
 

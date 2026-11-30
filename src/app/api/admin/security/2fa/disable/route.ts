@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import { verifyAdminTOTPToken, logAdminSecurityAudit } from '@/lib/admin-security';
@@ -121,7 +122,7 @@ export async function POST(req: NextRequest) {
     clearAdmin2FACookie(response);
     return response;
   } catch (error: any) {
-    console.error('[Admin 2FA] Disable route failed:', error?.message || 'unknown error');
+    console.error('[Admin 2FA] Disable route failed:', safeErrorLabel(error));
     return NextResponse.json({ error: 'Unable to complete the administrator 2FA change.' }, { status: 500 });
   }
 }

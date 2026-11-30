@@ -5,6 +5,7 @@ import { FIAT_CURRENCIES } from '@/lib/currencies';
 import { getMinimumFiatAmountFromUsd } from '@/lib/currency.server';
 import { assertPlatformControlAllowed } from '@/lib/platform-guard';
 import { generateAdId } from '@/lib/id-generator';
+import { normalizeAdPaymentMethods } from '@/lib/payment-method-catalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -283,20 +284,9 @@ export async function POST(req: Request) {
       }, { status: 400 });
     }
 
-    const rawMethods: unknown[] = Array.isArray(cleanPayload.payment_methods)
-      ? cleanPayload.payment_methods
-      : typeof cleanPayload.payment_methods === 'string'
-        ? [cleanPayload.payment_methods]
-        : Array.isArray(cleanPayload.paymentMethods)
-          ? cleanPayload.paymentMethods
-          : [];
-    if (rawMethods.length < 1 || rawMethods.length > 20 ||
-        rawMethods.some((method) => typeof method !== 'string' || !method.trim() || method.trim().length > 100)) {
-      return NextResponse.json({ error: 'Select between one and twenty valid payment methods.' }, { status: 400 });
-    }
-    const paymentMethods = Array.from(new Set(rawMethods.map((method) => (method as string).trim())));
-    if (paymentMethods.length === 0 || paymentMethods.length > 20) {
-      return NextResponse.json({ error: 'Select between one and twenty valid payment methods.' }, { status: 400 });
+    const paymentMethods = normalizeAdPaymentMethods(cleanPayload.payment_methods ?? cleanPayload.paymentMethods);
+    if (!paymentMethods) {
+      return NextResponse.json({ error: 'Select 1 to 5 payment methods from the supported list.' }, { status: 400 });
     }
 
     const rawPaymentWindow = Number(cleanPayload.payment_window ?? 30);

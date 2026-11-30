@@ -8,6 +8,7 @@ export interface WorkerFeatureFlags {
   marketPrices: boolean;
   ledgerReconciliation: boolean;
   depositIntegrityMonitor: boolean;
+  confirmedSweepMonitor: boolean;
 }
 
 type WorkerEnvironment = Readonly<Record<string, string | undefined>>;
@@ -41,6 +42,8 @@ export function resolveWorkerFeatureFlags(env: WorkerEnvironment): WorkerFeature
     marketPrices: explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_MARKET_PRICES'),
     ledgerReconciliation: explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_LEDGER_RECONCILIATION'),
     depositIntegrityMonitor: explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_DEPOSIT_INTEGRITY'),
+    // Observation-only. It does not require the sweep broadcast approval flag.
+    confirmedSweepMonitor: explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_CONFIRMED_SWEEP_MONITOR'),
   };
 }
 

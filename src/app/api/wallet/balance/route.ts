@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { createClient } from '@/utils/supabase/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
@@ -56,117 +57,32 @@ export async function GET(request: Request) {
 
     const coins: CryptoCurrency[] = ['BTC', 'ETH', 'LTC', 'USDT', 'BNB', 'TRX'];
 
-    // 1. Calculate real-time active escrow locked from seller's active trades
-    const activeEscrowMap: Record<CryptoCurrency, number> = {
-      BTC: 0,
-      ETH: 0,
-      LTC: 0,
-      USDT: 0,
-      BNB: 0,
-      TRX: 0,
-    };
+    // wallet_assets is the single authoritative source for spendable balance
+    // and liability buckets. Do not synthesize financial values from legacy trade
+    // tables: stale/duplicate trade rows can overstate escrow and total value.
+    const { data: assetsByUserId, error: walletAssetsError } = await supabaseAdmin
+      .from('wallet_assets')
+      .select('user_id, asset_symbol, balance, in_escrow, in_withdrawal')
+      .eq('user_id', effectiveUserId);
 
-    try {
-      const { data: activeTrades } = await supabaseAdmin
-        .from('trades')
-        .select('crypto, coin, asset, amount, crypto_amount, escrow_fee, platform_fee, status, escrow_status')
-        .eq('seller_id', effectiveUserId);
-
-      if (activeTrades && activeTrades.length > 0) {
-        const terminalStatuses = ['completed', 'cancelled', 'canceled', 'refunded', 'released', 'closed', 'expired', 'settled', 'resolved'];
-        activeTrades.forEach((t: any) => {
-          const st = String(t.status || '').toLowerCase().trim();
-          const escrowSt = String(t.escrow_status || '').toLowerCase().trim();
-          
-          const isNonTerminal = !terminalStatuses.includes(st) && st !== '';
-          const isEscrowLocked = escrowSt === 'locked' || escrowSt === 'in_escrow' || escrowSt === 'held';
-          
-          if (isNonTerminal || isEscrowLocked) {
-            const rawCoin = String(t.crypto || t.coin || t.asset || 'USDT').toUpperCase();
-            const sym = (coins.includes(rawCoin as CryptoCurrency) ? rawCoin : 'USDT') as CryptoCurrency;
-            const cryptoAmt = Number(t.crypto_amount ?? t.amount ?? 0);
-            const feeAmt = Number(t.escrow_fee ?? t.platform_fee ?? (cryptoAmt * 0.015));
-            const totalTradeLock = cryptoAmt + feeAmt;
-            if (totalTradeLock > 0) {
-              activeEscrowMap[sym] = (activeEscrowMap[sym] || 0) + totalTradeLock;
-            }
-          }
-        });
-      }
-
-      // Also query p2p_trades table if present
-      const { data: p2pTrades } = await supabaseAdmin
-        .from('p2p_trades')
-        .select('crypto, coin, asset, amount, crypto_amount, escrow_fee, platform_fee, status, escrow_status')
-        .eq('seller_id', effectiveUserId);
-
-      if (p2pTrades && p2pTrades.length > 0) {
-        const terminalStatuses = ['completed', 'cancelled', 'canceled', 'refunded', 'released', 'closed', 'expired', 'settled', 'resolved'];
-        p2pTrades.forEach((t: any) => {
-          const st = String(t.status || '').toLowerCase().trim();
-          const escrowSt = String(t.escrow_status || '').toLowerCase().trim();
-          const isNonTerminal = !terminalStatuses.includes(st) && st !== '';
-          const isEscrowLocked = escrowSt === 'locked' || escrowSt === 'in_escrow' || escrowSt === 'held';
-          if (isNonTerminal || isEscrowLocked) {
-            const rawCoin = String(t.crypto || t.coin || t.asset || 'USDT').toUpperCase();
-            const sym = (coins.includes(rawCoin as CryptoCurrency) ? rawCoin : 'USDT') as CryptoCurrency;
-            const cryptoAmt = Number(t.crypto_amount ?? t.amount ?? 0);
-            const feeAmt = Number(t.escrow_fee ?? t.platform_fee ?? (cryptoAmt * 0.015));
-            const totalTradeLock = cryptoAmt + feeAmt;
-            if (totalTradeLock > 0) {
-              activeEscrowMap[sym] = (activeEscrowMap[sym] || 0) + totalTradeLock;
-            }
-          }
-        });
-      }
-    } catch (err) {
-      console.warn('Active trades escrow query notice:', err);
+    if (walletAssetsError) {
+      console.error('[wallet balance] Authoritative wallet_assets read failed.', {
+        code: walletAssetsError.code || 'UNKNOWN',
+      });
+      return NextResponse.json(
+        { success: false, error: 'Live wallet balances are temporarily unavailable. Please retry shortly.' },
+        { status: 503 },
+      );
     }
 
-    // 2. PRIMARY: Fetch from wallet_assets (authoritative single source of truth)
-    const hasWalletAssets: Record<CryptoCurrency, boolean> = {
-      BTC: false,
-      ETH: false,
-      LTC: false,
-      USDT: false,
-      BNB: false,
-      TRX: false,
-    };
-
-    try {
-      const { data: assetsByUserId } = await supabaseAdmin
-        .from('wallet_assets')
-        .select('user_id, asset_symbol, balance, locked_balance, reserved_balance, in_escrow, in_withdrawal')
-        .eq('user_id', effectiveUserId);
-
-      if (assetsByUserId && assetsByUserId.length > 0) {
-        for (const row of assetsByUserId) {
-          const rawSymbol = String(row.asset_symbol || '').toUpperCase();
-          const symbol = (coins.includes(rawSymbol as CryptoCurrency) ? rawSymbol : null) as CryptoCurrency | null;
-          if (!symbol) continue;
-
-          hasWalletAssets[symbol] = true;
-          const normalized = normalizePrimaryWalletAssetBalance(row, activeEscrowMap[symbol]);
-          balanceMap[symbol] = normalized;
-        }
+    if (assetsByUserId && assetsByUserId.length > 0) {
+      for (const row of assetsByUserId) {
+        const rawSymbol = String(row.asset_symbol || '').toUpperCase();
+        const symbol = (coins.includes(rawSymbol as CryptoCurrency) ? rawSymbol : null) as CryptoCurrency | null;
+        if (!symbol) continue;
+        balanceMap[symbol] = normalizePrimaryWalletAssetBalance(row);
       }
-    } catch (err) {
-      console.warn('wallet_assets primary query notice:', err);
     }
-
-    // No legacy balances/user_balances/user_wallets/profile columns are authoritative.
-    // If a wallet_assets row is not initialized, the spendable balance remains zero.
-
-    // 7. Ensure active escrow is accurately recorded and sync other tables
-    coins.forEach((coin) => {
-      const activeEscrow = activeEscrowMap[coin] || 0;
-      if (activeEscrow > balanceMap[coin].inEscrow) {
-        // The wallet_assets spendable balance was already debited when escrow was reserved.
-        // Raise only the displayed escrow liability; do not debit available a second time.
-        balanceMap[coin].inEscrow = activeEscrow;
-      }
-      balanceMap[coin].total = balanceMap[coin].available + balanceMap[coin].inEscrow + balanceMap[coin].inWithdrawal;
-    });
 
     const formattedList = coins.map((coin) => ({
       asset_symbol: coin,
@@ -186,9 +102,9 @@ export async function GET(request: Request) {
       wallets: formattedList,
     });
   } catch (err: any) {
-    console.error('Unhandled balance fetch error:', err);
+    console.error('Unhandled balance fetch error.', { errorCode: safeErrorLabel(err) });
     return NextResponse.json(
-      { success: false, error: err.message || 'Internal server error' },
+      { success: false, error: 'Internal server error' },
       { status: 500 }
     );
   }

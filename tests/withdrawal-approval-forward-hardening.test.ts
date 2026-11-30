@@ -32,3 +32,9 @@ test('approval API never reports QUEUED unless the authoritative RPC confirms su
   assert.match(approvalRoute, /parsedResult\.success !== true[\s\S]*?status: 409/);
   assert.match(approvalRoute, /success: true,[\s\S]*?data: parsedResult[\s\S]*?status: parsedResult\.status \|\| 'QUEUED'/);
 });
+
+test('approval route validates UUIDs and sanitizes unexpected errors', () => {
+  assert.match(approvalRoute, /\[0-9a-f\]\{8\}.*\[0-9a-f\]\{12\}/i);
+  assert.match(approvalRoute, /Unexpected request failure:[\s\S]*?Internal server error\./);
+  assert.doesNotMatch(approvalRoute, /Internal Server Error:\s*\$\{message\}/);
+});

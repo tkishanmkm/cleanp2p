@@ -3,53 +3,36 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
 import { revalidatePath } from "next/cache";
-import { logAdminAction } from "@/lib/audit";
 
 export async function updateUserRoleAction(userId: string, newRole: "user" | "admin") {
   const auth = await verifyServerAdmin();
-  if (!auth.authorized || !auth.adminId) {
-    return { success: false, error: "Unauthorized: Administrator privileges required." };
-  }
-  if (auth.supportAdmin === true) {
-    return { success: false, error: "Support administrators cannot perform this account-administration action." };
+  if (!auth.authorized || !auth.adminId || auth.supportAdmin === true || auth.supportReadOnly === true) {
+    return { success: false, error: "Unauthorized: Full administrator privileges required." };
   }
 
-  // Strictly block self-role modification / privilege escalation
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (typeof userId !== "string" || !uuidPattern.test(userId)) {
+    return { success: false, error: "A valid target user ID is required." };
+  }
   if (userId === auth.adminId) {
     return { success: false, error: "Forbidden: Administrators cannot modify their own role." };
   }
-
-  const adminId = auth.adminId;
-  const adminSupabase = createAdminClient();
-
-  const { error } = await adminSupabase
-    .from("profiles")
-    .update({ 
-      role: newRole,
-      is_admin: newRole === "admin",
-      is_admin_account: newRole === "admin",
-      updated_at: new Date().toISOString()
-    })
-    .eq("id", userId);
-
-  if (error) return { success: false, error: error.message };
-
-  // Sync app_admins table
-  if (newRole === "admin") {
-    await adminSupabase
-      .from("app_admins")
-      .upsert({ user_id: userId, role: "admin", granted_at: new Date().toISOString() }, { onConflict: "user_id" });
-  } else {
-    await adminSupabase.from("app_admins").delete().eq("user_id", userId);
+  if (newRole !== "user" && newRole !== "admin") {
+    return { success: false, error: "Invalid target role." };
   }
 
-  // Record Audit Event with verified admin identity
-  await logAdminAction({
-    adminId,
-    action: "UPDATE_USER_ROLE",
-    targetId: userId,
-    details: { new_role: newRole },
+  const adminSupabase = createAdminClient();
+  const { data, error } = await adminSupabase.rpc("admin_update_user_role", {
+    p_admin_id: auth.adminId,
+    p_target_user_id: userId,
+    p_new_role: newRole,
   });
+
+  if (error || !data || typeof data !== "object" || data.success !== true ||
+      data.target_user_id !== userId || data.role !== newRole) {
+    console.error("[updateUserRoleAction] Actor-bound role RPC failed:", error?.code || "invalid_rpc_response");
+    return { success: false, error: "The role change and audit record could not be confirmed." };
+  }
 
   revalidatePath("/adminnarayan/users");
   revalidatePath("/adminnarayan/dashboard");
@@ -58,11 +41,12 @@ export async function updateUserRoleAction(userId: string, newRole: "user" | "ad
 
 export async function toggleUserSuspensionAction(userId: string, currentSuspendedStatus: boolean) {
   const auth = await verifyServerAdmin();
-  if (!auth.authorized || !auth.adminId) {
-    return { success: false, error: "Unauthorized: Administrator privileges required." };
+  if (!auth.authorized || !auth.adminId || auth.supportAdmin === true || auth.supportReadOnly === true) {
+    return { success: false, error: "Unauthorized: Full administrator privileges required." };
   }
-  if (auth.supportAdmin === true) {
-    return { success: false, error: "Support administrators cannot perform this account-administration action." };
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (typeof userId !== "string" || !uuidPattern.test(userId) || typeof currentSuspendedStatus !== "boolean") {
+    return { success: false, error: "A valid target user ID and suspension state are required." };
   }
 
   // Block self-suspension
@@ -70,70 +54,66 @@ export async function toggleUserSuspensionAction(userId: string, currentSuspende
     return { success: false, error: "Forbidden: Administrators cannot suspend their own account." };
   }
 
-  const adminId = auth.adminId;
+  const newStatus = !currentSuspendedStatus ? "suspended" : "active";
   const adminSupabase = createAdminClient();
-  const newStatus = !currentSuspendedStatus;
-
-  const { error } = await adminSupabase
-    .from("profiles")
-    .update({ 
-      is_suspended: newStatus,
-      is_banned: newStatus,
-      status_operation_id: null,
-      updated_at: new Date().toISOString()
-    })
-    .eq("id", userId);
-
-  if (error) return { success: false, error: error.message };
-
-  // Record Audit Event
-  await logAdminAction({
-    adminId,
-    action: "TOGGLE_USER_SUSPENSION",
-    targetId: userId,
-    details: { is_suspended: newStatus },
+  const { data, error } = await adminSupabase.rpc("admin_update_user_status_secure", {
+    p_admin_id: auth.adminId,
+    p_target_user_id: userId,
+    p_status: newStatus,
+    p_ban_reason: null,
+    p_ban_policy: null,
   });
+
+  if (error || !data || typeof data !== "object" || data.success !== true ||
+      data.target_user_id !== userId || data.status !== newStatus) {
+    console.error("[toggleUserSuspensionAction] Actor-bound status RPC failed:", error?.code || "invalid_rpc_response");
+    return { success: false, error: "The suspension change and audit record could not be confirmed." };
+  }
 
   revalidatePath("/adminnarayan/users");
   revalidatePath("/adminnarayan/dashboard");
   return { success: true };
 }
 
-export async function toggleUserBanStatus(userId: string, isBanned: boolean) {
+export async function toggleUserBanStatus(
+  userId: string,
+  isBanned: boolean,
+  banReason?: string,
+  banPolicy?: "immediate" | "three_months" | "permanent_freeze"
+) {
   const auth = await verifyServerAdmin();
-  if (!auth.authorized || !auth.adminId) {
-    throw new Error("Unauthorized: Administrator privileges required.");
-  }
-  if (auth.supportAdmin === true) {
-    throw new Error("Support administrators cannot perform this account-administration action.");
+  if (!auth.authorized || !auth.adminId || auth.supportAdmin === true || auth.supportReadOnly === true) {
+    throw new Error("Unauthorized: Full administrator privileges required.");
   }
 
-  // Block self-ban
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (typeof userId !== "string" || !uuidPattern.test(userId)) {
+    throw new Error("A valid target user ID is required.");
+  }
   if (userId === auth.adminId) {
     throw new Error("Forbidden: Administrators cannot ban their own account.");
   }
 
-  const adminId = auth.adminId;
+  const cleanReason = (banReason || "").trim();
+  if (isBanned && (cleanReason.length < 3 || cleanReason.length > 500 || !banPolicy)) {
+    throw new Error("A ban reason and explicit withdrawal policy are required.");
+  }
+
   const adminSupabase = createAdminClient();
-
-  const { error } = await adminSupabase
-    .from("profiles")
-    .update({
-      is_banned: isBanned,
-      is_suspended: isBanned,
-      status_operation_id: null,
-      updated_at: new Date().toISOString()
-    })
-    .eq("id", userId);
-
-  if (error) throw new Error(error.message);
-
-  await logAdminAction({
-    adminId,
-    action: isBanned ? "BAN_USER" : "UNBAN_USER",
-    targetId: userId,
-    details: { is_banned: isBanned },
+  const newStatus = isBanned ? "banned" : "active";
+  const { data, error } = await adminSupabase.rpc("admin_update_user_status_secure", {
+    p_admin_id: auth.adminId,
+    p_target_user_id: userId,
+    p_status: newStatus,
+    p_ban_reason: isBanned ? cleanReason : null,
+    p_ban_policy: isBanned ? banPolicy : null,
   });
+
+  if (error || !data || typeof data !== "object" || data.success !== true ||
+      data.target_user_id !== userId || data.status !== newStatus) {
+    console.error("[toggleUserBanStatus] Actor-bound status RPC failed:", error?.code || "invalid_rpc_response");
+    throw new Error("The ban-status change and audit record could not be confirmed.");
+  }
 
   revalidatePath("/adminnarayan/users");
   revalidatePath("/adminnarayan/dashboard");

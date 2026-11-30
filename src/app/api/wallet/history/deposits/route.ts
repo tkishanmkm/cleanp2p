@@ -87,7 +87,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const rawPage = Number.parseInt(searchParams.get('page') || '1', 10);
     const rawLimit = Number.parseInt(searchParams.get('limit') || '50', 10);
-    const page = Math.max(1, Math.min(50, Number.isFinite(rawPage) ? rawPage : 1));
+    const page = Math.max(1, Math.min(100, Number.isFinite(rawPage) ? rawPage : 1));
     const limit = Math.max(1, Math.min(100, Number.isFinite(rawLimit) ? rawLimit : 50));
     const offset = (page - 1) * limit;
 
@@ -156,7 +156,17 @@ export async function GET(req: NextRequest) {
 
     let filtered = records;
     if (assetParam) filtered = filtered.filter((record) => record.asset_symbol === assetParam);
-    filtered.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    filtered.sort((a, b) => {
+      const timeOrder = Date.parse(String(b.created_at)) - Date.parse(String(a.created_at));
+      if (Number.isFinite(timeOrder) && timeOrder !== 0) return timeOrder;
+      const networkOrder = String(a.network || '').localeCompare(String(b.network || ''));
+      if (networkOrder) return networkOrder;
+      const txOrder = String(a.tx_hash || '').toLowerCase().localeCompare(String(b.tx_hash || '').toLowerCase());
+      if (txOrder) return txOrder;
+      const outputOrder = Number(a.output_index || 0) - Number(b.output_index || 0);
+      if (outputOrder) return outputOrder;
+      return String(a.id || '').localeCompare(String(b.id || ''));
+    });
 
     const paginated = filtered.slice(offset, offset + limit);
     const truncated = onchainResult.truncated || legacyResult.truncated;

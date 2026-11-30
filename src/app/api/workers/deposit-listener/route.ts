@@ -14,7 +14,6 @@ async function runCanonicalDepositListener(request: NextRequest) {
   const auth = verifyWorkerAuth(request, {
     allowedSecrets: [
       process.env.DEPOSIT_WORKER_SECRET,
-      process.env.PROVISION_SERVICE_KEY,
     ],
     customHeaderNames: ['x-worker-secret', 'x-deposit-worker-secret', 'x-service-key', 'x-provision-key'],
   });

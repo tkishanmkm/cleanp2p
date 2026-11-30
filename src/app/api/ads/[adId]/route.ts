@@ -8,6 +8,7 @@ import { resolveTradeType } from '@/utils/p2p-helpers';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { checkNewTradeEligibility } from '@/lib/account-action-guard';
 import { FIAT_CURRENCIES } from '@/lib/currencies';
+import { normalizeAdPaymentMethods } from '@/lib/payment-method-catalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,14 +38,14 @@ export async function GET(
 
     if (!isPubliclyActive) {
       const supabase = await createClient();
-      const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
+      const authHeader = request.headers.get('authorization');
       const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7).trim() : null;
       let viewer: any = null;
       if (bearerToken) {
         const tokenAuth = await supabase.auth.getUser(bearerToken);
         viewer = tokenAuth.data?.user || null;
       }
-      if (!viewer) {
+      if (!viewer && authHeader === null) {
         const cookieAuth = await supabase.auth.getUser();
         viewer = cookieAuth.data?.user || null;
       }
@@ -233,7 +234,7 @@ export async function DELETE(
     const admin = getSupabaseAdminClient();
 
     // 1. Authenticate Requesting User
-    const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
+    const authHeader = request.headers.get('authorization');
     const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7).trim() : null;
 
     let user: any = null;
@@ -245,7 +246,7 @@ export async function DELETE(
       authError = tokenAuth.error;
     }
 
-    if (!user) {
+    if (!user && authHeader === null) {
       const cookieAuth = await supabase.auth.getUser();
       user = cookieAuth.data?.user;
       authError = cookieAuth.error;
@@ -327,7 +328,7 @@ export async function PATCH(
     const admin = getSupabaseAdminClient();
 
     // 1. Authenticate Requesting User
-    const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
+    const authHeader = request.headers.get('authorization');
     const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7).trim() : null;
 
     let user: any = null;
@@ -339,7 +340,7 @@ export async function PATCH(
       authError = tokenAuth.error;
     }
 
-    if (!user) {
+    if (!user && authHeader === null) {
       const cookieAuth = await supabase.auth.getUser();
       user = cookieAuth.data?.user;
       authError = cookieAuth.error;
@@ -486,7 +487,7 @@ export async function PUT(
     const admin = getSupabaseAdminClient();
 
     // 1. Authenticate Requesting User
-    const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
+    const authHeader = request.headers.get('authorization');
     const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7).trim() : null;
 
     let user: any = null;
@@ -498,7 +499,7 @@ export async function PUT(
       authError = tokenAuth.error;
     }
 
-    if (!user) {
+    if (!user && authHeader === null) {
       const cookieAuth = await supabase.auth.getUser();
       user = cookieAuth.data?.user;
       authError = cookieAuth.error;
@@ -592,14 +593,10 @@ export async function PUT(
     const rawPaymentMethods = body.payment_methods !== undefined ? body.payment_methods : body.paymentMethods;
     let paymentMethods: string[] | undefined;
     if (rawPaymentMethods !== undefined) {
-      const methodValues = Array.isArray(rawPaymentMethods)
-        ? rawPaymentMethods
-        : (typeof rawPaymentMethods === 'string' ? [rawPaymentMethods] : null);
-      if (!methodValues || methodValues.length < 1 || methodValues.length > 20 ||
-          methodValues.some((method: unknown) => typeof method !== 'string' || !method.trim() || method.trim().length > 80)) {
-        return NextResponse.json({ error: 'Provide between 1 and 20 valid payment methods.' }, { status: 400 });
+      paymentMethods = normalizeAdPaymentMethods(rawPaymentMethods) || undefined;
+      if (!paymentMethods) {
+        return NextResponse.json({ error: 'Select 1 to 5 payment methods from the supported list.' }, { status: 400 });
       }
-      paymentMethods = Array.from(new Set(methodValues.map((method: string) => method.trim())));
     }
 
     let paymentWindow: number | undefined;

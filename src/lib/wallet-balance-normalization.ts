@@ -8,31 +8,22 @@ function finiteNonNegative(value: unknown): number | null {
   return Number.isFinite(parsed) ? Math.max(0, parsed) : null;
 }
 
-function maxFrom(row: WalletAssetBalanceRow, fields: string[]): number {
-  return fields.reduce((maximum, field) => {
-    const value = finiteNonNegative(row[field]);
-    return value === null ? maximum : Math.max(maximum, value);
-  }, 0);
-}
-
 /**
- * wallet_assets.balance is the spendable amount in the deployed financial RPCs:
- * escrow and withdrawal requests decrement it while increasing their matching
- * liability columns. Never subtract those liabilities from balance a second time.
+ * Canonical wallet_assets accounting contract:
+ * - balance is already spendable (escrow/withdrawal RPCs debit it when reserving);
+ * - in_escrow is the live trade-escrow liability;
+ * - in_withdrawal is the live withdrawal-reservation liability.
+ *
+ * locked_balance/reserved_balance are legacy aliases, not additional canonical
+ * buckets. They are intentionally ignored so stale alias values cannot inflate
+ * escrow or be counted twice alongside in_escrow.
  */
 export function normalizePrimaryWalletAssetBalance(
   row: WalletAssetBalanceRow,
-  activeEscrowFallback: unknown = 0,
 ): { available: number; inEscrow: number; inWithdrawal: number; total: number } {
-  const explicitAvailable = finiteNonNegative(row.available);
-  const spendableBalance = finiteNonNegative(row.balance);
-  const available = explicitAvailable ?? spendableBalance ?? 0;
-
-  const inEscrow = Math.max(
-    maxFrom(row, ['locked_balance', 'locked_escrow', 'locked', 'in_escrow', 'reserved_balance']),
-    finiteNonNegative(activeEscrowFallback) ?? 0,
-  );
-  const inWithdrawal = maxFrom(row, ['locked_withdrawal', 'in_withdrawal']);
+  const available = finiteNonNegative(row.balance) ?? 0;
+  const inEscrow = finiteNonNegative(row.in_escrow) ?? 0;
+  const inWithdrawal = finiteNonNegative(row.in_withdrawal) ?? 0;
 
   return {
     available,

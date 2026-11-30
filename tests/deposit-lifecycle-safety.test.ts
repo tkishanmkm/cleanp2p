@@ -121,3 +121,24 @@ test('worker coalesces concurrent in-process invocations and records fatal excep
 
 console.log('PASS: canonical deposit registration, claim/release leases, independent evidence and credit RPC source contracts');
 console.log('NOTE: source-contract checks do not replace a controlled integration run against a disposable schema-matched database.');
+
+test('canonical deposit credit is transaction-output idempotent and updates balance with one ledger row', () => {
+  const credit = read('supabase/migrations/20261014032736_harden_process_deposit_atomic_existing_identity.sql');
+  assert.match(credit, /pg_advisory_xact_lock\([\s\S]{0,260}deposit:'[\s\S]{0,160}v_network[\s\S]{0,160}v_tx_hash[\s\S]{0,160}p_output_index/i);
+  assert.match(credit, /SELECT id, balance[\s\S]{0,180}FROM public\.wallet_assets[\s\S]{0,160}FOR UPDATE/i);
+  assert.match(credit, /WHERE reference_id = v_deposit_id::TEXT/i);
+  assert.match(credit, /'status', 'ALREADY_CREDITED'[\s\S]{0,160}'credited', false[\s\S]{0,160}'already_credited', true/i);
+  assert.match(credit, /UPDATE public\.wallet_assets\s+SET balance = v_new_balance/i);
+  assert.match(credit, /INSERT INTO public\.ledger_entries[\s\S]{0,600}'deposit'[\s\S]{0,300}v_deposit_id::TEXT/i);
+  assert.match(credit, /UPDATE public\.deposits\s+SET status = 'CONFIRMED'/i);
+  assert.match(credit, /UPDATE public\.onchain_deposits[\s\S]{0,600}status = 'CONFIRMED'/i);
+  assert.match(credit, /'status', 'CONFIRMED'[\s\S]{0,120}'credited', true[\s\S]{0,120}'already_credited', false/i);
+});
+
+test('deposit worker and canonical credit RPC use the same finality thresholds for supported networks', () => {
+  const credit = read('supabase/migrations/20261014032736_harden_process_deposit_atomic_existing_identity.sql');
+  for (const [network, threshold] of [['BTC', 3], ['LTC', 6], ['ETH', 12], ['ERC20', 12], ['BEP20', 15], ['TRC20', 19]]) {
+    assert.match(worker, new RegExp(`${network}: ${threshold}`));
+    assert.match(credit, new RegExp(`WHEN '${network}' THEN[\\s\\S]{0,180}v_required_confirmations := ${threshold}`));
+  }
+});

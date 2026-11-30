@@ -86,21 +86,40 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const auth = await verifyServerAdmin(req);
-    if (!auth.authorized) {
-      return auth.response!;
+    if (!auth.authorized || !auth.adminId) {
+      return auth.response || NextResponse.json({ success: false, error: 'A verified administrator identity is required.' }, { status: 403 });
     }
 
-    const body = await req.json().catch(() => ({}));
-    const { blockId, blockerId, blockedId } = body;
+    if (auth.supportAdmin === true || auth.supportReadOnly === true) {
+      return NextResponse.json({ success: false, error: 'Full administrator access is required to change user blocks.' }, { status: 403 });
+    }
 
-    const adminEmail = auth.adminEmail || "admin@wayones.com";
-    const adminId = auth.adminId || auth.user.id;
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ success: false, error: "A valid JSON object is required." }, { status: 400 });
+    }
+
+    const rawBlockId = body.blockId;
+    const rawBlockerId = body.blockerId;
+    const rawBlockedId = body.blockedId;
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    for (const [field, value] of [["blockId", rawBlockId], ["blockerId", rawBlockerId], ["blockedId", rawBlockedId]] as const) {
+      if (value !== undefined && value !== null &&
+          (typeof value !== "string" || !uuidPattern.test(value.trim()))) {
+        return NextResponse.json({ success: false, error: `${field} must be a valid UUID.` }, { status: 400 });
+      }
+    }
+
+    const blockId = typeof rawBlockId === "string" ? rawBlockId.trim() : null;
+    const blockerId = typeof rawBlockerId === "string" ? rawBlockerId.trim() : null;
+    const blockedId = typeof rawBlockedId === "string" ? rawBlockedId.trim() : null;
+    const adminId = auth.adminId;
 
     if (!blockId && (!blockerId || !blockedId)) {
-      return NextResponse.json({ success: false, error: "Missing required block identification." }, { status: 400 });
+      return NextResponse.json({ success: false, error: "A block ID or both blocker and blocked user IDs are required." }, { status: 400 });
     }
 
-    const res = await adminUnblockUserBlock(blockId, blockerId, blockedId, adminId, adminEmail);
+    const res = await adminUnblockUserBlock(blockId, blockerId, blockedId, adminId);
     if (!res.success) {
       return NextResponse.json({ success: false, error: res.error || "Failed to unblock user." }, { status: 500 });
     }

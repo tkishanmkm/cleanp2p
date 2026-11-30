@@ -16,17 +16,18 @@ function getAdminSupabaseClient(): SupabaseClient {
  * Authenticates user from request session cookies or Authorization Bearer header
  */
 async function authenticateRequest(req: NextRequest, adminClient: SupabaseClient) {
-  // 1. Check Bearer Authorization Header
+  // A supplied Authorization header is authoritative. Do not switch to
+  // a cookie identity when an explicit Bearer token is invalid or malformed.
   const authHeader = req.headers.get('authorization');
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+  if (authHeader !== null) {
+    const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+    const token = bearerMatch?.[1]?.trim() || null;
+    if (!token) return null;
     try {
       const { data, error } = await adminClient.auth.getUser(token);
-      if (!error && data?.user) {
-        return data.user;
-      }
+      return !error && data?.user ? data.user : null;
     } catch {
-      // fallback to cookies
+      return null;
     }
   }
 
@@ -97,12 +98,13 @@ async function authenticateRequest(req: NextRequest, adminClient: SupabaseClient
  * - LTC -> "LTC"
  * - TRX / USDT-TRC20 / TRON -> "TRON"
  */
-function normalizeChain(input: string): 'EVM' | 'BTC' | 'LTC' | 'TRON' {
+function normalizeChain(input: string): 'EVM' | 'BTC' | 'LTC' | 'TRON' | null {
   const norm = (input || '').toUpperCase().trim();
   if (['BTC', 'BITCOIN'].includes(norm)) return 'BTC';
   if (['LTC', 'LITECOIN'].includes(norm)) return 'LTC';
   if (['TRON', 'TRX', 'TRC20', 'USDT-TRC20', 'USDT_TRC20'].includes(norm)) return 'TRON';
-  return 'EVM';
+  if (['EVM', 'ETH', 'ETHEREUM', 'ERC20', 'BEP20', 'BSC', 'BNB', 'BINANCE'].includes(norm)) return 'EVM';
+  return null;
 }
 
 /**
@@ -140,55 +142,16 @@ async function handleProvisioning(req: NextRequest) {
     }
 
     const chainCategory = normalizeChain(rawChain || rawNetwork || rawAsset);
-
-    // 4. Idempotent Lookup in deposit_addresses via Admin Client
-    const { data: existingRecords, error: lookupError } = await adminClient
-      .from('deposit_addresses')
-      .select('*')
-      .eq('user_id', user.id)
-      .eq('status', 'active');
-
-    if (lookupError) {
-      console.warn("deposit_addresses lookup warning:", lookupError);
+    if (!chainCategory) {
+      return NextResponse.json(
+        { success: false, error: 'A supported asset or network is required.' },
+        { status: 400 }
+      );
     }
 
-    if (existingRecords && existingRecords.length > 0) {
-      const existingMatch = existingRecords.find((rec: any) => {
-        const net = (rec.network_code || rec.network || '').toUpperCase();
-        const ast = (rec.asset_code || rec.asset || '').toUpperCase();
-        const chn = (rec.chain || '').toUpperCase();
-
-        if (chainCategory === 'EVM') {
-          return (
-            chn === 'EVM' ||
-            net === 'BEP20' ||
-            net === 'ERC20' ||
-            net === 'ETH' ||
-            net === 'BSC' ||
-            rec.address?.startsWith('0x')
-          );
-        } else if (chainCategory === 'BTC') {
-          return chn === 'BTC' || net === 'BTC' || ast === 'BTC' || rec.address?.startsWith('bc1');
-        } else if (chainCategory === 'LTC') {
-          return chn === 'LTC' || net === 'LTC' || ast === 'LTC' || rec.address?.startsWith('ltc1');
-        } else if (chainCategory === 'TRON') {
-          return chn === 'TRON' || net === 'TRC20' || net === 'TRX' || ast === 'TRX' || rec.address?.startsWith('T');
-        }
-        return false;
-      });
-
-      if (existingMatch?.address) {
-        return NextResponse.json({
-          success: true,
-          address: existingMatch.address,
-          chain: chainCategory,
-          network: existingMatch.network_code || chainCategory,
-          asset: existingMatch.asset_code || rawAsset || chainCategory,
-        }, { status: 200 });
-      }
-    }
-
-    // 5. Trigger canonical provisioning via atomic RPC
+    // Never return a legacy active address directly. Always run the canonical
+    // xpub-guarded derivation and atomic ownership/index verification path.
+    // This prevents orphaned or stale rows from bypassing custody derivation.
     const provisionResult = await getOrDeriveUserDepositAddresses(user.id);
     let targetAddress = provisionResult.addresses.ETH;
     if (chainCategory === 'BTC') targetAddress = provisionResult.addresses.BTC;

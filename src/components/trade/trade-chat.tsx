@@ -934,6 +934,8 @@ export function TradeChat({
     trade?.seller_id,
     trade?.seller_username,
     tradeStatus,
+    isAdmin,
+    t,
   ]);
 
   useEffect(() => {

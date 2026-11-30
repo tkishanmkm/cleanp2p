@@ -8,6 +8,7 @@ import { resolveUniqueEvmTransferEvidence } from '@/lib/blockchain/resolve-evm-t
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
 import { readBoundedRequestBody } from '@/lib/security/read-bounded-request-body';
 import { parseDepositRpcResult } from '@/lib/deposit-rpc-result';
+import { parseExactPositiveDecimalString } from '@/lib/financial-amount-validation';
 
 const MAX_WALLET_DEPOSIT_BODY_BYTES = 256 * 1024;
 
@@ -39,29 +40,6 @@ function isAsciiDigits(value: string): boolean {
     if (code < 48 || code > 57) return false;
   }
   return true;
-}
-
-function parsePositiveDecimalAmount(value: unknown, maxDecimals: number): string | null {
-  if (typeof value !== 'string' || value.length > 128) return null;
-  const text = value.trim();
-  const decimalPoint = text.indexOf('.');
-  if (decimalPoint !== -1 && text.indexOf('.', decimalPoint + 1) !== -1) return null;
-
-  const whole = decimalPoint === -1 ? text : text.slice(0, decimalPoint);
-  const fraction = decimalPoint === -1 ? '' : text.slice(decimalPoint + 1);
-  if (
-    whole.length === 0 ||
-    (whole.length > 1 && whole.startsWith('0')) ||
-    !isAsciiDigits(whole) ||
-    (decimalPoint !== -1 && !isAsciiDigits(fraction)) ||
-    fraction.length > maxDecimals
-  ) return null;
-
-  try {
-    return BigInt(whole + fraction) > 0n ? text : null;
-  } catch {
-    return null;
-  }
 }
 
 function parseNonNegativeSafeInteger(value: unknown): number | null {
@@ -130,7 +108,7 @@ export async function POST(req: Request) {
     }
 
     const isReceiptVerifiedEvm = normNet === 'ETH' || normNet === 'ERC20' || normNet === 'BEP20';
-    const amountText = parsePositiveDecimalAmount(amount, rules.decimals);
+    const amountText = parseExactPositiveDecimalString(amount, rules.decimals);
     if (!isReceiptVerifiedEvm && !amountText) {
       return NextResponse.json({ error: 'Deposit amount must be a positive exact decimal string with supported precision' }, { status: 400 });
     }

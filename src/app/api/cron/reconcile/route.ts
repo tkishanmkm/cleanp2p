@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { reconcileLedgerVsChain } from '@/jobs/reconciliationWorker';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
@@ -28,8 +29,8 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ success: true, timestamp: new Date().toISOString(), result });
   } catch (err: any) {
-    console.error('[Cron Reconciliation Error]:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('[Cron Reconciliation Error].', { errorCode: safeErrorLabel(err) });
+    return NextResponse.json({ error: 'Reconciliation task failed.' }, { status: 500 });
   }
 }
 

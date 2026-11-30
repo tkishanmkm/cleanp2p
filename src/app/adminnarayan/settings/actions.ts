@@ -3,7 +3,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
 import { revalidatePath } from "next/cache";
-import { logAdminAction } from "@/lib/audit";
 
 function readFormNumber(formData: FormData, key: string): number {
   const raw = formData.get(key);
@@ -13,8 +12,8 @@ function readFormNumber(formData: FormData, key: string): number {
 
 export async function updateAppSettingsAction(formData: FormData) {
   const auth = await verifyServerAdmin();
-  if (!auth.authorized || !auth.adminId) {
-    return { success: false, error: "Unauthorized: Administrator privileges required." };
+  if (!auth.authorized || !auth.adminId || auth.supportAdmin === true || auth.supportReadOnly === true) {
+    return { success: false, error: "Unauthorized: Full administrator privileges required." };
   }
 
   const platformFeePercentage = readFormNumber(formData, "platform_fee_percent");
@@ -32,31 +31,18 @@ export async function updateAppSettingsAction(formData: FormData) {
   }
 
   const adminSupabase = createAdminClient();
-  const updatedAt = new Date().toISOString();
-  const rows = [
-    { key: "platform_fee_percent", value: String(platformFeePercentage), updated_at: updatedAt },
-    { key: "escrow_fee_percent", value: String(escrowFeePercentage), updated_at: updatedAt },
-    { key: "min_trade_amount", value: String(minTradeAmount), updated_at: updatedAt },
-  ];
-
-  const { error } = await adminSupabase
-    .from("app_settings")
-    .upsert(rows, { onConflict: "key" });
-
-  if (error) {
-    return { success: false, error: "Unable to save marketplace fee settings: " + error.message };
-  }
-
-  await logAdminAction({
-    adminId: auth.adminId,
-    action: "UPDATE_APP_SETTINGS",
-    targetId: "app_settings",
-    details: {
-      platform_fee_percent: platformFeePercentage,
-      escrow_fee_percent: escrowFeePercentage,
-      min_trade_amount: minTradeAmount,
-    },
+  const { data, error } = await adminSupabase.rpc("admin_update_app_settings_atomic", {
+    p_admin_id: auth.adminId,
+    p_platform_fee_percent: platformFeePercentage,
+    p_escrow_fee_percent: escrowFeePercentage,
+    p_min_trade_amount: minTradeAmount,
   });
+
+  if (error || !data || typeof data !== "object" ||
+      data.success !== true || data.audit_logged !== true) {
+    console.error("[updateAppSettingsAction] Atomic settings/audit RPC failed:", error?.code || "invalid_rpc_response");
+    return { success: false, error: "Marketplace fee settings could not be updated and audited. No changes were committed." };
+  }
 
   revalidatePath("/adminnarayan/settings");
   revalidatePath("/buy");
@@ -66,8 +52,8 @@ export async function updateAppSettingsAction(formData: FormData) {
 
 export async function updateWithdrawalGovernanceAction(formData: FormData) {
   const auth = await verifyServerAdmin();
-  if (!auth.authorized || !auth.adminId) {
-    return { success: false, error: "Unauthorized: Administrator privileges required." };
+  if (!auth.authorized || !auth.adminId || auth.supportAdmin === true || auth.supportReadOnly === true) {
+    return { success: false, error: "Unauthorized: Full administrator privileges required." };
   }
 
   const maxSingleUsd = readFormNumber(formData, "max_single_withdrawal_usd");
@@ -106,29 +92,20 @@ export async function updateWithdrawalGovernanceAction(formData: FormData) {
   }
 
   const adminSupabase = createAdminClient();
-  const updatedFields = {
-    max_single_withdrawal_usd: maxSingleUsd,
-    withdrawal_approval_threshold_usd: approvalThresholdUsd,
-    daily_withdrawal_limit_usd: dailyLimitUsd,
-    password_change_withdrawal_hold_hours: passwordHoldHours,
-    withdrawal_fee_multiplier: withdrawalFeeMultiplier,
-    updated_at: new Date().toISOString(),
-  };
-
-  const { error } = await adminSupabase
-    .from("platform_settings")
-    .upsert({ id: 1, ...updatedFields }, { onConflict: "id" });
-
-  if (error) {
-    return { success: false, error: "Unable to save withdrawal governance settings: " + error.message };
-  }
-
-  await logAdminAction({
-    adminId: auth.adminId,
-    action: "UPDATE_WITHDRAWAL_GOVERNANCE",
-    targetId: "platform_settings_1",
-    details: updatedFields,
+  const { data, error } = await adminSupabase.rpc("admin_update_withdrawal_governance_atomic", {
+    p_admin_id: auth.adminId,
+    p_max_single_withdrawal_usd: maxSingleUsd,
+    p_approval_threshold_usd: approvalThresholdUsd,
+    p_daily_withdrawal_limit_usd: dailyLimitUsd,
+    p_password_change_withdrawal_hold_hours: passwordHoldHours,
+    p_withdrawal_fee_multiplier: withdrawalFeeMultiplier,
   });
+
+  if (error || !data || typeof data !== "object" ||
+      data.success !== true || data.audit_logged !== true) {
+    console.error("[updateWithdrawalGovernanceAction] Atomic settings/audit RPC failed:", error?.code || "invalid_rpc_response");
+    return { success: false, error: "Withdrawal governance settings could not be updated and audited. No changes were committed." };
+  }
 
   revalidatePath("/adminnarayan/settings");
   return { success: true };

@@ -384,7 +384,7 @@ export async function createTradeOrderWithEscrow(input: {
   adId: string;
   fiatAmount: number;
   paymentMethod?: string;
-  idempotencyKey?: string;
+  idempotencyKey: string;
   tradeRef?: string;
 }): Promise<ActionResponse<{ orderId: string }>> {
   try {
@@ -652,11 +652,11 @@ export async function createTradeOrderWithEscrow(input: {
 
     // 8. Execute Atomic Escrow Lock & Trade Creation via Canonical Database RPC
     const shortTradeId = input.tradeRef || generateTradeId();
-    const resolvedIdempotencyKey = input.idempotencyKey?.trim();
-    if (!resolvedIdempotencyKey) {
+    const resolvedIdempotencyKey = input.idempotencyKey.trim();
+    if (!/^[A-Za-z0-9._:-]{8,128}$/.test(resolvedIdempotencyKey)) {
       return {
         data: null,
-        error: { message: 'Idempotency key is required to initiate trade order.', code: 'IDEMPOTENCY_KEY_REQUIRED' },
+        error: { message: 'A valid persisted idempotency key is required to initiate trade order.', code: 'INVALID_IDEMPOTENCY_KEY' },
       };
     }
     const adIdentifier = resolvedPublicId;
@@ -810,6 +810,8 @@ export async function createTradeOrder(input: {
   adId: string;
   fiatAmount: number;
   paymentMethod?: string;
+  idempotencyKey: string;
+  tradeRef?: string;
 }): Promise<ActionResponse<{ orderId: string }>> {
   return createTradeOrderWithEscrow(input);
 }

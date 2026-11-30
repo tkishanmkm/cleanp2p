@@ -9,7 +9,6 @@ import { supabase } from '@/lib/supabase/client';
 import { normalizePrimaryWalletAssetBalance } from '@/lib/wallet-balance-normalization';
 import { insertPaxonesSystemMessage } from '@/lib/trade-system-messages';
 import {
-  getUserWallets as getSupabaseUserWallets,
   requestWithdrawal as requestSupabaseWithdrawal,
   completeTrade as completeSupabaseTrade,
   getActiveDepositAddress as getSupabaseDepositAddress,
@@ -26,8 +25,9 @@ function generateId(prefix: string, length: number) {
 }
 
 /**
- * Retrieves user wallet balances directly via Supabase.
- * Queries wallet_assets table using exact database columns (asset_symbol, available, locked, updated_at).
+ * Returns spendable balances from the authoritative wallet balance API, with
+ * an owner-scoped wallet_assets read as the only fallback. Legacy balance
+ * tables are intentionally never consulted.
  */
 export async function getUserWalletBalances(
   userId: string
@@ -69,7 +69,7 @@ export async function getUserWalletBalances(
   try {
     const { data: walletAssets, error: assetsError } = await supabase
       .from('wallet_assets')
-      .select('*')
+      .select('asset_symbol,balance,in_escrow,in_withdrawal')
       .eq('user_id', userId);
 
     if (!assetsError && walletAssets && walletAssets.length > 0) {
@@ -92,85 +92,9 @@ export async function getUserWalletBalances(
     console.warn("wallet_assets query error:", err);
   }
 
-  // 3. Query user_wallets table as secondary fallback
-  try {
-    const { data: userWallets, error: userWalletsError } = await supabase
-      .from('user_wallets')
-      .select('*')
-      .eq('user_id', userId);
-
-    if (!userWalletsError && userWallets && userWallets.length > 0) {
-      userWallets.forEach((w: any) => {
-        const spendable = Number(w.available_balance ?? w.available ?? w.balance ?? 0);
-        const rawSym = String(w.asset_symbol || w.asset_code || w.symbol || '').toUpperCase();
-        const symbol = (['BTC', 'ETH', 'LTC', 'USDT'].includes(rawSym) ? rawSym : null) as CryptoCurrency | null;
-        const lockedAmount = Number(w.locked_balance ?? w.locked ?? 0);
-
-        if (symbol) {
-          balanceMap[symbol] = {
-            balance: isNaN(spendable) ? 0 : spendable,
-            lockedBalance: isNaN(lockedAmount) ? 0 : lockedAmount,
-          };
-        }
-      });
-      return balanceMap;
-    }
-  } catch (err) {
-    console.warn("user_wallets query error:", err);
-  }
-
-  // Legacy compatibility fallback only; wallet_assets remains the balance authority.
-  try {
-    const { data: balancesData, error: balancesError } = await supabase
-      .from('balances')
-      .select('*')
-      .eq('user_id', userId);
-
-    if (!balancesError && balancesData && balancesData.length > 0) {
-      balancesData.forEach((row: any) => {
-        const rawSym = String(row.asset || row.asset_symbol || row.symbol || '').toUpperCase();
-        const symbol = (['BTC', 'ETH', 'LTC', 'USDT'].includes(rawSym) ? rawSym : null) as CryptoCurrency | null;
-        const spendable = Number(row.available_balance ?? row.available ?? row.balance ?? 0);
-        const lockedAmount = Number(row.locked_balance ?? row.locked ?? 0);
-
-        if (symbol) {
-          balanceMap[symbol] = {
-            balance: isNaN(spendable) ? 0 : spendable,
-            lockedBalance: isNaN(lockedAmount) ? 0 : lockedAmount,
-          };
-        }
-      });
-      if (Object.values(balanceMap).some(b => b.balance > 0 || b.lockedBalance > 0)) {
-        return balanceMap;
-      }
-    }
-  } catch (err) {
-    console.warn('balances table query error:', err);
-  }
-
-  // 4. Fallback: Check getSupabaseUserWallets
-  try {
-    const { data: userWallet } = await getSupabaseUserWallets(userId);
-    if (userWallet?.balances && userWallet.balances.length > 0) {
-      userWallet.balances.forEach((asset: any) => {
-        const spendable = Number(asset.available ?? asset.balance ?? 0);
-        const rawSym = String(asset.asset_symbol ?? asset.asset_code ?? '').toUpperCase();
-        const symbol = (['BTC', 'ETH', 'LTC', 'USDT'].includes(rawSym) ? rawSym : null) as CryptoCurrency | null;
-        const lockedAmount = Number(asset.locked ?? asset.locked_escrow ?? 0) + Number(asset.locked_withdrawal ?? 0);
-
-        if (symbol) {
-          balanceMap[symbol] = {
-            balance: isNaN(spendable) ? 0 : spendable,
-            lockedBalance: isNaN(lockedAmount) ? 0 : lockedAmount,
-          };
-        }
-      });
-      return balanceMap;
-    }
-  } catch (err) {
-    console.warn("getSupabaseUserWallets fallback error:", err);
-  }
-
+  // Fail closed to the canonical wallet_assets result. Legacy balance tables
+  // can be stale and must never resurrect spendable funds when no authoritative
+  // wallet_assets row exists for this user/asset.
   return balanceMap;
 }
 
@@ -241,7 +165,7 @@ export async function requestWithdrawal(
   user: { id: string; userId?: string; displayName?: string },
   crypto: CryptoCurrency,
   chain: string,
-  amount: number,
+  amount: string,
   address: string,
   fee: number = 0,
   idempotencyKey?: string,
@@ -436,11 +360,14 @@ export async function sendCoinToUser(
   sender: { uid: string; displayName: string | null },
   recipientUsername: string,
   crypto: CryptoCurrency,
-  amount: number,
-  totpCode?: string,
-  idempotencyKey?: string
+  amount: string,
+  totpCode: string | undefined,
+  idempotencyKey: string
 ): Promise<string> {
-  const effectiveIdempotencyKey = idempotencyKey || globalThis.crypto.randomUUID();
+  const effectiveIdempotencyKey = idempotencyKey.trim();
+  if (!/^[A-Za-z0-9._:-]{16,128}$/.test(effectiveIdempotencyKey)) {
+    throw new Error('A persisted transfer idempotency key is required.');
+  }
   const res = await fetch('/api/wallet/transfer', {
     method: 'POST',
     headers: {
@@ -505,7 +432,7 @@ export async function createWithdrawalRequest(
   user: AppUser,
   crypto: CryptoCurrency,
   chain: string,
-  amount: number,
+  amount: string,
   address: string,
   fee: number = 0
 ): Promise<void> {

@@ -30,7 +30,7 @@ assert.match(migration, /CONSTRAINT kyc_webhook_events_session_event_key UNIQUE 
 assert.match(migration, /payload_digest TEXT NOT NULL/);
 assert.match(migration, /lease_token UUID/);
 assert.match(migration, /FOR UPDATE/);
-assert.match(migration, /profile and verification state and finalize the event lease atomically/i);
+assert.match(migration, /Apply profile \+ verification state and finalize the event lease atomically/i);
 assert.match(migration, /CREATE OR REPLACE FUNCTION public\.apply_didit_webhook_state/i);
 assert.match(migration, /p\.didit_session_id = p_session_id OR p\.kyc_vendor_session_id = p_session_id/i);
 assert.match(migration, /UPDATE public\.profiles AS p/i);

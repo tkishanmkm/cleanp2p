@@ -1,4 +1,4 @@
-const WAYONES_ORIGIN = 'https://wayones.com';
+const WAYONES_ORIGIN = 'https://wayones.onrender.com';
 
 function normalizeConfiguredOrigin(value: string | undefined): string {
   const candidate = value?.trim();

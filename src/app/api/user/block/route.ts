@@ -7,8 +7,12 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: NextRequest) {
   try {
     // Resolve identity only from the signed cookie or a validated bearer token.
-    const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7).trim() : null;
+    const authHeader = request.headers.get('authorization');
+    const bearerMatch = authHeader === null ? null : /^Bearer\s+(.+)$/i.exec(authHeader);
+    const bearerToken = bearerMatch?.[1]?.trim() || null;
+    if (authHeader !== null && !bearerToken) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
     const supabase = bearerToken ? createBearerClient(bearerToken) : await createClient();
 
     let user = null;
@@ -18,9 +22,10 @@ export async function POST(request: NextRequest) {
       const tokenAuth = await supabase.auth.getUser(bearerToken);
       user = tokenAuth.data?.user;
       authError = tokenAuth.error;
-    }
-
-    if (!user) {
+      if (authError || !user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      }
+    } else {
       const cookieAuth = await supabase.auth.getUser();
       user = cookieAuth.data?.user;
       authError = cookieAuth.error;

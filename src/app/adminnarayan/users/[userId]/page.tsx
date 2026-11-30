@@ -28,6 +28,7 @@ import {
   Filter
 } from "lucide-react";
 import { formatUtcDateTime, formatCompactUtc } from "@/lib/date-utils";
+import { parseStrictDecimalAmount } from "@/lib/financial-amount-validation";
 import { freezeUserAction, unfreezeUserAction } from "@/app/adminnarayan/users/actions";
 
 export default function AdminUserDetailsPage({ params }: { params?: Promise<{ userId: string }> }) {
@@ -178,9 +179,11 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
           ...w,
           currency: w.asset_symbol || "USDT",
           balance: parseFloat(w.balance) || 0,
-          locked_balance: parseFloat(w.locked_balance || 0),
+          available_balance: parseFloat(w.balance) || 0,
           in_escrow: parseFloat(w.in_escrow || 0),
           in_withdrawal: parseFloat(w.in_withdrawal || 0),
+          reserved_balance: (parseFloat(w.in_escrow || 0) + parseFloat(w.in_withdrawal || 0)),
+          total_balance: (parseFloat(w.balance) || 0) + parseFloat(w.in_escrow || 0) + parseFloat(w.in_withdrawal || 0),
         }))
       );
     }
@@ -206,8 +209,11 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
 
   async function handleAdjustBalance(e: React.FormEvent) {
     e.preventDefault();
-    const numAmount = parseFloat(amount);
-    if (isNaN(numAmount) || numAmount <= 0) return alert("Invalid positive amount.");
+    const exactAmount = parseStrictDecimalAmount(amount, {
+      maxDecimals: 8,
+      maxIntegerDigits: 18,
+    });
+    if (!exactAmount) return alert("Enter a positive decimal amount with at most 8 fractional digits.");
 
     setActionLoading(true);
     try {
@@ -218,7 +224,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
           userId: profile?.id || userId,
           currency,
           action,
-          amount: numAmount,
+          amount: exactAmount.decimal,
           reason: balanceReason.trim(),
           adminEmail,
         }),
@@ -661,9 +667,12 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                   ) : (
                     wallets.map((w) => {
                       const curr = (w.currency || "USDT").toUpperCase();
-                      const balance = parseFloat(w.balance) || 0;
-                      const reserved = parseFloat(w.reserved_balance) || 0;
-                      const available = Math.max(0, balance - reserved);
+                      const available = Math.max(0, Number(w.available_balance ?? w.balance ?? 0));
+                      const reserved = Math.max(
+                        0,
+                        Number(w.reserved_balance ?? (Number(w.in_escrow || 0) + Number(w.in_withdrawal || 0)))
+                      );
+                      const total = Math.max(0, Number(w.total_balance ?? (available + reserved)));
                       const addr = w.deposit_address || w.address || "On-demand";
 
                       return (
@@ -685,7 +694,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                             {reserved > 0 ? reserved.toFixed(curr === 'BTC' ? 8 : 4) : '0.00'}
                           </td>
                           <td className="p-3 font-mono font-bold text-slate-200">
-                            {balance.toFixed(curr === 'BTC' ? 8 : 4)}
+                            {total.toFixed(curr === 'BTC' ? 8 : 4)}
                           </td>
                           <td className="p-3 font-mono text-[11px] text-slate-400">
                             {addr !== "On-demand" ? (

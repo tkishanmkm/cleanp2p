@@ -20,10 +20,11 @@ import { getCachedGasFees, type NetworkGasFee } from '@/lib/gas-oracle';
 import { supabase } from '@/lib/supabase/client';
 import { isTier2User } from '@/lib/kyc';
 import { useI18n } from '@/context/i18n-context';
+import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 
 const createWithdrawSchema = (t: (key: string) => string) => z.object({
   address: z.string().min(1, t('withdrawDialog.schemaAddressRequired')),
-  amount: z.coerce.number().positive(t('withdrawDialog.schemaAmountPositive')),
+  amount: z.string().refine((value) => parseStrictDecimalAmount(value, { maxDecimals: 18, maxIntegerDigits: 18 }) !== null, t('withdrawDialog.schemaAmountPositive')),
   chain: z.string().min(1, t('withdrawDialog.schemaNetworkRequired')),
   totpCode: z.string().optional(),
 });
@@ -107,7 +108,7 @@ export function WithdrawDialog({ open, onOpenChange, asset, userWallets }: Withd
     resolver: zodResolver(withdrawSchema),
     defaultValues: {
       address: '',
-      amount: '' as any,
+      amount: '',
       chain: '',
       totpCode: '',
     },
@@ -117,12 +118,10 @@ export function WithdrawDialog({ open, onOpenChange, asset, userWallets }: Withd
   const watchedChain = form.watch('chain');
 
   const numericWatchedAmount = useMemo(() => {
-    if (typeof watchedAmount === 'number') return isNaN(watchedAmount) ? 0 : watchedAmount;
-    if (typeof watchedAmount === 'string') {
-      const parsed = parseFloat(watchedAmount);
-      return isNaN(parsed) ? 0 : parsed;
-    }
-    return 0;
+    return parseStrictDecimalAmount(watchedAmount, {
+      maxDecimals: 18,
+      maxIntegerDigits: 18,
+    })?.value ?? 0;
   }, [watchedAmount]);
 
   // Fetch dynamic live gas fees whenever asset or network changes
@@ -156,7 +155,7 @@ export function WithdrawDialog({ open, onOpenChange, asset, userWallets }: Withd
       const defaultChain = availableChains.length === 1 ? availableChains[0] : "";
       form.reset({
         address: '',
-        amount: '' as any,
+        amount: '',
         chain: defaultChain,
       });
       setGasFeeData(null);
@@ -215,7 +214,7 @@ export function WithdrawDialog({ open, onOpenChange, asset, userWallets }: Withd
   // Set maximum withdrawable amount (Balance - Estimated Gas Fee)
   const handleSetMaxAmount = () => {
     const maxAmount = Math.max(0, availableBalance - feeInCrypto);
-    form.setValue('amount', Number(maxAmount.toFixed(8)));
+    form.setValue('amount', maxAmount.toFixed(18));
   };
 
   async function onSubmit(values: WithdrawFormValues) {
@@ -230,7 +229,9 @@ export function WithdrawDialog({ open, onOpenChange, asset, userWallets }: Withd
     }
 
     const targetAddress = values.address.trim();
-    const withdrawAmt = Number(values.amount);
+    const parsedWithdrawAmount = parseStrictDecimalAmount(values.amount, { maxDecimals: 18, maxIntegerDigits: 18 });
+    if (!parsedWithdrawAmount) return;
+    const withdrawAmt = parsedWithdrawAmount.value;
 
     setIsLoading(true);
     try {
@@ -294,7 +295,7 @@ export function WithdrawDialog({ open, onOpenChange, asset, userWallets }: Withd
           body: JSON.stringify({
             recipientInput: targetAddress,
             asset,
-            amount: withdrawAmt,
+            amount: values.amount,
             totpCode: values.totpCode?.trim() || '',
             idempotencyKey: internalTransferKey,
           }),
@@ -352,7 +353,7 @@ export function WithdrawDialog({ open, onOpenChange, asset, userWallets }: Withd
         asset,
         values.chain,
         targetAddress,
-        withdrawAmt,
+        values.amount,
         feeInCrypto,
         values.totpCode?.trim()
       );
@@ -451,8 +452,8 @@ export function WithdrawDialog({ open, onOpenChange, asset, userWallets }: Withd
                     <FormControl>
                       <Input
                         disabled={withdrawalAssetUnavailable}
-                        type="number"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
                         placeholder={t('withdrawDialog.amountPlaceholder')}
                         {...field}
                         value={field.value === undefined ? '' : field.value}

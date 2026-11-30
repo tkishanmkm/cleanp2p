@@ -131,20 +131,34 @@ export function getEvmHotWalletSigner(network: string = 'ERC20'): {
 } {
   const provider = getEvmProvider(network);
 
-  const rawKey =
-    process.env.HOT_WALLET_PRIVATE_KEY ||
-    process.env.EVM_HOT_WALLET_PRIVATE_KEY;
+  // EVM signing must use its dedicated key; never reuse a generic key that
+  // could also be configured for another chain.
+  const rawKey = process.env.EVM_HOT_WALLET_PRIVATE_KEY;
 
   if (!rawKey || rawKey.trim().length === 0) {
+    return { provider, signer: null, address: null };
+  }
+
+  const configuredAddress = (process.env.EVM_HOT_WALLET_ADDRESS || '').trim();
+  if (
+    !configuredAddress ||
+    !ethers.isAddress(configuredAddress) ||
+    ethers.getAddress(configuredAddress) === ethers.ZeroAddress
+  ) {
+    console.error('[Security Alert] A valid EVM_HOT_WALLET_ADDRESS is required.');
     return { provider, signer: null, address: null };
   }
 
   try {
     const cleanKey = rawKey.trim().startsWith('0x') ? rawKey.trim() : `0x${rawKey.trim()}`;
     const signer = new ethers.Wallet(cleanKey, provider);
+    if (signer.address.toLowerCase() !== ethers.getAddress(configuredAddress).toLowerCase()) {
+      console.error('[Security Alert] EVM hot wallet private key does not match its configured public address.');
+      return { provider, signer: null, address: null };
+    }
     return { provider, signer, address: signer.address };
   } catch (err) {
-    console.error(`[Security Alert] Invalid hot wallet key format for network ${network}`);
+    console.error(`[Security Alert] Invalid hot wallet key/address binding for network ${network}`);
     return { provider, signer: null, address: null };
   }
 }
@@ -167,6 +181,27 @@ export const ERC20_ABI = [
  * alone is insufficient: verify chain, transaction target/value and the exact
  * token Transfer event before releasing the reserved withdrawal liability.
  */
+export type VerifiedEvmWithdrawalPayoutEvidence =
+  | {
+      verified: true;
+      reason: string;
+      txHash: string;
+      blockNumber: number;
+      blockHash: string;
+      kind: 'native' | 'erc20_transfer';
+      fromAddress: string;
+      toAddress: string;
+      amountUnits: string;
+      tokenContract: string | null;
+      eventIndex: number | null;
+    }
+  | { verified: false; reason: string };
+
+/**
+ * Fail-closed payout evidence for a completed EVM withdrawal. The transaction,
+ * receipt and every receipt log must share one exact transaction/block identity.
+ * ERC-20 payouts require exactly one matching Transfer event.
+ */
 export async function verifyEvmWithdrawalEvidence(params: {
   provider: ethers.JsonRpcProvider;
   txHash: string;
@@ -175,7 +210,7 @@ export async function verifyEvmWithdrawalEvidence(params: {
   destinationAddress: string;
   amount: string | number;
   expectedSender?: string | null;
-}): Promise<{ verified: boolean; reason: string }> {
+}): Promise<VerifiedEvmWithdrawalPayoutEvidence> {
   try {
     const networkCode = normalizeNetworkCode(params.network);
     const chain = SUPPORTED_EVM_CHAINS[networkCode];
@@ -183,11 +218,25 @@ export async function verifyEvmWithdrawalEvidence(params: {
     if (!ethers.isAddress(params.destinationAddress)) return { verified: false, reason: 'invalid_destination' };
     const actualNetwork = await params.provider.getNetwork();
     if (actualNetwork.chainId !== BigInt(chain.chainId)) return { verified: false, reason: 'provider_chain_id_mismatch' };
+
     const tx = await params.provider.getTransaction(params.txHash);
     const receipt = await params.provider.getTransactionReceipt(params.txHash);
     if (!tx || !receipt || receipt.status !== 1 || tx.hash.toLowerCase() !== params.txHash.toLowerCase()) {
       return { verified: false, reason: 'transaction_or_success_receipt_missing' };
     }
+    const receiptHash = String((receipt as any).hash || '').toLowerCase();
+    const receiptBlockHash = String(receipt.blockHash || '').toLowerCase();
+    if (
+      receiptHash !== tx.hash.toLowerCase() ||
+      !/^0x[a-f0-9]{64}$/.test(receiptBlockHash) ||
+      !Number.isSafeInteger(receipt.blockNumber) ||
+      receipt.blockNumber < 0 ||
+      tx.blockNumber !== receipt.blockNumber ||
+      String(tx.blockHash || '').toLowerCase() !== receiptBlockHash
+    ) {
+      return { verified: false, reason: 'receipt_block_or_transaction_identity_mismatch' };
+    }
+
     if (tx.chainId !== BigInt(chain.chainId)) return { verified: false, reason: 'transaction_chain_id_mismatch' };
     if (!params.expectedSender || !ethers.isAddress(params.expectedSender)) {
       return { verified: false, reason: 'expected_hot_wallet_unavailable' };
@@ -195,22 +244,49 @@ export async function verifyEvmWithdrawalEvidence(params: {
     if (tx.from.toLowerCase() !== params.expectedSender.toLowerCase()) {
       return { verified: false, reason: 'sender_mismatch' };
     }
+
+    for (const log of receipt.logs) {
+      if (
+        String(log.transactionHash || '').toLowerCase() !== tx.hash.toLowerCase() ||
+        String(log.blockHash || '').toLowerCase() !== receiptBlockHash ||
+        log.blockNumber !== receipt.blockNumber ||
+        log.removed === true
+      ) {
+        return { verified: false, reason: 'receipt_log_identity_mismatch' };
+      }
+    }
+
     const asset = params.assetSymbol.toUpperCase().trim();
     const isNative = asset === chain.nativeSymbol;
     const expectedAmount = ethers.parseUnits(String(params.amount), isNative ? chain.nativeDecimals : getTokenDecimals(networkCode, asset));
     if (expectedAmount <= 0n) return { verified: false, reason: 'invalid_expected_amount' };
+
     if (isNative) {
       if (!tx.to || tx.to.toLowerCase() !== params.destinationAddress.toLowerCase() || tx.value !== expectedAmount || tx.data !== '0x') {
         return { verified: false, reason: 'native_transfer_mismatch' };
       }
-      return { verified: true, reason: 'verified_native_transfer' };
+      return {
+        verified: true,
+        reason: 'verified_native_transfer',
+        txHash: tx.hash,
+        blockNumber: receipt.blockNumber,
+        blockHash: receiptBlockHash,
+        kind: 'native',
+        fromAddress: tx.from,
+        toAddress: tx.to,
+        amountUnits: expectedAmount.toString(),
+        tokenContract: null,
+        eventIndex: null,
+      };
     }
+
     const tokenAddress = getTokenContractAddress(networkCode, asset);
     if (!tokenAddress || !tx.to || tx.to.toLowerCase() !== tokenAddress.toLowerCase()) {
       return { verified: false, reason: 'token_contract_mismatch' };
     }
+
     const iface = new ethers.Interface(ERC20_ABI);
-    let exactTransferCount = 0;
+    const exactTransfers: Array<{ eventIndex: number; from: string; to: string; amountUnits: string }> = [];
     for (const log of receipt.logs) {
       if (log.address.toLowerCase() !== tokenAddress.toLowerCase()) continue;
       try {
@@ -219,12 +295,37 @@ export async function verifyEvmWithdrawalEvidence(params: {
         const from = String(parsed.args.from);
         const to = String(parsed.args.to);
         const value = BigInt(parsed.args.value);
-        if (params.expectedSender && from.toLowerCase() !== params.expectedSender.toLowerCase()) continue;
-        if (to.toLowerCase() === params.destinationAddress.toLowerCase() && value === expectedAmount) exactTransferCount++;
+        if (
+          params.expectedSender &&
+          from.toLowerCase() === params.expectedSender.toLowerCase() &&
+          to.toLowerCase() === params.destinationAddress.toLowerCase() &&
+          value === expectedAmount &&
+          Number.isSafeInteger(log.index) &&
+          log.index >= 0
+        ) {
+          exactTransfers.push({ eventIndex: log.index, from, to, amountUnits: value.toString() });
+        }
       } catch { /* Ignore unrelated logs; exact matching event is required below. */ }
     }
-    if (exactTransferCount !== 1) return { verified: false, reason: 'exact_token_transfer_event_missing_or_ambiguous' };
-    return { verified: true, reason: 'verified_token_transfer' };
+
+    if (exactTransfers.length !== 1) {
+      return { verified: false, reason: 'exact_token_transfer_event_missing_or_ambiguous' };
+    }
+
+    const exactTransfer = exactTransfers[0];
+    return {
+      verified: true,
+      reason: 'verified_token_transfer',
+      txHash: tx.hash,
+      blockNumber: receipt.blockNumber,
+      blockHash: receiptBlockHash,
+      kind: 'erc20_transfer',
+      fromAddress: exactTransfer.from,
+      toAddress: exactTransfer.to,
+      amountUnits: exactTransfer.amountUnits,
+      tokenContract: tokenAddress,
+      eventIndex: exactTransfer.eventIndex,
+    };
   } catch {
     return { verified: false, reason: 'verification_unavailable' };
   }
@@ -362,8 +463,17 @@ export async function getFinalizedEvmWithdrawalReceiptProof(params: {
     if (receipt.status !== 0 && receipt.status !== 1) {
       return { verified: false, reason: 'receipt_status_unknown' };
     }
-    if (!receipt.blockHash || !Number.isSafeInteger(receipt.blockNumber) || receipt.blockNumber < 0) {
-      return { verified: false, reason: 'receipt_block_identity_missing' };
+    const receiptHash = String((receipt as any).hash || '').toLowerCase();
+    const receiptBlockHash = String(receipt.blockHash || '').toLowerCase();
+    if (
+      receiptHash !== tx.hash.toLowerCase() ||
+      !/^0x[a-f0-9]{64}$/.test(receiptBlockHash) ||
+      !Number.isSafeInteger(receipt.blockNumber) ||
+      receipt.blockNumber < 0 ||
+      tx.blockNumber !== receipt.blockNumber ||
+      String(tx.blockHash || '').toLowerCase() !== receiptBlockHash
+    ) {
+      return { verified: false, reason: 'receipt_block_or_transaction_identity_mismatch' };
     }
 
     const [currentBlock, canonicalBlock] = await Promise.all([

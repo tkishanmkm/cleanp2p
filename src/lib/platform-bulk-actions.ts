@@ -315,77 +315,42 @@ export async function unrestrictAllUsers(adminId: string, adminEmail: string): P
 }
 
 export async function adminUnblockUserBlock(
-  blockId: string,
-  blockerId: string,
-  blockedId: string,
-  adminId: string,
-  adminEmail: string
-): Promise<{ success: boolean; error?: string }> {
+  blockId: string | null,
+  blockerId: string | null,
+  blockedId: string | null,
+  adminId: string
+): Promise<{ success: boolean; error?: string; deletedCount?: number }> {
   try {
+    if (!adminId || (!blockId && (!blockerId || !blockedId))) {
+      return {
+        success: false,
+        error: "A verified administrator and a block ID or blocker/blocked pair are required.",
+      };
+    }
+
     const supabase = getSupabaseAdminClient();
-
-    // Require a concrete block target so an accidental empty request cannot report success.
-    if (!blockId && (!blockerId || !blockedId)) {
-      return { success: false, error: "A block ID or both blocker and blocked user IDs are required." };
-    }
-
-    // 1. Delete from user_blocks. This is not transactional with the profile mirror;
-    // any later failure is surfaced for reconciliation rather than reported as success.
-    const { error: blockDeleteError } = blockId
-      ? await supabase.from("user_blocks").delete().eq("id", blockId)
-      : await supabase.from("user_blocks").delete().eq("blocker_id", blockerId).eq("blocked_id", blockedId);
-    if (blockDeleteError) {
-      throw new Error("Failed to delete the user block (code: " + (blockDeleteError.code || "unknown") + ").");
-    }
-
-    // 2. Sync profiles.blocked_users array on blocker profile
-    if (blockerId) {
-      const { data: blockerProfile, error: blockerProfileError } = await supabase
-        .from("profiles")
-        .select("blocked_users")
-        .eq("id", blockerId)
-        .maybeSingle();
-      if (blockerProfileError) {
-        throw new Error("The block row was deleted, but the blocker profile could not be read (code: " + (blockerProfileError.code || "unknown") + "). Reconcile the profile block list.");
-      }
-
-      if (blockerProfile && Array.isArray(blockerProfile.blocked_users)) {
-        const updatedBlocked = blockerProfile.blocked_users.filter((id: string) => id !== blockedId);
-        const { error: blockerProfileUpdateError } = await supabase
-          .from("profiles")
-          .update({
-            blocked_users: updatedBlocked,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", blockerId);
-        if (blockerProfileUpdateError) {
-          throw new Error("The block row was deleted, but the blocker profile list could not be synchronized (code: " + (blockerProfileUpdateError.code || "unknown") + "). Reconcile before retrying.");
-        }
-      }
-    }
-
-    // 3. Log audit event
-    const { error: unblockAuditError } = await supabase.from("admin_audit_logs").insert({
-      admin_id: adminId,
-      admin_email: adminEmail,
-      action: "USER_UNBLOCKED_BY_ADMIN",
-      target_id: blockedId,
-      details: {
-        block_id: blockId,
-        blocker_id: blockerId,
-        blocked_id: blockedId,
-        executed_by: adminEmail,
-        timestamp: new Date().toISOString(),
-      },
-      created_at: new Date().toISOString(),
+    const { data, error } = await supabase.rpc("admin_unblock_user_block_atomic", {
+      p_block_id: blockId || null,
+      p_blocker_id: blockerId || null,
+      p_blocked_id: blockedId || null,
+      p_admin_id: adminId,
     });
-    if (unblockAuditError) {
-      throw new Error("The unblock changes may be applied, but the audit record failed (code: " + (unblockAuditError.code || "unknown") + "). Reconcile and record the event before retrying.");
+
+    if (error) {
+      console.error("[adminUnblockUserBlock] Atomic RPC failed:", { code: error.code || "unknown" });
+      return { success: false, error: "The unblock action and audit record could not be committed." };
     }
 
-    return { success: true };
-  } catch (err: any) {
-    console.error("[adminUnblockUserBlock] Error:", err);
-    return { success: false, error: err.message };
+    if (!data || typeof data !== "object" || Array.isArray(data) ||
+        data.success !== true || data.audit_logged !== true ||
+        !Number.isSafeInteger(data.deleted_count) || data.deleted_count < 0) {
+      return { success: false, error: "The database did not confirm an audited unblock action." };
+    }
+
+    return { success: true, deletedCount: data.deleted_count };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    console.error("[adminUnblockUserBlock] Atomic operation failed:", message);
+    return { success: false, error: "The unblock action could not be committed." };
   }
 }

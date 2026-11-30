@@ -6,7 +6,7 @@ import { startConfirmationsWorker, stopConfirmationsWorker } from './jobs/confir
 import { startWithdrawalWorker, stopWithdrawalWorker } from './jobs/withdrawalWorker';
 import { checkHotWalletBalance } from './jobs/hotWalletMonitor';
 import { processExpiredP2PTrades } from './jobs/p2pExpiryWorker';
-import { runDepositSweeper } from './jobs/sweeperWorker';
+import { runConfirmedSweepFinalityMonitor, runDepositSweeper } from './jobs/sweeperWorker';
 import { runDepositChainIntegrityMonitor } from './jobs/depositIntegrityWorker';
 import { runMarketPriceUpdate } from './jobs/priceUpdaterWorker';
 import { reconcileLedgerVsChain } from './jobs/reconciliationWorker';
@@ -59,7 +59,8 @@ async function initializeDatabaseConnection(): Promise<boolean> {
 }
 
 async function initializeBlockchainListeners(features: WorkerFeatureFlags): Promise<void> {
-  const needsEvmProviders = features.depositIngestion || features.depositConfirmations;
+  const needsEvmProviders =
+    features.depositIngestion || features.depositConfirmations || features.confirmedSweepMonitor;
   if (needsEvmProviders) {
     console.log('[Blockchain] Checking EVM providers required by explicitly enabled workers...');
     for (const [networkCode, config] of Object.entries(SUPPORTED_EVM_CHAINS)) {
@@ -155,6 +156,11 @@ function initializeScheduledJobs(features: WorkerFeatureFlags): void {
   scheduleJob(features.depositIntegrityMonitor, 'Deposit chain integrity monitor', '*/5 * * * *', async () => {
     const report = await runDepositChainIntegrityMonitor();
     console.log('[Cron: Deposit integrity]', report);
+  });
+
+  scheduleJob(features.confirmedSweepMonitor, 'Confirmed sweep finality monitor', '*/15 * * * *', async () => {
+    const report = await runConfirmedSweepFinalityMonitor();
+    console.log('[Cron: Confirmed sweep finality]', report);
   });
 
   if (hasAnyWorkerFeatureEnabled(features)) {

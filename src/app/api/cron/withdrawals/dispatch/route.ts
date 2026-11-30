@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextResponse } from 'next/server';
 import { processPendingWithdrawals } from '@/jobs/withdrawalWorker';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
@@ -35,7 +36,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json({ success: true, timestamp: new Date().toISOString(), result });
   } catch (err: any) {
-    console.error('[Cron Dispatcher Error]:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('[Cron Dispatcher Error].', { errorCode: safeErrorLabel(err) });
+    return NextResponse.json({ error: 'Withdrawal dispatcher failed; inspect the operation state before retrying.' }, { status: 500 });
   }
 }

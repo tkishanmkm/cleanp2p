@@ -73,7 +73,7 @@ export default function AdminUsersPage() {
       return;
     }
 
-    const { data: wData } = await supabase.from("wallet_assets").select("user_id, asset_symbol, balance, locked_balance, reserved_balance, in_escrow, in_withdrawal");
+    const { data: wData } = await supabase.from("wallet_assets").select("user_id, asset_symbol, balance, in_escrow, in_withdrawal");
 
     const walletMap = new Map<string, any[]>();
     (wData || []).forEach((w: any) => {
@@ -81,7 +81,7 @@ export default function AdminUsersPage() {
       walletMap.get(w.user_id)!.push({
         currency: w.asset_symbol || "USDT",
         balance: parseFloat(w.balance) || 0,
-        locked_balance: parseFloat(w.locked_balance || 0),
+        locked_balance: parseFloat(w.in_escrow || 0) + parseFloat(w.in_withdrawal || 0),
         in_escrow: parseFloat(w.in_escrow || 0),
         in_withdrawal: parseFloat(w.in_withdrawal || 0),
       });

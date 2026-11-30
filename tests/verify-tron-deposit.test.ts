@@ -27,3 +27,25 @@ test('rejects mismatched or ambiguous TRC20 events', () => {
   assert.equal(verifyTronTransferEvent({ ...base, blockNumber: 501 }), null);
   assert.equal(verifyTronTransferEvent({ ...base, events: { data: [event, event] } }), null);
 });
+
+test('requires canonical integer event indexes, block heights and decimal raw units', () => {
+  assert.equal(verifyTronTransferEvent({
+    ...base, events: { data: [{ ...event, event_index: '2.0' }] },
+  }), null);
+  assert.equal(verifyTronTransferEvent({
+    ...base, events: { data: [{ ...event, event_index: '2e0' }] },
+  }), null);
+  assert.equal(verifyTronTransferEvent({
+    ...base, events: { data: [{ ...event, block_number: '5e2' }] },
+  }), null);
+  assert.equal(verifyTronTransferEvent({
+    ...base, events: { data: [{ ...event, result: { ...event.result, value: '1.25e7' } }] },
+  }), null);
+  assert.equal(verifyTronTransferEvent({
+    ...base, events: { data: [{ ...event, result: { ...event.result, value: 12_500_000 } }] },
+  }), null);
+  assert.equal(verifyTronTransferEvent({ ...base, expectedAmount: '0' }), null);
+  assert.deepEqual(verifyTronTransferEvent({
+    ...base, events: { data: [{ ...event, event_index: '2', block_number: '500' }] },
+  }), { fromAddress: 'TFromAddress' });
+});

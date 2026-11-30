@@ -150,7 +150,7 @@ export async function GET(
         .limit(500),
       adminSupabase
         .from('trade_messages')
-        .select('id, trade_id, sender_id, message, attachment_url, media_url, media_type, visibility, created_at')
+        .select('id, trade_id, sender_id, message, media_url, media_type, visibility, created_at')
         .eq('trade_id', trade.id)
         .order('created_at', { ascending: false })
         .limit(500),
@@ -181,7 +181,7 @@ export async function GET(
           trade_id: lm.trade_id,
           sender_id: lm.sender_id,
           message: lm.message,
-          attachment_url: lm.attachment_url,
+          attachment_url: lm.media_url ?? null,
           media_url: lm.media_url,
           media_type: lm.media_type,
           visibility: lm.visibility,
@@ -220,7 +220,7 @@ export async function GET(
           sender_id: '00000000-0000-0000-0000-000000000000',
           sender_name: 'Wayones Moderator',
           message: sanitizeModeratorMessage(msg.message),
-          attachment_url: msg.attachment_url || null,
+          attachment_url: msg.media_url || msg.attachment_url || null,
           is_system: true,
           created_at: new Date(msg.created_at).toISOString(),
         };
@@ -233,7 +233,7 @@ export async function GET(
         sender_id: msg.sender_id,
         sender_name: isMe ? 'You' : msg.sender_id === trade.buyer_id ? 'Buyer' : 'Seller',
         message: msg.message,
-        attachment_url: msg.attachment_url || null,
+        attachment_url: msg.media_url || msg.attachment_url || null,
         is_system: false,
         created_at: new Date(msg.created_at).toISOString(),
       };

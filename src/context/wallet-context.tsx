@@ -7,6 +7,7 @@ import { usePrices } from '@/context/price-context';
 import type { CryptoCurrency } from '@/lib/types';
 import { SUPPORTED_CRYPTOS } from '@/lib/constants';
 import { clearPendingWithdrawalKey, getOrCreatePendingWithdrawalKeyDetails } from '@/lib/withdrawal-idempotency-store';
+import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 
 export interface AssetBalanceData {
   available: number;
@@ -35,7 +36,7 @@ interface WalletContextType {
     asset: CryptoCurrency,
     chain: string,
     toAddress: string,
-    amount: number,
+    amount: string,
     fee?: number,
     totpCode?: string
   ) => Promise<{ success: boolean; withdrawal_id?: string }>;
@@ -315,7 +316,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       asset: CryptoCurrency,
       chain: string,
       toAddress: string,
-      amount: number,
+      amount: string,
       fee: number = 0,
       totpCode?: string
     ) => {
@@ -323,12 +324,26 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Authentication required');
       }
 
-      const totalDeduction = amount + fee;
+      const amountDecimals =
+        asset === 'BTC' || asset === 'LTC'
+          ? 8
+          : asset === 'ETH' || (asset === 'USDT' && chain.toUpperCase() === 'BEP20')
+            ? 18
+            : 6;
+      const exactAmount = parseStrictDecimalAmount(amount, {
+        maxDecimals: amountDecimals,
+        maxIntegerDigits: 18,
+      });
+      if (!exactAmount) {
+        throw new Error('Withdrawal amount must be a positive decimal string with supported precision.');
+      }
+      const numericAmount = exactAmount.value;
+      const totalDeduction = numericAmount + fee;
 
       // Persist the retry key across reloads and tabs. Exclude the displayed fee:
       // the server recalculates it authoritatively, and a changed fee must not turn
       // an ambiguous retry into a second withdrawal intent.
-      const withdrawalFingerprint = JSON.stringify([asset, chain, toAddress.trim(), amount]);
+      const withdrawalFingerprint = JSON.stringify([asset, chain, toAddress.trim(), exactAmount.decimal]);
       const retry = await getOrCreatePendingWithdrawalKeyDetails(userId, withdrawalFingerprint);
       const idempotencyKey = retry.key;
 
@@ -367,7 +382,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             asset,
             chain,
             destinationAddress: toAddress,
-            amount,
+            amount: exactAmount.decimal,
             fee,
             totpCode: totpCode || '',
           }),

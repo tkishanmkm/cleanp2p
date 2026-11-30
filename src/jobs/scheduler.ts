@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 /**
  * DEPRECATED / REDUNDANT SCHEDULER
  * 
@@ -23,7 +24,7 @@ cron.schedule('* * * * *', async () => {
     const detectedCount = res.results?.length ?? 0;
     console.log('[Scheduler: Deposit Ingestion]', new Date().toISOString(), `Total detected: ${detectedCount}`);
   } catch (err: any) {
-    console.error('[Scheduler: Deposit Ingestion Error]:', err?.message);
+    console.error('[Scheduler: Deposit Ingestion failed].', { errorCode: safeErrorLabel(err) });
   }
 });
 
@@ -37,7 +38,7 @@ cron.schedule('*/5 * * * *', async () => {
     const sweptCount = sweepRes.filter((r) => r.status === 'SUCCESS').length;
     console.log('[Scheduler: Auto-Sweeper]', new Date().toISOString(), `Swept: ${sweptCount}/${sweepRes.length}`);
   } catch (err: any) {
-    console.error('[Scheduler: Auto-Sweeper Error]:', err?.message);
+    console.error('[Scheduler: Auto-Sweeper failed].', { errorCode: safeErrorLabel(err) });
   }
 });
 
@@ -46,7 +47,7 @@ cron.schedule('* * * * *', async () => {
   try {
     await processExpiredP2PTrades();
   } catch (err: any) {
-    console.error('[Scheduler: P2P Expiry Daemon Error]:', err?.message);
+    console.error('[Scheduler: P2P Expiry Daemon failed].', { errorCode: safeErrorLabel(err) });
   }
 });
 
@@ -55,7 +56,7 @@ cron.schedule('*/15 * * * *', async () => {
   try {
     await checkHotWalletBalance('USDT');
   } catch (err: any) {
-    console.error('[Scheduler: Hot Wallet Monitor Error]:', err?.message);
+    console.error('[Scheduler: Hot Wallet Monitor failed].', { errorCode: safeErrorLabel(err) });
   }
 });
 
@@ -67,10 +68,10 @@ cron.schedule('*/5 * * * *', async () => {
     if (res.success) {
       console.log('[Scheduler: Market Prices]', new Date().toISOString(), `Updated ${res.records_updated} price pairs across ${res.live_crypto_assets} assets and ${res.total_fiats} fiats.`);
     } else {
-      console.warn('[Scheduler: Market Prices Notice]:', res.error);
+      console.warn('[Scheduler: Market Prices Notice].', { errorCode: safeErrorLabel(res.error) });
     }
   } catch (err: any) {
-    console.error('[Scheduler: Market Prices Error]:', err?.message);
+    console.error('[Scheduler: Market Prices failed].', { errorCode: safeErrorLabel(err) });
   }
 });
 
@@ -79,9 +80,9 @@ cron.schedule('*/15 * * * *', async () => {
   try {
     console.log('[Scheduler: Reconciliation] Auditing ledger vs on-chain balances...');
     const report = await reconcileLedgerVsChain('USDT');
-    console.log('[Scheduler: Reconciliation]', new Date().toISOString(), `Balanced: ${report.isBalanced}, Liability: ${report.totalDbLiability.toFixed(2)} USDT, On-Chain: ${report.onChainHotWalletBalance.toFixed(2)} USDT, Discrepancy: ${report.discrepancy.toFixed(2)} USDT.`);
+    console.log('[Scheduler: Reconciliation]', new Date().toISOString(), { balanced: report.isBalanced, asset: 'USDT' });
   } catch (err: any) {
-    console.error('[Scheduler: Reconciliation Error]:', err?.message);
+    console.error('[Scheduler: Reconciliation failed].', { errorCode: safeErrorLabel(err) });
   }
 });
 

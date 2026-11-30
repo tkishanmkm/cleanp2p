@@ -1,0 +1,3127 @@
+{
+  "generatedAt": "2026-11-29T18:17:41.351Z",
+  "filesScanned": 621,
+  "callOccurrences": 201,
+  "uniqueNames": 118,
+  "dynamicCalls": 0,
+  "names": [
+    {
+      "name": "activate_support_admin_emergency",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "activate_support_admin_emergency",
+          "file": "src/app/api/admin/support-admins/emergency/activate/route.ts",
+          "line": 144,
+          "argKeys": [
+            "p_support_admin_id",
+            "p_two_factor_verified_at"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_adjust_wallet_asset_balance",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "admin_adjust_wallet_asset_balance",
+          "file": "src/lib/admin-balance-adjustment.ts",
+          "line": 72,
+          "argKeys": [
+            "p_admin_id",
+            "p_target_user_id",
+            "p_asset_symbol",
+            "p_action",
+            "p_amount",
+            "p_reason",
+            "p_idempotency_key"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_bulk_ads_action_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "admin_bulk_ads_action_atomic",
+          "file": "src/lib/platform-bulk-actions.ts",
+          "line": 42,
+          "argKeys": [
+            "p_admin_id",
+            "p_admin_email",
+            "p_action"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_freeze_user_authorized",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "admin_freeze_user_authorized",
+          "file": "src/app/adminnarayan/users/actions.ts",
+          "line": 144,
+          "argKeys": [
+            "p_target_user_id",
+            "p_reason",
+            "p_actor_id",
+            "p_actor_email"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_mark_trade_paid_authorized",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "admin_mark_trade_paid_authorized",
+          "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+          "line": 274,
+          "argKeys": [
+            "p_trade_id",
+            "p_actor_id",
+            "p_actor_email",
+            "p_reason"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_resolve_trade_dispute_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "admin_resolve_trade_dispute_atomic",
+          "file": "src/lib/admin-dispute-settlement.ts",
+          "line": 115,
+          "argKeys": [
+            "p_dispute_id",
+            "p_trade_id",
+            "p_winner_id",
+            "p_actor_id",
+            "p_actor_email",
+            "p_resolution"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_set_platform_controls_authorized",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "admin_set_platform_controls_authorized",
+          "file": "src/app/api/admin/platform-settings/route.ts",
+          "line": 117,
+          "argKeys": [
+            "p_updates",
+            "p_reason",
+            "p_actor_id",
+            "p_actor_email"
+          ]
+        },
+        {
+          "name": "admin_set_platform_controls_authorized",
+          "file": "src/lib/platform-settings.ts",
+          "line": 216,
+          "argKeys": [
+            "p_updates",
+            "p_reason",
+            "p_actor_id",
+            "p_actor_email"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_set_user_withdrawal_lock_authorized",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "admin_set_user_withdrawal_lock_authorized",
+          "file": "src/app/api/admin/users/[userId]/route.ts",
+          "line": 446,
+          "argKeys": [
+            "p_admin_id",
+            "p_admin_email",
+            "p_target_user_id",
+            "p_locked"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_unblock_user_block_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "admin_unblock_user_block_atomic",
+          "file": "src/lib/platform-bulk-actions.ts",
+          "line": 332,
+          "argKeys": [
+            "p_block_id",
+            "p_blocker_id",
+            "p_blocked_id",
+            "p_admin_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_unfreeze_user_authorized",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "admin_unfreeze_user_authorized",
+          "file": "src/app/adminnarayan/users/actions.ts",
+          "line": 181,
+          "argKeys": [
+            "p_target_user_id",
+            "p_reason",
+            "p_actor_id",
+            "p_actor_email"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_update_app_settings_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "admin_update_app_settings_atomic",
+          "file": "src/app/adminnarayan/settings/actions.ts",
+          "line": 34,
+          "argKeys": [
+            "p_admin_id",
+            "p_platform_fee_percent",
+            "p_escrow_fee_percent",
+            "p_min_trade_amount"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_update_user_kyc_authorized",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "admin_update_user_kyc_authorized",
+          "file": "src/app/api/admin/users/[userId]/route.ts",
+          "line": 400,
+          "argKeys": [
+            "p_admin_id",
+            "p_admin_email",
+            "p_target_user_id",
+            "p_action"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_update_user_role",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "admin_update_user_role",
+          "file": "src/app/adminnarayan/users/actions.ts",
+          "line": 25,
+          "argKeys": [
+            "p_admin_id",
+            "p_target_user_id",
+            "p_new_role"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_update_user_role_authorized",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "admin_update_user_role_authorized",
+          "file": "src/app/api/admin/users/[userId]/route.ts",
+          "line": 377,
+          "argKeys": [
+            "p_admin_id",
+            "p_admin_email",
+            "p_target_user_id",
+            "p_new_role"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_update_user_status_authorized",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "admin_update_user_status_authorized",
+          "file": "src/app/api/admin/users/[userId]/route.ts",
+          "line": 336,
+          "argKeys": [
+            "p_admin_id",
+            "p_admin_email",
+            "p_target_user_id",
+            "p_status",
+            "p_ban_reason",
+            "p_ban_policy"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_update_user_status_secure",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "admin_update_user_status_secure",
+          "file": "src/app/adminnarayan/users/actions.ts",
+          "line": 59,
+          "argKeys": [
+            "p_admin_id",
+            "p_target_user_id",
+            "p_status",
+            "p_ban_reason",
+            "p_ban_policy"
+          ]
+        },
+        {
+          "name": "admin_update_user_status_secure",
+          "file": "src/app/adminnarayan/users/actions.ts",
+          "line": 104,
+          "argKeys": [
+            "p_admin_id",
+            "p_target_user_id",
+            "p_status",
+            "p_ban_reason",
+            "p_ban_policy"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin_update_withdrawal_governance_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "admin_update_withdrawal_governance_atomic",
+          "file": "src/app/adminnarayan/settings/actions.ts",
+          "line": 95,
+          "argKeys": [
+            "p_admin_id",
+            "p_max_single_withdrawal_usd",
+            "p_approval_threshold_usd",
+            "p_daily_withdrawal_limit_usd",
+            "p_password_change_withdrawal_hold_hours",
+            "p_withdrawal_fee_multiplier"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "allocate_deposit_address_nonce",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "allocate_deposit_address_nonce",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 3077,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_onchain_nonce"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "allocate_gas_funding_nonce",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "allocate_gas_funding_nonce",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 961,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_network",
+            "p_wallet_address",
+            "p_onchain_pending_nonce"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "allocate_onchain_withdrawal_nonce",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "allocate_onchain_withdrawal_nonce",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 81,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_worker_id",
+            "p_network",
+            "p_wallet_address",
+            "p_onchain_pending_nonce"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "apply_didit_webhook_state",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "apply_didit_webhook_state",
+          "file": "src/app/api/webhooks/didit/route.ts",
+          "line": 356,
+          "argKeys": [
+            "p_user_id",
+            "p_session_id",
+            "p_event_key",
+            "p_payload_digest",
+            "p_lease_token",
+            "p_profile_patch",
+            "p_verification_status",
+            "p_decision",
+            "p_vendor_data"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "approve_withdrawal",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "approve_withdrawal",
+          "file": "src/app/api/admin/withdrawals/approve/route.ts",
+          "line": 39,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_admin_id"
+          ]
+        },
+        {
+          "name": "approve_withdrawal",
+          "file": "src/app/api/admin/withdrawals/review/route.ts",
+          "line": 42,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_admin_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cancel_expired_p2p_trades",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "cancel_expired_p2p_trades",
+          "file": "src/app/api/cron/expire-trades/route.ts",
+          "line": 28,
+          "argKeys": []
+        },
+        {
+          "name": "cancel_expired_p2p_trades",
+          "file": "src/jobs/p2pExpiryWorker.ts",
+          "line": 18,
+          "argKeys": []
+        }
+      ]
+    },
+    {
+      "name": "cancel_p2p_trade",
+      "occurrences": 4,
+      "callers": [
+        {
+          "name": "cancel_p2p_trade",
+          "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+          "line": 518,
+          "argKeys": [
+            "p_trade_id",
+            "p_caller_id",
+            "p_reason"
+          ]
+        },
+        {
+          "name": "cancel_p2p_trade",
+          "file": "src/app/api/p2p/trade/cancel/route.ts",
+          "line": 78,
+          "argKeys": [
+            "p_trade_id",
+            "p_caller_id",
+            "p_reason"
+          ]
+        },
+        {
+          "name": "cancel_p2p_trade",
+          "file": "src/app/api/p2p/trades/[tradeId]/cancel/route.ts",
+          "line": 61,
+          "argKeys": [
+            "p_trade_id",
+            "p_caller_id",
+            "p_reason"
+          ]
+        },
+        {
+          "name": "cancel_p2p_trade",
+          "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+          "line": 418,
+          "argKeys": [
+            "p_trade_id",
+            "p_caller_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "check_admin_2fa_rate_limit",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "check_admin_2fa_rate_limit",
+          "file": "src/lib/admin-2fa-rate-limit.ts",
+          "line": 62,
+          "argKeys": [
+            "p_admin_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "check_gas_funding_eligibility",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "check_gas_funding_eligibility",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 917,
+          "argKeys": [
+            "p_deposit_address",
+            "p_network",
+            "p_amount_allocated",
+            "p_cooldown_seconds",
+            "p_daily_limit",
+            "p_daily_max_operations"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "check_user_2fa_rate_limit",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "check_user_2fa_rate_limit",
+          "file": "src/lib/user-2fa-rate-limit.ts",
+          "line": 53,
+          "argKeys": [
+            "p_user_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "claim_confirmed_sweep_finality_check",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "claim_confirmed_sweep_finality_check",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 3964,
+          "argKeys": [
+            "p_worker_id",
+            "p_lease_seconds"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "claim_deposit_integrity_checks",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "claim_deposit_integrity_checks",
+          "file": "src/jobs/depositIntegrityWorker.ts",
+          "line": 273,
+          "argKeys": [
+            "p_owner_token",
+            "p_limit",
+            "p_lease_seconds"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "claim_didit_webhook_event",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "claim_didit_webhook_event",
+          "file": "src/app/api/webhooks/didit/route.ts",
+          "line": 315,
+          "argKeys": [
+            "p_session_id",
+            "p_event_key",
+            "p_payload_digest"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "claim_gas_funding_operation",
+      "occurrences": 3,
+      "callers": [
+        {
+          "name": "claim_gas_funding_operation",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 725,
+          "argKeys": [
+            "p_sweep_id",
+            "p_deposit_address",
+            "p_network",
+            "p_amount_allocated",
+            "p_worker_id"
+          ]
+        },
+        {
+          "name": "claim_gas_funding_operation",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 1136,
+          "argKeys": [
+            "p_sweep_id",
+            "p_deposit_address",
+            "p_network",
+            "p_amount_allocated",
+            "p_worker_id"
+          ]
+        },
+        {
+          "name": "claim_gas_funding_operation",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4198,
+          "argKeys": [
+            "p_sweep_id",
+            "p_deposit_address",
+            "p_network",
+            "p_amount_allocated",
+            "p_worker_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "claim_next_deposit_sweep",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "claim_next_deposit_sweep",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 5323,
+          "argKeys": [
+            "p_worker_id",
+            "p_lease_duration_seconds"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "claim_next_sweep_reconciliation",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "claim_next_sweep_reconciliation",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 5282,
+          "argKeys": [
+            "p_worker_id",
+            "p_lease_duration_seconds"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "claim_or_initialize_resource_delegation",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "claim_or_initialize_resource_delegation",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 1497,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_pool_address",
+            "p_receiver_address",
+            "p_delegated_amount_sun",
+            "p_delegated_energy"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "claim_pending_deposit_confirmations",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "claim_pending_deposit_confirmations",
+          "file": "src/jobs/confirmationsWorker.ts",
+          "line": 302,
+          "argKeys": [
+            "p_owner_token",
+            "p_limit",
+            "p_lease_seconds"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "claim_pending_withdrawal_confirmations",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "claim_pending_withdrawal_confirmations",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 1130,
+          "argKeys": [
+            "p_worker_id",
+            "p_limit",
+            "p_lease_seconds"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "claim_pending_withdrawals",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "claim_pending_withdrawals",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 307,
+          "argKeys": [
+            "p_limit",
+            "p_worker_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "complete_deposit_integrity_check",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "complete_deposit_integrity_check",
+          "file": "src/jobs/depositIntegrityWorker.ts",
+          "line": 313,
+          "argKeys": [
+            "p_deposit_id",
+            "p_owner_token",
+            "p_outcome",
+            "p_observed_block_hash",
+            "p_provider",
+            "p_evidence",
+            "p_next_check_seconds"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "complete_onchain_withdrawal_with_confirmation_lease",
+      "occurrences": 3,
+      "callers": [
+        {
+          "name": "complete_onchain_withdrawal_with_confirmation_lease",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 1301,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_tx_hash",
+            "p_actual_gas_amount",
+            "p_gas_asset",
+            "p_confirmation_worker_id"
+          ]
+        },
+        {
+          "name": "complete_onchain_withdrawal_with_confirmation_lease",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 1518,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_tx_hash",
+            "p_actual_gas_amount",
+            "p_gas_asset",
+            "p_confirmation_worker_id"
+          ]
+        },
+        {
+          "name": "complete_onchain_withdrawal_with_confirmation_lease",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 1682,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_tx_hash",
+            "p_actual_gas_amount",
+            "p_gas_asset",
+            "p_confirmation_worker_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "complete_trade",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "complete_trade",
+          "file": "src/lib/supabase/db.ts",
+          "line": 114,
+          "argKeys": [
+            "p_trade_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "configure_support_admin",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "configure_support_admin",
+          "file": "src/app/api/admin/support-admins/route.ts",
+          "line": 51,
+          "argKeys": [
+            "p_user_id",
+            "p_admin_id",
+            "p_enable",
+            "p_add_emergency_uses"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "confirm_resource_undelegated",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "confirm_resource_undelegated",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 1919,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_undelegation_tx_hash"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "consume_user_2fa_recovery_code_with_audit",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "consume_user_2fa_recovery_code_with_audit",
+          "file": "src/lib/user-2fa-crypto.ts",
+          "line": 299,
+          "argKeys": [
+            "p_user_id",
+            "p_code_hash",
+            "p_legacy_code_hash",
+            "p_context"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "create_buy_ad_atomic",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "create_buy_ad_atomic",
+          "file": "src/app/api/ads/create/route.ts",
+          "line": 436,
+          "argKeys": [
+            "p_public_ad_id",
+            "p_asset",
+            "p_fiat",
+            "p_price",
+            "p_min_amount",
+            "p_max_amount",
+            "p_pricing_type",
+            "p_margin",
+            "p_payment_methods",
+            "p_payment_window",
+            "p_terms",
+            "p_offer_label",
+            "p_auto_reply",
+            "p_tags",
+            "p_targeted_countries",
+            "p_blocked_countries",
+            "p_min_completed_trades",
+            "p_require_full_name_verified",
+            "p_require_verified_users"
+          ]
+        },
+        {
+          "name": "create_buy_ad_atomic",
+          "file": "src/app/api/p2p/ads/route.ts",
+          "line": 280,
+          "argKeys": [
+            "p_public_ad_id",
+            "p_asset",
+            "p_fiat",
+            "p_price",
+            "p_min_amount",
+            "p_max_amount",
+            "p_pricing_type",
+            "p_margin",
+            "p_payment_methods",
+            "p_payment_window",
+            "p_terms",
+            "p_offer_label",
+            "p_auto_reply",
+            "p_tags",
+            "p_targeted_countries",
+            "p_blocked_countries",
+            "p_min_completed_trades",
+            "p_require_full_name_verified",
+            "p_require_verified_users"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "disable_admin_2fa_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "disable_admin_2fa_atomic",
+          "file": "src/app/api/admin/security/2fa/disable/route.ts",
+          "line": 100,
+          "argKeys": [
+            "p_admin_id",
+            "p_expected_encrypted_secret",
+            "p_admin_email",
+            "p_now"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "disable_user_2fa_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "disable_user_2fa_atomic",
+          "file": "src/app/api/auth/2fa/disable/route.ts",
+          "line": 125,
+          "argKeys": [
+            "p_user_id",
+            "p_recovery_code_hash",
+            "p_method",
+            "p_legacy_code_hash"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "enable_admin_2fa_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "enable_admin_2fa_atomic",
+          "file": "src/app/api/admin/security/2fa/verify-enable/route.ts",
+          "line": 107,
+          "argKeys": [
+            "p_admin_id",
+            "p_expected_encrypted_secret",
+            "p_admin_email",
+            "p_recovery_hash",
+            "p_now"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "enable_user_2fa_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "enable_user_2fa_atomic",
+          "file": "src/app/api/auth/2fa/verify/route.ts",
+          "line": 177,
+          "argKeys": [
+            "p_user_id",
+            "p_encrypted_secret",
+            "p_recovery_code_hashes",
+            "p_is_rotation"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "execute_bulk_ban_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "execute_bulk_ban_atomic",
+          "file": "src/lib/platform-bulk-actions.ts",
+          "line": 162,
+          "argKeys": [
+            "p_admin_id",
+            "p_admin_email",
+            "p_reason"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "execute_bulk_restrict_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "execute_bulk_restrict_atomic",
+          "file": "src/lib/platform-bulk-actions.ts",
+          "line": 247,
+          "argKeys": [
+            "p_admin_id",
+            "p_admin_email",
+            "p_reason"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "execute_bulk_unban_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "execute_bulk_unban_atomic",
+          "file": "src/lib/platform-bulk-actions.ts",
+          "line": 203,
+          "argKeys": [
+            "p_admin_id",
+            "p_admin_email"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "execute_bulk_unrestrict_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "execute_bulk_unrestrict_atomic",
+          "file": "src/lib/platform-bulk-actions.ts",
+          "line": 288,
+          "argKeys": [
+            "p_admin_id",
+            "p_admin_email"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "execute_internal_transfer",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "execute_internal_transfer",
+          "file": "src/app/api/wallet/transfer/route.ts",
+          "line": 305,
+          "argKeys": [
+            "p_sender_id",
+            "p_recipient_username",
+            "p_asset",
+            "p_gross_amount",
+            "p_idempotency_key"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "expire_p2p_trade",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "expire_p2p_trade",
+          "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+          "line": 525,
+          "argKeys": [
+            "p_trade_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "extend_sweep_lease",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "extend_sweep_lease",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 392,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_extend_seconds"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "finish_didit_webhook_event",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "finish_didit_webhook_event",
+          "file": "src/app/api/webhooks/didit/route.ts",
+          "line": 137,
+          "argKeys": [
+            "p_session_id",
+            "p_event_key",
+            "p_payload_digest",
+            "p_lease_token",
+            "p_success"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "get_public_platform_control_flags",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "get_public_platform_control_flags",
+          "file": "src/middleware.ts",
+          "line": 213,
+          "argKeys": []
+        }
+      ]
+    },
+    {
+      "name": "get_seller_trade_stats",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "get_seller_trade_stats",
+          "file": "src/app/ad/[adId]/page.tsx",
+          "line": 128,
+          "argKeys": [
+            "target_user_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "get_user_2fa_status",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "get_user_2fa_status",
+          "file": "src/components/trade/trade-details.tsx",
+          "line": 692,
+          "argKeys": [
+            "p_user_id"
+          ]
+        },
+        {
+          "name": "get_user_2fa_status",
+          "file": "src/components/wallets/transfer-dialog.tsx",
+          "line": 77,
+          "argKeys": [
+            "p_user_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "get_wallet_ledger_reconciliation",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "get_wallet_ledger_reconciliation",
+          "file": "src/jobs/walletLedgerReconciliation.ts",
+          "line": 96,
+          "argKeys": [
+            "p_asset_symbol"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "get_withdrawal_idempotency_replay",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "get_withdrawal_idempotency_replay",
+          "file": "src/lib/services/withdrawalService.ts",
+          "line": 452,
+          "argKeys": [
+            "p_user_id",
+            "p_network",
+            "p_to_address",
+            "p_amount",
+            "p_asset",
+            "p_idempotency_key"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "get_withdrawal_reconciliation_totals",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "get_withdrawal_reconciliation_totals",
+          "file": "src/jobs/reconciliationWorker.ts",
+          "line": 263,
+          "argKeys": [
+            "p_asset_symbol"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "initiate_didit_kyc_secure",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "initiate_didit_kyc_secure",
+          "file": "src/app/api/kyc/initiate/route.ts",
+          "line": 192,
+          "argKeys": [
+            "p_user_id",
+            "p_session_id",
+            "p_actor_id"
+          ]
+        },
+        {
+          "name": "initiate_didit_kyc_secure",
+          "file": "src/app/api/kyc/initiate/route.ts",
+          "line": 374,
+          "argKeys": [
+            "p_user_id",
+            "p_session_id",
+            "p_actor_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "initiate_trade_with_escrow",
+      "occurrences": 6,
+      "callers": [
+        {
+          "name": "initiate_trade_with_escrow",
+          "file": "src/app/ad/actions.ts",
+          "line": 682,
+          "argKeys": [
+            "p_ad_id",
+            "p_crypto_amount",
+            "p_fiat_amount",
+            "p_fiat_currency",
+            "p_price",
+            "p_payment_method",
+            "p_trade_ref",
+            "p_idempotency_key",
+            "p_caller_id"
+          ]
+        },
+        {
+          "name": "initiate_trade_with_escrow",
+          "file": "src/app/api/p2p/orders/create/route.ts",
+          "line": 255,
+          "argKeys": [
+            "p_ad_id",
+            "p_crypto_amount",
+            "p_fiat_amount",
+            "p_fiat_currency",
+            "p_price",
+            "p_payment_method",
+            "p_trade_ref",
+            "p_idempotency_key",
+            "p_caller_id"
+          ]
+        },
+        {
+          "name": "initiate_trade_with_escrow",
+          "file": "src/app/api/trades/create/route.ts",
+          "line": 270,
+          "argKeys": [
+            "p_ad_id",
+            "p_crypto_amount",
+            "p_fiat_amount",
+            "p_fiat_currency",
+            "p_price",
+            "p_payment_method",
+            "p_trade_ref",
+            "p_idempotency_key",
+            "p_caller_id"
+          ]
+        },
+        {
+          "name": "initiate_trade_with_escrow",
+          "file": "src/app/api/trades/initiate/route.ts",
+          "line": 258,
+          "argKeys": [
+            "p_ad_id",
+            "p_crypto_amount",
+            "p_fiat_amount",
+            "p_fiat_currency",
+            "p_price",
+            "p_payment_method",
+            "p_trade_ref",
+            "p_idempotency_key",
+            "p_caller_id"
+          ]
+        },
+        {
+          "name": "initiate_trade_with_escrow",
+          "file": "src/app/api/trades/route.ts",
+          "line": 294,
+          "argKeys": [
+            "p_ad_id",
+            "p_crypto_amount",
+            "p_fiat_amount",
+            "p_fiat_currency",
+            "p_price",
+            "p_payment_method",
+            "p_trade_ref",
+            "p_idempotency_key",
+            "p_caller_id"
+          ]
+        },
+        {
+          "name": "initiate_trade_with_escrow",
+          "file": "src/lib/services/escrowService.ts",
+          "line": 48,
+          "argKeys": [
+            "p_ad_id",
+            "p_crypto_amount",
+            "p_fiat_amount",
+            "p_fiat_currency",
+            "p_price",
+            "p_payment_method",
+            "p_trade_ref",
+            "p_idempotency_key",
+            "p_caller_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "invalidate_evm_withdrawal_receipt_proof_with_confirmation_lease",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "invalidate_evm_withdrawal_receipt_proof_with_confirmation_lease",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 894,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_network",
+            "p_tx_hash",
+            "p_reason",
+            "p_confirmation_worker_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "invalidate_tron_withdrawal_receipt_proof_lease",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "invalidate_tron_withdrawal_receipt_proof_lease",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 912,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_tx_hash",
+            "p_reason",
+            "p_confirmation_worker_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "invalidate_utxo_withdrawal_receipt_proof_lease",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "invalidate_utxo_withdrawal_receipt_proof_lease",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 1587,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_network",
+            "p_tx_hash",
+            "p_reason",
+            "p_confirmation_worker_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "is_admin",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "is_admin",
+          "file": "src/middleware.ts",
+          "line": 259,
+          "argKeys": []
+        }
+      ]
+    },
+    {
+      "name": "issue_registration_proof",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "issue_registration_proof",
+          "file": "src/app/api/auth/validate-registration/route.ts",
+          "line": 198,
+          "argKeys": [
+            "p_proof_hash",
+            "p_email",
+            "p_full_name",
+            "p_date_of_birth"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lock_p2p_escrow",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "lock_p2p_escrow",
+          "file": "src/lib/p2p/escrowService.ts",
+          "line": 10,
+          "argKeys": [
+            "p_trade_id",
+            "p_seller_id",
+            "p_amount"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mark_evm_gas_funding_receipt_recovery_required",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "mark_evm_gas_funding_receipt_recovery_required",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4222,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_tx_hash",
+            "p_error_message"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mark_p2p_trade_paid",
+      "occurrences": 3,
+      "callers": [
+        {
+          "name": "mark_p2p_trade_paid",
+          "file": "src/app/api/p2p/trade/pay/route.ts",
+          "line": 57,
+          "argKeys": [
+            "p_trade_id",
+            "p_caller_id",
+            "p_payment_method"
+          ]
+        },
+        {
+          "name": "mark_p2p_trade_paid",
+          "file": "src/app/api/p2p/trades/[tradeId]/pay/route.ts",
+          "line": 73,
+          "argKeys": [
+            "p_trade_id",
+            "p_caller_id",
+            "p_payment_method"
+          ]
+        },
+        {
+          "name": "mark_p2p_trade_paid",
+          "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+          "line": 239,
+          "argKeys": [
+            "p_trade_id",
+            "p_caller_id",
+            "p_payment_method"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mark_withdrawal_ambiguous_broadcast",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "mark_withdrawal_ambiguous_broadcast",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 740,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_worker_id",
+            "p_tx_hash",
+            "p_error_reason"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "persist_signed_btc_ltc_transaction",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "persist_signed_btc_ltc_transaction",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 2641,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_signed_tx_hex",
+            "p_sweep_tx_hash",
+            "p_signed_utxo_intent",
+            "p_extend_lease_seconds"
+          ]
+        },
+        {
+          "name": "persist_signed_btc_ltc_transaction",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 2917,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_signed_tx_hex",
+            "p_sweep_tx_hash",
+            "p_signed_utxo_intent",
+            "p_extend_lease_seconds"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "persist_signed_delegation",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "persist_signed_delegation",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 1645,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_signed_delegation_hex",
+            "p_delegation_tx_hash"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "persist_signed_evm_transaction",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "persist_signed_evm_transaction",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 3173,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_nonce",
+            "p_signed_tx_hex",
+            "p_sweep_tx_hash",
+            "p_asset_code",
+            "p_token_contract",
+            "p_recipient",
+            "p_amount_raw",
+            "p_chain_id",
+            "p_extend_lease_seconds"
+          ]
+        },
+        {
+          "name": "persist_signed_evm_transaction",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 3399,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_nonce",
+            "p_signed_tx_hex",
+            "p_sweep_tx_hash",
+            "p_asset_code",
+            "p_token_contract",
+            "p_recipient",
+            "p_amount_raw",
+            "p_chain_id",
+            "p_extend_lease_seconds"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "persist_signed_gas_funding",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "persist_signed_gas_funding",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 1021,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_signed_tx_hex",
+            "p_tx_hash",
+            "p_nonce",
+            "p_funding_tx_fee",
+            "p_child_sweep_fee"
+          ]
+        },
+        {
+          "name": "persist_signed_gas_funding",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 1290,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_signed_tx_hex",
+            "p_tx_hash"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "persist_signed_onchain_withdrawal",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "persist_signed_onchain_withdrawal",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 471,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_worker_id",
+            "p_network",
+            "p_signed_tx",
+            "p_tx_hash",
+            "p_nonce",
+            "p_signer_address"
+          ]
+        },
+        {
+          "name": "persist_signed_onchain_withdrawal",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 575,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_worker_id",
+            "p_network",
+            "p_signed_tx",
+            "p_tx_hash",
+            "p_nonce",
+            "p_signer_address"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "persist_signed_tron_sweep_transaction_with_amount",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "persist_signed_tron_sweep_transaction_with_amount",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 2184,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_signed_tx_json",
+            "p_sweep_tx_hash",
+            "p_amount_swept",
+            "p_extend_lease_seconds"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "persist_signed_undelegation",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "persist_signed_undelegation",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 1832,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_signed_undelegation_hex",
+            "p_undelegation_tx_hash"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "process_deposit_atomic_with_lease",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "process_deposit_atomic_with_lease",
+          "file": "src/jobs/confirmationsWorker.ts",
+          "line": 433,
+          "argKeys": [
+            "p_deposit_id",
+            "p_lease_token",
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_block_hash",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "process_failed_withdrawal_with_confirmation_lease",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "process_failed_withdrawal_with_confirmation_lease",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 1364,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_tx_hash",
+            "p_error_reason",
+            "p_actual_gas_amount",
+            "p_gas_asset",
+            "p_is_verified_unbroadcast",
+            "p_confirmation_worker_id"
+          ]
+        },
+        {
+          "name": "process_failed_withdrawal_with_confirmation_lease",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 1566,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_tx_hash",
+            "p_error_reason",
+            "p_actual_gas_amount",
+            "p_gas_asset",
+            "p_is_verified_unbroadcast",
+            "p_confirmation_worker_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "process_failed_withdrawal_with_dispatch_lease",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "process_failed_withdrawal_with_dispatch_lease",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 698,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_worker_id",
+            "p_error_reason",
+            "p_actual_gas_amount",
+            "p_gas_asset",
+            "p_is_verified_unbroadcast"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "provision_user_wallets_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "provision_user_wallets_atomic",
+          "file": "src/lib/hd-derivation-engine.ts",
+          "line": 444,
+          "argKeys": [
+            "p_user_id",
+            "p_wallet_index",
+            "p_evm_address",
+            "p_tron_address",
+            "p_btc_address",
+            "p_ltc_address"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "raise_trade_dispute",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "raise_trade_dispute",
+          "file": "src/app/api/p2p/trades/[tradeId]/dispute/route.ts",
+          "line": 44,
+          "argKeys": [
+            "p_trade_id",
+            "p_user_id",
+            "p_reason"
+          ]
+        },
+        {
+          "name": "raise_trade_dispute",
+          "file": "src/app/api/trades/[tradeId]/dispute/route.ts",
+          "line": 96,
+          "argKeys": [
+            "p_trade_id",
+            "p_user_id",
+            "p_reason"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "record_ad_offline_open_attempt",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "record_ad_offline_open_attempt",
+          "file": "src/lib/ad-owner-availability.ts",
+          "line": 4,
+          "argKeys": [
+            "p_ad_id",
+            "p_idempotency_key"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "record_confirmed_sweep_finality_observation",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "record_confirmed_sweep_finality_observation",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 3995,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_tx_hash",
+            "p_observation_status",
+            "p_block_hash",
+            "p_block_number",
+            "p_confirmations",
+            "p_execution_status",
+            "p_reason_code",
+            "p_details"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "record_evm_gas_funding_nonce_incident",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "record_evm_gas_funding_nonce_incident",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 530,
+          "argKeys": [
+            "p_sweep_id",
+            "p_network",
+            "p_wallet_address",
+            "p_expected_nonce",
+            "p_expected_tx_hash",
+            "p_observed_latest_nonce",
+            "p_observed_pending_nonce",
+            "p_reason"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "record_evm_gas_funding_receipt",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "record_evm_gas_funding_receipt",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 608,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_tx_hash",
+            "p_receipt_status",
+            "p_confirmations",
+            "p_gas_used",
+            "p_effective_gas_price",
+            "p_block_number",
+            "p_block_hash"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "record_evm_withdrawal_nonce_incident_with_confirmation_lease",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "record_evm_withdrawal_nonce_incident_with_confirmation_lease",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 871,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_network",
+            "p_wallet_address",
+            "p_expected_nonce",
+            "p_expected_tx_hash",
+            "p_observed_latest_nonce",
+            "p_observed_pending_nonce",
+            "p_reason",
+            "p_confirmation_worker_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "record_evm_withdrawal_receipt_proof_with_confirmation_lease",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "record_evm_withdrawal_receipt_proof_with_confirmation_lease",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 834,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_network",
+            "p_tx_hash",
+            "p_receipt_status",
+            "p_chain_id",
+            "p_transaction_nonce",
+            "p_signer_address",
+            "p_block_number",
+            "p_block_hash",
+            "p_confirmations",
+            "p_gas_used",
+            "p_effective_gas_price",
+            "p_confirmation_worker_id",
+            "p_payout_kind",
+            "p_payout_from_address",
+            "p_payout_to_address",
+            "p_payout_amount_units",
+            "p_payout_token_contract_address",
+            "p_payout_event_index"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "record_onchain_withdrawal_broadcast",
+      "occurrences": 3,
+      "callers": [
+        {
+          "name": "record_onchain_withdrawal_broadcast",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 433,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_worker_id",
+            "p_tx_hash"
+          ]
+        },
+        {
+          "name": "record_onchain_withdrawal_broadcast",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 494,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_worker_id",
+            "p_tx_hash"
+          ]
+        },
+        {
+          "name": "record_onchain_withdrawal_broadcast",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 627,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_worker_id",
+            "p_tx_hash"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "record_sweep_recovery_attempt",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "record_sweep_recovery_attempt",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4050,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_reason"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "record_tron_withdrawal_receipt_proof_with_confirmation_lease",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "record_tron_withdrawal_receipt_proof_with_confirmation_lease",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 961,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_tx_hash",
+            "p_receipt_result",
+            "p_block_number",
+            "p_block_hash",
+            "p_confirmations",
+            "p_actual_gas_amount",
+            "p_gas_asset",
+            "p_payout_event_index",
+            "p_payout_token_contract_hex",
+            "p_payout_from_hex",
+            "p_payout_to_address",
+            "p_payout_to_hex",
+            "p_payout_amount_units",
+            "p_payout_call_data",
+            "p_confirmation_worker_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "record_utxo_sweep_conflict_proofs",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "record_utxo_sweep_conflict_proofs",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 5188,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_proofs"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "record_utxo_sweep_finality_proof",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "record_utxo_sweep_finality_proof",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 5041,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_tx_hash",
+            "p_block_hash",
+            "p_block_height",
+            "p_primary_tip_height",
+            "p_secondary_tip_height",
+            "p_primary_source",
+            "p_secondary_source"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "record_utxo_withdrawal_receipt_proof_lease",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "record_utxo_withdrawal_receipt_proof_lease",
+          "file": "src/jobs/withdrawalWorker.ts",
+          "line": 1654,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_network",
+            "p_tx_hash",
+            "p_block_height",
+            "p_block_hash",
+            "p_confirmations",
+            "p_destination_address",
+            "p_output_index",
+            "p_amount_units",
+            "p_fee_units",
+            "p_block_header_hex",
+            "p_merkle_root",
+            "p_merkle_branch",
+            "p_merkle_position",
+            "p_confirmation_worker_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "recover_admin_2fa_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "recover_admin_2fa_atomic",
+          "file": "src/app/api/admin/security/2fa/recover/route.ts",
+          "line": 103,
+          "argKeys": [
+            "p_admin_id",
+            "p_expected_recovery_hash",
+            "p_admin_email",
+            "p_now"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "register_pending_deposit",
+      "occurrences": 14,
+      "callers": [
+        {
+          "name": "register_pending_deposit",
+          "file": "src/app/api/internal/chain-ingest/route.ts",
+          "line": 177,
+          "argKeys": [
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        },
+        {
+          "name": "register_pending_deposit",
+          "file": "src/app/api/wallet/deposit/route.ts",
+          "line": 216,
+          "argKeys": [
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        },
+        {
+          "name": "register_pending_deposit",
+          "file": "src/app/api/webhooks/alchemy/route.ts",
+          "line": 159,
+          "argKeys": [
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        },
+        {
+          "name": "register_pending_deposit",
+          "file": "src/app/api/webhooks/blockcypher/route.ts",
+          "line": 69,
+          "argKeys": [
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        },
+        {
+          "name": "register_pending_deposit",
+          "file": "src/app/api/webhooks/deposit/route.ts",
+          "line": 352,
+          "argKeys": [
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        },
+        {
+          "name": "register_pending_deposit",
+          "file": "src/app/api/webhooks/litecoin/route.ts",
+          "line": 70,
+          "argKeys": [
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        },
+        {
+          "name": "register_pending_deposit",
+          "file": "src/jobs/depositIngestion.ts",
+          "line": 293,
+          "argKeys": [
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        },
+        {
+          "name": "register_pending_deposit",
+          "file": "src/jobs/depositIngestion.ts",
+          "line": 409,
+          "argKeys": [
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        },
+        {
+          "name": "register_pending_deposit",
+          "file": "src/jobs/depositIngestion.ts",
+          "line": 459,
+          "argKeys": [
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        },
+        {
+          "name": "register_pending_deposit",
+          "file": "src/jobs/depositIngestion.ts",
+          "line": 665,
+          "argKeys": [
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        },
+        {
+          "name": "register_pending_deposit",
+          "file": "src/jobs/depositIngestion.ts",
+          "line": 739,
+          "argKeys": [
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        },
+        {
+          "name": "register_pending_deposit",
+          "file": "src/jobs/depositIngestion.ts",
+          "line": 868,
+          "argKeys": [
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        },
+        {
+          "name": "register_pending_deposit",
+          "file": "src/jobs/depositIngestion.ts",
+          "line": 937,
+          "argKeys": [
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        },
+        {
+          "name": "register_pending_deposit",
+          "file": "src/jobs/depositIngestion.ts",
+          "line": 996,
+          "argKeys": [
+            "p_destination_address",
+            "p_asset_symbol",
+            "p_network_code",
+            "p_amount",
+            "p_tx_hash",
+            "p_output_index",
+            "p_block_number",
+            "p_from_address",
+            "p_token_contract",
+            "p_confirmations",
+            "p_provider"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reject_withdrawal_pending_approval",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "reject_withdrawal_pending_approval",
+          "file": "src/app/api/admin/withdrawals/review/route.ts",
+          "line": 66,
+          "argKeys": [
+            "p_withdrawal_id",
+            "p_admin_id",
+            "p_reason"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "release_pending_deposit_confirmation_claim",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "release_pending_deposit_confirmation_claim",
+          "file": "src/jobs/confirmationsWorker.ts",
+          "line": 318,
+          "argKeys": [
+            "p_deposit_id",
+            "p_owner_token"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "release_trade_escrow",
+      "occurrences": 4,
+      "callers": [
+        {
+          "name": "release_trade_escrow",
+          "file": "src/app/api/admin/trades/[tradeId]/route.ts",
+          "line": 506,
+          "argKeys": [
+            "p_trade_id",
+            "p_caller_id"
+          ]
+        },
+        {
+          "name": "release_trade_escrow",
+          "file": "src/app/api/p2p/trade/release/route.ts",
+          "line": 112,
+          "argKeys": [
+            "p_trade_id",
+            "p_caller_id"
+          ]
+        },
+        {
+          "name": "release_trade_escrow",
+          "file": "src/app/api/p2p/trades/[tradeId]/release/route.ts",
+          "line": 106,
+          "argKeys": [
+            "p_trade_id",
+            "p_caller_id"
+          ]
+        },
+        {
+          "name": "release_trade_escrow",
+          "file": "src/app/api/trades/[tradeId]/actions/route.ts",
+          "line": 356,
+          "argKeys": [
+            "p_trade_id",
+            "p_caller_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "request_withdrawal_idempotent",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "request_withdrawal_idempotent",
+          "file": "src/lib/services/withdrawalService.ts",
+          "line": 582,
+          "argKeys": [
+            "p_user_id",
+            "p_network",
+            "p_to_address",
+            "p_amount",
+            "p_fee",
+            "p_asset",
+            "p_usd_equivalent",
+            "p_idempotency_key"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reserve_utxos_for_sweep",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "reserve_utxos_for_sweep",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 2548,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_network",
+            "p_utxos",
+            "p_lease_seconds"
+          ]
+        },
+        {
+          "name": "reserve_utxos_for_sweep",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 2824,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_network",
+            "p_utxos",
+            "p_lease_seconds"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reset_admin_2fa_rate_limit",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "reset_admin_2fa_rate_limit",
+          "file": "src/lib/admin-2fa-rate-limit.ts",
+          "line": 75,
+          "argKeys": [
+            "p_admin_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reset_user_2fa_rate_limit",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "reset_user_2fa_rate_limit",
+          "file": "src/lib/user-2fa-rate-limit.ts",
+          "line": 64,
+          "argKeys": [
+            "p_user_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "resolve_system_alert",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "resolve_system_alert",
+          "file": "src/app/api/admin/alerts/route.ts",
+          "line": 59,
+          "argKeys": [
+            "p_alert_id",
+            "p_admin_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "rotate_admin_2fa_recovery_atomic",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "rotate_admin_2fa_recovery_atomic",
+          "file": "src/app/api/admin/auth/2fa-challenge/route.ts",
+          "line": 232,
+          "argKeys": [
+            "p_admin_id",
+            "p_expected_recovery_hash",
+            "p_new_recovery_hash",
+            "p_admin_email",
+            "p_now"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "seed_sweep_finality_baseline_before_confirmation",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "seed_sweep_finality_baseline_before_confirmation",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 5099,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_tx_hash",
+            "p_block_hash",
+            "p_block_number",
+            "p_confirmations",
+            "p_execution_status"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "set_ad_status_atomic_authorized",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "set_ad_status_atomic_authorized",
+          "file": "src/app/api/ads/[adId]/toggle/route.ts",
+          "line": 173,
+          "argKeys": [
+            "p_actor_id",
+            "p_actor_email",
+            "p_p2p_ad_id",
+            "p_legacy_ad_id",
+            "p_status"
+          ]
+        },
+        {
+          "name": "set_ad_status_atomic_authorized",
+          "file": "src/lib/ad-status.ts",
+          "line": 75,
+          "argKeys": [
+            "p_actor_id",
+            "p_actor_email",
+            "p_p2p_ad_id",
+            "p_legacy_ad_id",
+            "p_status"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "set_my_presence",
+      "occurrences": 4,
+      "callers": [
+        {
+          "name": "set_my_presence",
+          "file": "src/components/providers/UserPresenceProvider.tsx",
+          "line": 14,
+          "argKeys": [
+            "p_is_online"
+          ]
+        },
+        {
+          "name": "set_my_presence",
+          "file": "src/components/providers/UserPresenceProvider.tsx",
+          "line": 61,
+          "argKeys": [
+            "p_is_online"
+          ]
+        },
+        {
+          "name": "set_my_presence",
+          "file": "src/hooks/usePresence.ts",
+          "line": 13,
+          "argKeys": [
+            "p_is_online"
+          ]
+        },
+        {
+          "name": "set_my_presence",
+          "file": "src/hooks/usePresenceHeartbeat.ts",
+          "line": 13,
+          "argKeys": [
+            "p_is_online"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "update_ad_content_atomic_authorized",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "update_ad_content_atomic_authorized",
+          "file": "src/lib/ad-content.ts",
+          "line": 97,
+          "argKeys": [
+            "p_actor_id",
+            "p_actor_email",
+            "p_p2p_ad_id",
+            "p_legacy_ad_id",
+            "p_patch"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "update_delegation_status",
+      "occurrences": 4,
+      "callers": [
+        {
+          "name": "update_delegation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 1592,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status"
+          ]
+        },
+        {
+          "name": "update_delegation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 1617,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_delegation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 1634,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_delegation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 1689,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "update_gas_funding_operation_status",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "update_gas_funding_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 507,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_new_status",
+            "p_error_message",
+            "p_tx_hash"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "update_sweep_operation_status",
+      "occurrences": 21,
+      "callers": [
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 458,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_tx_hash",
+            "p_amount_swept",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 2130,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 2692,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_tx_hash",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 2968,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_tx_hash",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 3100,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_tx_hash",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 3210,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_tx_hash",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 3435,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_tx_hash",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4421,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4436,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4447,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4462,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4530,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4542,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4566,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_tx_hash",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4722,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4742,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4753,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4828,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4873,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_tx_hash",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 4888,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        },
+        {
+          "name": "update_sweep_operation_status",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 5449,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status",
+            "p_new_status",
+            "p_error_message"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "verify_admin_login",
+      "occurrences": 10,
+      "callers": [
+        {
+          "name": "verify_admin_login",
+          "file": "src/app/adminnarayan/admin-shell.tsx",
+          "line": 94,
+          "argKeys": [
+            "user_uuid"
+          ]
+        },
+        {
+          "name": "verify_admin_login",
+          "file": "src/app/adminnarayan/dashboard/layout.tsx",
+          "line": 41,
+          "argKeys": [
+            "user_uuid"
+          ]
+        },
+        {
+          "name": "verify_admin_login",
+          "file": "src/app/adminnarayan/login/actions.ts",
+          "line": 27,
+          "argKeys": [
+            "user_uuid"
+          ]
+        },
+        {
+          "name": "verify_admin_login",
+          "file": "src/app/adminnarayan/login/page.tsx",
+          "line": 44,
+          "argKeys": [
+            "user_uuid"
+          ]
+        },
+        {
+          "name": "verify_admin_login",
+          "file": "src/app/adminnarayan/login/page.tsx",
+          "line": 111,
+          "argKeys": [
+            "user_uuid"
+          ]
+        },
+        {
+          "name": "verify_admin_login",
+          "file": "src/app/api/admin/auth/2fa-challenge/route.ts",
+          "line": 96,
+          "argKeys": [
+            "user_uuid"
+          ]
+        },
+        {
+          "name": "verify_admin_login",
+          "file": "src/app/api/admin/security/2fa/recover/route.ts",
+          "line": 50,
+          "argKeys": [
+            "user_uuid"
+          ]
+        },
+        {
+          "name": "verify_admin_login",
+          "file": "src/app/api/admin/support-admins/emergency/activate/route.ts",
+          "line": 61,
+          "argKeys": [
+            "user_uuid"
+          ]
+        },
+        {
+          "name": "verify_admin_login",
+          "file": "src/lib/server-admin-auth.ts",
+          "line": 125,
+          "argKeys": [
+            "user_uuid"
+          ]
+        },
+        {
+          "name": "verify_admin_login",
+          "file": "src/middleware.ts",
+          "line": 394,
+          "argKeys": [
+            "user_uuid"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "verify_and_lock_pre_broadcast_cleanup",
+      "occurrences": 1,
+      "callers": [
+        {
+          "name": "verify_and_lock_pre_broadcast_cleanup",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 2241,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "verify_sweep_ownership",
+      "occurrences": 2,
+      "callers": [
+        {
+          "name": "verify_sweep_ownership",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 419,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status"
+          ]
+        },
+        {
+          "name": "verify_sweep_ownership",
+          "file": "src/jobs/sweeperWorker.ts",
+          "line": 483,
+          "argKeys": [
+            "p_sweep_id",
+            "p_worker_id",
+            "p_expected_status"
+          ]
+        }
+      ]
+    }
+  ],
+  "dynamic": []
+}

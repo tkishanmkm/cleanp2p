@@ -1,3 +1,4 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { ethers } from 'ethers';
@@ -8,6 +9,11 @@ import { getEvmProvider } from '@/lib/blockchain/providers';
 import { resolveUniqueEvmTransferEvidence } from '@/lib/blockchain/resolve-evm-transfer-log-index';
 import { timingSafeEqualString } from '@/lib/security/worker-auth';
 import { parseDepositRpcResult } from '@/lib/deposit-rpc-result';
+import {
+  isSuppliedTokenContractValid,
+  isValidDestinationForNetwork,
+  parsePositiveBlockNumber,
+} from '@/lib/deposit-webhook-validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -177,6 +183,7 @@ export async function POST(req: Request) {
       value: unknown;
       assetSymbol: string;
       network: string;
+      tokenContract?: unknown;
       confirmations?: number;
       blockNumber?: number;
     }> = [];
@@ -191,8 +198,9 @@ export async function POST(req: Request) {
           value: ev.value ?? ev.amount,
           assetSymbol: (ev.assetSymbol || ev.symbol || ev.asset || 'USDT').toUpperCase(),
           network: (ev.network || payload.network || 'ERC20'),
+          tokenContract: ev.tokenContract ?? ev.contractAddress ?? ev.tokenAddress,
           confirmations: ev.confirmations,
-          blockNumber: ev.blockNumber ? parseInt(ev.blockNumber, 10) : undefined,
+          blockNumber: parsePositiveBlockNumber(ev.blockNumber),
         });
       }
     } else if (payload.event?.activity && Array.isArray(payload.event.activity)) {
@@ -205,7 +213,8 @@ export async function POST(req: Request) {
           value: act.value,
           assetSymbol: (act.asset || 'USDT').toUpperCase(),
           network: 'ERC20',
-          blockNumber: act.blockNum ? parseInt(act.blockNum, 16) : undefined,
+          tokenContract: act.rawContract?.address,
+          blockNumber: parsePositiveBlockNumber(act.blockNum),
         });
       }
     } else if (payload.txHash || payload.hash) {
@@ -217,8 +226,9 @@ export async function POST(req: Request) {
         value: payload.value ?? payload.amount,
         assetSymbol: (payload.assetSymbol || payload.symbol || 'USDT').toUpperCase(),
         network: (payload.network || 'ERC20'),
+        tokenContract: payload.tokenContract ?? payload.contractAddress ?? payload.tokenAddress,
         confirmations: payload.confirmations,
-        blockNumber: payload.blockNumber ? parseInt(payload.blockNumber, 10) : undefined,
+        blockNumber: parsePositiveBlockNumber(payload.blockNumber),
       });
     }
 
@@ -253,7 +263,14 @@ export async function POST(req: Request) {
           ? txHash.length === 64 && /^[a-fA-F0-9]{64}$/.test(txHash)
           : false;
 
-      if (!destinationAddress || !validTxHash || !expectedAsset || assetSymbol !== expectedAsset) {
+      if (
+        !destinationAddress ||
+        !validTxHash ||
+        !expectedAsset ||
+        assetSymbol !== expectedAsset ||
+        !isValidDestinationForNetwork(normNet, destinationAddress) ||
+        !isSuppliedTokenContractValid(normNet, tokenContract, item.tokenContract)
+      ) {
         processedResults.push({ txHash, status: 'error', error: 'Unsupported or invalid deposit identity' });
         continue;
       }
@@ -329,6 +346,8 @@ export async function POST(req: Request) {
         continue;
       }
 
+      const fromAddress = typeof item.from === 'string' && item.from.trim() ? item.from.trim() : null;
+
       // Delegate pending registration only; chain verification worker controls credit.
       const { data: rpcData, error: rpcErr } = await supabaseAdmin.rpc('register_pending_deposit', {
         p_destination_address: destinationAddress,
@@ -338,19 +357,19 @@ export async function POST(req: Request) {
         p_tx_hash: txHash,
         p_output_index: outputIndex,
         p_block_number: item.blockNumber ?? null,
-        p_from_address: item.from || null,
+        p_from_address: fromAddress,
         p_token_contract: tokenContract,
         p_confirmations: 0, // Webhook payloads are not authoritative confirmation evidence; worker re-verifies chain state.
         p_provider: 'deposit_webhook',
       });
 
       if (rpcErr) {
-        console.error(`[Deposit Webhook] RPC error for tx ${txHash}:`, rpcErr.message);
+        console.error('[Deposit Webhook] Pending deposit registration RPC failed.', { outputIndex, code: typeof rpcErr?.code === 'string' ? rpcErr.code : 'UNKNOWN' });
         processedResults.push({
           txHash,
           logIndex: outputIndex,
           status: 'registration_error',
-          error: rpcErr.message,
+          error: 'Deposit registration failed; retry or reconcile using the returned reference.',
         });
       } else {
         const parsedResult = parseDepositRpcResult(rpcData);
@@ -382,9 +401,9 @@ export async function POST(req: Request) {
       results: processedResults,
     }, { status: registrationFailed ? 503 : 200 });
   } catch (error: any) {
-    console.error('❌ [Deposit Webhook] Error processing event:', error);
+    console.error('[Deposit Webhook] Error processing event.', { errorCode: safeErrorLabel(error) });
     return NextResponse.json(
-      { error: error?.message || 'Internal server error processing deposit webhook' },
+      { error: 'Internal server error processing deposit webhook', code: safeErrorLabel(error) },
       { status: 500 }
     );
   }
