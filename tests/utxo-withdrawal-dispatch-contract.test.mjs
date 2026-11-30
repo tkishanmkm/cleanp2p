@@ -28,6 +28,9 @@ test("UTXO input selection requires two providers and identical verified parent 
   assert.match(helper, /fetchProviderUtxos\(secondary, wallet\.address\)/);
   assert.match(helper, /primaryHex !== secondaryHex/);
   assert.match(helper, /verifyParentOutput\(input, primaryHex, hotWalletScript\)/);
+  assert.match(helper, /const MIN_INPUT_CONFIRMATIONS = 2/);
+  assert.match(helper, /status\.block_height/);
+  assert.match(helper, /tipHeight - Number\(blockHeight\) \+ 1/);
   assert.match(helper, /confirmations < MIN_INPUT_CONFIRMATIONS/);
 });
 
