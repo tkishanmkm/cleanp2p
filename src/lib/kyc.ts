@@ -23,87 +23,92 @@ export interface KycTierInfo {
 export function isTier2User(profile: any): boolean {
   if (!profile) return false;
 
-  const rawStatus = String(
-    profile?.kyc_status || ''
-  ).toLowerCase().trim();
-
+  const rawStatus = String(profile?.kyc_status || '').toLowerCase().trim();
   return rawStatus === 'approved' || rawStatus === 'verified';
 }
 
-/**
- * Returns the numeric KYC tier (1 or 2).
- */
+/** Returns the numeric KYC tier (1 or 2). */
 export function getUserKycTier(profile: any): 1 | 2 {
   return isTier2User(profile) ? 2 : 1;
 }
 
 /**
- * Calculates a user's cumulative BUY volume in USD across all non-cancelled, non-expired trades.
- * Does NOT count SELL, transfers, deposits, or withdrawals.
+ * Calculates cumulative BUY volume in USD.
+ * A failed/incomplete query or malformed qualifying trade is an error, never zero volume:
+ * callers must not interpret an unavailable history as unused Tier-1 allowance.
  */
 export async function calculateUserCumulativeBuyVolume(
   supabase: SupabaseClient,
   userId: string
 ): Promise<number> {
-  if (!userId) return 0;
-
-  try {
-    const { data: buyTrades, error } = await supabase
-      .from('trades')
-      .select('fiat_amount, crypto_amount, price, unit_price, status')
-      .eq('buyer_id', userId);
-
-    if (error || !buyTrades) {
-      console.warn('[KYC] Error querying user buy trades:', error);
-      return 0;
-    }
-
-    const NON_QUALIFYING_STATUSES = new Set(['cancelled', 'canceled', 'expired', 'failed', 'rejected']);
-
-    let totalUsd = 0;
-    for (const trade of buyTrades) {
-      const status = String(trade.status || '').toLowerCase().trim();
-      if (!NON_QUALIFYING_STATUSES.has(status)) {
-        const fiatAmt = Number(trade.fiat_amount);
-        if (!isNaN(fiatAmt) && fiatAmt > 0) {
-          totalUsd += fiatAmt;
-        } else {
-          const cryptoAmt = Number(trade.crypto_amount) || 0;
-          const unitPrice = Number(trade.price ?? trade.unit_price ?? 1.0) || 1.0;
-          totalUsd += cryptoAmt * unitPrice;
-        }
-      }
-    }
-
-    return Number(totalUsd.toFixed(2));
-  } catch (err) {
-    console.error('[KYC] Exception calculating cumulative buy volume:', err);
-    return 0;
+  if (!userId) {
+    throw new Error('A user ID is required to calculate cumulative BUY volume.');
   }
+
+  const { data: buyTrades, error } = await supabase
+    .from('trades')
+    .select('fiat_amount, crypto_amount, price, unit_price, status')
+    .eq('buyer_id', userId);
+
+  if (error || !Array.isArray(buyTrades)) {
+    console.error('[KYC] Unable to verify cumulative BUY history.', { code: error?.code || null });
+    throw new Error('Cumulative BUY history is unavailable; Tier-1 allowance cannot be calculated safely.');
+  }
+
+  const NON_QUALIFYING_STATUSES = new Set(['cancelled', 'canceled', 'expired', 'failed', 'rejected']);
+  let totalUsd = 0;
+
+  for (const trade of buyTrades) {
+    const status = String(trade.status || '').toLowerCase().trim();
+    if (NON_QUALIFYING_STATUSES.has(status)) continue;
+
+    const fiatAmount = Number(trade.fiat_amount);
+    if (Number.isFinite(fiatAmount) && fiatAmount > 0) {
+      totalUsd += fiatAmount;
+      continue;
+    }
+
+    const cryptoAmount = Number(trade.crypto_amount);
+    const unitPrice = Number(trade.price ?? trade.unit_price);
+    if (!Number.isFinite(cryptoAmount) || cryptoAmount <= 0 ||
+        !Number.isFinite(unitPrice) || unitPrice <= 0) {
+      console.error('[KYC] Qualifying BUY trade has incomplete amount/price data; refusing to undercount history.');
+      throw new Error('Cumulative BUY history contains an incomplete trade; Tier-1 allowance cannot be calculated safely.');
+    }
+
+    totalUsd += cryptoAmount * unitPrice;
+    if (!Number.isFinite(totalUsd)) {
+      throw new Error('Cumulative BUY volume is outside the supported numeric range.');
+    }
+  }
+
+  return Number(totalUsd.toFixed(2));
 }
 
 /**
- * Fetches comprehensive KYC tier information and real-time remaining BUY allowance for a user.
+ * Fetches comprehensive KYC tier information and real-time remaining BUY allowance.
+ * Profile and history lookup failures propagate so API callers can fail closed.
  */
 export async function getUserKycTierInfo(
   supabase: SupabaseClient,
   userId: string
 ): Promise<KycTierInfo> {
-  let profile: any = null;
+  if (!userId) {
+    throw new Error('A user ID is required to determine KYC tier.');
+  }
 
-  try {
-    const { data } = await supabase
-      .from('profiles')
-      .select('id, kyc_status, is_verified, id_verified, verification_tier')
-      .eq('id', userId)
-      .maybeSingle();
-    profile = data;
-  } catch (err) {
-    console.warn('[KYC] Error fetching user profile for tier info:', err);
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('id, kyc_status, is_verified, id_verified, verification_tier')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (profileError || !profile) {
+    console.error('[KYC] Unable to verify profile for tier calculation.', { code: profileError?.code || null });
+    throw new Error('KYC profile is unavailable; trading allowance cannot be calculated safely.');
   }
 
   const isTier2 = isTier2User(profile);
-  const tier: 1 | 2 = isTier2 ? 2 : 1;
 
   if (isTier2) {
     return {
@@ -122,7 +127,10 @@ export async function getUserKycTierInfo(
   }
 
   const cumulativeBuyVolumeUsd = await calculateUserCumulativeBuyVolume(supabase, userId);
-  const remainingBuyAllowanceUsd = Math.max(0, Number((TIER_1_CUMULATIVE_BUY_LIMIT_USD - cumulativeBuyVolumeUsd).toFixed(2)));
+  const remainingBuyAllowanceUsd = Math.max(
+    0,
+    Number((TIER_1_CUMULATIVE_BUY_LIMIT_USD - cumulativeBuyVolumeUsd).toFixed(2))
+  );
 
   return {
     tier: 1,
