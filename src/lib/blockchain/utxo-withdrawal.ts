@@ -437,6 +437,9 @@ export async function prepareUtxoWithdrawalPlan(params: {
   const amountSat = decimalToSatoshis(amount);
   const maximumFeeSat = decimalToSatoshis(maximumFee);
   const wallet = getHotWallet(network);
+  const hotWalletAddress = wallet.address;
+  const hotWalletScript = Buffer.from(wallet.script);
+  wallet.keyPair.privateKey?.fill(0);
   const [primary, secondary] = getProviders(network);
   const [primaryUtxos, secondaryUtxos, feeRateSatPerVbyte] = await Promise.all([
     fetchProviderUtxos(primary, wallet.address),
@@ -539,7 +542,7 @@ export async function prepareUtxoWithdrawalPlan(params: {
     if (primaryHex !== secondaryHex) {
       throw new Error('Independent providers disagree on a selected UTXO parent transaction.');
     }
-    const verified = verifyParentOutput(network, input, primaryHex, wallet.script);
+    const verified = verifyParentOutput(network, input, primaryHex, hotWalletScript);
     return {
       txid: verified.txid,
       vout: verified.vout,
@@ -558,7 +561,7 @@ export async function prepareUtxoWithdrawalPlan(params: {
   return {
     network,
     destinationAddress,
-    hotWalletAddress: wallet.address,
+    hotWalletAddress,
     amountSat: amountSat.toString(),
     feeRateSatPerVbyte,
     feeSat: feeSat.toString(),
@@ -578,16 +581,18 @@ export function signUtxoWithdrawalPlan(plan: UtxoWithdrawalPlan): SignedUtxoWith
   const feeSat = BigInt(plan.feeSat);
   const inputTotalSat = BigInt(plan.inputTotalSat);
   const changeSat = BigInt(plan.changeSat);
+  const minimumFeeSat = BigInt(Math.ceil(
+    plan.feeRateSatPerVbyte * estimateVbytes(plan.inputs.length, changeSat > 0n ? 2 : 1),
+  ));
   if (
     plan.inputs.length < 1 ||
     plan.inputs.length > MAX_INPUTS ||
     inputTotalSat <= amountSat ||
+    feeSat < minimumFeeSat ||
     feeSat <= 0n ||
-    inputTotalSat !== amountSat + changeSat + feeSat ||
-    feeSat > BigInt(Math.ceil(plan.feeRateSatPerVbyte * estimateVbytes(plan.inputs.length, changeSat > 0n ? 2 : 1))) +
-      (changeSat === 0n ? MAX_INPUTS * 68n * 0n : 0n)
+    inputTotalSat !== amountSat + changeSat + feeSat
   ) {
-    throw new Error('Persisted UTXO plan amounts or fee do not reconcile.');
+    throw new Error('Persisted UTXO plan amounts or fee do not reconcile with the selected fee rate.');
   }
 
   const psbt = new bitcoin.Psbt({ network: selectedNetwork });
