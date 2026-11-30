@@ -7,6 +7,7 @@ const ALLOWED_TASK = "market_price_update";
 const ASSETS = ["BTC", "ETH", "LTC", "USDT"] as const;
 const MAX_BODY_BYTES = 4096;
 const MAX_QUOTE_AGE_SECONDS = 48 * 60 * 60;
+const MAX_CRYPTO_QUOTE_AGE_SECONDS = 15 * 60;
 const MAX_CRYPTO_SOURCE_DELTA = 0.02;
 const USDT_MIN_USD = 0.995;
 const USDT_MAX_USD = 1.005;
@@ -134,6 +135,18 @@ function positivePrice(value: unknown): number | null {
   return Number.isFinite(price) && price > 0 && price < 1_000_000_000_000 ? price : null;
 }
 
+function freshCoinGeckoUsd(record: unknown): number | null {
+  if (!record || typeof record !== "object" || Array.isArray(record)) return null;
+  const value = record as Record<string, unknown>;
+  const price = positivePrice(value.usd);
+  const updatedAt = Number(value.last_updated_at);
+  const ageSeconds = Math.floor(Date.now() / 1000) - updatedAt;
+  if (price === null || !Number.isFinite(updatedAt) || ageSeconds < -300 || ageSeconds > MAX_CRYPTO_QUOTE_AGE_SECONDS) {
+    return null;
+  }
+  return price;
+}
+
 function pricesAgree(primary: number, secondary: number): boolean {
   const midpoint = (primary + secondary) / 2;
   return midpoint > 0 && Math.abs(primary - secondary) / midpoint <= MAX_CRYPTO_SOURCE_DELTA;
@@ -174,19 +187,14 @@ async function fetchCryptoQuorum(): Promise<{ prices: PriceMap; sources: string[
   for (const asset of ["BTC", "ETH", "LTC"] as const) {
     const primary = binancePrices.get(asset);
     const record = gecko[geckoMap[asset]];
-    const secondary = record && typeof record === "object"
-      ? positivePrice((record as Record<string, unknown>).usd)
-      : null;
+    const secondary = freshCoinGeckoUsd(record);
     if (primary === undefined || secondary === null || !pricesAgree(primary, secondary)) {
       throw new RunnerError("CRYPTO_PRICE_PROVIDER_DISAGREEMENT_" + asset);
     }
     prices[asset] = (primary + secondary) / 2;
   }
 
-  const tetherRecord = gecko.tether;
-  const tetherUsd = tetherRecord && typeof tetherRecord === "object"
-    ? positivePrice((tetherRecord as Record<string, unknown>).usd)
-    : null;
+  const tetherUsd = freshCoinGeckoUsd(gecko.tether);
   if (tetherUsd === null || tetherUsd < USDT_MIN_USD || tetherUsd > USDT_MAX_USD) {
     throw new RunnerError("USDT_REFERENCE_PRICE_OUTSIDE_PEG_BAND");
   }
