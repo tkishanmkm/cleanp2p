@@ -1,26 +1,30 @@
 import { bankTransfers, onlineWallets, mobileMoney, cashPayments, giftCardPaymentMethods } from '@/lib/payment-methods';
 
+function uniquePaymentMethods(values: string[]): string[] {
+  return Array.from(new Map(values.map((name) => [name.trim().toLocaleLowerCase('en-US'), name.trim()])).values());
+}
+
 export const AD_PAYMENT_METHOD_GROUPS = Object.freeze({
-  bank: [
+  bank: uniquePaymentMethods([
     ...bankTransfers.filter((name) => name !== 'and all major international and local banks...'),
     'IMPS', 'NEFT / RTGS', 'SEPA (EU) bank transfer', 'SEPA Instant', 'Wire Transfer',
     'Faster Payments (UK)', 'Interac e-Transfer (Canada)', 'ACH Transfer (USA)', 'Direct Deposit', 'UPI',
-  ],
-  wallets: [
+  ]),
+  wallets: uniquePaymentMethods([
     ...onlineWallets,
-    'PayTM', 'Google Pay (GPay)', 'Wise (TransferWise)', 'AdvCash',
-  ],
-  mobile: [
-    ...mobileMoney, 'EcoCash', 'TrueMoney',
-  ],
-  cash: [
+    'Google Pay (GPay)', 'Wise (TransferWise)', 'AdvCash',
+  ]),
+  mobile: uniquePaymentMethods([
+    ...mobileMoney, 'PayTM', 'EcoCash', 'TrueMoney',
+  ]),
+  cash: uniquePaymentMethods([
     ...cashPayments, 'Cash in Person', 'Cash Deposit to Bank', 'Postal Order',
-  ],
-  giftcards: [
+  ]),
+  giftcards: uniquePaymentMethods([
     ...giftCardPaymentMethods, 'Apple / iTunes Gift Card', 'Steam Wallet Gift Card',
     'PlayStation Network Card', 'Xbox Live Gift Card', 'Razer Gold',
     'Vanilla / Visa / Mastercard Prepaid',
-  ],
+  ]),
 });
 
 const catalogNames: string[] = Object.values(AD_PAYMENT_METHOD_GROUPS).flat();

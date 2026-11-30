@@ -20,13 +20,13 @@ test('create and edit ad screens use the same complete supported payment catalog
 });
 
 test('every payment method accepted by the API is exposed in a selectable UI category', () => {
-  assert.match(catalog, /Object\\.values\\(AD_PAYMENT_METHOD_GROUPS\\)\\.flat\\(\\)/);
+  assert.match(catalog, /Object\.values\(AD_PAYMENT_METHOD_GROUPS\)\.flat\(\)/);
   for (const route of api) assert.match(route, /normalizeAdPaymentMethods/);
   assert.match(create, /payment_methods: selectedPaymentMethods/);
   assert.doesNotMatch(create, /\? selectedPaymentMethods\s*:\s*\['Bank Transfer'\]/);
 });
 
 test('payment method selection remains bounded to one through five listed methods', () => {
-  assert.match(create, /selectedPaymentMethods\\.length > 5/);
-  assert.match(catalog, /values\\.length > 5/);
+  assert.match(create, /selectedPaymentMethods\.length > 5/);
+  assert.match(catalog, /values\.length > 5/);
 });
