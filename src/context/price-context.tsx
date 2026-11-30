@@ -46,8 +46,24 @@ export function PriceProvider({ children }: { children: ReactNode }) {
         if (marketRes.ok) {
           const marketData = await marketRes.json();
           if (marketData.prices && Array.isArray(marketData.prices)) {
-            marketData.prices.forEach((item: { asset_symbol: string; price_in_fiat: number }) => {
-              if (item.asset_symbol && typeof item.price_in_fiat === 'number' && item.price_in_fiat > 0) {
+            const now = Date.now();
+            marketData.prices.forEach((item: {
+              asset_symbol: string;
+              price_in_fiat: number;
+              updated_at?: string;
+              is_stale?: boolean;
+            }) => {
+              const updatedAt = item.updated_at ? new Date(item.updated_at).getTime() : NaN;
+              const ageMs = now - updatedAt;
+              const isFresh = Number.isFinite(updatedAt) && ageMs >= -60_000 && ageMs <= 10 * 60 * 1000;
+              if (
+                isFresh &&
+                item.is_stale !== true &&
+                ['BTC', 'ETH', 'LTC', 'USDT'].includes(item.asset_symbol) &&
+                typeof item.price_in_fiat === 'number' &&
+                Number.isFinite(item.price_in_fiat) &&
+                item.price_in_fiat > 0
+              ) {
                 newPrices[item.asset_symbol as CryptoCurrency] = item.price_in_fiat;
               }
             });
@@ -57,7 +73,8 @@ export function PriceProvider({ children }: { children: ReactNode }) {
         // Internal endpoint unreachable
       }
 
-      // 2. Secondary live fetch: Public Binance ticker if internal DB is not yet seeded
+      // 2. Indicative display fallback only: ignore stale database rows above.
+      // Ad creation and trade execution must continue using authoritative server/DB prices.
       if (Object.keys(newPrices).length === 0) {
         try {
           const controller = new AbortController();
