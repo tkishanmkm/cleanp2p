@@ -245,7 +245,7 @@ async function fetchFiatRates(): Promise<{ rates: Record<string, number>; source
         ? Math.floor(Date.now() / 1000) - Math.floor(date.getTime() / 1000)
         : Infinity;
       const rates = parseFxRates(record.rates);
-      if (rates && ageSeconds >= -300 && ageSeconds <= 2 * MAX_QUOTE_AGE_SECONDS) {
+      if (rates && ageSeconds >= -300 && ageSeconds <= MAX_QUOTE_AGE_SECONDS) {
         return { rates, source: "Frankfurter (ECB daily reference rates)" };
       }
     }
