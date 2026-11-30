@@ -448,7 +448,7 @@ export async function prepareUtxoWithdrawalPlan(params: {
 }): Promise<UtxoWithdrawalPlan> {
   const { network, destinationAddress, amount, maximumFee } = params;
   const selectedNetwork = networkConfig(network);
-  const destinationScript = bitcoin.address.toOutputScript(destinationAddress, selectedNetwork);
+  bitcoin.address.toOutputScript(destinationAddress, selectedNetwork);
   const amountSat = decimalToSatoshis(amount);
   const maximumFeeSat = decimalToSatoshis(maximumFee);
   const wallet = getHotWallet(network);
