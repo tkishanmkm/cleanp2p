@@ -4,7 +4,7 @@ import test from "node:test";
 
 const service = readFileSync(new URL("../src/lib/services/withdrawalService.ts", import.meta.url), "utf8");
 const worker = readFileSync(new URL("../src/jobs/withdrawalWorker.ts", import.meta.url), "utf8");
-const migration = readFileSync(new URL("../supabase/migrations/20261130161000_enable_gated_btc_ltc_utxo_withdrawal_contract.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../supabase/migrations/20261130161402_enable_gated_btc_ltc_utxo_withdrawal_contract.sql", import.meta.url), "utf8");
 const audit = readFileSync(new URL("../docs/PRODUCTION-STEP-20261031-WITHDRAWAL-RPC-TABLE-CONTRACT-BLOCKERS.md", import.meta.url), "utf8");
 
 test("withdrawal request remains idempotent and fail-closed when replay lookup is unavailable", () => {
