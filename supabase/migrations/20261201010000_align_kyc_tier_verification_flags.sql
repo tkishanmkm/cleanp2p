@@ -34,4 +34,3 @@ END;
 $function$;
 
 REVOKE ALL ON FUNCTION public.get_user_kyc_tier(uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.get_user_kyc_tier(uuid) TO service_role;
