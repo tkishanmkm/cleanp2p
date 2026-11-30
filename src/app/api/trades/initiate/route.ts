@@ -125,7 +125,7 @@ export async function POST(req: Request) {
     const { data: ad, error: adLookupError } = await supabase
       .from('ads')
       .select('*')
-      .or(`id.eq.${cleanAdId},public_ad_id.eq.${id},public_id.eq.${id}`)
+      .or(`id.eq.${cleanAdId},public_ad_id.eq.${cleanAdId},public_id.eq.${cleanAdId}`)
       .maybeSingle();
 
     if (adLookupError) {
