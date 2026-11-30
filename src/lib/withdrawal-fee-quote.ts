@@ -337,6 +337,15 @@ export async function resolveAuthoritativeWithdrawalFee(
     throw new Error('Authoritative withdrawal fee amount is invalid.');
   }
 
+  const feeUsdUnroundedWithMultiplier = feeUsdUnrounded;
+  if (
+    isUtxoWithdrawal &&
+    (feeCrypto >= Number(amountText) ||
+      feeUsdUnroundedWithMultiplier > Math.min(Number(amountText) * withdrawalAssetPrice * 0.2, 25))
+  ) {
+    throw new Error('Estimated BTC/LTC network fee is too large relative to the requested payout.');
+  }
+
   const feeUsd = Number((feeCrypto * withdrawalAssetPrice).toFixed(2));
   return {
     feeCrypto,
