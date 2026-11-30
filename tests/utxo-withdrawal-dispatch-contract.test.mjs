@@ -7,7 +7,7 @@ const helper = readFileSync(new URL("../src/lib/blockchain/utxo-withdrawal.ts", 
 const validation = readFileSync(new URL("../src/lib/withdrawal-validation.ts", import.meta.url), "utf8");
 const service = readFileSync(new URL("../src/lib/services/withdrawalService.ts", import.meta.url), "utf8");
 const fees = readFileSync(new URL("../src/lib/withdrawal-fee-quote.ts", import.meta.url), "utf8");
-const migration = readFileSync(new URL("../supabase/migrations/20261130161000_enable_gated_btc_ltc_utxo_withdrawal_contract.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../supabase/migrations/20261130161402_enable_gated_btc_ltc_utxo_withdrawal_contract.sql", import.meta.url), "utf8");
 
 test("BTC/LTC request validation is network-specific and uses eight decimal places", () => {
   assert.match(validation, /case 'BTC': return \['BTC'\]/);
