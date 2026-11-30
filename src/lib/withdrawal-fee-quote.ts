@@ -99,12 +99,18 @@ export async function getLiveUsdPrice(asset: string): Promise<number> {
   const sources = [
     async () => {
       const response = await fetch(
-        `https://api.coingecko.com/api/v3/simple/price?ids=${id}&vs_currencies=usd`,
+        `https://api.coingecko.com/api/v3/simple/price?ids=${id}&vs_currencies=usd&include_last_updated_at=true`,
         { cache: 'no-store', signal: AbortSignal.timeout(7_000) },
       );
       if (!response.ok) throw new Error('CoinGecko price source unavailable.');
       const payload = await response.json();
-      return Number(payload?.[id]?.usd);
+      const entry = payload?.[id];
+      const updatedAt = Number(entry?.last_updated_at);
+      const ageSeconds = Math.floor(Date.now() / 1000) - updatedAt;
+      if (!Number.isFinite(updatedAt) || ageSeconds < -300 || ageSeconds > 15 * 60) {
+        throw new Error('CoinGecko returned a stale or timestamp-less price.');
+      }
+      return Number(entry?.usd);
     },
     async () => {
       const response = await fetch(
