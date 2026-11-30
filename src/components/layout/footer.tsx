@@ -73,6 +73,10 @@ export function Footer() {
         </div>
       </div>
 
+      <p className="max-w-7xl mx-auto mb-5 text-[10px] leading-relaxed text-slate-500 dark:text-slate-500">
+        Market data attribution: Cryptocurrency reference quotes from <a href="https://www.binance.com/en/markets" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">Binance</a> and <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">CoinGecko</a>; daily foreign-exchange references from <a href="https://www.exchangerate-api.com/" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">ExchangeRate-API</a>, with <a href="https://www.frankfurter.app/" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">Frankfurter</a> as fallback. Rates are indicative, not guaranteed execution prices.
+      </p>
+
       {/* Footer Bottom Bar */}
       <div className="max-w-7xl mx-auto pt-6 border-t border-slate-200 dark:border-[#1e2640]/50 flex flex-col md:flex-row justify-between items-center gap-4 text-[11px] text-slate-500 dark:text-slate-500">
         <p>© 2026 Wayones™ {t('footer.copyright')}</p>
