@@ -125,6 +125,7 @@ export default function TradeInitiationPage() {
           exactCryptoAmount.value.toFixed(8),
           ad.price,
           String(ad.asset || ad.asset_symbol).toUpperCase(),
+          paymentMethod.trim().toLowerCase(),
         ]),
       );
       const res = await fetch('/api/trades/create', {

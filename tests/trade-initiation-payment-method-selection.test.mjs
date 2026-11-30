@@ -14,6 +14,7 @@ test('trade initiation presents only payment methods configured on the advertise
 
 test('trade initiation validates the selected method and sends it to the escrow API', () => {
   assert.match(page, /payment_method: paymentMethod/);
+  assert.match(page, /paymentMethod\.trim\(\)\.toLowerCase\(\)/);
   assert.match(page, /Select a payment method supported by this advertisement/);
   assert.match(api, /const requestedPaymentMethod = typeof payment_method === 'string'/);
   assert.match(api, /Select a payment method supported by this advertisement/);
