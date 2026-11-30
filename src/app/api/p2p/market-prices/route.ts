@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseAdminClient } from '@/lib/supabase/server';
+import { createClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,22 +12,21 @@ export async function GET(request: Request) {
   const fiat = searchParams.get('fiat')?.trim().toUpperCase() || 'USD';
 
   try {
-    const supabaseAdmin = getSupabaseAdminClient();
-    let query = supabaseAdmin
+    // Market reference prices are public read-only data. Use the publishable
+    // server client and the table's public SELECT policy; do not require the
+    // service-role key for a public endpoint.
+    const supabase = await createClient();
+    let query = supabase
       .from('crypto_market_prices')
       .select('asset_symbol, fiat_symbol, price_in_fiat, updated_at');
 
-    if (asset) {
-      query = query.eq('asset_symbol', asset);
-    }
-    if (fiat) {
-      query = query.eq('fiat_symbol', fiat);
-    }
+    if (asset) query = query.eq('asset_symbol', asset);
+    if (fiat) query = query.eq('fiat_symbol', fiat);
 
     const { data: prices, error } = await query;
 
     if (error) {
-      console.error('[Market Prices API] Database query error:', error);
+      console.error('[Market Prices API] Database query error:', { code: error.code || null });
       return NextResponse.json(
         {
           success: false,
@@ -72,14 +71,18 @@ export async function GET(request: Request) {
       success: true,
       prices: formattedPrices,
       source: 'database',
+    }, {
+      headers: {
+        'Cache-Control': 'public, max-age=30, stale-while-revalidate=60',
+      },
     });
   } catch (err: any) {
-    console.error('[Market Prices API] Unexpected error:', err);
+    console.error('[Market Prices API] Unexpected error:', err instanceof Error ? err.name : 'UnknownError');
     return NextResponse.json(
       {
         success: false,
         error: 'PRICE_UNAVAILABLE',
-        message: err.message || 'Internal server error while resolving market prices.',
+        message: 'Internal server error while resolving market prices.',
         prices: [],
         source: 'database',
       },
