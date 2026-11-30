@@ -373,7 +373,6 @@ function getHotWallet(network: UtxoNetwork): {
 }
 
 function verifyParentOutput(
-  network: UtxoNetwork,
   input: ProviderUtxo,
   rawTransactionHex: string,
   expectedScript: Buffer,
@@ -542,7 +541,7 @@ export async function prepareUtxoWithdrawalPlan(params: {
     if (primaryHex !== secondaryHex) {
       throw new Error('Independent providers disagree on a selected UTXO parent transaction.');
     }
-    const verified = verifyParentOutput(network, input, primaryHex, hotWalletScript);
+    const verified = verifyParentOutput(input, primaryHex, hotWalletScript);
     return {
       txid: verified.txid,
       vout: verified.vout,
@@ -576,69 +575,71 @@ export function signUtxoWithdrawalPlan(plan: UtxoWithdrawalPlan): SignedUtxoWith
   const { network, destinationAddress, hotWalletAddress } = plan;
   const selectedNetwork = networkConfig(network);
   const wallet = getHotWallet(network);
-  if (wallet.address !== hotWalletAddress) throw new Error('Hot-wallet address changed after UTXO selection.');
-  const amountSat = BigInt(plan.amountSat);
-  const feeSat = BigInt(plan.feeSat);
-  const inputTotalSat = BigInt(plan.inputTotalSat);
-  const changeSat = BigInt(plan.changeSat);
-  const minimumFeeSat = BigInt(Math.ceil(
-    plan.feeRateSatPerVbyte * estimateVbytes(plan.inputs.length, changeSat > 0n ? 2 : 1),
-  ));
-  if (
-    plan.inputs.length < 1 ||
-    plan.inputs.length > MAX_INPUTS ||
-    inputTotalSat <= amountSat ||
-    feeSat < minimumFeeSat ||
-    feeSat <= 0n ||
-    inputTotalSat !== amountSat + changeSat + feeSat
-  ) {
-    throw new Error('Persisted UTXO plan amounts or fee do not reconcile with the selected fee rate.');
-  }
-
-  const psbt = new bitcoin.Psbt({ network: selectedNetwork });
-  psbt.setVersion(2);
-  psbt.setLocktime(0);
-  for (const input of plan.inputs) {
-    const rawParent = bitcoin.Transaction.fromHex(input.rawTransactionHex);
-    if (
-      rawParent.getId().toLowerCase() !== input.txid ||
-      rawParent.toHex() !== input.rawTransactionHex
-    ) {
-      throw new Error('UTXO parent transaction changed between selection and signing.');
-    }
-    const previousOutput = rawParent.outs[input.vout];
-    if (
-      !previousOutput ||
-      previousOutput.value.toString() !== input.value_sat ||
-      previousOutput.script.toString('hex') !== input.scriptHex ||
-      !previousOutput.script.equals(wallet.script)
-    ) {
-      throw new Error('UTXO previous-output script/value identity changed before signing.');
-    }
-    psbt.addInput({
-      hash: input.txid,
-      index: input.vout,
-      sequence: 0xfffffffd,
-      witnessUtxo: {
-        script: Buffer.from(input.scriptHex, 'hex'),
-        value: assertSafeSatoshiNumber(BigInt(input.value_sat)),
-      },
-    });
-  }
-
-  psbt.addOutput({
-    address: destinationAddress,
-    value: assertSafeSatoshiNumber(amountSat),
-  });
-  if (changeSat > 0n) {
-    if (changeSat < DUST_THRESHOLD_SAT) throw new Error('UTXO change output is below the P2WPKH dust threshold.');
-    psbt.addOutput({
-      address: hotWalletAddress,
-      value: assertSafeSatoshiNumber(changeSat),
-    });
-  }
-
   try {
+    if (wallet.address !== hotWalletAddress) {
+      throw new Error('Hot-wallet address changed after UTXO selection.');
+    }
+    const amountSat = BigInt(plan.amountSat);
+    const feeSat = BigInt(plan.feeSat);
+    const inputTotalSat = BigInt(plan.inputTotalSat);
+    const changeSat = BigInt(plan.changeSat);
+    const minimumFeeSat = BigInt(Math.ceil(
+      plan.feeRateSatPerVbyte * estimateVbytes(plan.inputs.length, changeSat > 0n ? 2 : 1),
+    ));
+    if (
+      plan.inputs.length < 1 ||
+      plan.inputs.length > MAX_INPUTS ||
+      inputTotalSat <= amountSat ||
+      feeSat < minimumFeeSat ||
+      feeSat <= 0n ||
+      inputTotalSat !== amountSat + changeSat + feeSat
+    ) {
+      throw new Error('Persisted UTXO plan amounts or fee do not reconcile with the selected fee rate.');
+    }
+
+    const psbt = new bitcoin.Psbt({ network: selectedNetwork });
+    psbt.setVersion(2);
+    psbt.setLocktime(0);
+    for (const input of plan.inputs) {
+      const rawParent = bitcoin.Transaction.fromHex(input.rawTransactionHex);
+      if (
+        rawParent.getId().toLowerCase() !== input.txid ||
+        rawParent.toHex() !== input.rawTransactionHex
+      ) {
+        throw new Error('UTXO parent transaction changed between selection and signing.');
+      }
+      const previousOutput = rawParent.outs[input.vout];
+      if (
+        !previousOutput ||
+        previousOutput.value.toString() !== input.value_sat ||
+        previousOutput.script.toString('hex') !== input.scriptHex ||
+        !previousOutput.script.equals(wallet.script)
+      ) {
+        throw new Error('UTXO previous-output script/value identity changed before signing.');
+      }
+      psbt.addInput({
+        hash: input.txid,
+        index: input.vout,
+        sequence: 0xfffffffd,
+        witnessUtxo: {
+          script: Buffer.from(input.scriptHex, 'hex'),
+          value: assertSafeSatoshiNumber(BigInt(input.value_sat)),
+        },
+      });
+    }
+
+    psbt.addOutput({
+      address: destinationAddress,
+      value: assertSafeSatoshiNumber(amountSat),
+    });
+    if (changeSat > 0n) {
+      if (changeSat < DUST_THRESHOLD_SAT) throw new Error('UTXO change output is below the P2WPKH dust threshold.');
+      psbt.addOutput({
+        address: hotWalletAddress,
+        value: assertSafeSatoshiNumber(changeSat),
+      });
+    }
+
     psbt.signAllInputs(wallet.keyPair);
     if (!psbt.validateSignaturesOfAllInputs((publicKey, messageHash, signature) =>
       ecc.verify(messageHash, publicKey, signature))) {
