@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
+import { AD_PAYMENT_METHOD_GROUPS } from '@/lib/payment-method-catalog';
 import { useWallet } from '@/context/wallet-context';
 import { usePrices } from '@/context/price-context';
 import { calculateMinimumFiatAmount, BASE_PLATFORM_USD_MINIMUM } from '@/lib/currency';
@@ -265,63 +266,36 @@ const PAYMENT_CATEGORIES = [
     title: 'Bank Transfers',
     icon: Building2,
     subtitle: 'Select bank transfer methods.',
-    options: [
-      'Bank Transfer', 'SEPA Transfer', 'SWIFT', 'UPI (Unified Payments Interface)', 
-      'IMPS (Immediate Payment Service)', 'NEFT (National Electronic Funds Transfer)', 
-      'RTGS (Real-Time Gross Settlement)', 'Interac e-Transfer', 'PayID', 'Osko', 
-      'Pix (Brazil)', 'SPEI (Mexico)', 'CoDi (Mexico)', 'PSE (Colombia)', 
-      'Transfiya (Colombia)', 'FPS (Faster Payment System)', 'Domestic wire transfer', 
-      'International wire transfer', 'ACH transfer', 'EFT (Electronic Funds Transfer)', 
-      'Direct debit', 'iDEAL', 'Bancontact', 'Giropay', 'EPS', 'Sofort', 'PesaLink', 
-      'BLIK', 'Przelewy24', 'MB WAY', 'Bizum', 'Swish', 'TWINT', 'Paylib'
-    ]
+    options: AD_PAYMENT_METHOD_GROUPS.bank,
   },
   {
     id: 'wallets',
     title: 'Online Wallets',
     icon: Wallet,
     subtitle: 'Select online wallet methods.',
-    options: [
-      'Wise (formerly TransferWise)', 'Revolut', 'PayPal', 'Skrill', 'Neteller', 
-      'Payoneer', 'Zelle', 'Venmo', 'Cash App', 'Google Pay', 'Apple Pay', 'Alipay'
-    ]
+    options: AD_PAYMENT_METHOD_GROUPS.wallets,
   },
   {
     id: 'mobile',
     title: 'Mobile Money',
     icon: Smartphone,
     subtitle: 'Select mobile money methods.',
-    options: [
-      'M-Pesa', 'Airtel Money', 'MTN Mobile Money', 'Orange Money', 'Vodafone Cash', 
-      'Tigo Money', 'MoMo', 'ZaloPay', 'ViettelPay', 'Paytm', 'PhonePe', 'GCash'
-    ]
+    options: AD_PAYMENT_METHOD_GROUPS.mobile,
   },
   {
     id: 'cash',
     title: 'Cash Payments',
     icon: Banknote,
     subtitle: 'Select in-person or cash-based methods.',
-    options: [
-      'Cash deposit to bank', 'Cash in person', 'Western Union', 'MoneyGram', 
-      'Ria Money Transfer', 'Cash by mail', 'Postal order', 'Bank draft', 'Cashier\'s check'
-    ]
+    options: AD_PAYMENT_METHOD_GROUPS.cash,
   },
   {
     id: 'giftcards',
     title: 'Gift Cards',
     icon: Gift,
     subtitle: 'Select gift card methods.',
-    options: [
-      'Amazon Gift Card', 'iTunes Gift Card', 'Google Play Gift Card', 'Steam Gift Card', 
-      'PlayStation Network Gift Card', 'Xbox Gift Card', 'Nintendo eShop Gift Card', 
-      'eBay Gift Card', 'Walmart Gift Card', 'Target Gift Card', 'Best Buy Gift Card', 
-      'Sephora Gift Card', 'Starbucks Gift Card', 'Netflix Gift Card', 'Spotify Gift Card', 
-      'Uber Gift Card', 'Lyft Gift Card', 'Airbnb Gift Card', 'Hotels.com Gift Card', 
-      'Delta Air Lines Gift Card', 'Southwest Airlines Gift Card', 'American Airlines Gift Card', 
-      'Vanilla Visa/Mastercard Gift Card', 'Razer Gold Gift Card', 'Roblox Gift Card', 
-      'Fortnite V-Bucks Gift Card', 'Apple Gift Card'
-    ]
-  }
+    options: AD_PAYMENT_METHOD_GROUPS.giftcards,
+  },
 ];
 
 export default function CreateP2PAdPage() {
@@ -625,7 +599,7 @@ export default function CreateP2PAdPage() {
     if (isSubmitting) return;
 
     // Direct Validation Checks
-    if (!selectedPaymentMethods || selectedPaymentMethods.length === 0) {
+    if (!Array.isArray(selectedPaymentMethods) || selectedPaymentMethods.length === 0 || selectedPaymentMethods.length > 5) {
       toast.error(t('adFormErrors.selectPayment'));
       return;
     }
@@ -777,9 +751,7 @@ export default function CreateP2PAdPage() {
         fiat: fiatSymbol,
         fiat_symbol: fiatSymbol,
         fiat_currency: fiatSymbol,
-        payment_methods: Array.isArray(selectedPaymentMethods) && selectedPaymentMethods.length > 0
-          ? selectedPaymentMethods
-          : ['Bank Transfer'],
+        payment_methods: selectedPaymentMethods,
         pricing_type: pricingType,
         price: calculatedPrice,
         unit_price: calculatedPrice,

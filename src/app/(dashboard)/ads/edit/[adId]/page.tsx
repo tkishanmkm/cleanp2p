@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { normalizeAdPaymentMethods } from '@/lib/payment-method-catalog';
+import { normalizeAdPaymentMethods, AD_PAYMENT_METHOD_GROUPS } from '@/lib/payment-method-catalog';
 import { useRouter, useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { useWallet } from '@/context/wallet-context';
@@ -278,102 +278,38 @@ const PAYMENT_CATEGORIES = [
   {
     id: 'bank',
     title: 'Bank Transfers',
-    subtitle: 'National and international bank transfers',
     icon: Building2,
-    options: [
-      'Bank Transfer',
-      'IMPS',
-      'NEFT / RTGS',
-      'SEPA (EU) bank transfer',
-      'SEPA Instant',
-      'Wire Transfer',
-      'Faster Payments (UK)',
-      'Interac e-Transfer (Canada)',
-      'ACH Transfer (USA)',
-      'Direct Deposit'
-    ]
+    subtitle: 'Select bank transfer methods.',
+    options: AD_PAYMENT_METHOD_GROUPS.bank,
   },
   {
     id: 'online',
     title: 'Online Wallets',
-    subtitle: 'Digital wallets and payment apps',
     icon: Wallet,
-    options: [
-      'UPI',
-      'PayTM',
-      'PhonePe',
-      'Google Pay (GPay)',
-      'PayPal',
-      'Wise (TransferWise)',
-      'Revolut',
-      'Skrill',
-      'Neteller',
-      'Venmo',
-      'Zelle',
-      'Cash App',
-      'AdvCash',
-      'Perfect Money',
-      'Payeer',
-      'WebMoney',
-      'Airtel Money'
-    ]
+    subtitle: 'Select online wallet methods.',
+    options: AD_PAYMENT_METHOD_GROUPS.wallets,
   },
   {
     id: 'mobile',
-    title: 'Mobile Payments',
-    subtitle: 'Carrier billing and mobile money',
+    title: 'Mobile Money',
     icon: Smartphone,
-    options: [
-      'M-Pesa',
-      'MTN Mobile Money',
-      'Orange Money',
-      'Vodafone Cash',
-      'EcoCash',
-      'Easypaisa',
-      'JazzCash',
-      'bKash',
-      'Nagad',
-      'Rocket',
-      'GrabPay',
-      'GCash',
-      'PayMaya',
-      'TrueMoney'
-    ]
+    subtitle: 'Select mobile money methods.',
+    options: AD_PAYMENT_METHOD_GROUPS.mobile,
   },
   {
     id: 'cash',
     title: 'Cash Payments',
-    subtitle: 'Physical cash deposits and hand-to-hand',
     icon: Banknote,
-    options: [
-      'Cash in Person',
-      'Cash Deposit to Bank',
-      'Western Union',
-      'MoneyGram',
-      'Ria Money Transfer',
-      'Postal Order'
-    ]
+    subtitle: 'Select in-person or cash-based methods.',
+    options: AD_PAYMENT_METHOD_GROUPS.cash,
   },
   {
     id: 'giftcard',
     title: 'Gift Cards',
-    subtitle: 'Retail and digital gift vouchers',
     icon: Gift,
-    options: [
-      'Amazon Gift Card',
-      'Apple / iTunes Gift Card',
-      'Google Play Gift Card',
-      'Steam Wallet Gift Card',
-      'eBay Gift Card',
-      'PlayStation Network Card',
-      'Xbox Live Gift Card',
-      'Razer Gold',
-      'Vanilla / Visa / Mastercard Prepaid',
-      'Walmart Gift Card',
-      'Target Gift Card',
-      'Netflix Gift Card'
-    ]
-  }
+    subtitle: 'Select gift card methods.',
+    options: AD_PAYMENT_METHOD_GROUPS.giftcards,
+  },
 ];
 
 export default function EditAdPage() {
@@ -667,7 +603,7 @@ export default function EditAdPage() {
     };
   }, [adId]);
 
-  // Payment method toggles & custom methods
+  // Payment method toggles; only methods in the shared supported catalogue can be selected.
   const togglePaymentMethod = (method: string) => {
     if (selectedPaymentMethods.includes(method)) {
       setSelectedPaymentMethods(selectedPaymentMethods.filter((m) => m !== method));
