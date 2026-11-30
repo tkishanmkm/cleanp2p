@@ -8,6 +8,11 @@ const ASSETS = ["BTC", "ETH", "LTC", "USDT"] as const;
 const MAX_BODY_BYTES = 4096;
 const MAX_QUOTE_AGE_SECONDS = 48 * 60 * 60;
 const MAX_CRYPTO_QUOTE_AGE_SECONDS = 15 * 60;
+const REQUIRED_AD_FIATS = [
+  "USD", "EUR", "JPY", "GBP", "AUD", "CAD", "CHF", "CNY", "HKD", "NZD",
+  "SEK", "KRW", "SGD", "NOK", "MXN", "INR", "RUB", "ZAR", "TRY", "BRL",
+  "AED", "PKR", "BDT", "NGN", "PHP", "IDR", "VND",
+] as const;
 const MAX_CRYPTO_SOURCE_DELTA = 0.02;
 const USDT_MIN_USD = 0.995;
 const USDT_MAX_USD = 1.005;
@@ -263,28 +268,26 @@ async function upsertPriceRows(
   key: ServiceKey,
   rows: Array<{ asset_symbol: string; fiat_symbol: string; price_in_fiat: number; updated_at: string }>,
 ): Promise<void> {
-  const chunkSize = 400;
-  for (let index = 0; index < rows.length; index += chunkSize) {
-    const chunk = rows.slice(index, index + chunkSize);
-    let response: Response;
-    try {
-      response = await fetch(
-        supabaseUrl + "/rest/v1/crypto_market_prices?on_conflict=asset_symbol%2Cfiat_symbol",
-        {
-          method: "POST",
-          headers: {
-            ...serviceHeaders(key),
-            prefer: "resolution=merge-duplicates,return=minimal",
-          },
-          body: JSON.stringify(chunk),
-          signal: AbortSignal.timeout(15_000),
+  let response: Response;
+  try {
+    // The complete matrix is sent in one PostgREST statement so the upsert is
+    // atomic. A failed request cannot leave only some fiat pairs refreshed.
+    response = await fetch(
+      supabaseUrl + "/rest/v1/crypto_market_prices?on_conflict=asset_symbol%2Cfiat_symbol",
+      {
+        method: "POST",
+        headers: {
+          ...serviceHeaders(key),
+          prefer: "resolution=merge-duplicates,return=minimal",
         },
-      );
-    } catch {
-      throw new RunnerError("MARKET_PRICE_DATABASE_NETWORK_ERROR");
-    }
-    if (!response.ok) throw new RunnerError("MARKET_PRICE_DATABASE_UPSERT_HTTP_" + response.status);
+        body: JSON.stringify(rows),
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+  } catch {
+    throw new RunnerError("MARKET_PRICE_DATABASE_NETWORK_ERROR");
   }
+  if (!response.ok) throw new RunnerError("MARKET_PRICE_DATABASE_UPSERT_HTTP_" + response.status);
 }
 
 async function runMarketPriceUpdate(
@@ -294,6 +297,10 @@ async function runMarketPriceUpdate(
   // Complete all provider validation before the first database write. A bad or
   // stale feed leaves the prior market-price matrix untouched.
   const [crypto, fiat] = await Promise.all([fetchCryptoQuorum(), fetchFiatRates()]);
+  const missingAdFiats = REQUIRED_AD_FIATS.filter((code) => !Object.hasOwn(fiat.rates, code));
+  if (missingAdFiats.length > 0) {
+    throw new RunnerError("FIAT_RATE_MATRIX_INCOMPLETE");
+  }
   const now = new Date().toISOString();
   const rows: Array<{ asset_symbol: string; fiat_symbol: string; price_in_fiat: number; updated_at: string }> = [];
 
