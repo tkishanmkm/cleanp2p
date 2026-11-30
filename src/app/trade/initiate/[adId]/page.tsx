@@ -30,7 +30,6 @@ export default function TradeInitiationPage() {
         const data = await res.json();
         const adData = data.ad || (data.id ? data : null);
         if (adData) {
-          setAd(adData);
           const rawMethods = Array.isArray(adData.payment_methods)
             ? adData.payment_methods
             : typeof adData.payment_methods === 'string'
@@ -48,6 +47,7 @@ export default function TradeInitiationPage() {
           const validMethods = rawMethods.filter((method: unknown): method is string =>
             typeof method === 'string' && method.trim().length > 0
           ).map((method: string) => method.trim());
+          setAd({ ...adData, payment_methods: validMethods });
           setPaymentMethod(validMethods.length === 1 ? validMethods[0] : '');
           // Default to min limit
           const minLim = adData.min_limit ?? 100;

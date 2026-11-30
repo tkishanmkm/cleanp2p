@@ -24,3 +24,10 @@ test('trade initiation blocks submission if the advertisement has no valid payme
   assert.match(page, /This advertisement has no valid payment method configured/);
   assert.match(page, /availablePaymentMethods\.length === 0/);
 });
+
+
+test('trade initiation normalizes legacy string payment methods before rendering', () => {
+  assert.match(page, /const rawMethods = Array\.isArray\(adData\.payment_methods\)/);
+  assert.match(page, /setAd\(\{ \.\.\.adData, payment_methods: validMethods \}\)/);
+  assert.match(page, /const availablePaymentMethods: string\[\] = Array\.isArray\(ad\.payment_methods\)/);
+});
