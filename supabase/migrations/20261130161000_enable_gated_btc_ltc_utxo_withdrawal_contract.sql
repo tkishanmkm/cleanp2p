@@ -57,7 +57,7 @@ $old$;
   END IF;
 $new$;
 
-  IF pg_catalog.position(v_old IN v_request_definition) = 0 THEN
+  IF pg_catalog.strpos(v_request_definition, v_old) = 0 THEN
     RAISE EXCEPTION 'request_withdrawal source anchor for asset/network allowlist changed; migration aborted';
   END IF;
   v_request_definition := pg_catalog.replace(v_request_definition, v_old, v_new);
@@ -75,7 +75,7 @@ $old$;
     ELSE 6
   END;
 $new$;
-  IF pg_catalog.position(v_old IN v_request_definition) = 0 THEN
+  IF pg_catalog.strpos(v_request_definition, v_old) = 0 THEN
     RAISE EXCEPTION 'request_withdrawal source anchor for asset precision changed; migration aborted';
   END IF;
   v_request_definition := pg_catalog.replace(v_request_definition, v_old, v_new);
@@ -92,13 +92,13 @@ $old$;
 
   IF p_usd_equivalent > v_settings.max_single_withdrawal_usd THEN
 $new$;
-  IF pg_catalog.position(v_old IN v_request_definition) = 0 THEN
+  IF pg_catalog.strpos(v_request_definition, v_old) = 0 THEN
     RAISE EXCEPTION 'request_withdrawal source anchor for the database UTXO feature gate changed; migration aborted';
   END IF;
   v_request_definition := pg_catalog.replace(v_request_definition, v_old, v_new);
 
-  IF pg_catalog.position('v_settings.utxo_withdrawals_enabled IS DISTINCT FROM TRUE' IN v_request_definition) = 0
-     OR pg_catalog.position('WHEN v_asset IN (''BTC'', ''LTC'') THEN 8' IN v_request_definition) = 0 THEN
+  IF pg_catalog.strpos(v_request_definition, 'v_settings.utxo_withdrawals_enabled IS DISTINCT FROM TRUE') = 0
+     OR pg_catalog.strpos(v_request_definition, 'WHEN v_asset IN (''BTC'', ''LTC'') THEN 8') = 0 THEN
     RAISE EXCEPTION 'request_withdrawal UTXO precision/feature-gate postflight failed';
   END IF;
   EXECUTE v_request_definition;
@@ -115,7 +115,7 @@ $old$;
   SELECT withdrawals_enabled, global_kill_switch_active, utxo_withdrawals_enabled
     INTO v_platform_settings
 $new$;
-  IF pg_catalog.position(v_old IN v_claim_definition) = 0 THEN
+  IF pg_catalog.strpos(v_claim_definition, v_old) = 0 THEN
     RAISE EXCEPTION 'claim_pending_withdrawals source anchor for platform controls changed; migration aborted';
   END IF;
   v_claim_definition := pg_catalog.replace(v_claim_definition, v_old, v_new);
@@ -136,14 +136,14 @@ $old$;
       OR (w.network = 'LTC' AND w.asset_symbol = 'LTC' AND v_platform_settings.utxo_withdrawals_enabled IS TRUE)
     )
 $new$;
-  IF pg_catalog.position(v_old IN v_claim_definition) = 0 THEN
+  IF pg_catalog.strpos(v_claim_definition, v_old) = 0 THEN
     RAISE EXCEPTION 'claim_pending_withdrawals source anchor for asset/network filter changed; migration aborted';
   END IF;
   v_claim_definition := pg_catalog.replace(v_claim_definition, v_old, v_new);
 
-  IF pg_catalog.position('utxo_withdrawals_enabled' IN v_claim_definition) = 0
-     OR pg_catalog.position('w.network = ''BTC''' IN v_claim_definition) = 0
-     OR pg_catalog.position('w.network = ''LTC''' IN v_claim_definition) = 0 THEN
+  IF pg_catalog.strpos(v_claim_definition, 'utxo_withdrawals_enabled') = 0
+     OR pg_catalog.strpos(v_claim_definition, 'w.network = ''BTC''') = 0
+     OR pg_catalog.strpos(v_claim_definition, 'w.network = ''LTC''') = 0 THEN
     RAISE EXCEPTION 'claim_pending_withdrawals UTXO gate postflight failed';
   END IF;
   EXECUTE v_claim_definition;
