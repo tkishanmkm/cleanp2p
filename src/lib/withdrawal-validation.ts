@@ -1,8 +1,9 @@
 import { ethers } from 'ethers';
+import * as bitcoin from 'bitcoinjs-lib';
 import { isValidTronAddress } from '@/lib/blockchain/tron';
 
 // A deposit-enabled coin is not automatically eligible for custodial withdrawal.
-export const SUPPORTED_WITHDRAWAL_ASSETS = ['USDT', 'ETH'] as const;
+export const SUPPORTED_WITHDRAWAL_ASSETS = ['USDT', 'ETH', 'BTC', 'LTC'] as const;
 
 export type WithdrawalEligibilityResult =
   | { eligible: true }
@@ -29,6 +30,8 @@ export function getSupportedWithdrawalNetworks(asset: string): readonly string[]
   switch ((asset || '').toUpperCase().trim()) {
     case 'USDT': return ['TRC20', 'ERC20', 'BEP20'];
     case 'ETH': return ['ERC20'];
+    case 'BTC': return ['BTC'];
+    case 'LTC': return ['LTC'];
     default: return [];
   }
 }
@@ -41,6 +44,7 @@ export function getWithdrawalAmountDecimals(asset: string, network: string): num
   const normalizedAsset = (asset || '').toUpperCase().trim();
   const normalizedNetwork = normalizeWithdrawalNetwork(network);
   if (!isSupportedWithdrawalPair(normalizedAsset, normalizedNetwork)) return null;
+  if (normalizedAsset === 'BTC' || normalizedAsset === 'LTC') return 8;
   if (normalizedAsset === 'ETH' || (normalizedAsset === 'USDT' && normalizedNetwork === 'BEP20')) return 18;
   return 6;
 }
@@ -71,6 +75,25 @@ export function validateWithdrawalDestination(
       return { valid: true, formatted: ethers.getAddress(clean) };
     } catch {
       return { valid: false, formatted: clean, error: 'Invalid EVM address checksum' };
+    }
+  }
+
+  if (normNet === 'BTC' || normNet === 'LTC') {
+    const selectedNetwork: bitcoin.Network = normNet === 'BTC'
+      ? bitcoin.networks.bitcoin
+      : {
+          messagePrefix: '\\x19Litecoin Signed Message:\\n',
+          bech32: 'ltc',
+          bip32: { public: 0x019da462, private: 0x019d9cfe },
+          pubKeyHash: 0x30,
+          scriptHash: 0x32,
+          wif: 0xb0,
+        };
+    try {
+      bitcoin.address.toOutputScript(clean, selectedNetwork);
+      return { valid: true, formatted: clean };
+    } catch {
+      return { valid: false, formatted: clean, error: 'Invalid Bitcoin/Litecoin destination address format' };
     }
   }
 
