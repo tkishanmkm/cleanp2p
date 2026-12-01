@@ -203,14 +203,14 @@ export function AdminShell({
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || result?.success !== true) {
-        setSupportRestrictionMessage(result?.error || "Restriction review request could not be submitted.");
+        setSupportRestrictionMessage(result?.error || "The account restriction could not be applied.");
         return;
       }
-      setSupportRestrictionMessage(result?.message || "Restriction review request logged for full-administrator review. No account changes were made.");
+      setSupportRestrictionMessage(result?.message || "The user account is now restricted and the action was audited.");
       setSupportTargetUserId("");
       setSupportRestrictionReason("");
     } catch {
-      setSupportRestrictionMessage("Restriction review request could not be submitted. Please retry.");
+      setSupportRestrictionMessage("The account restriction could not be applied. Please retry.");
     } finally {
       setIsRestrictingUser(false);
     }
@@ -564,32 +564,37 @@ export function AdminShell({
                     Activate Emergency Mode
                   </Button>
                 </div>
-                <form onSubmit={handleSupportRestriction} className="mt-4 grid grid-cols-1 gap-3 border-t border-sky-800/70 pt-4 md:grid-cols-3">
-                  <label className="block text-xs text-sky-200 md:col-span-1">Request review for user UUID
-                    <input required value={supportTargetUserId} onChange={(event) => setSupportTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-sky-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
-                  </label>
-                  <label className="block text-xs text-sky-200 md:col-span-1">Reason (optional)
-                    <input value={supportRestrictionReason} maxLength={2000} onChange={(event) => setSupportRestrictionReason(event.target.value)} className="mt-1 w-full rounded-md border border-sky-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Reason for review request" />
-                  </label>
-                  <div className="flex items-end"><Button type="submit" disabled={isRestrictingUser || !supportTargetUserId.trim()} variant="outline" className="w-full border-sky-700 text-sky-100 hover:bg-sky-900">{isRestrictingUser ? "Submitting request…" : "Request Restriction Review"}</Button></div>
-                </form>
-                {supportRestrictionMessage && <p className="mt-3 text-sm text-sky-100" role="status">{supportRestrictionMessage}</p>}
-                <form onSubmit={handleSupportKycRetryGrant} className="mt-4 grid grid-cols-1 gap-3 border-t border-sky-800/70 pt-4 md:grid-cols-3">
-                  <label className="block text-xs text-sky-200">Grant three KYC retries to user UUID
-                    <input required value={supportKycTargetUserId} onChange={(event) => setSupportKycTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-sky-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
-                  </label>
-                  <label className="block text-xs text-sky-200">Reason (10–2000 characters)
-                    <input required minLength={10} maxLength={2000} value={supportKycReason} onChange={(event) => setSupportKycReason(event.target.value)} className="mt-1 w-full rounded-md border border-sky-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Why another KYC allowance is needed" />
-                  </label>
-                  <div className="flex items-end"><Button type="submit" disabled={isGrantingKycRetries || !supportKycTargetUserId.trim() || supportKycReason.trim().length < 10} variant="outline" className="w-full border-sky-700 text-sky-100 hover:bg-sky-900">{isGrantingKycRetries ? "Granting…" : "Grant 3 KYC Attempts"}</Button></div>
-                </form>
-                {supportKycGrantMessage && <p className="mt-3 text-sm text-sky-100" role="status">{supportKycGrantMessage}</p>}
+                <p className="mt-4 border-t border-sky-800/70 pt-4 text-sm text-sky-200">View-only access is active. To restrict a user or grant KYC retries, activate an audited emergency session with your authenticator code.</p>
               </section>
             )}
             {supportMode === "emergency" && (
               <section className="mb-5 rounded-xl border border-amber-600/70 bg-amber-950/50 p-4 text-amber-100" role="status">
                 <h2 className="font-semibold">Emergency mode active</h2>
                 <p className="mt-1 text-sm">Privileged actions are enabled temporarily and audited. Session expiry: {emergencyExpiresAt ? new Date(emergencyExpiresAt).toLocaleString() : "within three hours of activation"}.</p>
+                <div className="mt-4 grid grid-cols-1 gap-4 border-t border-amber-700/60 pt-4 lg:grid-cols-2">
+                  <form onSubmit={handleSupportRestriction} className="space-y-3">
+                    <h3 className="text-sm font-semibold">Restrict a user account</h3>
+                    <label className="block text-xs text-amber-100">Target user UUID
+                      <input required value={supportTargetUserId} onChange={(event) => setSupportTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
+                    </label>
+                    <label className="block text-xs text-amber-100">Reason (10–2000 characters)
+                      <input required minLength={10} maxLength={2000} value={supportRestrictionReason} onChange={(event) => setSupportRestrictionReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Reason for restricting this account" />
+                    </label>
+                    <Button type="submit" disabled={isRestrictingUser || !supportTargetUserId.trim() || supportRestrictionReason.trim().length < 10} variant="outline" className="w-full border-amber-700 text-amber-100 hover:bg-amber-900">{isRestrictingUser ? "Restricting…" : "Restrict User"}</Button>
+                    {supportRestrictionMessage && <p className="text-sm text-amber-100" role="status">{supportRestrictionMessage}</p>}
+                  </form>
+                  <form onSubmit={handleSupportKycRetryGrant} className="space-y-3">
+                    <h3 className="text-sm font-semibold">Grant three KYC attempts</h3>
+                    <label className="block text-xs text-amber-100">Target user UUID
+                      <input required value={supportKycTargetUserId} onChange={(event) => setSupportKycTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
+                    </label>
+                    <label className="block text-xs text-amber-100">Reason (10–2000 characters)
+                      <input required minLength={10} maxLength={2000} value={supportKycReason} onChange={(event) => setSupportKycReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Why another KYC allowance is needed" />
+                    </label>
+                    <Button type="submit" disabled={isGrantingKycRetries || !supportKycTargetUserId.trim() || supportKycReason.trim().length < 10} variant="outline" className="w-full border-amber-700 text-amber-100 hover:bg-amber-900">{isGrantingKycRetries ? "Granting…" : "Grant 3 KYC Attempts"}</Button>
+                    {supportKycGrantMessage && <p className="text-sm text-amber-100" role="status">{supportKycGrantMessage}</p>}
+                  </form>
+                </div>
               </section>
             )}
             {isEmergencyDialogOpen && (
