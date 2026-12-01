@@ -31,7 +31,11 @@ export async function GET(req: NextRequest) {
     console.error("[SUPERADMIN_DISPUTE_RECOMMENDATIONS] lookup failed:", error.code || "unknown");
     return NextResponse.json({ success: false, error: "Private recommendation queue is unavailable." }, { status: 503, headers: noStore });
   }
-  return NextResponse.json({ success: true, recommendations: data || [] }, { headers: noStore });
+  return NextResponse.json({
+    success: true,
+    recommendations: data || [],
+    settlementEnabled: process.env.PAXONES_ATOMIC_DISPUTE_SPLIT_SETTLEMENT_ENABLED === "true",
+  }, { headers: noStore });
 }
 
 export async function POST(req: NextRequest) {
@@ -42,7 +46,7 @@ export async function POST(req: NextRequest) {
   const body = (() => { try { return JSON.parse(rawBody); } catch { return null; } })();
   if (!body || typeof body !== "object" || Array.isArray(body) ||
       typeof body.recommendationId !== "string" ||
-      !["approve", "reject"].includes(body.decision) ||
+      !["approve", "reject", "settle"].includes(body.decision) ||
       typeof body.reviewNote !== "string") {
     return NextResponse.json({ success: false, error: "A recommendation, approve/reject decision and review note are required." }, { status: 400, headers: noStore });
   }
@@ -55,6 +59,33 @@ export async function POST(req: NextRequest) {
   }
 
   const db = getSupabaseAdminClient();
+  if (body.decision === "settle") {
+    if (process.env.PAXONES_ATOMIC_DISPUTE_SPLIT_SETTLEMENT_ENABLED !== "true") {
+      return NextResponse.json({
+        success: false,
+        error: "Split settlement remains disabled until isolated accounting, replay and concurrency tests are verified.",
+        code: "DISPUTE_SPLIT_SETTLEMENT_NOT_VERIFIED",
+      }, { status: 503, headers: noStore });
+    }
+    const { data: settlement, error: settlementError } = await db.rpc("admin_settle_support_dispute_split_atomic", {
+      p_superadmin_id: auth.adminId,
+      p_recommendation_id: body.recommendationId,
+      p_reason: reviewNote,
+    });
+    if (settlementError || !settlement || settlement.success !== true || settlement.audit_logged !== true) {
+      console.error("[SUPERADMIN_DISPUTE_SPLIT_SETTLEMENT] settlement failed:", settlementError?.code || "invalid_rpc_response");
+      const status = settlementError?.code === "42501" ? 403 : settlementError?.code === "P0002" ? 404 : settlementError?.code === "55000" ? 409 : settlementError?.code === "22023" ? 400 : 503;
+      return NextResponse.json({ success: false, error: status === 403 ? "Superadmin authorization failed." : status === 404 ? "Approved recommendation not found." : status === 409 ? "The recommendation or dispute is no longer eligible for settlement." : status === 400 ? "Settlement reason is invalid." : "Atomic split settlement was not confirmed." }, { status, headers: noStore });
+    }
+    return NextResponse.json({
+      success: true,
+      recommendation: settlement,
+      settlementSucceeded: true,
+      audit_logged: true,
+      message: "Approved split settled atomically. The trade is marked cancelled and both wallet credits are audited.",
+    }, { headers: noStore });
+  }
+
   const { data, error } = await db.rpc("admin_review_support_dispute_recommendation", {
     p_superadmin_id: auth.adminId,
     p_recommendation_id: body.recommendationId,
