@@ -195,6 +195,10 @@ export default function AdminDisputeModeratorPage({
 
   // Execute Moderator Join
   const executeJoin = async () => {
+    if (isSupportAdmin && !supportEmergencyActive) {
+      setFeedback({ type: "error", message: "Activate an audited Support Admin emergency session with verified 2FA before joining the trade chat." });
+      return;
+    }
     setIsJoining(true);
     setFeedback(null);
     try {
@@ -228,6 +232,10 @@ export default function AdminDisputeModeratorPage({
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newMessage.trim() || isSending) return;
+    if (isSupportAdmin && !supportEmergencyActive) {
+      setFeedback({ type: "error", message: "Activate an audited Support Admin emergency session with verified 2FA before sending trade-chat guidance." });
+      return;
+    }
 
     const messageText = newMessage.trim();
     setIsSending(true);
@@ -377,9 +385,7 @@ export default function AdminDisputeModeratorPage({
             Sync
           </button>
 
-          {/* Support Admins may inspect trade evidence but cannot join or post to trader chat. */}
-          {!isSupportAdmin && (
-          <>
+          {/* Support Admins may join and guide the trade chat only in an audited emergency session. */}
           {/* JOIN BUTTON OR ACTIVE BADGE - NEVER ANY LEAVE BUTTON */}
           {hasJoined ? (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-950/70 border border-emerald-700/80 text-emerald-300 shadow-sm">
@@ -389,21 +395,21 @@ export default function AdminDisputeModeratorPage({
           ) : (
             <button
               onClick={() => setConfirmJoinModal(true)}
-              disabled={isJoining}
+              disabled={isJoining || (isSupportAdmin && !supportEmergencyActive)}
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold rounded-lg shadow-md transition-all animate-pulse"
             >
               <ShieldAlert className="w-4 h-4" />
-              JOIN TRADE CHAT
+              {isSupportAdmin && !supportEmergencyActive ? "EMERGENCY SESSION REQUIRED" : "JOIN TRADE CHAT"}
             </button>
-          )}
-          </>
           )}
         </div>
       </div>
 
       {isSupportAdmin && (
-        <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs text-slate-400">
-          Support Admin view is read-only for trade chat and evidence. Use the private recommendation control below to send a recommendation to Superadmin.
+        <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs text-slate-300">
+          {supportEmergencyActive
+            ? "Support Admin emergency session is active. You may join and send guidance in the trade chat. Award recommendations remain private and require Superadmin approval; you cannot finalize or settle an award."
+            : "Support Admin view is read-only until you activate an audited emergency session with verified 2FA. After activation, you may join and send guidance; only Superadmin can approve or execute an award."}
         </div>
       )}
 
@@ -670,8 +676,7 @@ export default function AdminDisputeModeratorPage({
           )}
         </div>
 
-        {/* Moderator Input Footer — hidden for read-only Support Admins */}
-        {!isSupportAdmin && (
+        {/* Support Admin chat is writable only during an audited emergency session. */}
         <div className="p-3 bg-slate-900/90 border-t border-slate-800">
           <form onSubmit={handleSendMessage} className="flex gap-2 items-center">
             <input
@@ -679,12 +684,12 @@ export default function AdminDisputeModeratorPage({
               value={newMessage}
               onChange={(e) => setNewMessage(e.target.value)}
               placeholder="Type message to buyer and seller as Wayones Moderator..."
-              disabled={isSending}
+              disabled={isSending || (isSupportAdmin && !supportEmergencyActive)}
               className="flex-1 px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
             />
             <button
               type="submit"
-              disabled={isSending || !newMessage.trim()}
+              disabled={isSending || !newMessage.trim() || (isSupportAdmin && !supportEmergencyActive)}
               className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
               {isSending ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
@@ -696,11 +701,10 @@ export default function AdminDisputeModeratorPage({
             <span>Visible to Buyer, Seller &amp; Audit Trail</span>
           </div>
         </div>
-        )}
       </div>
 
       {/* CONFIRMATION MODAL: MODERATOR JOIN */}
-      {!isSupportAdmin && confirmJoinModal && (
+      {confirmJoinModal && (!isSupportAdmin || supportEmergencyActive) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
           <div className="w-full max-w-md bg-slate-900 border border-purple-800/80 rounded-2xl shadow-2xl p-6 space-y-4">
             <div className="flex items-start gap-3">
