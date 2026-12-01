@@ -35,14 +35,14 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(migration, /SUPPORT_ADMIN_DISPUTE_RECOMMENDATION_SUBMITTED/);
   assert.match(migration, /visibility', 'admin_private'/);
   assert.match(reviewApi, /is_active_superadmin_identity/);
-  assert.match(reviewApi, /auth\\.supportAdmin === true/);
+  assert.match(reviewApi, /auth\.supportAdmin === true/);
   assert.match(reviewApi, /admin_review_support_dispute_recommendation/);
   assert.match(reviewApi, /approved_pending_settlement/);
-  assert.match(reviewMigration, /public\\.is_active_superadmin_identity/);
+  assert.match(reviewMigration, /public\.is_active_superadmin_identity/);
   assert.match(reviewMigration, /financial_settlement_executed', false/);
   assert.match(reviewMigration, /approved_pending_settlement/);
-  assert.match(disputePage, /verifyServerAdmin\\(\\)/);
-  assert.match(disputePage, /auth\\.supportAdmin === true/);
+  assert.match(disputePage, /verifyServerAdmin\(\)/);
+  assert.match(disputePage, /auth\.supportAdmin === true/);
   assert.match(disputeClient, /Private Support Admin Recommendations/);
   assert.match(disputeClient, /Approve Final Split/);
   assert.match(disputeClient, /Reject Recommendation/);
