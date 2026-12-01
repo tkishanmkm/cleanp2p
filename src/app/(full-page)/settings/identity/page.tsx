@@ -197,7 +197,7 @@ export default function IdentitySettingsPage() {
               </Link>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              Unverified accounts are limited to $1,000 in total cumulative trades. Verification is processed via automated biometric identity verification. If rejected, you have 3 attempts per 24 hours before needing support assistance.
+              Unverified accounts are limited to $1,000 in total cumulative trades. Verification is processed via automated biometric identity verification. If your KYC is rejected, you have three attempts. After the third unsuccessful attempt, contact Support to request another set of three attempts.
             </p>
           </div>
         )}
