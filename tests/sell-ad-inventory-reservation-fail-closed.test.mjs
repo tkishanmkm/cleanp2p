@@ -12,6 +12,7 @@ const legacyUpdateRoute = read('src/app/api/p2p/ads/[id]/route.ts');
 const escrowInterlockMigration = read('supabase/migrations/20261123155955_enforce_sell_ad_escrow_interlock.sql');
 const statusMigration = read('supabase/migrations/20261108082000_atomic_ad_status_mirror_updates.sql');
 const contentMigration = read('supabase/migrations/20261108135907_atomic_ad_content_mirror_updates.sql');
+const inventoryMigration = read('supabase/migrations/20261201130726_create_private_ad_inventory_reservation_ledger.sql');
 
  test('canonical SELL creation fails closed before any wallet read or ad insert', () => {
   const guard = createRoute.indexOf("code: 'SELL_AD_INVENTORY_RESERVATION_UNVERIFIED'");
@@ -56,6 +57,22 @@ test('both edit APIs and the database content RPC reject unreserved SELL ads', (
   assert.match(contentMigration, /SELL advertisements cannot be edited until atomic inventory reservation is enabled/);
 });
 
+test('private SELL inventory ledger is isolated, auditable and feature-gated off', () => {
+  assert.match(inventoryMigration, /CREATE TABLE public\.ad_inventory_reservations/);
+  assert.match(inventoryMigration, /total_reserved_amount = remaining_amount \+ in_escrow_amount \+ consumed_amount \+ released_amount/);
+  assert.match(inventoryMigration, /CREATE TABLE public\.ad_inventory_allocations/);
+  assert.match(inventoryMigration, /CONSTRAINT ad_inventory_allocations_trade_id_key UNIQUE \(trade_id\)/);
+  assert.match(inventoryMigration, /state IN \('IN_ESCROW', 'CONSUMED', 'RESTORED_TO_AD', 'RETURNED_TO_WALLET'\)/);
+  assert.match(inventoryMigration, /CREATE TABLE public\.ad_inventory_events/);
+  assert.match(inventoryMigration, /CREATE TRIGGER ad_inventory_events_append_only/);
+  assert.match(inventoryMigration, /ALTER TABLE public\.ad_inventory_reservations ENABLE ROW LEVEL SECURITY/);
+  assert.match(inventoryMigration, /ALTER TABLE public\.ad_inventory_allocations ENABLE ROW LEVEL SECURITY/);
+  assert.match(inventoryMigration, /ALTER TABLE public\.ad_inventory_events ENABLE ROW LEVEL SECURITY/);
+  assert.match(inventoryMigration, /REVOKE ALL ON TABLE public\.ad_inventory_reservations FROM PUBLIC, anon, authenticated, service_role/);
+  assert.match(inventoryMigration, /REVOKE ALL ON TABLE public\.ad_inventory_allocations FROM PUBLIC, anon, authenticated, service_role/);
+  assert.match(inventoryMigration, /REVOKE ALL ON TABLE public\.ad_inventory_events FROM PUBLIC, anon, authenticated, service_role/);
+  assert.match(inventoryMigration, /VALUES \('sell_ad_inventory_enabled', 'false'::jsonb\)/);
+});
 test('canonical SECURITY DEFINER escrow RPC rejects direct authenticated SELL calls', () => {
   assert.match(escrowInterlockMigration, /SELL_AD_INVENTORY_RESERVATION_UNVERIFIED/);
   assert.match(escrowInterlockMigration, /SELL listings are disabled until their advertised crypto inventory is/);
