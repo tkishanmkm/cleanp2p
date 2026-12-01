@@ -40,6 +40,7 @@ export function DisputeTableClient({ initialDisputes }: { initialDisputes: any[]
   const [recommendationReviewNotes, setRecommendationReviewNotes] = useState<Record<string, string>>({});
   const [reviewingRecommendationId, setReviewingRecommendationId] = useState<string | null>(null);
   const [recommendationQueueError, setRecommendationQueueError] = useState<string | null>(null);
+  const [settlementEnabled, setSettlementEnabled] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -49,6 +50,7 @@ export function DisputeTableClient({ initialDisputes }: { initialDisputes: any[]
         if (!response.ok || result?.success !== true) return;
         if (active) {
           setPrivateRecommendations(result.recommendations || []);
+          setSettlementEnabled(result.settlementEnabled === true);
           setRecommendationPercentDrafts(Object.fromEntries((result.recommendations || []).map((item: any) => [item.id, String(item.buyer_percent)])));
         }
       })
@@ -56,7 +58,7 @@ export function DisputeTableClient({ initialDisputes }: { initialDisputes: any[]
     return () => { active = false; };
   }, []);
 
-  const handleReviewRecommendation = async (recommendation: any, decision: "approve" | "reject") => {
+  const handleReviewRecommendation = async (recommendation: any, decision: "approve" | "reject" | "settle") => {
     const buyerPercent = Number(recommendationPercentDrafts[recommendation.id] ?? recommendation.buyer_percent);
     const reviewNote = String(recommendationReviewNotes[recommendation.id] || "").trim();
     if (reviewNote.length < 10 || reviewNote.length > 2000 ||
@@ -204,6 +206,25 @@ export function DisputeTableClient({ initialDisputes }: { initialDisputes: any[]
                         Reject Recommendation
                       </Button>
                     </div>
+                  </>
+                ) : item.status === "approved_pending_settlement" ? (
+                  <>
+                    <p className="text-[10px] text-amber-200">Final split approved. Settlement remains gated until isolated accounting and concurrency tests pass.</p>
+                    <textarea
+                      rows={2}
+                      value={recommendationReviewNotes[item.id] || ""}
+                      onChange={(event) => setRecommendationReviewNotes((current) => ({ ...current, [item.id]: event.target.value }))}
+                      placeholder="Superadmin settlement reason (10–2000 characters)"
+                      className="w-full rounded-md bg-slate-950 border border-slate-700 px-2 py-2 text-xs text-white"
+                    />
+                    <Button
+                      size="sm"
+                      disabled={!settlementEnabled || reviewingRecommendationId === item.id || (recommendationReviewNotes[item.id] || "").trim().length < 10}
+                      onClick={() => handleReviewRecommendation(item, "settle")}
+                    >
+                      {reviewingRecommendationId === item.id ? "Settling…" : "Settle Approved Split"}
+                    </Button>
+                    {!settlementEnabled && <p className="text-[10px] text-slate-500">Settlement disabled: verified isolated accounting tests are still required.</p>}
                   </>
                 ) : (
                   <p className="text-[10px] text-slate-400">Reviewed by {item.reviewed_by || "Superadmin"} · {item.review_note || "No review note"}</p>
