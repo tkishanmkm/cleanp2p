@@ -93,8 +93,7 @@ assert.match(supportScope, /isTradeSystemMessagePath/);
 assert.match(supportScope, /isSupportStatusPath/);
 assert.match(supportScope, /isSupportRestrictUserPath/);
 assert.match(supportScope, /isSupportGlobalWithdrawalsPath/);
-assert.match(supportScope, /method === "POST"[\\s\\S]*isSupportGlobalWithdrawalsPath/);
-assert.match(supportScope, /isSupportGlobalWithdrawalsPath/);
+assert.match(supportScope, /method === "POST"[\s\S]*isSupportGlobalWithdrawalsPath/);
 assert.doesNotMatch(supportScope, /users|wallets|metrics|audit-logs|platform-settings/);
 
 
