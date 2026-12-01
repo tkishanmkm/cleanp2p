@@ -328,7 +328,7 @@ export async function verifyServerAdmin(
         (isTradeIdPath || isTradeMessagesPath || isTradeSystemMessagePath || isSupportStatusPath || isSupportGlobalWithdrawalsPath);
       const allowedWrite =
         method === "POST" &&
-        (isTradeIdPath || isTradeSystemMessagePath || isSupportKycRetryGrantPath || isSupportRestrictUserPath || isSupportGlobalWithdrawalsPath || isSupportDisputeRecommendationPath);
+        (isSupportKycRetryGrantPath || isSupportRestrictUserPath || isSupportGlobalWithdrawalsPath || isSupportDisputeRecommendationPath);
 
       if (!allowedRead && !allowedWrite) {
         return {
