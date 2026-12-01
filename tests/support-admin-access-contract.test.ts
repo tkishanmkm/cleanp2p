@@ -71,6 +71,15 @@ assert.match(supportScope, /isTradeSystemMessagePath/);
 assert.match(supportScope, /isSupportStatusPath/);
 assert.doesNotMatch(supportScope, /users|wallets|metrics|audit-logs|platform-settings/);
 
+assert.match(auth, /SUPPORT_EMERGENCY_SESSION_REQUIRED/);
+assert.match(auth, /isSupportKycRetryGrantPath/);
+assert.match(supportScope, /isSupportKycRetryGrantPath/);
+assert.match(supportScope, /method === "POST"[\\s\\S]*isSupportKycRetryGrantPath/);
+assert.ok(
+  auth.indexOf("An active Support Admin emergency session is required for this action.") < auth.indexOf("// 3. Admin 2FA Enforcement Gate"),
+  "a signed 2FA cookie cannot substitute for a database emergency session",
+);
+
 assert.match(read("src/app/api/admin/users/[userId]/route.ts"), /export async function POST[\s\S]*?verifyServerAdmin\(req\)/);
 console.log("PASS: support-admin access, emergency activation, and restriction-route static contracts");
 console.log("NOTE: these are source-contract tests; SQL must still be validated on a schema-matched disposable database.");
