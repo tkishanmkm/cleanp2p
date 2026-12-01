@@ -285,6 +285,23 @@ export async function POST(req: NextRequest) {
       return new NextResponse('Unknown or ambiguous verification record', { status: 409 });
     }
 
+    // Historical verification rows remain for compliance/audit, but only the
+    // profile's current session pointer may change live KYC state. A delayed
+    // webhook from a session retired by Support must be acknowledged as stale.
+    const activeSessionOwners = new Set<string>();
+    for (const row of profileByDidit.data || []) activeSessionOwners.add(row.id);
+    for (const row of profileByVendor.data || []) activeSessionOwners.add(row.id);
+    if (activeSessionOwners.size === 0) {
+      return new NextResponse(JSON.stringify({ received: true, stale_session: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+    if (activeSessionOwners.size !== 1 || !activeSessionOwners.has(userId)) {
+      console.warn('[DIDIT WEBHOOK] Current session binding is ambiguous');
+      return new NextResponse('Ambiguous active session binding', { status: 409 });
+    }
+
     if (payloadUserId !== undefined && payloadUserId !== null && String(payloadUserId) !== userId) {
       console.warn('[DIDIT WEBHOOK] Payload user does not match registered session owner');
       return new NextResponse('Session/user mismatch', { status: 401 });
