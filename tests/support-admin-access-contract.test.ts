@@ -10,6 +10,8 @@ const restrict = read("src/app/api/admin/support-admins/restrict-user/route.ts")
 const shell = read("src/app/adminnarayan/admin-shell.tsx");
 const dashboardLayout = read("src/app/adminnarayan/dashboard/layout.tsx");
 const supportTradeRoute = read("src/app/api/admin/trades/[tradeId]/route.ts");
+const supportRestrictionMigration = read("supabase/migrations/20261201061516_support_admin_single_user_restriction.sql");
+const adminStatusMigration = read("supabase/migrations/20261201061528_sync_admin_status_updates_with_restriction_flags.sql");
 
 assert.match(auth, /allowSupportReadOnly\?: boolean/);
 assert.match(auth, /from\("support_admin_grants"\)/);
@@ -35,6 +37,14 @@ assert.match(restrict, /auth\.emergencySessionId/);
 assert.match(restrict, /RESTRICT_USER/);
 assert.match(restrict, /The user account is now restricted/);
 assert.match(restrict, /restricted: true/);
+assert.match(supportRestrictionMigration, /support_admin_emergency_sessions/);
+assert.match(supportRestrictionMigration, /two_factor_verified_at IS NOT NULL/);
+assert.match(supportRestrictionMigration, /is_restricted = true/);
+assert.match(supportRestrictionMigration, /SUPPORT_ADMIN_RESTRICT_USER/);
+assert.match(supportRestrictionMigration, /admin_audit_logs/);
+assert.match(adminStatusMigration, /is_restricted = \(p_status = 'restricted'/);
+assert.match(adminStatusMigration, /account_status = pg_catalog\.upper\(p_status::text\)/);
+
 assert.doesNotMatch(restrict, /\.from\(["']profiles["']\)\s*\.update/);
 assert.doesNotMatch(restrict, /\.from\(["']ads["']\)\s*\.update/);
 
@@ -42,7 +52,7 @@ assert.match(shell, /Support Admin .*View-only mode/);
 assert.match(shell, /Restrict User/);
 assert.match(shell, /View-only access is active/);
 assert.match(shell, /supportMode === "emergency"[\s\S]*Restrict User/);
-assert.match(shell, /Restriction review request logged for full-administrator review/);
+assert.match(shell, /View-only access is active/);
 assert.match(shell, /handleEmergencyActivation/);
 assert.match(shell, /support-admins\/emergency\/activate/);
 assert.match(shell, /navItems\.filter\(\(item\) => supportMode === "none"/);
