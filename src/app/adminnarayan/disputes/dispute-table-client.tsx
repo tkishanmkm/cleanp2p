@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { resolveDispute } from "./actions";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
@@ -35,6 +35,60 @@ export function DisputeTableClient({ initialDisputes }: { initialDisputes: any[]
   const [resolutionReason, setResolutionReason] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorFeedback, setErrorFeedback] = useState<string | null>(null);
+  const [privateRecommendations, setPrivateRecommendations] = useState<any[]>([]);
+  const [recommendationPercentDrafts, setRecommendationPercentDrafts] = useState<Record<string, string>>({});
+  const [recommendationReviewNotes, setRecommendationReviewNotes] = useState<Record<string, string>>({});
+  const [reviewingRecommendationId, setReviewingRecommendationId] = useState<string | null>(null);
+  const [recommendationQueueError, setRecommendationQueueError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/admin/support-admins/dispute-recommendations", { cache: "no-store" })
+      .then(async (response) => {
+        const result = await response.json().catch(() => null);
+        if (!response.ok || result?.success !== true) return;
+        if (active) {
+          setPrivateRecommendations(result.recommendations || []);
+          setRecommendationPercentDrafts(Object.fromEntries((result.recommendations || []).map((item: any) => [item.id, String(item.buyer_percent)])));
+        }
+      })
+      .catch(() => { if (active) setRecommendationQueueError("Private recommendation queue could not be loaded."); });
+    return () => { active = false; };
+  }, []);
+
+  const handleReviewRecommendation = async (recommendation: any, decision: "approve" | "reject") => {
+    const buyerPercent = Number(recommendationPercentDrafts[recommendation.id] ?? recommendation.buyer_percent);
+    const reviewNote = String(recommendationReviewNotes[recommendation.id] || "").trim();
+    if (reviewNote.length < 10 || reviewNote.length > 2000 ||
+        (decision === "approve" && (!Number.isFinite(buyerPercent) || buyerPercent < 0 || buyerPercent > 100 || Math.round(buyerPercent * 100) !== buyerPercent * 100))) {
+      setRecommendationQueueError("Add a review note (10–2000 characters) and a valid buyer share (0–100, up to 2 decimals).");
+      return;
+    }
+    setReviewingRecommendationId(recommendation.id);
+    setRecommendationQueueError(null);
+    try {
+      const response = await fetch("/api/admin/support-admins/dispute-recommendations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recommendationId: recommendation.id,
+          decision,
+          buyerPercent: decision === "approve" ? buyerPercent : undefined,
+          reviewNote,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.success !== true) throw new Error(result?.error || "Recommendation review failed.");
+      setPrivateRecommendations((current) => current.map((item) =>
+        item.id === recommendation.id ? { ...item, ...result.recommendation } : item
+      ));
+      setRecommendationReviewNotes((current) => ({ ...current, [recommendation.id]: "" }));
+    } catch (error: any) {
+      setRecommendationQueueError(error?.message || "Recommendation review failed.");
+    } finally {
+      setReviewingRecommendationId(null);
+    }
+  };
 
   const filteredDisputes = useMemo(() => {
     return disputes.filter((d) => {
@@ -99,7 +153,67 @@ export function DisputeTableClient({ initialDisputes }: { initialDisputes: any[]
 
   return (
     <div className="space-y-4">
-      {/* Controls: Search & Filter Tabs */}
+      {privateRecommendations.length > 0 && (
+        <section className="rounded-xl border border-purple-900/60 bg-slate-950 p-4 space-y-3">
+          <div>
+            <h2 className="text-sm font-bold text-purple-200">Private Support Admin Recommendations</h2>
+            <p className="text-[11px] text-slate-400">Superadmin-only review queue. Recommendations are not shown to buyers or sellers. Approval records the final split but does not move escrow.</p>
+          </div>
+          {recommendationQueueError && <p className="text-xs text-rose-300">{recommendationQueueError}</p>}
+          <div className="space-y-3">
+            {privateRecommendations.map((item) => (
+              <div key={item.id} className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs text-slate-200 font-semibold">Trade {item.trade_id}</div>
+                  <Badge variant={item.status === "pending" ? "destructive" : item.status === "approved_pending_settlement" ? "secondary" : "outline"}>{item.status}</Badge>
+                </div>
+                <p className="text-[11px] text-slate-400">Dispute: {item.dispute_id} · Support Admin: {item.support_admin_id}</p>
+                <p className="text-xs text-slate-200 whitespace-pre-wrap">{item.reason}</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-[10px] text-slate-400">Final buyer share (%)
+                    <input
+                      type="number" min="0" max="100" step="0.01"
+                      value={recommendationPercentDrafts[item.id] ?? String(item.buyer_percent)}
+                      onChange={(event) => setRecommendationPercentDrafts((current) => ({ ...current, [item.id]: event.target.value }))}
+                      disabled={item.status !== "pending"}
+                      className="mt-1 w-full rounded-md bg-slate-950 border border-slate-700 px-2 py-1.5 text-xs text-white disabled:opacity-60"
+                    />
+                  </label>
+                  <div className="text-[10px] text-slate-400">Final seller share (%)
+                    <div className="mt-1 rounded-md bg-slate-950 border border-slate-700 px-2 py-2 text-xs text-white">
+                      {Number.isFinite(Number(recommendationPercentDrafts[item.id] ?? item.buyer_percent))
+                        ? (100 - Number(recommendationPercentDrafts[item.id] ?? item.buyer_percent)).toFixed(2)
+                        : "—"}
+                    </div>
+                  </div>
+                </div>
+                {item.status === "pending" ? (
+                  <>
+                    <textarea
+                      rows={2}
+                      value={recommendationReviewNotes[item.id] || ""}
+                      onChange={(event) => setRecommendationReviewNotes((current) => ({ ...current, [item.id]: event.target.value }))}
+                      placeholder="Superadmin review note (10–2000 characters)"
+                      className="w-full rounded-md bg-slate-950 border border-slate-700 px-2 py-2 text-xs text-white"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" disabled={reviewingRecommendationId === item.id} onClick={() => handleReviewRecommendation(item, "approve")}>
+                        {reviewingRecommendationId === item.id ? "Saving…" : "Approve Final Split"}
+                      </Button>
+                      <Button size="sm" variant="destructive" disabled={reviewingRecommendationId === item.id} onClick={() => handleReviewRecommendation(item, "reject")}>
+                        Reject Recommendation
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[10px] text-slate-400">Reviewed by {item.reviewed_by || "Superadmin"} · {item.review_note || "No review note"}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+            {/* Controls: Search & Filter Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-900 border border-slate-800">
           <button
