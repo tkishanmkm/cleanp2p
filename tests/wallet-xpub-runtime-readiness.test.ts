@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HDKey } from '@scure/bip32';
-import { isWalletDepositXpubConfigurationReady } from '../src/lib/health/readiness';
+import { isWalletDepositXpubConfigurationReady, inspectWalletDepositXpubConfiguration } from '../src/lib/health/readiness';
 
 function buildValidAccountXpubEnvironment(): Record<string, string> {
   const seed = new Uint8Array(32);
@@ -89,4 +89,24 @@ test('production wallet readiness rejects private extended keys and non-account-
   } finally {
     root.wipePrivateData();
   }
+});
+
+
+test('wallet xpub diagnostics report exact missing or invalid names without exposing key material', () => {
+  const valid = buildValidAccountXpubEnvironment();
+  const missing = inspectWalletDepositXpubConfiguration({
+    NODE_ENV: 'production',
+    PUBLIC_XPUB_DERIVATION_ENABLED: 'true',
+  });
+  assert.equal(missing.ready, false);
+  assert.deepEqual(missing.missingVariables, ['EVM_XPUB', 'BTC_XPUB', 'TRON_XPUB', 'LTC_XPUB']);
+  assert.deepEqual(missing.invalidVariables, []);
+
+  const invalid = inspectWalletDepositXpubConfiguration({
+    ...valid,
+    TRON_XPUB: 'not-an-extended-public-key',
+  });
+  assert.equal(invalid.ready, false);
+  assert.deepEqual(invalid.invalidVariables, ['TRON_XPUB']);
+  assert.doesNotMatch(JSON.stringify({ missing, invalid }), /xpub/);
 });
