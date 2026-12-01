@@ -74,6 +74,32 @@ export function AdminShell({
   const [supportKycReason, setSupportKycReason] = useState("");
   const [isGrantingKycRetries, setIsGrantingKycRetries] = useState(false);
   const [supportKycGrantMessage, setSupportKycGrantMessage] = useState<string | null>(null);
+  const [supportWithdrawalsState, setSupportWithdrawalsState] = useState<{ configuredEnabled: boolean; withdrawalsEnabled: boolean; globalKillSwitchActive: boolean; emergencyModeActive: boolean; canEnable: boolean } | null>(null);
+  const [supportWithdrawalsReason, setSupportWithdrawalsReason] = useState("");
+  const [isUpdatingSupportWithdrawals, setIsUpdatingSupportWithdrawals] = useState(false);
+  const [supportWithdrawalsMessage, setSupportWithdrawalsMessage] = useState<string | null>(null);
+  const [supportWithdrawalsLoading, setSupportWithdrawalsLoading] = useState(false);
+
+  useEffect(() => {
+    if (supportMode === "none") return;
+    let active = true;
+    setSupportWithdrawalsLoading(true);
+    fetch("/api/admin/support-admins/global-withdrawals", { cache: "no-store" })
+      .then(async (response) => {
+        const result = await response.json().catch(() => null);
+        if (!response.ok || result?.success !== true) throw new Error(result?.error || "Withdrawal status unavailable.");
+        if (active) setSupportWithdrawalsState({
+          configuredEnabled: result.configuredEnabled === true,
+          withdrawalsEnabled: result.withdrawalsEnabled === true,
+          globalKillSwitchActive: result.globalKillSwitchActive === true,
+          emergencyModeActive: result.emergencyModeActive === true,
+          canEnable: result.canEnable === true,
+        });
+      })
+      .catch((error) => { if (active) setSupportWithdrawalsMessage(error instanceof Error ? error.message : "Withdrawal status unavailable."); })
+      .finally(() => { if (active) setSupportWithdrawalsLoading(false); });
+    return () => { active = false; };
+  }, [supportMode]);
 
   // If we are on the login page, render children directly without admin shell chrome
   const isLoginPage = pathname === "/adminnarayan/login";
@@ -189,6 +215,37 @@ export function AdminShell({
     } finally {
       setIsActivatingEmergency(false);
     }
+  };
+
+  const handleSupportGlobalWithdrawals = async (event: { preventDefault: () => void }) => {
+    event.preventDefault();
+    if (!supportWithdrawalsState || supportWithdrawalsReason.trim().length < 10) return;
+    const enabled = !supportWithdrawalsState.configuredEnabled;
+    setIsUpdatingSupportWithdrawals(true);
+    setSupportWithdrawalsMessage(null);
+    try {
+      const response = await fetch("/api/admin/support-admins/global-withdrawals", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled, reason: supportWithdrawalsReason.trim() }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.success !== true) {
+        setSupportWithdrawalsMessage(result?.error || "Global withdrawal control could not be updated.");
+        return;
+      }
+      setSupportWithdrawalsState((current) => current ? {
+        ...current,
+        configuredEnabled: result.configuredEnabled === true,
+        withdrawalsEnabled: result.withdrawalsEnabled === true,
+        globalKillSwitchActive: result.globalKillSwitchActive === true,
+        emergencyModeActive: result.emergencyModeActive === true,
+        canEnable: !result.globalKillSwitchActive && !result.emergencyModeActive,
+      } : current);
+      setSupportWithdrawalsMessage(result.message || "Global withdrawal control updated and audited.");
+      setSupportWithdrawalsReason("");
+    } catch {
+      setSupportWithdrawalsMessage("Global withdrawal control could not be updated. Please retry.");
+    } finally { setIsUpdatingSupportWithdrawals(false); }
   };
 
   const handleSupportRestriction = async (event: { preventDefault: () => void }) => {
@@ -564,7 +621,9 @@ export function AdminShell({
                     Activate Emergency Mode
                   </Button>
                 </div>
-                <p className="mt-4 border-t border-sky-800/70 pt-4 text-sm text-sky-200">View-only access is active. To restrict a user or grant KYC retries, activate an audited emergency session with your authenticator code.</p>
+                <p className="mt-4 border-t border-sky-800/70 pt-4 text-sm text-sky-200">View-only access is active. To restrict a user, grant KYC retries, or change global withdrawals, activate an audited emergency session with your authenticator code.</p>
+                <p className="mt-2 text-sm text-sky-100">Global withdrawals: {supportWithdrawalsLoading ? "Checking…" : supportWithdrawalsState ? (supportWithdrawalsState.withdrawalsEnabled ? "Enabled" : "Disabled") : "Status unavailable"}{supportWithdrawalsState?.globalKillSwitchActive ? " — blocked by global kill switch" : ""}{supportWithdrawalsState?.emergencyModeActive ? " — blocked by emergency mode" : ""}</p>
+                {supportWithdrawalsMessage && <p className="mt-2 text-sm text-amber-200" role="status">{supportWithdrawalsMessage}</p>}
               </section>
             )}
             {supportMode === "emergency" && (
@@ -593,6 +652,15 @@ export function AdminShell({
                     </label>
                     <Button type="submit" disabled={isGrantingKycRetries || !supportKycTargetUserId.trim() || supportKycReason.trim().length < 10} variant="outline" className="w-full border-amber-700 text-amber-100 hover:bg-amber-900">{isGrantingKycRetries ? "Granting…" : "Grant 3 KYC Attempts"}</Button>
                     {supportKycGrantMessage && <p className="text-sm text-amber-100" role="status">{supportKycGrantMessage}</p>}
+                  </form>
+                  <form onSubmit={handleSupportGlobalWithdrawals} className="space-y-3">
+                    <h3 className="text-sm font-semibold">Global withdrawals control</h3>
+                    <p className="text-xs text-amber-100">Current status: {supportWithdrawalsLoading ? "Checking…" : supportWithdrawalsState ? (supportWithdrawalsState.withdrawalsEnabled ? "Enabled" : "Disabled") : "Unavailable"}{supportWithdrawalsState?.globalKillSwitchActive ? " — global kill switch active" : ""}{supportWithdrawalsState?.emergencyModeActive ? " — emergency mode active" : ""}</p>
+                    <label className="block text-xs text-amber-100">Reason (10–2000 characters)
+                      <input required minLength={10} maxLength={2000} value={supportWithdrawalsReason} onChange={(event) => setSupportWithdrawalsReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Reason for pausing or resuming withdrawals" />
+                    </label>
+                    <Button type="submit" disabled={isUpdatingSupportWithdrawals || supportWithdrawalsLoading || !supportWithdrawalsState || supportWithdrawalsReason.trim().length < 10 || (!supportWithdrawalsState.configuredEnabled && !supportWithdrawalsState.canEnable)} variant="outline" className="w-full border-amber-700 text-amber-100 hover:bg-amber-900">{isUpdatingSupportWithdrawals ? "Updating…" : supportWithdrawalsState?.configuredEnabled ? "Turn Global Withdrawals Off" : "Turn Global Withdrawals On"}</Button>
+                    {supportWithdrawalsMessage && <p className="text-sm text-amber-100" role="status">{supportWithdrawalsMessage}</p>}
                   </form>
                 </div>
               </section>
