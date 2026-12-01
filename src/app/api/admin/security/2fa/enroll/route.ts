@@ -8,7 +8,7 @@ import { isActiveAdminProfile } from '@/lib/admin-2fa-request';
 
 export async function POST(req: NextRequest) {
   try {
-    const adminAuth = await verifyServerAdmin(req, { allowUnenrolled2FA: true });
+    const adminAuth = await verifyServerAdmin(req, { allowSupportReadOnly: true, allowUnenrolled2FA: true });
     if (!adminAuth.authorized) return adminAuth.response!;
 
     const supabase = await createClient();
@@ -35,9 +35,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Administrator profile could not be verified.' }, { status: 503 });
     }
     if (adminAuth.supportAdmin === true) {
-      return NextResponse.json({ error: 'Support administrators cannot enroll full-administrator 2FA credentials.' }, { status: 403 });
-    }
-    if (!isActiveAdminProfile(profile)) {
+      if (adminAuth.supportReadOnly !== true) {
+        return NextResponse.json({ error: 'Support Admin 2FA enrollment must begin outside emergency mode.' }, { status: 403 });
+      }
+      const { data: supportGrant, error: supportGrantError } = await adminDb
+        .from('support_admin_grants')
+        .select('is_enabled')
+        .eq('user_id', adminId)
+        .eq('is_enabled', true)
+        .maybeSingle();
+      if (supportGrantError) {
+        return NextResponse.json({ error: 'Support-admin authorization could not be verified.' }, { status: 503 });
+      }
+      if (!supportGrant || profile.status !== 'active' ||
+          ['banned', 'suspended', 'restricted', 'frozen', 'blocked', 'inactive', 'deleted', 'closed', 'on_hold', 'hold', 'deletion_pending'].includes(String(profile.account_status || '').toLowerCase()) ||
+          profile.is_banned || profile.is_suspended || profile.is_restricted || profile.is_on_hold || profile.is_emergency_frozen || profile.is_minor_restricted) {
+        return NextResponse.json({ error: 'This Support Admin account is disabled.' }, { status: 403 });
+      }
+    } else if (!isActiveAdminProfile(profile)) {
       return NextResponse.json({ error: 'This administrator account is disabled.' }, { status: 403 });
     }
     if (profile.admin_2fa_enabled || profile.is_2fa_enabled) {
@@ -68,13 +83,27 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Failed to save 2FA enrollment. Please try again.' }, { status: 500 });
     }
 
-    const auditSaved = await logAdminSecurityAudit({
-      adminId,
-      adminEmail,
-      action: 'ADMIN_2FA_ENROLLMENT_STARTED',
-      details: { secret_generated: true },
-      ipAddress: 'server-observed',
-    });
+    let auditSaved = false;
+    if (adminAuth.supportAdmin === true) {
+      const { error: supportAuditError } = await adminDb.from('support_admin_activity').insert({
+        support_admin_id: adminId,
+        emergency_session_id: null,
+        action: 'SUPPORT_ADMIN_2FA_ENROLLMENT_STARTED',
+        target_type: 'admin_security',
+        target_id: adminId,
+        outcome: 'succeeded',
+        details: { secret_generated: true },
+      });
+      auditSaved = !supportAuditError;
+    } else {
+      auditSaved = await logAdminSecurityAudit({
+        adminId,
+        adminEmail,
+        action: 'ADMIN_2FA_ENROLLMENT_STARTED',
+        details: { secret_generated: true },
+        ipAddress: 'server-observed',
+      });
+    }
     if (!auditSaved) {
       return NextResponse.json({ error: '2FA enrollment could not be securely audited. Please contact support.' }, { status: 503 });
     }
