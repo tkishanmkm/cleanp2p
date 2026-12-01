@@ -34,10 +34,17 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(ui, /supportEmergencyActive && trade\.dispute\?\.id/);
   assert.match(ui, /!isSupportAdmin && resolveModal/);
   assert.ok(ui.includes("!isSupportAdmin && ("));
-  assert.match(ui, /!isSupportAdmin && confirmJoinModal/);
-  assert.match(ui, /Moderator Input Footer — hidden for read-only Support Admins/);
+  assert.match(ui, /confirmJoinModal && \(!isSupportAdmin \|\| supportEmergencyActive\)/);
+  assert.match(ui, /Support Admin chat is writable only during an audited emergency session/);
+  assert.match(ui, /isSupportAdmin && !supportEmergencyActive/);
+  assert.match(ui, /Support Admin emergency session is active/);
   const supportWriteBlock = auth.slice(auth.indexOf("const allowedWrite"), auth.indexOf("if (!allowedRead"));
-  assert.doesNotMatch(supportWriteBlock, /isTradeIdPath|isTradeMessagesPath|isTradeSystemMessagePath/);
+  assert.match(supportWriteBlock, /isTradeIdPath/);
+  assert.doesNotMatch(supportWriteBlock, /isTradeMessagesPath|isTradeSystemMessagePath/);
+  const moderatorRoute = read("src/app/api/admin/trades/[tradeId]/route.ts");
+  assert.match(moderatorRoute, /requireSupport2FA: true/);
+  assert.ok(moderatorRoute.includes('!["join", "message"].includes(action)'));
+  assert.match(moderatorRoute, /Support Admins may only join and send trade-chat guidance/);
 
   assert.match(ui, /No buyer or seller notification was sent/);
   assert.doesNotMatch(route, /from\(["']trade_messages["']\)/);
