@@ -34,7 +34,7 @@ test('Tier 2 requires approved status and both Didit verification flags', () => 
 
 test('Settings and canonical database KYC tier share the same strict verification contract', () => {
   const settings = readFileSync('src/app/api/user/settings/route.ts', 'utf8');
-  const migration = readFileSync('supabase/migrations/20261201010000_align_kyc_tier_verification_flags.sql', 'utf8');
+  const migration = readFileSync('supabase/migrations/20261130190650_align_kyc_tier_verification_flags.sql', 'utf8');
   assert.match(settings, /prof\.is_verified === true[\s\S]*?prof\.id_verified === true/);
   assert.match(migration, /SELECT[\s\S]*LOWER\(BTRIM\(COALESCE\(kyc_status, 'none'\)\)\)[\s\S]*COALESCE\(is_verified, false\)[\s\S]*COALESCE\(id_verified, false\)/);
   assert.match(migration, /v_kyc_status IN \('approved', 'verified'\)[\s\S]*?v_is_verified IS TRUE[\s\S]*?v_id_verified IS TRUE/);
