@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read = (path) => readFileSync(path, 'utf8');
-const marketplaceMigration = read('supabase/migrations/20261105300000_harden_marketplace_rls_and_dml.sql');
-const sellInterlockMigration = read('supabase/migrations/20261105310000_enforce_sell_ad_escrow_interlock.sql');
+const marketplaceMigration = read('supabase/migrations/20261123155908_harden_marketplace_rls_and_dml.sql');
+const sellInterlockMigration = read('supabase/migrations/20261123155955_enforce_sell_ad_escrow_interlock.sql');
 const feedbackMigration = read('supabase/migrations/20261105330000_harden_remaining_financial_and_feedback_policies.sql');
 const p2pAds = read('src/app/api/p2p/ads/route.ts');
 const newFeedbackApi = read('src/app/api/trades/[tradeId]/feedback/route.ts');
@@ -45,11 +45,9 @@ test('legacy feedback API is a compatibility adapter over canonical feedbacks an
 
 test('profile history merges canonical and legacy production feedback stores', () => {
   assert.match(profile, /\.from\('feedbacks'\)/);
-  assert.match(profile, /feedbacks_reviewer_id_fkey/);
-  assert.match(profile, /feedbacks_reviewee_id_fkey/);
+  assert.match(profile, /reviewer_id, reviewee_id/);
   assert.match(profile, /\.from\('feedback'\)/);
-  assert.match(profile, /feedback_from_user_fkey/);
-  assert.match(profile, /feedback_to_user_fkey/);
+  assert.match(profile, /from_user, from_username, to_user/);
   assert.match(profile, /reviewer_id: row\.from_user/);
   assert.match(profile, /reviewee_id: row\.to_user/);
   assert.doesNotMatch(profile, /\.from\('trade_feedback'\)/);
