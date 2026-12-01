@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const read = (path) => readFileSync(new URL(path, `file://${process.cwd()}/`).pathname, "utf8");
+const read = (path) => readFileSync(path, "utf8");
 
 test("Support Admin dispute recommendations are private and emergency-session gated", () => {
   const route = read("src/app/api/admin/support-admins/dispute-recommendation/route.ts");
