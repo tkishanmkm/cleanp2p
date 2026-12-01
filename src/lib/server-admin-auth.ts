@@ -23,7 +23,7 @@ export interface AdminAuthResult {
  */
 export async function verifyServerAdmin(
   req?: NextRequest,
-  options: { allowSupportReadOnly?: boolean } = {},
+  options: { allowSupportReadOnly?: boolean; allowUnenrolled2FA?: boolean } = {},
 ): Promise<AdminAuthResult> {
   try {
     const supabase = await createClient();
@@ -211,6 +211,20 @@ export async function verifyServerAdmin(
       };
     }
 
+    // Full administrators must enroll administrator 2FA before using privileged routes.
+    // Only the enrollment and first-verification endpoints may opt out so an admin
+    // can bootstrap the authenticator without creating an authorization deadlock.
+    const is2FAEnabled = Boolean(adminProfile?.admin_2fa_enabled || adminProfile?.is_2fa_enabled);
+    if (!is2FAEnabled && options.allowUnenrolled2FA !== true) {
+      return {
+        authorized: false,
+        response: NextResponse.json(
+          { success: false, error: "Administrator two-factor authentication enrollment is required.", code: "ADMIN_2FA_ENROLLMENT_REQUIRED" },
+          { status: 403 },
+        ),
+      };
+    }
+
     // Emergency privileges require an enrolled 2FA profile and a fresh signed 2FA session cookie.
     if (isSupportAdmin && supportEmergencySession &&
         (!adminProfile || !(adminProfile.admin_2fa_enabled || adminProfile.is_2fa_enabled))) {
@@ -224,8 +238,6 @@ export async function verifyServerAdmin(
     }
 
     // 3. Admin 2FA Enforcement Gate
-    const is2FAEnabled = Boolean(adminProfile?.admin_2fa_enabled || adminProfile?.is_2fa_enabled);
-
     if (is2FAEnabled) {
       // Extract cookie from NextRequest or Supabase cookies
       let sessionCookie: string | undefined;
