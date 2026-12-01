@@ -7,7 +7,7 @@ const initiation = read('../src/app/api/kyc/initiate/route.ts');
 const webhook = read('../src/app/api/webhooks/didit/route.ts');
 const button = read('../src/components/KYCVerifyButton.tsx');
 const identity = read('../src/app/(full-page)/settings/identity/page.tsx');
-const migration = read('../supabase/migrations/20261201070000_remove_automatic_kyc_retry_reset.sql');
+const migration = read('../supabase/migrations/20261201055134_remove_automatic_kyc_retry_reset.sql');
 
 test('KYC initiation never replenishes attempts because time elapsed', () => {
   assert.match(initiation, /Retry allowance is support-controlled/);
