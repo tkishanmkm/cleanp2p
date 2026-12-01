@@ -5,6 +5,16 @@ import { verifyServerAdmin } from "@/lib/server-admin-auth";
 export const dynamic = "force-dynamic";
 const noStore = { "Cache-Control": "no-store, max-age=0" };
 
+async function isSplitSettlementEnabled(db: ReturnType<typeof getSupabaseAdminClient>) {
+  if (process.env.PAXONES_ATOMIC_DISPUTE_SPLIT_SETTLEMENT_ENABLED !== "true") return false;
+  const { data, error } = await db
+    .from("system_settings")
+    .select("value")
+    .eq("key", "admin_dispute_split_settlement_enabled")
+    .maybeSingle();
+  return !error && data?.value === true;
+}
+
 async function requireSuperadmin(req: NextRequest) {
   const auth = await verifyServerAdmin(req);
   if (!auth.authorized || !auth.adminId || auth.supportAdmin === true) {
@@ -34,7 +44,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     success: true,
     recommendations: data || [],
-    settlementEnabled: process.env.PAXONES_ATOMIC_DISPUTE_SPLIT_SETTLEMENT_ENABLED === "true",
+    settlementEnabled: await isSplitSettlementEnabled(db),
   }, { headers: noStore });
 }
 
@@ -60,7 +70,7 @@ export async function POST(req: NextRequest) {
 
   const db = getSupabaseAdminClient();
   if (body.decision === "settle") {
-    if (process.env.PAXONES_ATOMIC_DISPUTE_SPLIT_SETTLEMENT_ENABLED !== "true") {
+    if (!(await isSplitSettlementEnabled(db))) {
       return NextResponse.json({
         success: false,
         error: "Split settlement remains disabled until isolated accounting, replay and concurrency tests are verified.",
