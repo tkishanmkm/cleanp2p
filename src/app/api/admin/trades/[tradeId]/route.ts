@@ -185,7 +185,7 @@ export async function POST(
 ) {
   try {
     // 1. Mandatory Server-Side Admin Authentication & Authorization FIRST
-    const auth = await verifyServerAdmin(req);
+    const auth = await verifyServerAdmin(req, { allowSupportReadOnly: true, requireSupport2FA: true });
     if (!auth.authorized || !auth.adminId) {
       return auth.response || NextResponse.json({ success: false, error: 'A verified administrator identity is required.' }, { status: 403 });
     }
@@ -208,6 +208,13 @@ export async function POST(
     const { action, message, reason, interveneAction } = body;
     if (!["join", "message", "intervene", "mark_paid"].includes(action)) {
       return NextResponse.json({ success: false, error: "Unsupported moderator action" }, { status: 400 });
+    }
+    if (auth.supportAdmin === true &&
+        (!auth.emergencySessionId || auth.supportReadOnly === true || !["join", "message"].includes(action))) {
+      return NextResponse.json(
+        { success: false, error: "Support Admins may only join and send trade-chat guidance during an active, 2FA-verified emergency session. Final award decisions remain Superadmin-only." },
+        { status: 403 },
+      );
     }
     // Support-admin sessions may assist with trade chat, but cannot move escrow funds.
     if (action === "mark_paid" && auth.supportAdmin === true) {
