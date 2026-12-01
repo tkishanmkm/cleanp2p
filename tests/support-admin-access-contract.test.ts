@@ -105,6 +105,7 @@ assert.match(withdrawalsRoute, /auth\.emergencySessionId/);
 assert.match(withdrawalsRoute, /support_admin_set_global_withdrawals/);
 assert.match(withdrawalsRoute, /prevent_withdrawals/);
 assert.match(withdrawalsRoute, /global_kill_switch_active/);
+assert.match(withdrawalsRoute, /rawBody\.length > 4096/);
 assert.match(withdrawalsMigration, /support_admin_emergency_sessions/);
 assert.match(withdrawalsMigration, /two_factor_verified_at IS NOT NULL/);
 assert.match(withdrawals2FAMigration, /COALESCE\(p\.admin_2fa_enabled, false\) OR COALESCE\(p\.is_2fa_enabled, false\)/);
