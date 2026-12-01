@@ -60,7 +60,7 @@ export function DisputeTableClient({ initialDisputes }: { initialDisputes: any[]
     const buyerPercent = Number(recommendationPercentDrafts[recommendation.id] ?? recommendation.buyer_percent);
     const reviewNote = String(recommendationReviewNotes[recommendation.id] || "").trim();
     if (reviewNote.length < 10 || reviewNote.length > 2000 ||
-        (decision === "approve" && (!Number.isFinite(buyerPercent) || buyerPercent < 0 || buyerPercent > 100 || Math.round(buyerPercent * 100) !== buyerPercent * 100))) {
+        (decision === "approve" && (!Number.isFinite(buyerPercent) || buyerPercent < 0 || buyerPercent > 100 || Math.abs(buyerPercent * 100 - Math.round(buyerPercent * 100)) > 1e-7))) {
       setRecommendationQueueError("Add a review note (10–2000 characters) and a valid buyer share (0–100, up to 2 decimals).");
       return;
     }
