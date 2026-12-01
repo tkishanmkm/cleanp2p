@@ -11,6 +11,7 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   const migration = read("supabase/migrations/20261201104500_support_admin_private_dispute_recommendations.sql");
   const reviewApi = read("src/app/api/admin/support-admins/dispute-recommendations/route.ts");
   const reviewMigration = read("supabase/migrations/20261201105000_support_admin_dispute_recommendation_superadmin_review.sql");
+  const duplicateGuardMigration = read("supabase/migrations/20261201105200_prevent_duplicate_approved_dispute_recommendations.sql");
   const disputePage = read("src/app/adminnarayan/disputes/page.tsx");
   const disputeClient = read("src/app/adminnarayan/disputes/dispute-table-client.tsx");
 
@@ -41,6 +42,7 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(reviewMigration, /public\.is_active_superadmin_identity/);
   assert.match(reviewMigration, /financial_settlement_executed', false/);
   assert.match(reviewMigration, /approved_pending_settlement/);
+  assert.match(duplicateGuardMigration, /pending','approved_pending_settlement','settled/);
   assert.match(disputePage, /verifyServerAdmin\(\)/);
   assert.match(disputePage, /auth\.supportAdmin === true/);
   assert.match(disputeClient, /Private Support Admin Recommendations/);
