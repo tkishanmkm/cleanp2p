@@ -197,6 +197,10 @@ export async function verifyServerAdmin(
             supportAdmin: true,
             supportReadOnly: true,
           };
+        } else if (options.allowSupportReadOnly && options.requireSupport2FA === true) {
+          // This route may perform one explicitly scoped support action, but it
+          // must pass the normal signed administrator 2FA session gate below.
+          isAdmin = true;
         }
       }
     }
