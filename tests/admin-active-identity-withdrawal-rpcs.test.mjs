@@ -16,7 +16,7 @@ test('canonical active-admin identity rejects all restricted and inactive accoun
     'is_emergency_frozen',
     'is_minor_restricted',
   ]) {
-    assert.match(migration, new RegExp(`coalesce\\\\(p\\\\.${flag}, false\\\\) = false`, 'i'));
+    assert.ok(migration.includes(`coalesce(p.${flag}, false) = false`));
   }
   assert.match(migration, /lower\(coalesce\(p\.status::text, ''\)\) = 'active'/i);
   assert.match(migration, /p\.account_status[\s\S]*'deletion_pending'/i);
