@@ -4,6 +4,7 @@ import test from 'node:test';
 
 const read = (path) => readFileSync(path, 'utf8');
 const createRoute = read('src/app/api/ads/create/route.ts');
+const createPage = read('src/app/(dashboard)/ads/create/page.tsx');
 const toggleRoute = read('src/app/api/ads/[adId]/toggle/route.ts');
 const editRoute = read('src/app/api/ads/[adId]/route.ts');
 const legacyCreateRoute = read('src/app/api/p2p/ads/route.ts');
@@ -22,6 +23,16 @@ const contentMigration = read('supabase/migrations/20261108135907_atomic_ad_cont
   assert.ok(adInsert >= 0 && guard < adInsert, 'SELL must fail before the BUY-only atomic creation RPC');
 });
 
+test('SELL create option is disabled in the user interface with an explanation', () => {
+  assert.doesNotMatch(createPage, /onClick=\{\(\) => setAdType\('sell'\)\}/);
+  const sellButtonTitle = createPage.indexOf('title="SELL ads are temporarily unavailable');
+  const sellButtonStart = createPage.lastIndexOf('<button', sellButtonTitle);
+  const sellButtonEnd = createPage.indexOf('</button>', sellButtonTitle);
+  assert.ok(sellButtonStart >= 0 && sellButtonTitle > sellButtonStart && sellButtonEnd > sellButtonTitle);
+  assert.match(createPage.slice(sellButtonStart, sellButtonTitle), /disabled/);
+  assert.match(createPage.slice(sellButtonStart, sellButtonEnd), /t\('adForm.sellAction'\)/);
+  assert.match(createPage, /id="sell-ad-unavailable"[\s\S]{0,400}SELL advertisements are temporarily unavailable/);
+});
 test('legacy P2P SELL creation adapter also fails before writing marketplace rows', () => {
   const guard = legacyCreateRoute.indexOf("code: 'SELL_AD_INVENTORY_RESERVATION_UNVERIFIED'");
   const createRpc = legacyCreateRoute.indexOf("rpc('create_buy_ad_atomic'");

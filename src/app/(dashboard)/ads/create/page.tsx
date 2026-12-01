@@ -908,18 +908,19 @@ export default function CreateP2PAdPage() {
               >
                 {t('adForm.buyAction')}
               </button>
-              <button
+                            <button
                 type="button"
-                onClick={() => setAdType('sell')}
-                className={`py-3 px-4 rounded-lg font-medium text-sm transition-all border ${
-                  adType === 'sell'
-                    ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
-                    : 'bg-white dark:bg-[#202026] text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800'
-                }`}
+                disabled
+                aria-disabled="true"
+                title="SELL ads are temporarily unavailable until atomic inventory reservation is enabled."
+                className="py-3 px-4 rounded-lg font-medium text-sm transition-all border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-[#202026] text-gray-400 dark:text-gray-500 opacity-70 cursor-not-allowed"
               >
                 {t('adForm.sellAction')}
               </button>
             </div>
+            <p id="sell-ad-unavailable" role="status" className="text-xs text-amber-700 dark:text-amber-300">
+              SELL advertisements are temporarily unavailable while secure per-ad crypto reservation and cancellation/refund handling are being completed. Your wallet will not be reserved by an unavailable listing.
+            </p>
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
