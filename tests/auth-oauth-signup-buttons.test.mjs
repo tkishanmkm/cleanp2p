@@ -12,14 +12,21 @@ test("Google and Discord OAuth buttons render for signup and login", () => {
   assert.doesNotMatch(authForm, /mode === 'login' && \(\s*<div className="space-y-2\.5 mb-5">/);
 });
 
-test("existing-account OAuth login does not require pre-entering the provider email", () => {
-  assert.match(authForm, /if \(mode === 'signup' && !cleanOAuthEmail\)/);
-  assert.match(authForm, /if \(!captchaToken\)/);
-  assert.match(authForm, /if \(mode === 'signup'\) \{\s*const authorizeResponse = await fetch\('\/api\/auth\/authorize-oauth'/);
-  assert.match(authForm, /signInWithOAuth\(\{\s*provider/);
+test("OAuth login and signup use the same provider redirect without pre-entered email or hCaptcha", () => {
+  const start = authForm.indexOf("const handleOAuthSignIn = async");
+  const end = authForm.indexOf("// Pure Supabase Email & Password Authentication", start);
+  assert.ok(start >= 0 && end > start);
+  const handler = authForm.slice(start, end);
+
+  assert.match(handler, /signInWithOAuth\(\{\s*provider/);
+  assert.doesNotMatch(handler, /captchaToken|authorize-oauth|cleanOAuthEmail|mode ===|acceptTerms/);
 });
 
-test("OAuth signup keeps its email-bound hCaptcha permit and legal-consent gates", () => {
-  assert.match(authForm, /if \(mode === 'signup' && !acceptTerms\)/);
-  assert.match(authForm, /body: JSON\.stringify\(\{ email: cleanOAuthEmail, captchaToken \}\)/);
+test("first-time OAuth users are gated by mandatory onboarding rather than signup-page CAPTCHA", () => {
+  const callback = readFileSync(new URL("../src/app/auth/callback/route.ts", import.meta.url), "utf8");
+  const onboarding = readFileSync(new URL("../src/components/onboarding-form.tsx", import.meta.url), "utf8");
+  assert.match(callback, /postAuthNext\s*=\s*isOnboardingComplete\s*\?\s*next\s*:\s*'\/onboarding'/);
+  assert.match(onboarding, /acceptedLegalDocuments/);
+  assert.match(onboarding, /termsAccepted:\s*true/);
+  assert.match(onboarding, /privacyPolicyAccepted:\s*true/);
 });

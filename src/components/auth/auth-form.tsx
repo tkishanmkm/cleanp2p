@@ -66,51 +66,16 @@ export function AuthForm({ mode }: AuthFormProps) {
   const [verifying2FA, setVerifying2FA] = useState(false);
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
 
-  // OAuth uses the visible CAPTCHA gate as email authentication. New social
-  // accounts receive a short-lived server permit bound to the email typed here.
+  // Google and Discord use one provider-verified flow from both /login and /signup.
+  // Existing identities sign in; first-time identities are created by Supabase Auth
+  // and are restricted to first-login onboarding until legal consent and identity
+  // setup are completed. OAuth does not use the email/password hCaptcha challenge.
   const handleOAuthSignIn = async (provider: 'google' | 'discord') => {
-    const cleanOAuthEmail = email.trim().toLowerCase();
-    // Existing-account OAuth sign-in does not need the user to type an email first:
-    // Google/Discord supplies the verified identity during the provider callback.
-    // New OAuth registrations still require the typed email so the server can issue
-    // a short-lived, email-bound registration permit before Supabase creates the user.
-    if (mode === 'signup' && !cleanOAuthEmail) {
-      setErrorMsg('Enter the email address that belongs to your Google or Discord account first.');
-      return;
-    }
-    if (!captchaToken) {
-      setErrorMsg('Complete the hCaptcha security challenge before continuing with social sign-in.');
-      return;
-    }
-    if (mode === 'signup' && !acceptTerms) {
-      setErrorMsg('You must agree to the Terms of Service and Privacy Notice before creating an account.');
-      return;
-    }
-
     setErrorMsg('');
     setIsSuspendedAlert(false);
     setLoadingOAuth(provider);
 
     try {
-      // Only signup needs a pre-auth permit: the Auth trigger consumes this
-      // email-bound hCaptcha authorization atomically when a new OAuth user is created.
-      // Existing-account login can proceed directly; provider identity is verified by Supabase.
-      if (mode === 'signup') {
-        const authorizeResponse = await fetch('/api/auth/authorize-oauth', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: cleanOAuthEmail, captchaToken }),
-          cache: 'no-store',
-        });
-        const authorizeData = await authorizeResponse.json().catch(() => null);
-        if (!authorizeResponse.ok || authorizeData?.success !== true) {
-          throw new Error(authorizeData?.error || 'OAuth security verification failed. Please retry.');
-        }
-      }
-
-      setCaptchaToken('');
-      captchaRef.current?.resetCaptcha();
-
       const url = getURL();
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider,
@@ -123,14 +88,12 @@ export function AuthForm({ mode }: AuthFormProps) {
       }
       throw new Error('Unable to start social authentication. Please try again.');
     } catch (err: any) {
-      console.error(provider + ' OAuth error:', err);
+      console.error(provider + ' OAuth error:', err instanceof Error ? err.name : 'UnknownError');
       const oauthErrorMessage = String(err?.message || '');
       setErrorMsg(/banned|user is disabled/i.test(oauthErrorMessage)
         ? t('accountStatus.loginBlocked')
         : oauthErrorMessage || ('Failed to initiate ' + provider + ' login. Please try again.'));
       setLoadingOAuth(null);
-      setCaptchaToken('');
-      captchaRef.current?.resetCaptcha();
     }
   };
 
@@ -745,8 +708,11 @@ export function AuthForm({ mode }: AuthFormProps) {
         {/* Responsive hCaptcha Verification Box */}
         <div className="pt-1">
           <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5 text-center sm:text-left">
-            Security Verification
+            Security Verification (Email Authentication Only)
           </label>
+          <p className="mb-2 text-[11px] text-slate-500 dark:text-slate-400 text-center sm:text-left">
+            Google and Discord sign-in do not require this challenge.
+          </p>
           <div className="w-full max-w-[304px] mx-auto flex items-center justify-center">
             <ResponsiveHCaptcha
               ref={captchaRef}

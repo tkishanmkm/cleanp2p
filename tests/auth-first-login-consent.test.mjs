@@ -23,24 +23,38 @@ test('first-login completion requires identity, security and both current legal 
   assert.match(read('supabase/migrations/20261130104451_auth_require_hashed_security_answer_first_login.sql'), /security_answer_hash/);
 });
 
-test('email registration requires legal confirmation and OAuth uses a separate hCaptcha permit', () => {
+test('Google and Discord share a one-tap provider flow on login/signup without OAuth hCaptcha', () => {
+  const authForm = read('src/components/auth/auth-form.tsx');
+  const oauthHandlerStart = authForm.indexOf("const handleOAuthSignIn = async");
+  const oauthHandlerEnd = authForm.indexOf("// Pure Supabase Email & Password Authentication", oauthHandlerStart);
+  assert.ok(oauthHandlerStart >= 0 && oauthHandlerEnd > oauthHandlerStart);
+  const oauthHandler = authForm.slice(oauthHandlerStart, oauthHandlerEnd);
+  const emailValidation = read('src/app/api/auth/validate-registration/route.ts');
+  const oauthMigration = read('supabase/migrations/20261201143527_allow_verified_oauth_signup_without_captcha.sql');
+  const firstLoginMigration = read('supabase/migrations/20261130102415_auth_first_login_legal_consent_oauth_permit.sql');
+
+  assert.match(authForm, /onClick=\{\(\) => handleOAuthSignIn\('google'\)\}/);
+  assert.match(authForm, /onClick=\{\(\) => handleOAuthSignIn\('discord'\)\}/);
+  assert.match(oauthHandler, /signInWithOAuth/);
+  assert.doesNotMatch(oauthHandler, /captchaToken|authorize-oauth|cleanOAuthEmail|mode ===/);
+  assert.match(emailValidation, /!termsAccepted \|\| !privacyPolicyAccepted/);
+  const newOAuthBranch = oauthMigration.split('v_new_oauth_branch text := $new$')[1]?.split('$new$;')[0] || '';
+  assert.match(newOAuthBranch, /email_confirmed_at IS NULL/);
+  assert.match(newOAuthBranch, /OAUTH_EMAIL_NOT_VERIFIED/);
+  assert.doesNotMatch(newOAuthBranch, /OAUTH_REGISTRATION_CAPTCHA_REQUIRED|oauth_registration_permits/);
+  assert.match(oauthMigration, /pg_catalog\.replace\(v_definition, v_old_oauth_branch, v_new_oauth_branch\)/);
+  assert.match(firstLoginMigration, /prevent_new_signups/);
+  assert.match(read('supabase/migrations/20261130105244_auth_grant_own_legal_acceptance_metadata_read.sql'), /GRANT SELECT/);
+});
+
+test('email and password authentication retain CAPTCHA and registration proof requirements', () => {
   const authForm = read('src/components/auth/auth-form.tsx');
   const emailValidation = read('src/app/api/auth/validate-registration/route.ts');
-  const oauthRoute = read('src/app/api/auth/authorize-oauth/route.ts');
-  const migration = read('supabase/migrations/20261130102415_auth_first_login_legal_consent_oauth_permit.sql');
 
-  assert.match(authForm, /termsAccepted:\s*acceptTerms/);
-  assert.match(authForm, /privacyPolicyAccepted:\s*acceptTerms/);
-  assert.match(authForm, /authorize-oauth/);
-  assert.doesNotMatch(authForm, /Social sign-up is temporarily unavailable/);
-  assert.match(emailValidation, /!termsAccepted || !privacyPolicyAccepted/);
-  assert.match(emailValidation, /!termsAccepted \|\| !privacyPolicyAccepted/);
-  assert.match(oauthRoute, /api\.hcaptcha\.com\/siteverify/);
-  assert.match(oauthRoute, /issue_oauth_registration_permit/);
-  assert.match(oauthRoute, /verifiedHostname !== requestHostname/);
-  assert.match(migration, /OAUTH_REGISTRATION_CAPTCHA_REQUIRED/);
-  assert.match(migration, /NEW\.email_confirmed_at IS NULL/);
-  assert.match(read('supabase/migrations/20261130105244_auth_grant_own_legal_acceptance_metadata_read.sql'), /GRANT SELECT/);
+  assert.match(authForm, /if \(!captchaToken\)/);
+  assert.match(authForm, /captchaToken:\s*captchaToken/);
+  assert.match(emailValidation, /captchaToken/);
+  assert.match(emailValidation, /registrationProof/);
 });
 
 test('both first-login forms show and require the Terms and Privacy checkbox', () => {
