@@ -12,6 +12,8 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   const reviewApi = read("src/app/api/admin/support-admins/dispute-recommendations/route.ts");
   const reviewMigration = read("supabase/migrations/20261201104717_support_admin_dispute_recommendation_superadmin_review.sql");
   const duplicateGuardMigration = read("supabase/migrations/20261201105010_prevent_duplicate_approved_dispute_recommendations.sql");
+  const splitMigration = read("supabase/migrations/20261201105427_admin_atomic_support_dispute_split_settlement.sql");
+  const splitHardeningMigration = read("supabase/migrations/20261201105609_harden_admin_dispute_split_identity_and_terminal_state.sql");
   const disputePage = read("src/app/adminnarayan/disputes/page.tsx");
   const disputeClient = read("src/app/adminnarayan/disputes/dispute-table-client.tsx");
 
@@ -43,6 +45,20 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(reviewMigration, /financial_settlement_executed', false/);
   assert.match(reviewMigration, /approved_pending_settlement/);
   assert.match(duplicateGuardMigration, /pending','approved_pending_settlement','settled/);
+  assert.match(reviewApi, /PAXONES_ATOMIC_DISPUTE_SPLIT_SETTLEMENT_ENABLED/);
+  assert.match(reviewApi, /admin_settle_support_dispute_split_atomic/);
+  assert.match(reviewApi, /DISPUTE_SPLIT_SETTLEMENT_NOT_VERIFIED/);
+  assert.match(splitMigration, /admin_settle_support_dispute_split_atomic/);
+  assert.match(splitMigration, /record_platform_ledger_entry/);
+  assert.match(splitMigration, /trade_dispute_split_seller/);
+  assert.match(splitMigration, /trade_dispute_split_buyer/);
+  assert.match(splitMigration, /status = 'cancelled'/);
+  assert.match(splitMigration, /financial idempotency/i);
+  assert.match(splitHardeningMigration, /DISPUTE_SPLIT_IDENTITY_MISMATCH/);
+  assert.match(splitHardeningMigration, /is_disputed = false/);
+  assert.match(disputeClient, /Settle Approved Split/);
+  assert.match(disputeClient, /!settlementEnabled/);
+
   assert.match(disputePage, /verifyServerAdmin\(\)/);
   assert.match(disputePage, /auth\.supportAdmin === true/);
   assert.match(disputeClient, /Private Support Admin Recommendations/);
