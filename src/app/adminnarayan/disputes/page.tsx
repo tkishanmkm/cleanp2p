@@ -1,31 +1,16 @@
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
+import { verifyServerAdmin } from "@/lib/server-admin-auth";
 import { DisputeTableClient } from "./dispute-table-client";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminDisputesPage() {
-  try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (user) {
-      const adminSupabase = createAdminClient();
-      const { data: profile } = await adminSupabase
-        .from("profiles")
-        .select("role")
-        .eq("id", user.id)
-        .maybeSingle();
-
-      if (profile && profile.role?.toLowerCase() !== "admin") {
-        redirect("/unauthorized");
-      }
-    }
-  } catch (err: any) {
-    if (err?.digest?.includes("NEXT_REDIRECT")) throw err;
+  const auth = await verifyServerAdmin();
+  if (!auth.authorized || !auth.adminId || auth.supportAdmin === true) {
+    redirect("/unauthorized");
   }
 
-  // 2. Fetch Open & Resolved Disputes with Trade + User metadata
   const adminSupabase = createAdminClient();
   const { data: disputes, error } = await adminSupabase
     .from("disputes")
@@ -45,7 +30,7 @@ export default async function AdminDisputesPage() {
     .order("created_at", { ascending: false });
 
   if (error) {
-    return <div className="p-6 text-red-500">Error loading disputes: {error.message}</div>;
+    return <div className="p-6 text-red-500">Dispute records could not be verified. Please retry.</div>;
   }
 
   return (
@@ -53,10 +38,9 @@ export default async function AdminDisputesPage() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Dispute Resolution Center</h1>
         <p className="text-muted-foreground">
-          Review open P2P trade disputes, examine seller/buyer claims, and execute escrow payouts.
+          Review open P2P trade disputes, examine buyer and seller evidence, and manage private recommendations.
         </p>
       </div>
-
       <DisputeTableClient initialDisputes={disputes || []} />
     </div>
   );
