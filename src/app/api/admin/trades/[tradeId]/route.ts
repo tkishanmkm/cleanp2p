@@ -232,8 +232,8 @@ export async function POST(
     if (action === "mark_paid" && (typeof reason !== "string" || reason.trim().length < 10 || reason.trim().length > 1000)) {
       return NextResponse.json({ success: false, error: "A reason between 10 and 1000 characters is required to mark a trade paid administratively." }, { status: 400 });
     }
-    if (action === "message" && (typeof message !== "string" || !message.trim() || message.trim().length > 4000)) {
-      return NextResponse.json({ success: false, error: "Message must be text between 1 and 4000 characters" }, { status: 400 });
+    if (action === "message" && (typeof message !== "string" || !message.trim() || message.trim().length > 1000)) {
+      return NextResponse.json({ success: false, error: "Message must be text between 1 and 1000 characters" }, { status: 400 });
     }
     if (action === "intervene") {
       // This route performs settlement and follow-up bookkeeping in separate
@@ -272,6 +272,79 @@ export async function POST(
 
     if (!trade) {
       return NextResponse.json({ success: false, error: "Trade not found" }, { status: 404 });
+    }
+
+    // Support Admin chat writes are re-authorized in the database at commit time.
+    // The RPC serializes with emergency-session revocation and commits the public
+    // chat record and private administrative audit together.
+    if (auth.supportAdmin === true && (action === "join" || action === "message")) {
+      const emergencySessionId = auth.emergencySessionId;
+      if (!emergencySessionId || auth.supportReadOnly === true) {
+        return NextResponse.json(
+          { success: false, error: "An active, 2FA-verified emergency session is required for Support Admin chat writes." },
+          { status: 403 },
+        );
+      }
+
+      const { data: supportChatResult, error: supportChatError } = await supabase.rpc(
+        "support_admin_trade_chat_write",
+        {
+          p_support_admin_id: adminId,
+          p_emergency_session_id: emergencySessionId,
+          p_trade_id: trade.id,
+          p_action: action,
+          p_message: action === "message" ? message.trim() : null,
+        },
+      );
+
+      if (supportChatError || !supportChatResult || supportChatResult.success !== true) {
+        console.error("[API/ADMIN/TRADE_ACTION] Support Admin chat write rejected.", {
+          code: supportChatError?.code || null,
+          action,
+          tradeId: trade.id,
+        });
+        return NextResponse.json(
+          {
+            success: false,
+            error: supportChatError?.code === "42501"
+              ? "The Support Admin emergency session is no longer active. Reactivate it with verified 2FA."
+              : "The trade-chat message and audit could not be committed.",
+          },
+          { status: supportChatError?.code === "42501" ? 403 : 503 },
+        );
+      }
+
+      if (supportChatResult.alreadyJoined !== true) {
+        const participantIds = [trade.buyer_id, trade.seller_id].filter(Boolean);
+        const notificationTitle = action === "join" ? "Moderator Joined Trade" : "New Moderator Message";
+        const notificationMessage = action === "join"
+          ? "Wayones Moderator joined the trade chat."
+          : `Wayones Moderator: "${message.trim().slice(0, 100)}"`;
+
+        for (const participantId of participantIds) {
+          const { error: notificationError } = await supabase.from("notifications").insert({
+            user_id: participantId,
+            title: notificationTitle,
+            message: notificationMessage,
+            link: `/trade/${trade.id}`,
+            is_read: false,
+            created_at: new Date().toISOString(),
+          });
+          if (notificationError) {
+            console.warn("[API/ADMIN/TRADE_ACTION] Support chat notification was not saved.", {
+              code: notificationError.code || null,
+              tradeId: trade.id,
+            });
+          }
+        }
+      }
+
+      return NextResponse.json({
+        success: true,
+        alreadyJoined: supportChatResult.alreadyJoined === true,
+        message: supportChatResult.message || (action === "join" ? "Wayones Moderator joined the trade chat." : "Moderator message sent"),
+        messageId: supportChatResult.message_id || null,
+      });
     }
 
     // High-impact administrative mark-paid is allowed only after the route has

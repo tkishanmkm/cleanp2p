@@ -42,9 +42,27 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(supportWriteBlock, /isTradeIdPath/);
   assert.doesNotMatch(supportWriteBlock, /isTradeMessagesPath|isTradeSystemMessagePath/);
   const moderatorRoute = read("src/app/api/admin/trades/[tradeId]/route.ts");
+  const tradeChatMigration = read("supabase/migrations/20261201124626_support_admin_atomic_trade_chat_write.sql");
   assert.match(moderatorRoute, /requireSupport2FA: true/);
   assert.ok(moderatorRoute.includes('!["join", "message"].includes(action)'));
   assert.match(moderatorRoute, /Support Admins may only join and send trade-chat guidance/);
+  assert.match(moderatorRoute, /support_admin_trade_chat_write/);
+  assert.match(moderatorRoute, /p_emergency_session_id: emergencySessionId/);
+  assert.match(moderatorRoute, /message\.trim\(\)\.length > 1000/);
+  assert.match(ui, /maxLength=\{1000\}/);
+  const supportChatWriteBranch = moderatorRoute.slice(
+    moderatorRoute.indexOf('if (auth.supportAdmin === true && (action === "join" || action === "message"))'),
+    moderatorRoute.indexOf("// High-impact administrative mark-paid"),
+  );
+  assert.doesNotMatch(supportChatWriteBranch, /\.from\(["']trade_messages["']\)/);
+  assert.doesNotMatch(supportChatWriteBranch, /\.from\(["']admin_audit_logs["']\)/);
+  assert.match(tradeChatMigration, /two_factor_verified_at IS NOT NULL/);
+  assert.match(tradeChatMigration, /expires_at > v_now/);
+  assert.match(tradeChatMigration, /public\.acquire_support_admin_actor_lock\(p_support_admin_id\)/);
+  assert.match(tradeChatMigration, /INSERT INTO public\.admin_audit_logs/);
+  assert.match(tradeChatMigration, /INSERT INTO public\.support_admin_activity/);
+  assert.match(tradeChatMigration, /visibility[\s\S]*'all'/);
+  assert.match(tradeChatMigration, /GRANT EXECUTE ON FUNCTION public\.support_admin_trade_chat_write[\s\S]*TO service_role, postgres/);
 
   assert.match(ui, /No buyer or seller notification was sent/);
   assert.doesNotMatch(route, /from\(["']trade_messages["']\)/);

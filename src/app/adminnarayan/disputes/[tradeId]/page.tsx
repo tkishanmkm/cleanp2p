@@ -682,6 +682,7 @@ export default function AdminDisputeModeratorPage({
             <input
               type="text"
               value={newMessage}
+              maxLength={1000}
               onChange={(e) => setNewMessage(e.target.value)}
               placeholder="Type message to buyer and seller as Wayones Moderator..."
               disabled={isSending || (isSupportAdmin && !supportEmergencyActive)}
