@@ -33,7 +33,7 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(ui, /Submit Private Recommendation/);
   assert.match(ui, /supportEmergencyActive && trade\.dispute\?\.id/);
   assert.match(ui, /!isSupportAdmin && resolveModal/);
-  assert.ok(ui.includes("!isSupportAdmin && ("));
+  assert.ok(ui.includes("Support Admins may join and guide the trade chat only in an audited emergency session."));
   assert.match(ui, /confirmJoinModal && \(!isSupportAdmin \|\| supportEmergencyActive\)/);
   assert.match(ui, /Support Admin chat is writable only during an audited emergency session/);
   assert.match(ui, /isSupportAdmin && !supportEmergencyActive/);
