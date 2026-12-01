@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const route = read('../src/app/api/admin/support-admins/grant-kyc-retries/route.ts');
+const migration = read('../supabase/migrations/20261201055527_support_admin_kyc_retry_grant_audit.sql');
+const auth = read('../src/lib/server-admin-auth.ts');
+
+test('KYC retry grant endpoint is restricted to active read-only Support Admins', () => {
+  assert.match(route, /verifyServerAdmin\(req, \{ allowSupportReadOnly: true \}\)/);
+  assert.match(route, /auth\.supportAdmin !== true \|\| auth\.supportReadOnly !== true/);
+  assert.match(route, /auth\.user\.id/);
+  assert.doesNotMatch(route, /body\.supportAdminId|body\.adminId/);
+  assert.match(route, /reason\.length < 10 \|\| reason\.length > 2000/);
+  assert.match(route, /requestId/);
+});
+
+test('database grant RPC verifies support grant, prevents admin targets, and grants exactly three attempts', () => {
+  assert.match(migration, /auth\.role\(\).*service_role/);
+  assert.match(migration, /support_admin_grants/);
+  assert.match(migration, /v_grant\.is_enabled/);
+  assert.match(migration, /is_active_full_admin_actor\(p_target_user_id\)/);
+  assert.match(migration, /granted_attempts integer NOT NULL DEFAULT 3 CHECK \(granted_attempts = 3\)/);
+  assert.match(migration, /kyc_attempts = 0/);
+  assert.match(migration, /kyc_retry_count = 0/);
+  assert.match(migration, /is_kyc_locked = false/);
+  assert.match(migration, /support_admin_activity/);
+  assert.match(migration, /UNIQUE \(support_admin_id, request_id\)/);
+});
+
+test('KYC retry grant audit is append-only and inaccessible to end users', () => {
+  assert.match(migration, /ENABLE ROW LEVEL SECURITY/);
+  assert.match(migration, /REVOKE ALL ON TABLE public\.support_admin_kyc_retry_grants FROM PUBLIC, anon, authenticated/);
+  assert.match(migration, /BEFORE UPDATE OR DELETE ON public\.support_admin_kyc_retry_grants/);
+  assert.match(migration, /KYC retry grant audit records are immutable/);
+  assert.match(migration, /REVOKE ALL ON FUNCTION public\.grant_support_admin_kyc_retries[\s\S]*FROM PUBLIC, anon, authenticated/);
+  assert.match(auth, /from\("support_admin_grants"\)/);
+});
