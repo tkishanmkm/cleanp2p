@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
-export function DisputeTableClient({ initialDisputes }: { initialDisputes: any[] }) {
+export function DisputeTableClient({ initialDisputes, canResolveDisputes = false }: { initialDisputes: any[]; canResolveDisputes?: boolean }) {
   const [disputes, setDisputes] = useState<any[]>(initialDisputes);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | "resolved">("all");
@@ -349,7 +349,7 @@ export function DisputeTableClient({ initialDisputes }: { initialDisputes: any[]
                             Moderator Room
                           </Link>
                         )}
-                        {isDisputeOpen ? (
+                        {isDisputeOpen && canResolveDisputes ? (
                           <Button
                             size="sm"
                             onClick={() => setSelectedDispute(dispute)}
@@ -357,6 +357,8 @@ export function DisputeTableClient({ initialDisputes }: { initialDisputes: any[]
                           >
                             Resolve Dispute
                           </Button>
+                        ) : isDisputeOpen ? (
+                          <span className="text-[11px] text-slate-500 font-mono">Superadmin decision required</span>
                         ) : (
                           <span className="text-[11px] text-slate-500 font-mono">Resolved</span>
                         )}
