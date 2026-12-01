@@ -21,6 +21,7 @@ const superadminWithdrawalSyncMigration = read("supabase/migrations/202612011027
 const withdrawalsLockOrderMigration = read("supabase/migrations/20261201102925_support_admin_withdrawal_control_lock_order.sql");
 const withdrawals2FAMigration = read("supabase/migrations/20261201103012_support_admin_withdrawal_control_2fa_profile_flag.sql");
 const withdrawalsActorEligibilityMigration = read("supabase/migrations/20261201103152_support_admin_withdrawal_actor_eligibility.sql");
+const supportAdminActorLockMigration = read("supabase/migrations/20261201123948_serialize_support_admin_actor_mutations.sql");
 
 assert.match(auth, /allowSupportReadOnly\?: boolean/);
 assert.match(auth, /from\("support_admin_grants"\)/);
@@ -146,6 +147,27 @@ assert.ok(
 assert.match(shell, /handleSupportGlobalWithdrawals/);
 assert.match(shell, /Turn Global Withdrawals Off/);
 assert.match(shell, /Turn Global Withdrawals On/);
+assert.match(supportAdminActorLockMigration, /CREATE OR REPLACE FUNCTION public\.acquire_support_admin_actor_lock/);
+assert.match(supportAdminActorLockMigration, /pg_catalog\.pg_advisory_xact_lock/);
+assert.match(supportAdminActorLockMigration, /pg_catalog\.hashtextextended/);
+assert.match(supportAdminActorLockMigration, /REVOKE ALL ON FUNCTION public\.acquire_support_admin_actor_lock/);
+assert.match(supportAdminActorLockMigration, /FROM PUBLIC, anon, authenticated/);
+for (const supportRpc of [
+  "activate_support_admin_emergency",
+  "configure_support_admin",
+  "grant_support_admin_kyc_retries",
+  "revoke_support_admin_emergency",
+  "support_admin_restrict_user",
+  "support_admin_set_global_withdrawals",
+  "support_admin_submit_dispute_recommendation",
+]) {
+  assert.ok(
+    supportAdminActorLockMigration.includes(`public.${supportRpc}(`),
+    `missing per-actor lock injection for ${supportRpc}`,
+  );
+}
+assert.match(supportAdminActorLockMigration, /pg_catalog\.pg_get_functiondef/);
+assert.match(supportAdminActorLockMigration, /v_rewritten = v_definition/);
 
 assert.match(auth, /SUPPORT_EMERGENCY_SESSION_REQUIRED/);
 assert.match(auth, /isSupportKycRetryGrantPath/);
