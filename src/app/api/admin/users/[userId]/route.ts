@@ -291,7 +291,7 @@ export async function POST(
     const adminId = auth.adminId;
     const supabase = getSupabaseAdminClient();
 
-    if (!adminId || !adminEmail) {
+    if (!adminId) {
       return NextResponse.json(
         { success: false, error: "A verified administrator identity is required." },
         { status: 403 }
@@ -309,15 +309,15 @@ export async function POST(
       }
 
       const cleanReason = typeof reason === "string" ? reason.trim() : "";
-      if (targetStatus === "banned" && (cleanReason.length < 10 || cleanReason.length > 1000)) {
+      if (targetStatus === "banned" && (cleanReason.length < 3 || cleanReason.length > 500)) {
         return NextResponse.json(
-          { success: false, error: "A ban reason between 10 and 1000 characters is required." },
+          { success: false, error: "A ban reason between 3 and 500 characters is required." },
           { status: 400 }
         );
       }
-      if (targetStatus !== "banned" && cleanReason.length > 1000) {
+      if (targetStatus !== "banned" && cleanReason.length > 500) {
         return NextResponse.json(
-          { success: false, error: "Reason must be 1000 characters or fewer." },
+          { success: false, error: "Reason must be 500 characters or fewer." },
           { status: 400 }
         );
       }
@@ -333,9 +333,8 @@ export async function POST(
         );
       }
 
-      const { data: rpcData, error: rpcError } = await supabase.rpc("admin_update_user_status_authorized", {
+      const { data: rpcData, error: rpcError } = await supabase.rpc("admin_update_user_status_secure", {
         p_admin_id: adminId,
-        p_admin_email: adminEmail,
         p_target_user_id: userId,
         p_status: targetStatus,
         p_ban_reason: targetStatus === "banned" ? cleanReason : (cleanReason || null),
@@ -374,9 +373,8 @@ export async function POST(
       }
       const newRole = role;
 
-      const { data: rpcData, error: rpcError } = await supabase.rpc("admin_update_user_role_authorized", {
+      const { data: rpcData, error: rpcError } = await supabase.rpc("admin_update_user_role", {
         p_admin_id: adminId,
-        p_admin_email: adminEmail,
         p_target_user_id: userId,
         p_new_role: newRole,
       });
@@ -398,16 +396,17 @@ export async function POST(
 
     if (action === "reset_kyc" || action === "verify_kyc" || action === "unverify_kyc") {
       const { data: kycResult, error: kycError } = await supabase.rpc(
-        "admin_update_user_kyc_authorized",
+        "admin_update_user_control",
         {
           p_admin_id: adminId,
-          p_admin_email: adminEmail,
           p_target_user_id: userId,
           p_action: action,
+          p_reason: typeof reason === "string" && reason.trim() ? reason.trim().slice(0, 500) : `No reason supplied by admin UI; action=${action}`,
+          p_locked: null,
         }
       );
 
-      if (kycError || !kycResult || kycResult.success !== true || kycResult.audit_logged !== true) {
+      if (kycError || !kycResult || kycResult.success !== true || kycResult.action !== action) {
         console.error("[ADMIN_USER_KYC] Atomic KYC lifecycle RPC failed:", {
           code: kycError?.code || null,
           action,
@@ -444,16 +443,17 @@ export async function POST(
 
       const lock = body.locked;
       const { data: lockResult, error: lockError } = await supabase.rpc(
-        "admin_set_user_withdrawal_lock_authorized",
+        "admin_update_user_control",
         {
           p_admin_id: adminId,
-          p_admin_email: adminEmail,
           p_target_user_id: userId,
+          p_action: "toggle_withdrawal",
+          p_reason: typeof reason === "string" && reason.trim() ? reason.trim().slice(0, 500) : "No reason supplied by admin UI; action=toggle_withdrawal",
           p_locked: lock,
         }
       );
 
-      if (lockError || !lockResult || lockResult.success !== true || lockResult.audit_logged !== true) {
+      if (lockError || !lockResult || lockResult.success !== true || lockResult.action !== "toggle_withdrawal" || lockResult.locked !== lock) {
         console.error("[ADMIN_USER_WITHDRAWAL_LOCK] Atomic lock RPC failed:", {
           code: lockError?.code || null,
           locked: lock,
