@@ -14,6 +14,7 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   const duplicateGuardMigration = read("supabase/migrations/20261201105010_prevent_duplicate_approved_dispute_recommendations.sql");
   const splitMigration = read("supabase/migrations/20261201105427_admin_atomic_support_dispute_split_settlement.sql");
   const splitHardeningMigration = read("supabase/migrations/20261201105609_harden_admin_dispute_split_identity_and_terminal_state.sql");
+  const splitFeeMigration = read("supabase/migrations/20261201110101_align_dispute_split_fee_with_escrow_release.sql");
   const splitGateMigration = read("supabase/migrations/20261201105805_require_explicit_db_gate_for_dispute_split_settlement.sql");
   const percentageMigration = read("supabase/migrations/20261201105901_enforce_exact_two_decimal_dispute_split_percentages.sql");
   const disputePage = read("src/app/adminnarayan/disputes/page.tsx");
@@ -32,6 +33,12 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(ui, /Submit Private Recommendation/);
   assert.match(ui, /supportEmergencyActive && trade\.dispute\?\.id/);
   assert.match(ui, /!isSupportAdmin && resolveModal/);
+  assert.match(ui, /!isSupportAdmin && \\(/);
+  assert.match(ui, /!isSupportAdmin && confirmJoinModal/);
+  assert.match(ui, /Moderator Input Footer — hidden for read-only Support Admins/);
+  const supportWriteBlock = auth.slice(auth.indexOf("const allowedWrite"), auth.indexOf("if (!allowedRead"));
+  assert.doesNotMatch(supportWriteBlock, /isTradeIdPath|isTradeMessagesPath|isTradeSystemMessagePath/);
+
   assert.match(ui, /No buyer or seller notification was sent/);
   assert.doesNotMatch(route, /from\(["']trade_messages["']\)/);
   assert.doesNotMatch(route, /from\(["']trade_system_events["']\)/);
@@ -60,6 +67,10 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(splitMigration, /idempotent/i);
   assert.match(splitHardeningMigration, /DISPUTE_SPLIT_IDENTITY_MISMATCH/);
   assert.match(splitHardeningMigration, /is_disputed = false/);
+  assert.match(splitFeeMigration, /v_seller_credit := \\(v_principal - v_buyer_credit\\)/);
+  assert.match(splitFeeMigration, /v_platform_fee := v_fee/);
+  assert.match(splitFeeMigration, /platform fee.*entire escrow/i);
+
   assert.match(splitGateMigration, /admin_dispute_split_settlement_enabled/);
   assert.match(splitGateMigration, /'false'::jsonb/);
   assert.match(splitGateMigration, /DISPUTE_SPLIT_SETTLEMENT_NOT_VERIFIED/);
