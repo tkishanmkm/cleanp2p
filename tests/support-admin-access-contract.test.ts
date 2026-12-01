@@ -14,7 +14,7 @@ const supportRestrictionMigration = read("supabase/migrations/20261201061516_sup
 const adminStatusMigration = read("supabase/migrations/20261201061528_sync_admin_status_updates_with_restriction_flags.sql");
 const targetAdminProtectionMigration = read("supabase/migrations/20261201061810_protect_app_metadata_admin_targets_from_support_restriction.sql");
 const withdrawalsRoute = read("src/app/api/admin/support-admins/global-withdrawals/route.ts");
-const withdrawalsMigration = read("supabase/migrations/20261201102200_support_admin_global_withdrawals_control.sql");
+const withdrawalsMigration = read("supabase/migrations/20261201102326_support_admin_global_withdrawals_control.sql");
 
 assert.match(auth, /allowSupportReadOnly\?: boolean/);
 assert.match(auth, /from\("support_admin_grants"\)/);
@@ -91,6 +91,7 @@ assert.match(supportScope, /isTradeMessagesPath/);
 assert.match(supportScope, /isTradeSystemMessagePath/);
 assert.match(supportScope, /isSupportStatusPath/);
 assert.match(supportScope, /isSupportRestrictUserPath/);
+assert.match(supportScope, /isSupportGlobalWithdrawalsPath/);
 assert.match(supportScope, /isSupportGlobalWithdrawalsPath/);
 assert.doesNotMatch(supportScope, /users|wallets|metrics|audit-logs|platform-settings/);
 
