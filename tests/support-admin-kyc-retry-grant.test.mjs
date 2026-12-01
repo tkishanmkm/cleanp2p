@@ -5,6 +5,7 @@ import test from 'node:test';
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const route = read('../src/app/api/admin/support-admins/grant-kyc-retries/route.ts');
 const migration = read('../supabase/migrations/20261201055527_support_admin_kyc_retry_grant_audit.sql');
+const sessionGuardMigration = read('../supabase/migrations/20261201122631_support_admin_kyc_retry_emergency_session_guard.sql');
 const auth = read('../src/lib/server-admin-auth.ts');
 const shell = read('../src/app/adminnarayan/admin-shell.tsx');
 const enroll = read('../src/app/api/admin/security/2fa/enroll/route.ts');
@@ -19,6 +20,8 @@ test('KYC retry grant endpoint is restricted to active Support Admins with signe
   assert.match(route, /verifyServerAdmin\(req, \{ allowSupportReadOnly: true, requireSupport2FA: true \}\)/);
   assert.match(route, /auth\.supportAdmin !== true/);
   assert.match(route, /auth\.supportReadOnly === true/);
+  assert.match(route, /!auth\.emergencySessionId/);
+  assert.match(route, /p_emergency_session_id: auth\.emergencySessionId/);
   assert.match(route, /auth\.user\.id/);
   assert.doesNotMatch(route, /body\.supportAdminId|body\.adminId/);
   assert.match(route, /reason\.length < 10 \|\| reason\.length > 2000/);
@@ -39,6 +42,14 @@ test('database grant RPC verifies support grant, prevents admin targets, and gra
   assert.match(migration, /is_kyc_locked = false/);
   assert.match(migration, /support_admin_activity/);
   assert.match(migration, /UNIQUE \(support_admin_id, request_id\)/);
+  assert.match(sessionGuardMigration, /DROP FUNCTION public\.grant_support_admin_kyc_retries\(uuid, uuid, uuid, text\)/);
+  assert.match(sessionGuardMigration, /CREATE FUNCTION public\.grant_support_admin_kyc_retries[\s\S]*p_emergency_session_id uuid/);
+  assert.match(sessionGuardMigration, /support_admin_id = p_support_admin_id/);
+  assert.match(sessionGuardMigration, /revoked_at IS NULL/);
+  assert.match(sessionGuardMigration, /expires_at > v_now/);
+  assert.match(sessionGuardMigration, /two_factor_verified_at IS NOT NULL/);
+  assert.match(sessionGuardMigration, /emergency_session_id,\s*action,\s*target_type/);
+  assert.match(sessionGuardMigration, /GRANT EXECUTE ON FUNCTION public\.grant_support_admin_kyc_retries[\s\S]*TO service_role, postgres/);
 });
 
 test('KYC retry grant audit is append-only and inaccessible to end users', () => {

@@ -12,7 +12,8 @@ export async function POST(req: NextRequest) {
     !auth.authorized ||
     !auth.user ||
     auth.supportAdmin !== true ||
-    auth.supportReadOnly === true
+    auth.supportReadOnly === true ||
+    !auth.emergencySessionId
   ) {
     return auth.response || NextResponse.json(
       { success: false, error: "An active Support Admin emergency session with verified 2FA is required." },
@@ -46,6 +47,7 @@ export async function POST(req: NextRequest) {
   const db = getSupabaseAdminClient();
   const { data, error } = await db.rpc("grant_support_admin_kyc_retries", {
     p_support_admin_id: auth.user.id,
+    p_emergency_session_id: auth.emergencySessionId,
     p_target_user_id: targetUserId,
     p_request_id: requestId,
     p_reason: reason,
