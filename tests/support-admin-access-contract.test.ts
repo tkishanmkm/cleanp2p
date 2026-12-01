@@ -74,7 +74,7 @@ assert.doesNotMatch(supportScope, /users|wallets|metrics|audit-logs|platform-set
 assert.match(auth, /SUPPORT_EMERGENCY_SESSION_REQUIRED/);
 assert.match(auth, /isSupportKycRetryGrantPath/);
 assert.match(supportScope, /isSupportKycRetryGrantPath/);
-assert.match(supportScope, /method === "POST"[\\s\\S]*isSupportKycRetryGrantPath/);
+assert.match(supportScope, /method === "POST"[\s\S]*isSupportKycRetryGrantPath/);
 assert.ok(
   auth.indexOf("An active Support Admin emergency session is required for this action.") < auth.indexOf("// 3. Admin 2FA Enforcement Gate"),
   "a signed 2FA cookie cannot substitute for a database emergency session",
