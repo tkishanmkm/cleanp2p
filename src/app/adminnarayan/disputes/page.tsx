@@ -19,6 +19,9 @@ export default async function AdminDisputesPage() {
   if (superadminError) {
     return <div className="p-6 text-red-500">Superadmin dispute permissions could not be verified.</div>;
   }
+  if (isSuperadmin !== true) {
+    redirect("/unauthorized");
+  }
   const { data: disputes, error } = await adminSupabase
     .from("disputes")
     .select(`
