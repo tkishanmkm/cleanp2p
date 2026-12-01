@@ -77,6 +77,11 @@ export default function AdminDisputeModeratorPage({
   const [resolutionReason, setResolutionReason] = useState("");
   const [isResolving, setIsResolving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [isSupportAdmin, setIsSupportAdmin] = useState(false);
+  const [supportEmergencyActive, setSupportEmergencyActive] = useState(false);
+  const [recommendationBuyerPercent, setRecommendationBuyerPercent] = useState("50");
+  const [recommendationReason, setRecommendationReason] = useState("");
+  const [isSubmittingRecommendation, setIsSubmittingRecommendation] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -174,6 +179,20 @@ export default function AdminDisputeModeratorPage({
     }
   }, [messages]);
 
+  useEffect(() => {
+    let active = true;
+    fetch("/api/admin/support-admins/status", { cache: "no-store" })
+      .then(async (response) => {
+        const result = await response.json().catch(() => null);
+        if (active && response.ok && result?.success === true && result.isSupportAdmin === true) {
+          setIsSupportAdmin(true);
+          setSupportEmergencyActive(result.emergencyActive === true);
+        }
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
   // Execute Moderator Join
   const executeJoin = async () => {
     setIsJoining(true);
@@ -231,6 +250,40 @@ export default function AdminDisputeModeratorPage({
       setFeedback({ type: "error", message: `Message error: ${err.message}` });
     } finally {
       setIsSending(false);
+    }
+  };
+
+  // Support Admins submit private recommendations only; they never settle escrow.
+  const handleSubmitDisputeRecommendation = async () => {
+    const disputeId = typeof trade?.dispute?.id === "string" ? trade.dispute.id : "";
+    const buyerPercent = Number(recommendationBuyerPercent);
+    const reason = recommendationReason.trim();
+    if (!disputeId || !Number.isFinite(buyerPercent) || buyerPercent < 0 || buyerPercent > 100 ||
+        Math.round(buyerPercent * 100) !== buyerPercent * 100 || reason.length < 10 || reason.length > 2000) {
+      setFeedback({ type: "error", message: "Enter a buyer percentage from 0 to 100 (up to 2 decimals) and a reason between 10 and 2000 characters." });
+      return;
+    }
+    setIsSubmittingRecommendation(true);
+    setFeedback(null);
+    try {
+      const response = await fetch("/api/admin/support-admins/dispute-recommendation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ disputeId, buyerPercent, reason }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.success !== true) {
+        throw new Error(result?.error || "Private recommendation could not be submitted.");
+      }
+      setRecommendationReason("");
+      setFeedback({
+        type: "success",
+        message: "Private recommendation sent to Superadmin for review. No buyer or seller notification was sent.",
+      });
+    } catch (error: any) {
+      setFeedback({ type: "error", message: error?.message || "Private recommendation could not be submitted." });
+    } finally {
+      setIsSubmittingRecommendation(false);
     }
   };
 
@@ -408,7 +461,43 @@ export default function AdminDisputeModeratorPage({
 
           <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex flex-col justify-between gap-2">
             <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Moderation Actions</p>
-            {trade.status === "completed" || trade.status === "released" || trade.status === "cancelled" ? (
+            {isSupportAdmin ? (
+              supportEmergencyActive && trade.dispute?.id ? (
+                <div className="space-y-2">
+                  <p className="text-[10px] text-slate-400">Private recommendation only — Superadmin makes the final decision and settlement.</p>
+                  <label className="block text-[10px] text-slate-300">Suggested buyer share (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    value={recommendationBuyerPercent}
+                    onChange={(event) => setRecommendationBuyerPercent(event.target.value)}
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2 py-1.5 text-xs text-white"
+                  />
+                  <p className="text-[10px] text-slate-400">Suggested seller share: {Number.isFinite(Number(recommendationBuyerPercent)) ? (100 - Number(recommendationBuyerPercent)).toFixed(2) : "—"}%</p>
+                  <textarea
+                    rows={3}
+                    value={recommendationReason}
+                    onChange={(event) => setRecommendationReason(event.target.value)}
+                    placeholder="Private evidence-based recommendation for Superadmin (10–2000 characters)"
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2 py-1.5 text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSubmitDisputeRecommendation}
+                    disabled={isSubmittingRecommendation || recommendationReason.trim().length < 10}
+                    className="w-full px-2 py-2 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-[11px] font-bold rounded-lg"
+                  >
+                    {isSubmittingRecommendation ? "Submitting…" : "Submit Private Recommendation"}
+                  </button>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-400">
+                  View-only mode. Activate an audited Support Admin emergency session with verified 2FA to submit a private recommendation.
+                </p>
+              )
+            ) : trade.status === "completed" || trade.status === "released" || trade.status === "cancelled" ? (
               <span className="text-xs text-slate-400 font-mono font-semibold">
                 Trade Terminal: <strong className="uppercase text-white">{trade.status}</strong>
               </span>
@@ -647,7 +736,7 @@ export default function AdminDisputeModeratorPage({
       )}
 
       {/* CONFIRMATION MODAL: DISPUTE SETTLEMENT */}
-      {resolveModal && (
+      {!isSupportAdmin && resolveModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
           <div className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl p-6 space-y-4">
             <div className="flex items-start gap-3">
