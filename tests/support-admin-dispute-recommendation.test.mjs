@@ -69,7 +69,7 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(splitHardeningMigration, /is_disputed = false/);
   assert.match(splitFeeMigration, /v_seller_credit := \\(v_principal - v_buyer_credit\\)/);
   assert.match(splitFeeMigration, /v_platform_fee := v_fee/);
-  assert.match(splitFeeMigration, /platform fee.*entire escrow/i);
+  assert.match(splitFeeMigration, /fee follows normal release semantics/i);
 
   assert.match(splitGateMigration, /admin_dispute_split_settlement_enabled/);
   assert.match(splitGateMigration, /'false'::jsonb/);
