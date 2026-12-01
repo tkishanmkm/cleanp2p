@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GET } from '../src/app/api/ready/route';
-import { isRuntimeConfigurationReady } from '../src/lib/health/readiness';
+import { isRuntimeConfigurationReady, inspectRuntimeConfiguration } from '../src/lib/health/readiness';
 
 const validEnvironment = {
   NEXT_PUBLIC_SUPABASE_URL: 'https://example-project.supabase.co',
@@ -65,4 +65,25 @@ test('readiness HTTP response never returns secret values', async () => {
       else process.env[name] = value;
     }
   }
+});
+
+test('runtime diagnostics return only missing or invalid variable names', () => {
+  const missing = inspectRuntimeConfiguration({});
+  assert.equal(missing.ready, false);
+  assert.deepEqual(missing.missingVariables, [
+    'NEXT_PUBLIC_SUPABASE_URL or SUPABASE_URL',
+    'NEXT_PUBLIC_SUPABASE_ANON_KEY or SUPABASE_ANON_KEY',
+    'SUPABASE_SERVICE_ROLE_KEY',
+  ]);
+  assert.deepEqual(missing.invalidVariables, []);
+
+  const invalid = inspectRuntimeConfiguration({
+    ...validEnvironment,
+    SUPABASE_SERVICE_ROLE_KEY: validEnvironment.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  });
+  assert.equal(invalid.ready, false);
+  assert.deepEqual(invalid.invalidVariables, [
+    'SUPABASE_SERVICE_ROLE_KEY (must differ from anon key)',
+  ]);
+  assert.doesNotMatch(JSON.stringify({ missing, invalid }), /public-anon-key|private-service-role-key/);
 });
