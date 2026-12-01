@@ -198,9 +198,15 @@ export async function verifyServerAdmin(
             supportReadOnly: true,
           };
         } else if (options.allowSupportReadOnly && options.requireSupport2FA === true) {
-          // This route may perform one explicitly scoped support action, but it
-          // must pass the normal signed administrator 2FA session gate below.
-          isAdmin = true;
+          // A 2FA cookie alone is not an emergency authorization. Sensitive
+          // support actions require an active, unrevoked, unexpired DB session.
+          return {
+            authorized: false,
+            response: NextResponse.json(
+              { success: false, error: "An active Support Admin emergency session is required for this action.", code: "SUPPORT_EMERGENCY_SESSION_REQUIRED" },
+              { status: 403 },
+            ),
+          };
         }
       }
     }
@@ -309,17 +315,17 @@ export async function verifyServerAdmin(
         Boolean(routeSegments[2]) &&
         routeSegments[3] === "system-message";
       const isSupportStatusPath = routePath === "/api/admin/support-admins/status";
+      const isSupportKycRetryGrantPath = routePath === "/api/admin/support-admins/grant-kyc-retries";
 
       // Emergency support sessions are deliberately narrower than full-admin
-      // sessions. They can view a trade case/chat and post moderator chat
-      // messages through the dedicated trade route, but cannot use global admin
-      // pages, wallet/ledger APIs, account-management endpoints, or settlement.
+      // sessions. Each write route is explicitly allow-listed; all global admin,
+      // wallet/ledger, role, KYC-result, and settlement endpoints remain denied.
       const allowedRead =
         (method === "GET" || method === "HEAD") &&
         (isTradeIdPath || isTradeMessagesPath || isTradeSystemMessagePath || isSupportStatusPath);
       const allowedWrite =
         method === "POST" &&
-        (isTradeIdPath || isTradeSystemMessagePath);
+        (isTradeIdPath || isTradeSystemMessagePath || isSupportKycRetryGrantPath);
 
       if (!allowedRead && !allowedWrite) {
         return {
