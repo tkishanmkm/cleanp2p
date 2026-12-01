@@ -239,7 +239,8 @@ export async function POST(req: NextRequest) {
 
     // Retry allowance is support-controlled; elapsed time never resets attempts.
     // A support grant must explicitly clear the lock and replenish the allowance.
-    if (profile.is_kyc_locked === true || profile.kyc_status === 'permanently_rejected' || profile.kyc_status === 'SUPPORT_REQUIRED' || retryCount >= 3) {
+    const normalizedKycStatus = String(profile.kyc_status || '').toLowerCase();
+    if (profile.is_kyc_locked === true || ['permanently_rejected', 'support_required'].includes(normalizedKycStatus) || retryCount >= 3) {
       return NextResponse.json({
         error: 'KYC_LIMIT_REACHED',
         message: 'Maximum KYC attempts (3/3) reached. Your verification is locked until Support grants another set of attempts. Please contact support.',
@@ -247,7 +248,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Rule: If under review and within 24 hours, inform user
-    if ((profile.kyc_status === 'in_review' || profile.kyc_status === 'pending') && hoursSinceLastAttempt < 24) {
+    if (['in_review', 'under_review', 'pending_review', 'pending'].includes(normalizedKycStatus) && hoursSinceLastAttempt < 24) {
       return NextResponse.json({
         error: 'KYC_UNDER_REVIEW',
         message: 'Your verification is currently under review (active for up to 24 hours). Please wait or sync status.',
