@@ -63,7 +63,7 @@ test('Support KYC retry grants reject inactive or blocked target accounts', () =
   assert.match(activeTargetMigration, /v_target\.is_banned/);
   assert.match(activeTargetMigration, /v_target\.is_suspended/);
   assert.match(activeTargetMigration, /v_target\.is_emergency_frozen/);
-  assert.match(activeTargetMigration, /account_status, 'active'\) NOT IN \('active', 'verified'\)/);
+  assert.match(activeTargetMigration, /lower\(coalesce\(v_target\.account_status, 'active'\)\) NOT IN \('active', 'verified'\)/);
 });
 
 test('Support KYC retry grant retires old Didit sessions and ignores their delayed webhooks', () => {
