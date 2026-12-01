@@ -245,7 +245,7 @@ export async function POST(req: NextRequest) {
     const lastAttemptTime = profile.kyc_last_attempt_at || profile.kyc_submitted_at;
     const hoursSinceLastAttempt = lastAttemptTime ? (Date.now() - new Date(lastAttemptTime).getTime()) / (1000 * 60 * 60) : 999;
 
-    let retryCount = Number(profile.kyc_retry_count || profile.kyc_attempts || 0);
+    const retryCount = Math.max(Number(profile.kyc_retry_count || 0), Number(profile.kyc_attempts || 0));
 
     // Retry allowance is support-controlled; elapsed time never resets attempts.
     // A support grant must explicitly clear the lock and replenish the allowance.
