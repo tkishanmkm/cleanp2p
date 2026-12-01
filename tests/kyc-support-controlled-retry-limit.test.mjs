@@ -14,6 +14,7 @@ test('KYC initiation never replenishes attempts because time elapsed', () => {
   assert.match(initiation, /Retry allowance is support-controlled/);
   assert.match(initiation, /Math\.max\(Number\(profile\.kyc_retry_count/);
   assert.match(initiation, /profile\.is_kyc_locked === true/);
+  assert.match(initiation, /normalizedKycStatus = String\(profile\.kyc_status \|\| ''\)\.toLowerCase\(\)/);
   assert.doesNotMatch(initiation, /hoursSinceLastAttempt\s*>=\s*24[\s\S]{0,100}retryCount\s*=\s*0/);
   assert.match(migration, /Retry allowance is support-controlled/);
   assert.doesNotMatch(migration, /v_last_attempt < \(v_now - interval '24 hours'\)[\s\S]{0,220}kyc_attempts=0/);
