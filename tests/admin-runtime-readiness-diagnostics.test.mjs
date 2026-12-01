@@ -23,6 +23,10 @@ test("runtime readiness diagnostics do not serialize or return environment value
   assert.doesNotMatch(route, /EVM_XPUB:\s*process\.env/);
   assert.match(route, /privilegedSupabaseRuntime: runtime/);
   assert.match(route, /productionWalletPublicXpubs: walletXpubs/);
+  assert.match(route, /expectedProjectRef: 'eaiwgfxoiwxepinvcykg'/);
+  assert.match(route, /configuredProjectMatchesTarget/);
+  assert.match(route, /configuredHost === 'eaiwgfxoiwxepinvcykg\\.supabase\\.co'/);
+
   const readiness = read("src/lib/health/readiness.ts");
   assert.match(readiness, /missingVariables/);
   assert.match(readiness, /invalidVariables/);
