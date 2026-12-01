@@ -11,6 +11,10 @@ export async function GET(req: NextRequest) {
   }
 
   const db = getSupabaseAdminClient();
+  const { data: isSuperadmin, error: superadminError } = await db.rpc("is_active_superadmin_identity", { p_user_id: auth.adminId });
+  if (superadminError || isSuperadmin !== true) {
+    return NextResponse.json({ success: false, error: "Superadmin access is required for support-admin management." }, { status: 403 });
+  }
   const [{ data: grants, error }, { data: activity, error: activityError }] = await Promise.all([
     db.from("support_admin_grants")
       .select("user_id, is_enabled, emergency_uses_granted, emergency_uses_consumed, emergency_uses_remaining, granted_by_admin_id, created_at, updated_at")
@@ -48,6 +52,10 @@ export async function POST(req: NextRequest) {
   }
 
   const db = getSupabaseAdminClient();
+  const { data: isSuperadmin, error: superadminError } = await db.rpc("is_active_superadmin_identity", { p_user_id: auth.adminId });
+  if (superadminError || isSuperadmin !== true) {
+    return NextResponse.json({ success: false, error: "Superadmin access is required for support-admin management." }, { status: 403 });
+  }
   const { data, error } = await db.rpc("configure_support_admin", {
     p_user_id: userId,
     p_admin_id: auth.adminId,
