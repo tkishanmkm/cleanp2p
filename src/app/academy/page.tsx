@@ -9,7 +9,8 @@ import {
   Scale, 
   AlertTriangle, 
   Lock, 
-  ArrowRight, 
+  ArrowRight,
+  ArrowLeft,
   CheckCircle2, 
   Search, 
   HelpCircle, 
@@ -34,9 +35,9 @@ export default function AcademyPage() {
       title: 'How Wayones P2P Escrow Works: Complete Security Guide',
       category: 'escrow',
       readTime: '4 min read',
-      excerpt: 'Learn how Wayones locks cryptocurrency in smart escrow the moment a trade initiates, protecting both buyers and sellers from counterparty default.',
+      excerpt: 'Learn how Wayones locks coin in smart escrow the moment a trade initiates, protecting both buyers and sellers from counterparty default.',
       content: [
-        'When a buyer clicks "Buy", the seller\'s cryptocurrency is automatically deducted and locked into the Wayones Escrow Smart Vault.',
+        'When a buyer clicks "Buy", the seller\'s coin is automatically deducted and locked into the Wayones Escrow Smart Vault.',
         'The buyer makes the fiat payment directly to the seller via their agreed banking or payment method.',
         'Once payment is sent, the buyer clicks "Transferred, Notify Seller". The timer pauses and the trade locks.',
         'The seller verifies receipt of the exact fiat amount in their personal bank account before clicking "Release Escrow".'
@@ -90,31 +91,34 @@ export default function AcademyPage() {
   });
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8 sm:py-12 space-y-10">
+    <div className="max-w-6xl mx-auto px-4 py-6 sm:py-10 space-y-8">
+      <Link href="/dashboard" className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors">
+        <ArrowLeft className="h-4 w-4" /> Back to Home
+      </Link>
       {/* Hero Section */}
       <div className="text-center space-y-4 max-w-3xl mx-auto">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-bold">
+        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-bold">
           <GraduationCap className="h-4 w-4" />
           <span>Wayones Academy</span>
         </div>
 
-        <h1 className="text-3xl sm:text-5xl font-black text-slate-900 dark:text-white tracking-tight leading-tight">
+        <h1 className="text-3xl sm:text-5xl font-black text-foreground tracking-tight leading-tight">
           P2P Trading, Escrow & Safety Knowledge Base
         </h1>
 
-        <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 font-normal leading-relaxed">
-          Master the fundamentals of peer-to-peer cryptocurrency exchange, non-custodial escrow protection, 
+        <p className="text-sm sm:text-base text-muted-foreground font-normal leading-relaxed">
+          Master the fundamentals of peer-to-peer coin exchange, non-custodial escrow protection,
           evidence submission for dispute tribunals, and fraud prevention techniques.
         </p>
 
         {/* Search Bar */}
         <div className="relative max-w-xl mx-auto pt-2">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Search guides, escrow rules, dispute procedures..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="pl-11 h-12 rounded-2xl bg-white dark:bg-[#0f1423] border-slate-200 dark:border-[#1e2640] shadow-sm text-sm"
+            className="pl-11 h-12 rounded-2xl bg-card border-border shadow-sm text-sm"
           />
         </div>
       </div>
@@ -134,8 +138,8 @@ export default function AcademyPage() {
             onClick={() => setSelectedCategory(tab.id as any)}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               selectedCategory === tab.id
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
-                : 'bg-white dark:bg-[#0f1423] border border-slate-200 dark:border-[#1e2640] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'bg-card border border-border text-muted-foreground hover:text-foreground'
             }`}
           >
             {tab.label}
@@ -146,29 +150,29 @@ export default function AcademyPage() {
       {/* Guides Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {filteredGuides.map((guide) => (
-          <Card key={guide.id} className="rounded-3xl border border-slate-200 dark:border-[#1e2640] bg-white dark:bg-[#0f1423] shadow-md flex flex-col justify-between overflow-hidden">
+          <Card key={guide.id} className="rounded-3xl border border-border bg-card shadow-md flex flex-col justify-between overflow-hidden">
             <CardHeader className="p-6 pb-4 space-y-3">
               <div className="flex items-center justify-between">
-                <Badge variant="outline" className="capitalize bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 text-[11px] font-bold">
+                <Badge variant="outline" className="capitalize bg-primary/10 text-primary border-primary/30 text-[11px] font-bold">
                   {guide.category}
                 </Badge>
-                <span className="text-xs text-slate-400 font-medium flex items-center gap-1">
+                <span className="text-xs text-muted-foreground font-medium flex items-center gap-1">
                   <Clock className="h-3 w-3" /> {guide.readTime}
                 </span>
               </div>
 
-              <CardTitle className="text-xl font-bold text-slate-900 dark:text-white leading-snug">
+              <CardTitle className="text-xl font-bold text-foreground leading-snug">
                 {guide.title}
               </CardTitle>
 
-              <CardDescription className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed font-normal">
+              <CardDescription className="text-xs sm:text-sm text-muted-foreground leading-relaxed font-normal">
                 {guide.excerpt}
               </CardDescription>
             </CardHeader>
 
             <CardContent className="p-6 pt-0 space-y-3">
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-2 text-xs text-slate-700 dark:text-slate-300">
-                <p className="font-bold text-slate-900 dark:text-white">Key Takeaways:</p>
+              <div className="p-4 rounded-2xl bg-muted/60 border border-border space-y-2 text-xs text-foreground">
+                <p className="font-bold text-foreground">Key Takeaways:</p>
                 <ul className="space-y-1.5 list-disc pl-4 text-[11px] sm:text-xs">
                   {guide.content.map((point, i) => (
                     <li key={i} className="leading-relaxed">{point}</li>
@@ -181,20 +185,20 @@ export default function AcademyPage() {
       </div>
 
       {/* Platform Leadership Notice citing CEO Samuel Parker (Text Format Only, strictly no photo/avatar) */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 text-white border border-slate-800 shadow-xl space-y-4">
-        <div className="flex items-center gap-2.5 text-amber-400">
+      <div className="p-6 sm:p-8 rounded-3xl bg-card text-card-foreground border border-border shadow-xl space-y-4">
+        <div className="flex items-center gap-2.5 text-primary">
           <Award className="h-5 w-5" />
           <h2 className="text-lg font-black tracking-wide uppercase">Platform Leadership Notice</h2>
         </div>
 
-        <blockquote className="text-sm sm:text-base italic text-slate-200 leading-relaxed border-l-2 border-amber-500 pl-4">
+        <blockquote className="text-sm sm:text-base italic text-muted-foreground leading-relaxed border-l-2 border-primary pl-4">
           &ldquo;Our fundamental mission at Wayones is establishing uncompromising escrow integrity and frictionless liquidity for global traders.
           Every peer-to-peer exchange is backed by cryptographic custody, transparent dispute guidelines, and stringent compliance standards to eliminate counterparty risk.&rdquo;
         </blockquote>
 
-        <div className="pt-2 text-xs text-slate-400 font-sans">
-          <p className="font-bold text-white text-sm">Samuel Parker</p>
-          <p className="text-slate-400">Chief Executive Officer, Wayones Global</p>
+        <div className="pt-2 text-xs text-muted-foreground font-sans">
+          <p className="font-bold text-foreground text-sm">Samuel Parker</p>
+          <p className="text-muted-foreground">Chief Executive Officer, Wayones Global</p>
         </div>
       </div>
     </div>

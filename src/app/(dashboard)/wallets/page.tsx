@@ -799,7 +799,7 @@ export default function WalletPage() {
         </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4 mb-8">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-4 mb-8">
         {walletSummary.map((data) => (
           <Card key={data.coin}>
             <CardHeader className="flex flex-row items-start justify-between pb-2">
@@ -821,15 +821,15 @@ export default function WalletPage() {
                 </p>
               </div>
             </CardContent>
-            <CardFooter className="grid grid-cols-3 gap-1.5 pt-2">
-              <Button size="sm" variant="default" className="px-2" onClick={() => handleDepositClick(data.coin as CryptoCurrency)}>
+            <CardFooter className="grid grid-cols-3 gap-1 pt-2 px-3 sm:px-6">
+              <Button size="sm" variant="default" className="px-1 sm:px-2 text-[11px] sm:text-sm" onClick={() => handleDepositClick(data.coin as CryptoCurrency)}>
                 <ArrowDown className="mr-1 h-3.5 w-3.5" />
                 {t('wallet.deposit')}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
-                className="px-2 border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10"
+                className="px-1 sm:px-2 text-[11px] sm:text-sm border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10"
                 onClick={() => handleTransferClick(data.coin as CryptoCurrency)}
               >
                 <Send className="mr-1 h-3.5 w-3.5" />
@@ -838,7 +838,7 @@ export default function WalletPage() {
               <Button
                 size="sm"
                 variant="outline"
-                className="px-2"
+                className="px-1 sm:px-2 text-[11px] sm:text-sm"
                 onClick={() => handleWithdrawClick(data.coin as CryptoCurrency)}
               >
                 <ArrowUp className="mr-1 h-3.5 w-3.5" />
@@ -887,7 +887,7 @@ export default function WalletPage() {
                   {'walletAddress' in (selectedTx || {}) ? t('walletPage.depositDetails') : t('walletPage.withdrawalDetails')}
                 </DialogTitle>
                 <DialogDescription className="text-xs text-muted-foreground">
-                  {selectedTx && (selectedTx.crypto || (selectedTx as any).asset || 'Crypto')} on {selectedTx?.chain || 'Mainnet'}
+                  {selectedTx && (selectedTx.crypto || (selectedTx as any).asset || 'Coin')} on {selectedTx?.chain || 'Mainnet'}
                 </DialogDescription>
               </div>
             </div>

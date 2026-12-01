@@ -3415,7 +3415,7 @@ export default function SettingsPage() {
                         Accelerate Your P2P Volume with Verified Trust
                       </h2>
                       <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
-                        Lock in exclusive verified merchant badges, top marketplace ad placement, enhanced listing limits, and priority dispute concierges.
+                        Lock in exclusive verified merchant badges, top marketplace ad placement, enhanced listing limits and merchant profile recognition.
                       </p>
                     </div>
 
@@ -3470,12 +3470,12 @@ export default function SettingsPage() {
                           key={key}
                           className={`rounded-2xl border transition-all duration-200 p-5 sm:p-6 flex flex-col justify-between relative bg-card ${
                             key === 'DIAMOND'
-                              ? 'border-cyan-500/50 shadow-md ring-1 ring-cyan-500/20'
+                              ? 'border-primary/50 shadow-md ring-1 ring-primary/20'
                               : 'border-border shadow-xs'
                           }`}
                         >
                           {key === 'DIAMOND' && (
-                            <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-cyan-500 text-slate-950 font-black text-[10px] uppercase tracking-wider shadow-xs">
+                            <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-primary text-primary-foreground font-black text-[10px] uppercase tracking-wider shadow-xs">
                               Most Popular
                             </div>
                           )}
@@ -3484,7 +3484,7 @@ export default function SettingsPage() {
                             <div className="flex items-center justify-between">
                               <MerchantBadge tier={key as MerchantTier} size="md" />
                               <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                                {key === 'ELITE' ? 'VIP Desk' : key === 'DIAMOND' ? 'Priority Desk' : 'Fast-Track'}
+                                {key === 'ELITE' ? 'Elite tier' : key === 'DIAMOND' ? 'Enhanced visibility' : 'Merchant tier'}
                               </span>
                             </div>
 
@@ -3499,7 +3499,7 @@ export default function SettingsPage() {
 
                             <div className="pt-3 border-t border-border">
                               <span className="text-[11px] font-semibold text-muted-foreground">Security Deposit Bond:</span>
-                              <p className="text-2xl font-black text-amber-500 font-mono mt-0.5">
+                              <p className="text-2xl font-black text-primary font-mono mt-0.5">
                                 {(info.requiredDepositUsdt || 0).toLocaleString()} <span className="text-sm text-muted-foreground font-sans">USDT</span>
                               </p>
                             </div>
@@ -3544,7 +3544,7 @@ export default function SettingsPage() {
                                 id={`apply-merchant-tier-${key.toLowerCase()}`}
                                 disabled={applyingMerchantTier === key}
                                 onClick={() => handleApplyMerchant(key)}
-                                className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                                className="w-full py-2.5 px-4 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs transition-colors shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                               >
                                 {applyingMerchantTier === key ? (
                                   <>
@@ -3568,14 +3568,14 @@ export default function SettingsPage() {
                 {/* Terms & Escrow Custody Disclosure */}
                 <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
                   <div className="flex items-center gap-2 text-foreground">
-                    <ShieldCheck className="w-5 h-5 text-amber-500" />
+                    <ShieldCheck className="w-5 h-5 text-primary" />
                     <h3 className="text-sm font-bold">Merchant Security Deposit & Escrow Custody Terms</h3>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs text-muted-foreground">
                     <div className="p-3.5 rounded-xl bg-secondary/40 border border-border space-y-1.5">
                       <div className="flex items-center gap-1.5 font-bold text-foreground">
-                        <Lock className="w-3.5 h-3.5 text-amber-500" />
+                        <Lock className="w-3.5 h-3.5 text-primary" />
                         <span>Deposit Custody & Full Refundability</span>
                       </div>
                       <p className="leading-relaxed text-[11px]">

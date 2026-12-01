@@ -92,12 +92,12 @@ const navItems: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', shortDesc: 'Overview & metrics', icon: HdDashboardIcon },
   { href: '/wallets', label: 'Wallets', shortDesc: 'Balances & deposits', icon: HdWalletsIcon },
   { href: '/buy', label: 'Buy Coin', shortDesc: 'Instant P2P purchase', icon: HdBuyCoinIcon },
-  { href: '/sell', label: 'Sell Coin', shortDesc: 'Cash out crypto', icon: HdSellCoinIcon },
+  { href: '/sell', label: 'Sell Coin', shortDesc: 'Sell your coins', icon: HdSellCoinIcon },
   { href: '/transfer', label: 'Transfer', shortDesc: 'Internal instant send', icon: HdTransferIcon },
   { href: '/ads/create', label: 'Create Ad', shortDesc: 'Post custom offers', icon: HdCreateAdIcon, badge: 'Post' },
   { href: '/my-ads', label: 'My Ads', shortDesc: 'Manage your listings', icon: HdMyAdsIcon },
   { href: '/trades', label: 'My Trades', shortDesc: 'Active escrow trades', icon: HdMyTradesIcon },
-  { href: '/support', label: 'Support', shortDesc: '24/7 help desk', icon: HdSupportIcon },
+  { href: '/support', label: 'Support', shortDesc: 'Help & tickets', icon: HdSupportIcon },
 ];
 
 const CryptoLogo = ({ crypto, className }: { crypto?: string; className?: string }) => {
@@ -449,10 +449,10 @@ export function DashboardHeader() {
     <header className="sticky top-0 z-30 w-full border-b border-border bg-background shadow-xs">
       <div className="flex h-16 items-center justify-between px-3 sm:px-6 lg:px-8 gap-2">
         {/* Mobile Header Left Toggle & Logo */}
-        <div className="flex items-center gap-2 sm:gap-3 lg:hidden shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2.5 lg:hidden shrink-0">
           <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-9 w-9 rounded-lg shrink-0 hover:bg-slate-100 dark:hover:bg-slate-800">
+              <Button variant="ghost" size="icon" className="-ml-1 h-9 w-9 rounded-lg shrink-0 hover:bg-slate-100 dark:hover:bg-slate-800">
                 <Menu className="h-5 w-5 text-foreground" />
                 <span className="sr-only">Toggle navigation menu</span>
               </Button>

@@ -111,7 +111,7 @@ export default function MerchantsProgramPage() {
 
         <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed font-normal">
           Lock in exclusive merchant badges, priority ad placement, enhanced active listing limits, 
-          and dedicated dispute concierges designed for high-frequency liquidity providers.
+          and merchant tools designed for high-frequency liquidity providers.
         </p>
 
         {profile?.merchant_tier && (
@@ -149,7 +149,7 @@ export default function MerchantsProgramPage() {
                   <div className="flex items-center justify-between">
                     <MerchantBadge tier={key as MerchantTier} size="md" />
                     <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                      {key === 'ELITE' ? 'VIP Desk' : key === 'DIAMOND' ? 'Priority Support' : 'Fast-Track'}
+                      {key === 'ELITE' ? 'Elite tier' : key === 'DIAMOND' ? 'Enhanced visibility' : 'Merchant tier'}
                     </span>
                   </div>
 

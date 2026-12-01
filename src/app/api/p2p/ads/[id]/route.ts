@@ -364,8 +364,8 @@ export async function PATCH(
     }
 
     if (body.rate_percent !== undefined) {
-      if (!Number.isFinite(body.rate_percent) || body.rate_percent < -50 || body.rate_percent > 50) {
-        return NextResponse.json({ error: 'Pricing margin must be between -50% and +50%.' }, { status: 400 });
+      if (!Number.isFinite(body.rate_percent) || body.rate_percent < -50 || body.rate_percent > 150) {
+        return NextResponse.json({ error: 'Pricing margin must be between -50% and +150%.' }, { status: 400 });
       }
       contentPatch.margin = body.rate_percent;
     }
@@ -409,9 +409,9 @@ export async function PATCH(
         );
       }
       const referencePrice = Number(marketRow.price_in_fiat);
-      if (nextPrice < referencePrice * 0.5 || nextPrice > referencePrice * 1.5) {
+      if (nextPrice < referencePrice * 0.5 || nextPrice > referencePrice * 2.5) {
         return NextResponse.json(
-          { error: `Fixed price must be within ±50% of the reference market price (${(referencePrice * 0.5).toFixed(2)} - ${(referencePrice * 1.5).toFixed(2)} ${fiat}).` },
+          { error: `Fixed price must be within -50% to +150% of the reference market price (${(referencePrice * 0.5).toFixed(2)} - ${(referencePrice * 2.5).toFixed(2)} ${fiat}).` },
           { status: 400 }
         );
       }

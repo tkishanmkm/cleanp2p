@@ -122,11 +122,11 @@ function SupportContent() {
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 text-xs font-medium text-white mb-2">
               <LifeBuoy className="w-3.5 h-3.5" />
-              <span>24/7 Platform Assistance</span>
+              <span>Support Requests & Tickets</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Customer Support</h1>
             <p className="text-white/80 text-sm mt-1 max-w-xl">
-              Need assistance with an escrow trade, deposit, or account verification? Our support team is here to help.
+              Need assistance with an escrow trade, deposit, or account verification? Submit a support request and our team will review it.
             </p>
           </div>
         </div>

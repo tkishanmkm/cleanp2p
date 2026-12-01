@@ -52,6 +52,7 @@ export default function MyTradesPage() {
 
   const [allTrades, setAllTrades] = useState<Trade[]>([]);
   const [isLoadingTrades, setIsLoadingTrades] = useState(true);
+  const [tradeFilter, setTradeFilter] = useState<'all' | 'active' | 'completed' | 'cancelled' | 'disputed'>('all');
 
   useEffect(() => {
     if (!isAuthLoading && !authUser) {
@@ -223,7 +224,7 @@ export default function MyTradesPage() {
     try {
       // 1. Trades section
       let csvContent = '=== TRADES HISTORY ===\n';
-      csvContent += 'Trade ID,Type,Buyer Username,Seller Username,Crypto Asset,Coin Amount,Fiat Amount,Fiat Currency,Escrow Fee,Status,Date (UTC),Time (UTC)\n';
+      csvContent += 'Trade ID,Type,Buyer Username,Seller Username,Coin Asset,Coin Amount,Fiat Amount,Fiat Currency,Escrow Fee,Status,Date (UTC),Time (UTC)\n';
       
       allTrades.forEach((t) => {
         const d = t.createdAt ? new Date(t.createdAt) : null;
@@ -331,6 +332,12 @@ export default function MyTradesPage() {
   }
 
   const user = profile;
+  const filteredTrades = allTrades.filter((trade) => {
+    if (tradeFilter === 'all') return true;
+    if (tradeFilter === 'active') return ['active', 'paid', 'pending'].includes(String(trade.status).toLowerCase());
+    if (tradeFilter === 'cancelled') return ['cancelled', 'canceled', 'expired'].includes(String(trade.status).toLowerCase());
+    return String(trade.status).toLowerCase() === tradeFilter;
+  });
   const getTradeStatusLabel = (status: string) => {
     const keyByStatus: Record<string, string> = {
       active: 'statusActive', pending: 'statusPending', paid: 'statusPaid', buyer_marked_paid: 'statusPaid',
@@ -407,6 +414,15 @@ export default function MyTradesPage() {
           <CardDescription>{t('tradeHistoryPage.historyDescription')}</CardDescription>
         </CardHeader>
         <CardContent>
+          <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter trade history">
+            {([
+              ['all', 'All'], ['active', 'Active'], ['completed', 'Completed'], ['cancelled', 'Cancelled'], ['disputed', 'Disputed'],
+            ] as const).map(([value, label]) => (
+              <Button key={value} type="button" size="sm" variant={tradeFilter === value ? 'default' : 'outline'} onClick={() => setTradeFilter(value)} aria-pressed={tradeFilter === value} className="rounded-full">
+                {label}
+              </Button>
+            ))}
+          </div>
           <Table>
             <TableHeader>
               <TableRow>
@@ -428,7 +444,7 @@ export default function MyTradesPage() {
                 </TableRow>
               )}
               {!isLoadingTrades &&
-                allTrades.map((trade) => {
+                filteredTrades.map((trade) => {
                   const isBuyer = trade.buyerId === authUser?.uid;
                   const partner = isBuyer ? trade.seller : trade.buyer;
                   return (
@@ -474,7 +490,7 @@ export default function MyTradesPage() {
                     </TableRow>
                   );
                 })}
-              {!isLoadingTrades && !allTrades.length && (
+              {!isLoadingTrades && !filteredTrades.length && (
                 <TableRow>
                   <TableCell colSpan={7} className="h-24 text-center">
                     {t('tradeHistoryPage.noTrades')}

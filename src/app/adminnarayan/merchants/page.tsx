@@ -170,7 +170,7 @@ export default function AdminMerchantsPage() {
               </div>
               <div className="flex justify-between py-1">
                 <span>Priority:</span>
-                <span className="font-semibold text-emerald-400">HIGH PRIORITY DESK</span>
+                <span className="font-semibold text-emerald-400">MERCHANT REVIEW</span>
               </div>
             </CardContent>
           </Card>

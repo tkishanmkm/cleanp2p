@@ -16,5 +16,5 @@ for (const [field, message] of [
   assert.ok(put.includes(`!Number.isFinite(${field})`), `${field} must reject NaN and Infinity`);
   assert.ok(put.includes(message), `${field} should return a clear client validation message`);
 }
-assert.ok(put.includes('!Number.isFinite(margin) || margin < -50 || margin > 50'), 'dynamic pricing margin must reject NaN and out-of-range values');
+assert.ok(put.includes('!Number.isFinite(margin) || margin < -50 || margin > 150'), 'dynamic pricing margin must reject NaN and out-of-range values');
 console.log('PASS: ad edit API rejects non-finite numeric values before database writes');

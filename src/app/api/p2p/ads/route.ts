@@ -165,8 +165,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'require_verified_users must be a boolean.' }, { status: 400 });
     }
     const marginVal = toFiniteNumber(body.margin ?? body.rate_percent ?? body.margin_percentage ?? body.price_margin ?? 0);
-    if (marginVal === null || marginVal < -50 || marginVal > 50) {
-      return NextResponse.json({ error: 'Margin percentage must be between -50% and +50%.' }, { status: 400 });
+    if (marginVal === null || marginVal < -50 || marginVal > 150) {
+      return NextResponse.json({ error: 'Margin percentage must be between -50% and +150%.' }, { status: 400 });
     }
 
     const rawPaymentWindow = Number(body.payment_window ?? body.payment_window_minutes ?? 30);
@@ -208,10 +208,10 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'A finite positive fixed price is required.' }, { status: 400 });
       }
       const minAllowedPrice = referencePrice * 0.5;
-      const maxAllowedPrice = referencePrice * 1.5;
+      const maxAllowedPrice = referencePrice * 2.5;
       if (fixedPrice < minAllowedPrice || fixedPrice > maxAllowedPrice) {
         return NextResponse.json({
-          error: `Fixed price must be within ±50% of the reference market price (${minAllowedPrice.toFixed(2)} - ${maxAllowedPrice.toFixed(2)} ${fiatType}).`,
+          error: `Fixed price must be within -50% to +150% of the reference market price (${minAllowedPrice.toFixed(2)} - ${maxAllowedPrice.toFixed(2)} ${fiatType}).`,
           code: 'FIXED_PRICE_OUTSIDE_MARKET_RANGE',
         }, { status: 400 });
       }

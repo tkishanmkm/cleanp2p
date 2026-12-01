@@ -16,6 +16,7 @@ import {
   MailCheck, 
   Lock, 
   ExternalLink,
+  ArrowLeft,
   MessageSquare,
   DollarSign,
   AlertCircle
@@ -371,25 +372,25 @@ export default function ProfilePage() {
   if (authLoading || loading) {
     return (
       <div className="min-h-[500px] flex flex-col items-center justify-center gap-3">
-        <Loader2 className="h-8 w-8 animate-spin text-amber-500" />
-        <span className="text-xs text-slate-500 font-medium">Loading your profile & activity...</span>
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        <span className="text-xs text-muted-foreground font-medium">Loading your profile & activity...</span>
       </div>
     );
   }
 
   if (!user || !account) {
     return (
-      <div className="max-w-md mx-auto my-16 p-8 bg-white dark:bg-[#0f1423] border border-slate-200 dark:border-[#1e2640] rounded-3xl text-center space-y-4 shadow-xl">
-        <div className="w-14 h-14 bg-amber-500/10 text-amber-500 rounded-full flex items-center justify-center mx-auto border border-amber-500/20">
+      <div className="max-w-md mx-auto my-16 p-8 bg-card border border-border rounded-3xl text-center space-y-4 shadow-xl">
+        <div className="w-14 h-14 bg-primary/10 text-primary rounded-full flex items-center justify-center mx-auto border border-primary/20">
           <AlertCircle className="w-7 h-7" />
         </div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Sign In Required</h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
+        <h2 className="text-xl font-bold text-foreground">Sign In Required</h2>
+        <p className="text-xs text-muted-foreground">
           Please sign in to view your private profile, account details, feedback, and security settings.
         </p>
         <Link
           href="/login"
-          className="inline-flex items-center justify-center gap-2 w-full bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 font-semibold py-2.5 px-4 rounded-xl text-xs transition shadow-sm"
+          className="inline-flex items-center justify-center gap-2 w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold py-2.5 px-4 rounded-xl text-xs transition shadow-sm"
         >
           Go to Login
         </Link>
@@ -403,12 +404,15 @@ export default function ProfilePage() {
 
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+      <Link href="/dashboard" className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors">
+        <ArrowLeft className="h-4 w-4" /> Back to Home
+      </Link>
       {/* Account Owner Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-6 bg-white dark:bg-[#0f1423] border border-slate-200 dark:border-[#1e2640] rounded-3xl gap-4 shadow-xl">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-6 bg-card border border-border rounded-3xl gap-4 shadow-xl">
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Account Owner</h1>
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+            <h1 className="text-2xl font-bold text-foreground">Account Owner</h1>
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
               Private Profile
             </span>
             <Link
@@ -419,8 +423,8 @@ export default function ProfilePage() {
               <ExternalLink className="h-3 w-3" />
             </Link>
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Logged in as <span className="font-bold text-slate-900 dark:text-white">@{account.username}</span> ({account.email})
+          <p className="text-xs text-muted-foreground mt-1">
+            Logged in as <span className="font-bold text-foreground">@{account.username}</span> ({account.email})
           </p>
         </div>
 
@@ -435,14 +439,14 @@ export default function ProfilePage() {
       </div>
 
       {/* Navigation Sub-Tabs */}
-      <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-[#07090e] border border-slate-200 dark:border-[#1e2640] rounded-2xl">
+      <div className="flex items-center gap-1.5 p-1 bg-muted border border-border rounded-2xl">
         <button
           type="button"
           onClick={() => setActiveTab('overview')}
           className={`flex-1 py-2 px-4 rounded-xl text-xs font-semibold transition cursor-pointer text-center ${
             activeTab === 'overview'
-              ? 'bg-white dark:bg-[#0f1423] text-slate-900 dark:text-white shadow-sm'
-              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+              ? 'bg-card text-foreground shadow-sm'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           Details & Performance
@@ -452,8 +456,8 @@ export default function ProfilePage() {
           onClick={() => setActiveTab('blocked')}
           className={`flex-1 py-2 px-4 rounded-xl text-xs font-semibold transition cursor-pointer text-center flex items-center justify-center gap-1.5 ${
             activeTab === 'blocked'
-              ? 'bg-white dark:bg-[#0f1423] text-slate-900 dark:text-white shadow-sm'
-              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+              ? 'bg-card text-foreground shadow-sm'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           <span>Blocked Users</span>
@@ -468,12 +472,12 @@ export default function ProfilePage() {
           onClick={() => setActiveTab('feedback')}
           className={`flex-1 py-2 px-4 rounded-xl text-xs font-semibold transition cursor-pointer text-center flex items-center justify-center gap-1.5 ${
             activeTab === 'feedback'
-              ? 'bg-white dark:bg-[#0f1423] text-slate-900 dark:text-white shadow-sm'
-              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+              ? 'bg-card text-foreground shadow-sm'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           <span>Feedbacks</span>
-          <span className="px-2 py-0.2 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px]">
+          <span className="px-2 py-0.2 rounded-full bg-muted text-muted-foreground text-[10px]">
             {feedbacks.length}
           </span>
         </button>
@@ -483,41 +487,41 @@ export default function ProfilePage() {
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Private Information */}
-          <Card className="rounded-3xl border-slate-200 dark:border-[#1e2640] bg-white dark:bg-[#0f1423]">
-            <CardHeader className="pb-3 border-b border-slate-100 dark:border-[#1e2640]">
+          <Card className="rounded-3xl border-border bg-card">
+            <CardHeader className="pb-3 border-b border-border">
               <CardTitle className="text-sm font-bold flex items-center justify-between">
-                <span className="flex items-center gap-2 text-slate-900 dark:text-white">
-                  <User className="h-4 w-4 text-amber-500" /> Private Information
+                <span className="flex items-center gap-2 text-foreground">
+                  <User className="h-4 w-4 text-primary" /> Private Information
                 </span>
-                <Link href="/settings" className="text-xs text-amber-600 dark:text-amber-400 hover:underline">
+                <Link href="/settings" className="text-xs text-primary hover:underline">
                   Edit in Settings →
                 </Link>
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 pt-4 text-xs">
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-[#1e2640]">
-                <span className="text-slate-500">Legal Name</span>
-                <span className="font-semibold text-slate-900 dark:text-white">{account.full_name}</span>
+              <div className="flex justify-between py-1.5 border-b border-border">
+                <span className="text-muted-foreground">Legal Name</span>
+                <span className="font-semibold text-foreground">{account.full_name}</span>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-[#1e2640]">
-                <span className="text-slate-500">Username Handle</span>
-                <span className="font-mono font-semibold text-amber-600 dark:text-amber-400">@{account.username}</span>
+              <div className="flex justify-between py-1.5 border-b border-border">
+                <span className="text-muted-foreground">Username Handle</span>
+                <span className="font-mono font-semibold text-primary">@{account.username}</span>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-[#1e2640]">
-                <span className="text-slate-500">Email Address</span>
-                <span className="font-semibold text-slate-900 dark:text-white">{account.email}</span>
+              <div className="flex justify-between py-1.5 border-b border-border">
+                <span className="text-muted-foreground">Email Address</span>
+                <span className="font-semibold text-foreground">{account.email}</span>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-[#1e2640]">
-                <span className="text-slate-500">Date of Birth</span>
-                <span className="font-medium text-slate-700 dark:text-slate-300">{account.dob}</span>
+              <div className="flex justify-between py-1.5 border-b border-border">
+                <span className="text-muted-foreground">Date of Birth</span>
+                <span className="font-medium text-foreground">{account.dob}</span>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-[#1e2640]">
-                <span className="text-slate-500">Preferred Fiat</span>
-                <span className="font-bold text-slate-900 dark:text-white">{account.preferred_fiat}</span>
+              <div className="flex justify-between py-1.5 border-b border-border">
+                <span className="text-muted-foreground">Preferred Fiat</span>
+                <span className="font-bold text-foreground">{account.preferred_fiat}</span>
               </div>
               <div className="flex justify-between py-1.5">
-                <span className="text-slate-500">Two-Factor Authentication</span>
-                <span className={`font-semibold ${account.is_2fa_enabled ? 'text-emerald-500' : 'text-slate-400'}`}>
+                <span className="text-muted-foreground">Two-Factor Authentication</span>
+                <span className={`font-semibold ${account.is_2fa_enabled ? 'text-emerald-500' : 'text-muted-foreground'}`}>
                   {account.is_2fa_enabled ? 'Enabled (Authenticator App)' : 'Not Enabled'}
                 </span>
               </div>
@@ -525,43 +529,43 @@ export default function ProfilePage() {
           </Card>
 
           {/* Trading Performance */}
-          <Card className="rounded-3xl border-slate-200 dark:border-[#1e2640] bg-white dark:bg-[#0f1423]">
-            <CardHeader className="pb-3 border-b border-slate-100 dark:border-[#1e2640]">
-              <CardTitle className="text-sm font-bold flex items-center gap-2 text-slate-900 dark:text-white">
-                <Award className="h-4 w-4 text-amber-500" /> Trading Performance
+          <Card className="rounded-3xl border-border bg-card">
+            <CardHeader className="pb-3 border-b border-border">
+              <CardTitle className="text-sm font-bold flex items-center gap-2 text-foreground">
+                <Award className="h-4 w-4 text-primary" /> Trading Performance
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 pt-4 text-xs">
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-[#1e2640]">
-                <span className="text-slate-500">Total Volume</span>
-                <span className="font-bold text-slate-900 dark:text-white">
+              <div className="flex justify-between py-1.5 border-b border-border">
+                <span className="text-muted-foreground">Total Volume</span>
+                <span className="font-bold text-foreground">
                   {formatCurrencyValue(account.total_volume, account.preferred_fiat)}
                 </span>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-[#1e2640]">
-                <span className="text-slate-500">Completed Trades</span>
-                <span className="font-bold text-slate-900 dark:text-white">{account.completed_trades}</span>
+              <div className="flex justify-between py-1.5 border-b border-border">
+                <span className="text-muted-foreground">Completed Trades</span>
+                <span className="font-bold text-foreground">{account.completed_trades}</span>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-[#1e2640]">
-                <span className="text-slate-500">Avg. Payment Time</span>
-                <span className="font-medium text-slate-900 dark:text-white">
+              <div className="flex justify-between py-1.5 border-b border-border">
+                <span className="text-muted-foreground">Avg. Payment Time</span>
+                <span className="font-medium text-foreground">
                   {account.avg_payment_time !== null ? `${account.avg_payment_time} min` : '—'}
                 </span>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-[#1e2640]">
-                <span className="text-slate-500">Avg. Release Time</span>
-                <span className="font-medium text-slate-900 dark:text-white">
+              <div className="flex justify-between py-1.5 border-b border-border">
+                <span className="text-muted-foreground">Avg. Release Time</span>
+                <span className="font-medium text-foreground">
                   {account.avg_release_time !== null ? `${account.avg_release_time} min` : '—'}
                 </span>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-[#1e2640]">
-                <span className="text-slate-500">Positive Feedback</span>
+              <div className="flex justify-between py-1.5 border-b border-border">
+                <span className="text-muted-foreground">Positive Feedback</span>
                 <span className="font-semibold text-emerald-600 dark:text-emerald-400">
                   {account.positive_rating_pct !== null && account.positive_rating_pct !== undefined ? `${account.positive_rating_pct}%` : '—'}
                 </span>
               </div>
               <div className="flex justify-between py-1.5">
-                <span className="text-slate-500">Verification Tier</span>
+                <span className="text-muted-foreground">Verification Tier</span>
                 <span className="font-semibold text-emerald-600 dark:text-emerald-400">
                   {getIdentityVerificationState(account).tierLabel}
                 </span>
@@ -573,33 +577,33 @@ export default function ProfilePage() {
 
       {/* Tab 2: Blocked Users */}
       {activeTab === 'blocked' && (
-        <Card className="rounded-3xl border-slate-200 dark:border-[#1e2640] bg-white dark:bg-[#0f1423]">
-          <CardHeader className="border-b border-slate-100 dark:border-[#1e2640]">
-            <CardTitle className="text-sm font-bold flex items-center justify-between text-slate-900 dark:text-white">
+        <Card className="rounded-3xl border-border bg-card">
+          <CardHeader className="border-b border-border">
+            <CardTitle className="text-sm font-bold flex items-center justify-between text-foreground">
               <span className="flex items-center gap-2">
                 <Ban className="h-4 w-4 text-rose-500" /> Blocked Users List
               </span>
-              <span className="text-xs text-slate-400 font-normal">
+              <span className="text-xs text-muted-foreground font-normal">
                 {blockedUsers.length} blocked
               </span>
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-4">
             {blockedUsers.length === 0 ? (
-              <div className="py-12 text-center text-slate-400 text-xs">
+              <div className="py-12 text-center text-muted-foreground text-xs">
                 You haven't blocked any users.
               </div>
             ) : (
-              <div className="divide-y divide-slate-100 dark:divide-[#1e2640]">
+              <div className="divide-y divide-border">
                 {blockedUsers.map((u) => (
                   <div key={u.id} className="py-3 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold text-xs">
+                      <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center font-bold text-xs">
                         {u.username.substring(0, 2).toUpperCase()}
                       </div>
                       <div>
-                        <p className="text-xs font-bold text-slate-900 dark:text-white">@{u.username}</p>
-                        <p className="text-[10px] text-slate-400">Blocked on {new Date(u.blockedAt).toLocaleDateString()}</p>
+                        <p className="text-xs font-bold text-foreground">@{u.username}</p>
+                        <p className="text-[10px] text-muted-foreground">Blocked on {new Date(u.blockedAt).toLocaleDateString()}</p>
                       </div>
                     </div>
 
@@ -608,7 +612,7 @@ export default function ProfilePage() {
                       size="sm"
                       onClick={() => handleUnblock(u.userId)}
                       disabled={unblockingId === u.userId}
-                      className="text-xs h-8 px-3 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="text-xs h-8 px-3 text-foreground hover:bg-muted"
                     >
                       {unblockingId === u.userId ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <><Unlock className="h-3.5 w-3.5 mr-1" /> Unblock</>}
                     </Button>
@@ -624,14 +628,14 @@ export default function ProfilePage() {
       {activeTab === 'feedback' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs">
+            <div className="flex items-center gap-1.5 bg-muted p-1 rounded-xl text-xs">
               <button
                 type="button"
                 onClick={() => setFeedbackTab('received')}
                 className={`px-3 py-1 rounded-lg font-semibold transition cursor-pointer ${
                   feedbackTab === 'received' 
-                    ? 'bg-white dark:bg-[#0f1423] text-slate-900 dark:text-white shadow-sm' 
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-card text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Feedback Received ({receivedFeedbacks.length})
@@ -641,8 +645,8 @@ export default function ProfilePage() {
                 onClick={() => setFeedbackTab('given')}
                 className={`px-3 py-1 rounded-lg font-semibold transition cursor-pointer ${
                   feedbackTab === 'given' 
-                    ? 'bg-white dark:bg-[#0f1423] text-slate-900 dark:text-white shadow-sm' 
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-card text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Feedback Given ({givenFeedbacks.length})
@@ -651,7 +655,7 @@ export default function ProfilePage() {
           </div>
 
           {displayedFeedbacks.length === 0 ? (
-            <div className="p-12 text-center rounded-3xl bg-white dark:bg-[#0f1423] border border-slate-200 dark:border-[#1e2640] text-slate-400 text-xs">
+            <div className="p-12 text-center rounded-3xl bg-card border border-border text-muted-foreground text-xs">
               No feedback records found in this category.
             </div>
           ) : (
@@ -663,7 +667,7 @@ export default function ProfilePage() {
                 return (
                   <div
                     key={fb.id}
-                    className="p-4 rounded-2xl bg-white dark:bg-[#0f1423] border border-slate-200 dark:border-[#1e2640] flex items-start gap-3.5"
+                    className="p-4 rounded-2xl bg-card border border-border flex items-start gap-3.5"
                   >
                     <div className={`p-2 rounded-xl shrink-0 ${isPositive ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'}`}>
                       {isPositive ? <ThumbsUp className="h-4 w-4" /> : <ThumbsDown className="h-4 w-4" />}
@@ -673,16 +677,16 @@ export default function ProfilePage() {
                       <div className="flex items-center justify-between gap-2">
                         <Link 
                           href={`/users/${counterparty?.username || 'trader'}`}
-                          className="text-xs font-bold text-slate-900 dark:text-white hover:underline"
+                          className="text-xs font-bold text-foreground hover:underline"
                         >
                           @{counterparty?.username || 'Trader'}
                         </Link>
-                        <span className="text-[10px] text-slate-400 font-mono">
+                        <span className="text-[10px] text-muted-foreground font-mono">
                           {fb.created_at ? new Date(fb.created_at).toLocaleDateString() : ''}
                         </span>
                       </div>
 
-                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                      <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                         {fb.comment || (isPositive ? 'Smooth transaction, fast escrow release.' : 'Disputed or delayed trade.')}
                       </p>
                     </div>

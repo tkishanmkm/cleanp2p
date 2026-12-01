@@ -24,7 +24,7 @@ export default function DisputeResolutionGuidePage() {
           Dispute Resolution & Mediation
         </h1>
         <p className="mt-3 text-lg text-slate-600 dark:text-slate-300 leading-relaxed">
-          How our trained 24/7 compliance and dispute specialists arbitrate disagreements fairly, impartially, and transparently.
+          How our trained compliance and dispute specialists review disagreements fairly, impartially, and transparently.
         </p>
       </div>
 

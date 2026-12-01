@@ -745,21 +745,21 @@ export async function PUT(
 
         const refPrice = Number(marketRow.price_in_fiat);
         const minAllowedPrice = refPrice * 0.50;
-        const maxAllowedPrice = refPrice * 1.50;
+        const maxAllowedPrice = refPrice * 2.50;
 
         if (effectiveEditPrice < minAllowedPrice || effectiveEditPrice > maxAllowedPrice) {
           return NextResponse.json(
             {
-              error: `Fixed price must be within ±50% of the reference market price (${minAllowedPrice.toFixed(2)} - ${maxAllowedPrice.toFixed(2)} ${effectiveFiat}).`,
+              error: `Fixed price must be within -50% to +150% of the reference market price (${minAllowedPrice.toFixed(2)} - ${maxAllowedPrice.toFixed(2)} ${effectiveFiat}).`,
             },
             { status: 400 }
           );
         }
       }
     } else if (margin !== undefined) {
-      if (!Number.isFinite(margin) || margin < -50 || margin > 50) {
+      if (!Number.isFinite(margin) || margin < -50 || margin > 150) {
         return NextResponse.json(
-          { error: 'Margin percentage for dynamic pricing must be a finite number between -50% and +50%.' },
+          { error: 'Margin percentage for dynamic pricing must be a finite number between -50% and +150%.' },
           { status: 400 }
         );
       }

@@ -295,8 +295,8 @@ export async function POST(req: Request) {
     }
 
     const marginValue = finiteNumeric(cleanPayload.margin_percentage ?? cleanPayload.rate_percent ?? cleanPayload.margin ?? 0);
-    if (marginValue === null || marginValue < -50 || marginValue > 50) {
-      return NextResponse.json({ error: 'Margin percentage must be between -50% and +50%.' }, { status: 400 });
+    if (marginValue === null || marginValue < -50 || marginValue > 150) {
+      return NextResponse.json({ error: 'Margin percentage must be between -50% and +150%.' }, { status: 400 });
     }
 
     cleanPayload.price = priceValue;
@@ -356,12 +356,12 @@ export async function POST(req: Request) {
         );
       }
       const minAllowedPrice = refPrice * 0.50;
-      const maxAllowedPrice = refPrice * 1.50;
+      const maxAllowedPrice = refPrice * 2.50;
 
       if (effectivePrice < minAllowedPrice || effectivePrice > maxAllowedPrice) {
         return NextResponse.json(
           {
-            error: `Fixed price must be within ±50% of the reference market price (${minAllowedPrice.toFixed(2)} - ${maxAllowedPrice.toFixed(2)} ${rawFiat}).`,
+            error: `Fixed price must be within -50% to +150% of the reference market price (${minAllowedPrice.toFixed(2)} - ${maxAllowedPrice.toFixed(2)} ${rawFiat}).`,
           },
           { status: 400 }
         );
@@ -369,9 +369,9 @@ export async function POST(req: Request) {
     } else {
       // Floating/margin pricing validation (-50% to +50%)
       const marginPct = marginValue;
-      if (!Number.isFinite(marginPct) || marginPct < -50 || marginPct > 50) {
+      if (!Number.isFinite(marginPct) || marginPct < -50 || marginPct > 150) {
         return NextResponse.json(
-          { error: 'Margin percentage for dynamic pricing must be between -50% and +50%.' },
+          { error: 'Margin percentage for dynamic pricing must be between -50% and +150%.' },
           { status: 400 }
         );
       }

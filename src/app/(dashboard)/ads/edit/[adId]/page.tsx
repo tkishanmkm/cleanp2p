@@ -730,7 +730,7 @@ export default function EditAdPage() {
         }
         if (pricingChanged && currentMarketPrice > 0) {
           const minAllowed = currentMarketPrice * 0.50;
-          const maxAllowed = currentMarketPrice * 1.50;
+          const maxAllowed = currentMarketPrice * 2.50;
           if (numFixed < minAllowed || numFixed > maxAllowed) {
             toast.error(
               t('adFormErrors.fixedPriceRange')
@@ -1147,6 +1147,8 @@ export default function EditAdPage() {
                   <input
                     type="number"
                     step="0.1"
+                    min="-50"
+                    max="150"
                     value={ratePercent}
                     onChange={(e) => setRatePercent(e.target.value)}
                     className="w-full pl-3 pr-8 py-2.5 border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#202026] text-gray-900 dark:text-white rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-[#9273fc]"
@@ -1164,7 +1166,7 @@ export default function EditAdPage() {
                   </span>
                   .
                   <br />
-                  {t('adForm.adjustmentHelp')}
+                  {t('adForm.adjustmentHelp')} Allowed adjustment: -50% to +150% of market price.
                 </p>
               </div>
             ) : (
@@ -1190,7 +1192,7 @@ export default function EditAdPage() {
                 </div>
                 {currentMarketPrice > 0 && (
                   <div className="flex items-center justify-between text-[11px] text-gray-400">
-                    <span>{t('adForm.allowedRange').replace('{min}', (currentMarketPrice * 0.5).toFixed(2)).replace('{max}', (currentMarketPrice * 1.5).toFixed(2)).replace('{fiat}', fiat.code)}</span>
+                    <span>{t('adForm.allowedRange').replace('{min}', (currentMarketPrice * 0.5).toFixed(2)).replace('{max}', (currentMarketPrice * 2.5).toFixed(2)).replace('{fiat}', fiat.code)}</span>
                     <button
                       type="button"
                       onClick={() => setFixedPrice(currentMarketPrice.toFixed(crypto === 'USDT' ? 2 : 4))}
