@@ -33,7 +33,7 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(ui, /Submit Private Recommendation/);
   assert.match(ui, /supportEmergencyActive && trade\.dispute\?\.id/);
   assert.match(ui, /!isSupportAdmin && resolveModal/);
-  assert.match(ui, /!isSupportAdmin && \\(/);
+  assert.ok(ui.includes("!isSupportAdmin && ("));
   assert.match(ui, /!isSupportAdmin && confirmJoinModal/);
   assert.match(ui, /Moderator Input Footer — hidden for read-only Support Admins/);
   const supportWriteBlock = auth.slice(auth.indexOf("const allowedWrite"), auth.indexOf("if (!allowedRead"));
@@ -67,7 +67,7 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(splitMigration, /idempotent/i);
   assert.match(splitHardeningMigration, /DISPUTE_SPLIT_IDENTITY_MISMATCH/);
   assert.match(splitHardeningMigration, /is_disputed = false/);
-  assert.match(splitFeeMigration, /v_seller_credit := \\(v_principal - v_buyer_credit\\)/);
+  assert.ok(splitFeeMigration.includes("v_seller_credit := (v_principal - v_buyer_credit)"));
   assert.match(splitFeeMigration, /v_platform_fee := v_fee/);
   assert.match(splitFeeMigration, /fee follows normal release semantics/i);
 
