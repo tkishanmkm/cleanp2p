@@ -11,6 +11,7 @@ const enroll = read('../src/app/api/admin/security/2fa/enroll/route.ts');
 const verifyEnable = read('../src/app/api/admin/security/2fa/verify-enable/route.ts');
 const enableMigration = read('../supabase/migrations/20261201060004_audit_support_admin_2fa_enrollment.sql');
 const sessionRetirementMigration = read('../supabase/migrations/20261201060253_detach_expired_didit_session_on_support_kyc_retry_grant.sql');
+const activeTargetMigration = read('../supabase/migrations/20261201060529_require_active_target_for_support_kyc_retry_grant.sql');
 const webhook = read('../src/app/api/webhooks/didit/route.ts');
 
 test('KYC retry grant endpoint is restricted to active Support Admins with signed 2FA', () => {
@@ -56,6 +57,14 @@ test('Support Admins can enroll mandatory TOTP before using KYC retry grants', (
   assert.match(enableMigration, /support_admin_activity/);
 });
 
+
+
+test('Support KYC retry grants reject inactive or blocked target accounts', () => {
+  assert.match(activeTargetMigration, /v_target\.is_banned/);
+  assert.match(activeTargetMigration, /v_target\.is_suspended/);
+  assert.match(activeTargetMigration, /v_target\.is_emergency_frozen/);
+  assert.match(activeTargetMigration, /account_status, 'active'\) NOT IN \('active', 'verified'\)/);
+});
 
 test('Support KYC retry grant retires old Didit sessions and ignores their delayed webhooks', () => {
   assert.match(sessionRetirementMigration, /didit_session_id = NULL/);
