@@ -105,11 +105,7 @@ export async function GET(req: NextRequest) {
       ['banned', 'suspended', 'restricted', 'frozen', 'blocked', 'inactive', 'deleted', 'closed', 'on_hold', 'hold', 'deletion_pending'].includes(moderatorAccountStatus);
 
     let isVerifiedAdmin = false;
-    if (!moderatorBlocked && (
-      profile.role === 'admin' ||
-      profile.is_admin === true ||
-      profile.is_admin_account === true
-    )) {
+    if (!moderatorBlocked) {
       const { data: adminRows, error: adminVerificationError } = await adminSupabase.rpc(
         'verify_admin_login',
         { user_uuid: user.id },
