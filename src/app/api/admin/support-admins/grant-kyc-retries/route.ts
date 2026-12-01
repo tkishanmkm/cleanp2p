@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
   });
   if (error || !data || data.success !== true) {
     console.error("[SUPPORT_KYC_RETRY_GRANT] database grant failed:", error?.code || "unsuccessful_rpc_result");
-    const status = error?.code === "42501" ? 403 : error?.code === "P0002" ? 404 : error?.code === "22023" ? 409 : 503;
+    const status = error?.code === "42501" ? 403 : error?.code === "P0002" ? 404 : error?.code === "22023" || error?.code === "23505" ? 409 : 503;
     return NextResponse.json(
       { success: false, error: status === 403
         ? "Support Admin authorization or target eligibility was rejected."
