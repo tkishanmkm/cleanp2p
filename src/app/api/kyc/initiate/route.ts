@@ -219,27 +219,17 @@ export async function POST(req: NextRequest) {
     }
     const { apiKey, workflowId, sessionUrl: targetUrl, callbackUrl } = diditConfig;
 
-    // Sanitize residual verification flags only when the owner row was actually
-    // updated. Continuing after a failed reset could let stale privilege flags
-    // survive a new KYC attempt.
-    if (profile.is_verified || profile.id_verified) {
-      const { data: resetRows, error: resetError } = await supabase
-        .from('profiles')
-        .update({ is_verified: false, id_verified: false, updated_at: new Date().toISOString() })
-        .eq('id', userId)
-        .select('id');
-      if (resetError || !Array.isArray(resetRows) || resetRows.length !== 1) {
-        console.error('[KYC INITIATE] Could not clear stale verification flags', {
-          code: resetError?.code || null,
-          rows: Array.isArray(resetRows) ? resetRows.length : null,
-        });
-        return NextResponse.json(
-          { error: 'Could not safely reset verification state. Please retry or contact support.' },
-          { status: 503 }
-        );
-      }
-      profile.is_verified = false;
-      profile.id_verified = false;
+    // A previously approved identity must never be cleared or sent through a new
+    // KYC attempt. Verification flags are compliance state, not stale UI cache.
+    if (
+      profile.is_verified === true ||
+      profile.id_verified === true ||
+      ['approved', 'verified'].includes(String(profile.kyc_status || '').toLowerCase())
+    ) {
+      return NextResponse.json({
+        error: 'KYC_ALREADY_APPROVED',
+        message: 'Your identity verification is already approved.',
+      }, { status: 409 });
     }
 
     const lastAttemptTime = profile.kyc_last_attempt_at || profile.kyc_submitted_at;
