@@ -16,6 +16,8 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   const splitHardeningMigration = read("supabase/migrations/20261201105609_harden_admin_dispute_split_identity_and_terminal_state.sql");
   const disputePage = read("src/app/adminnarayan/disputes/page.tsx");
   const disputeClient = read("src/app/adminnarayan/disputes/dispute-table-client.tsx");
+  const legacyResolveApi = read("src/app/api/admin/disputes/resolve/route.ts");
+  const legacyResolveAction = read("src/app/adminnarayan/disputes/actions.ts");
 
   assert.match(route, /allowSupportReadOnly: true, requireSupport2FA: true/);
   assert.match(route, /auth\.supportAdmin !== true/);
@@ -58,6 +60,11 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(splitHardeningMigration, /is_disputed = false/);
   assert.match(disputeClient, /Settle Approved Split/);
   assert.match(disputeClient, /!settlementEnabled/);
+  assert.match(legacyResolveApi, /is_active_superadmin_identity/);
+  assert.match(legacyResolveAction, /is_active_superadmin_identity/);
+  assert.match(disputePage, /is_active_superadmin_identity/);
+  assert.match(disputeClient, /canResolveDisputes/);
+
 
   assert.match(disputePage, /verifyServerAdmin\(\)/);
   assert.match(disputePage, /auth\.supportAdmin === true/);
