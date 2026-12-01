@@ -97,6 +97,13 @@ assert.match(supportScope, /isSupportStatusPath/);
 assert.match(supportScope, /isSupportRestrictUserPath/);
 assert.match(supportScope, /isSupportGlobalWithdrawalsPath/);
 assert.match(supportScope, /method === "POST"[\s\S]*isSupportGlobalWithdrawalsPath/);
+assert.match(supportScope, /method === "POST"[\s\S]*isTradeIdPath/);
+const tradeModeratorRoute = read("src/app/api/admin/trades/[tradeId]/route.ts");
+assert.match(tradeModeratorRoute, /allowSupportReadOnly: true, requireSupport2FA: true/);
+assert.ok(tradeModeratorRoute.includes('!["join", "message"].includes(action)'));
+assert.match(tradeModeratorRoute, /Support Admins may only join and send trade-chat guidance/);
+assert.match(tradeModeratorRoute, /auth\.supportAdmin === true[\s\S]*mark trades as paid/);
+assert.match(tradeModeratorRoute, /auth\.supportAdmin === true[\s\S]*intervene in escrow settlement/);
 assert.doesNotMatch(supportScope, /users|wallets|metrics|audit-logs|platform-settings/);
 
 
