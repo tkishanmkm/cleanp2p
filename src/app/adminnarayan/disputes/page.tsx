@@ -12,6 +12,13 @@ export default async function AdminDisputesPage() {
   }
 
   const adminSupabase = createAdminClient();
+  const { data: isSuperadmin, error: superadminError } = await adminSupabase.rpc(
+    "is_active_superadmin_identity",
+    { p_user_id: auth.adminId },
+  );
+  if (superadminError) {
+    return <div className="p-6 text-red-500">Superadmin dispute permissions could not be verified.</div>;
+  }
   const { data: disputes, error } = await adminSupabase
     .from("disputes")
     .select(`
@@ -41,7 +48,7 @@ export default async function AdminDisputesPage() {
           Review open P2P trade disputes, examine buyer and seller evidence, and manage private recommendations.
         </p>
       </div>
-      <DisputeTableClient initialDisputes={disputes || []} />
+      <DisputeTableClient initialDisputes={disputes || []} canResolveDisputes={isSuperadmin === true} />
     </div>
   );
 }
