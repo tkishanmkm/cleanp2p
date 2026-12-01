@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
     // 1. Fetch user status
     const { data: profile, error } = await supabase
       .from('profiles')
-      .select('kyc_status, is_banned, is_suspended, is_on_hold, status, kyc_retry_count, kyc_attempts, kyc_last_attempt_at, kyc_submitted_at, is_verified, id_verified')
+      .select('kyc_status, is_banned, is_suspended, is_on_hold, status, kyc_retry_count, kyc_attempts, kyc_last_attempt_at, kyc_submitted_at, is_verified, id_verified, is_kyc_locked')
       .eq('id', userId)
       .single();
 
@@ -247,16 +247,12 @@ export async function POST(req: NextRequest) {
 
     let retryCount = Number(profile.kyc_retry_count || profile.kyc_attempts || 0);
 
-    // If 24 hours have passed since previous attempt, reset the attempt count
-    if (hoursSinceLastAttempt >= 24) {
-      retryCount = 0;
-    }
-
-    // Rule: Reject if 3 retries exceeded or permanently rejected
-    if (profile.kyc_status === 'permanently_rejected' || retryCount >= 3) {
+    // Retry allowance is support-controlled; elapsed time never resets attempts.
+    // A support grant must explicitly clear the lock and replenish the allowance.
+    if (profile.is_kyc_locked === true || profile.kyc_status === 'permanently_rejected' || profile.kyc_status === 'SUPPORT_REQUIRED' || retryCount >= 3) {
       return NextResponse.json({
         error: 'KYC_LIMIT_REACHED',
-        message: 'Maximum KYC retry attempts (3/3) exceeded in 24 hours. Your verification is locked. Please contact support.',
+        message: 'Maximum KYC attempts (3/3) reached. Your verification is locked until Support grants another set of attempts. Please contact support.',
       }, { status: 403 });
     }
 
