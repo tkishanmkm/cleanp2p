@@ -15,7 +15,7 @@ import { checkAdmin2FARateLimit, resetAdmin2FAFailures } from '@/lib/admin-2fa-r
 
 export async function POST(req: NextRequest) {
   try {
-    const adminAuth = await verifyServerAdmin(req, { allowUnenrolled2FA: true });
+    const adminAuth = await verifyServerAdmin(req, { allowSupportReadOnly: true, allowUnenrolled2FA: true });
     if (!adminAuth.authorized) return adminAuth.response!;
 
     const supabase = await createClient();
@@ -37,6 +37,27 @@ export async function POST(req: NextRequest) {
     const adminId = user.id;
     const adminEmail = user.email || 'admin';
     const adminDb = createAdminClient();
+    const writeSecurityAudit = async (action: string, details: Record<string, unknown>) => {
+      if (adminAuth.supportAdmin === true) {
+        const { error } = await adminDb.from('support_admin_activity').insert({
+          support_admin_id: adminId,
+          emergency_session_id: null,
+          action,
+          target_type: 'admin_security',
+          target_id: adminId,
+          outcome: 'attempted',
+          details,
+        });
+        return !error;
+      }
+      return logAdminSecurityAudit({
+        adminId,
+        adminEmail,
+        action,
+        details,
+        ipAddress: 'server-observed',
+      });
+    };
 
     const { data: profile, error: profileError } = await adminDb
       .from('profiles')
@@ -51,9 +72,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Administrator profile could not be verified.' }, { status: 503 });
     }
     if (adminAuth.supportAdmin === true) {
-      return NextResponse.json({ error: 'Support administrators cannot enroll full-administrator 2FA credentials.' }, { status: 403 });
-    }
-    if (!isActiveAdminProfile(profile)) {
+      if (adminAuth.supportReadOnly !== true) {
+        return NextResponse.json({ error: 'Support Admin 2FA enrollment must be completed outside emergency mode.' }, { status: 403 });
+      }
+      const { data: supportGrant, error: supportGrantError } = await adminDb
+        .from('support_admin_grants')
+        .select('is_enabled')
+        .eq('user_id', adminId)
+        .eq('is_enabled', true)
+        .maybeSingle();
+      if (supportGrantError) {
+        return NextResponse.json({ error: 'Support-admin authorization could not be verified.' }, { status: 503 });
+      }
+      if (!supportGrant || profile.status !== 'active' ||
+          ['banned', 'suspended', 'restricted', 'frozen', 'blocked', 'inactive', 'deleted', 'closed', 'on_hold', 'hold', 'deletion_pending'].includes(String(profile.account_status || '').toLowerCase()) ||
+          profile.is_banned || profile.is_suspended || profile.is_restricted || profile.is_on_hold || profile.is_emergency_frozen || profile.is_minor_restricted) {
+        return NextResponse.json({ error: 'This Support Admin account is disabled.' }, { status: 403 });
+      }
+    } else if (!isActiveAdminProfile(profile)) {
       return NextResponse.json({ error: 'This administrator account is disabled.' }, { status: 403 });
     }
     if (profile.admin_2fa_enabled || profile.is_2fa_enabled) {
@@ -66,12 +102,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Administrator 2FA protection is temporarily unavailable.' }, { status: 503 });
     }
     if (!rateLimit.allowed) {
-      const auditSaved = await logAdminSecurityAudit({
-        adminId,
-        adminEmail,
-        action: 'ADMIN_2FA_ENABLE_RATE_LIMITED',
-        details: { retryAfterSeconds: rateLimit.retryAfterSeconds },
-        ipAddress: 'server-observed',
+      const auditSaved = await writeSecurityAudit('ADMIN_2FA_ENABLE_RATE_LIMITED', {
+        retryAfterSeconds: rateLimit.retryAfterSeconds,
       });
       if (!auditSaved) return NextResponse.json({ error: 'Rate-limited enrollment could not be securely audited.' }, { status: 503 });
       return NextResponse.json({ error: 'Too many 2FA attempts. Try again later.', retryAfterSeconds: rateLimit.retryAfterSeconds }, { status: 429 });
@@ -85,12 +117,9 @@ export async function POST(req: NextRequest) {
     const isValid = verifyAdminTOTPToken(secret, code);
     if (!isValid) {
       const remaining = rateLimit;
-      const auditSaved = await logAdminSecurityAudit({
-        adminId,
-        adminEmail,
-        action: 'ADMIN_2FA_VERIFICATION_FAILED',
-        details: { reason: 'Invalid TOTP code during enablement', remainingAttempts: remaining.remainingAttempts },
-        ipAddress: 'server-observed',
+      const auditSaved = await writeSecurityAudit('ADMIN_2FA_VERIFICATION_FAILED', {
+        reason: 'Invalid TOTP code during enablement',
+        remainingAttempts: remaining.remainingAttempts,
       });
       if (!auditSaved) {
         return NextResponse.json({ error: '2FA failure could not be securely audited.' }, { status: 503 });
