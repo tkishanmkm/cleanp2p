@@ -11,6 +11,7 @@ const migration = read('../supabase/migrations/20261201070000_remove_automatic_k
 
 test('KYC initiation never replenishes attempts because time elapsed', () => {
   assert.match(initiation, /Retry allowance is support-controlled/);
+  assert.match(initiation, /Math\.max\(Number\(profile\.kyc_retry_count/);
   assert.match(initiation, /profile\.is_kyc_locked === true/);
   assert.doesNotMatch(initiation, /hoursSinceLastAttempt\s*>=\s*24[\s\S]{0,100}retryCount\s*=\s*0/);
   assert.match(migration, /Retry allowance is support-controlled/);
