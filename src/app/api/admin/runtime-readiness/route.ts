@@ -27,7 +27,19 @@ export async function GET(req: NextRequest) {
 
   const runtime = inspectRuntimeConfiguration();
   const walletXpubs = inspectWalletDepositXpubConfiguration();
-  const ready = runtime.ready && walletXpubs.ready;
+  const configuredSupabaseUrl = (
+    process.env.NEXT_PUBLIC_SUPABASE_URL
+    || process.env.SUPABASE_URL
+    || ''
+  ).trim();
+  let configuredProjectMatchesTarget = false;
+  try {
+    const configuredHost = new URL(configuredSupabaseUrl).hostname.toLowerCase();
+    configuredProjectMatchesTarget = configuredHost === 'eaiwgfxoiwxepinvcykg.supabase.co';
+  } catch {
+    configuredProjectMatchesTarget = false;
+  }
+  const ready = runtime.ready && walletXpubs.ready && configuredProjectMatchesTarget;
 
   return NextResponse.json({
     success: true,
@@ -37,6 +49,10 @@ export async function GET(req: NextRequest) {
     checks: {
       privilegedSupabaseRuntime: runtime,
       productionWalletPublicXpubs: walletXpubs,
+      supabaseProjectTarget: {
+        expectedProjectRef: 'eaiwgfxoiwxepinvcykg',
+        configuredProjectMatchesTarget,
+      },
     },
     limitations: [
       'This check does not test Supabase connectivity or database permissions.',
