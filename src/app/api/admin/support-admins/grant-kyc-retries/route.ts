@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
     auth.supportReadOnly === true
   ) {
     return auth.response || NextResponse.json(
-      { success: false, error: "An active read-only Support Admin identity is required." },
+      { success: false, error: "An active Support Admin emergency session with verified 2FA is required." },
       { status: 403 },
     );
   }
