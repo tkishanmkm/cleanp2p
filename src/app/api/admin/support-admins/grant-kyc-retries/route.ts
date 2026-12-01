@@ -7,12 +7,12 @@ export const dynamic = "force-dynamic";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function POST(req: NextRequest) {
-  const auth = await verifyServerAdmin(req, { allowSupportReadOnly: true });
+  const auth = await verifyServerAdmin(req, { allowSupportReadOnly: true, requireSupport2FA: true });
   if (
     !auth.authorized ||
     !auth.user ||
     auth.supportAdmin !== true ||
-    auth.supportReadOnly !== true
+    auth.supportReadOnly === true
   ) {
     return auth.response || NextResponse.json(
       { success: false, error: "An active read-only Support Admin identity is required." },
