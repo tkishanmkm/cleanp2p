@@ -84,7 +84,7 @@ export async function GET(req: NextRequest) {
     const adminSupabase = getSupabaseAdminClient();
     const { data: profile, error: profileError } = await adminSupabase
       .from('profiles')
-      .select('role, status, account_status, is_banned, is_suspended, is_restricted, is_on_hold, is_emergency_frozen, is_minor_restricted')
+      .select('role, status, account_status, is_admin, is_admin_account, is_banned, is_suspended, is_restricted, is_on_hold, is_emergency_frozen, is_minor_restricted')
       .eq('id', user.id)
       .maybeSingle();
     if (profileError) {
@@ -102,10 +102,27 @@ export async function GET(req: NextRequest) {
       profile.is_emergency_frozen === true ||
       profile.is_minor_restricted === true ||
       moderatorStatus !== 'active' ||
-      ['banned', 'suspended', 'restricted', 'inactive', 'deleted', 'on_hold', 'hold', 'deletion_pending'].includes(moderatorAccountStatus);
-    const isModerator =
-      !moderatorBlocked &&
-      (profile?.role === 'admin' || profile?.role === 'moderator');
+      ['banned', 'suspended', 'restricted', 'frozen', 'blocked', 'inactive', 'deleted', 'closed', 'on_hold', 'hold', 'deletion_pending'].includes(moderatorAccountStatus);
+
+    let isVerifiedAdmin = false;
+    if (!moderatorBlocked && (
+      profile.role === 'admin' ||
+      profile.is_admin === true ||
+      profile.is_admin_account === true
+    )) {
+      const { data: adminRows, error: adminVerificationError } = await adminSupabase.rpc(
+        'verify_admin_login',
+        { user_uuid: user.id },
+      );
+      if (adminVerificationError) {
+        return NextResponse.json({ error: 'Unable to verify administrator media access' }, { status: 503 });
+      }
+      const adminVerification = Array.isArray(adminRows) ? adminRows[0] : null;
+      isVerifiedAdmin = adminVerification?.is_valid === true && adminVerification?.suspended_val !== true;
+    }
+    const isModerator = !moderatorBlocked && (
+      profile.role === 'moderator' || isVerifiedAdmin
+    );
     const isParticipant = Boolean(trade && (trade.buyer_id === user.id || trade.seller_id === user.id));
     if (!trade || (!isParticipant && !isModerator)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
