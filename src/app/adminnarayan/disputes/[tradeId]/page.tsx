@@ -259,7 +259,7 @@ export default function AdminDisputeModeratorPage({
     const buyerPercent = Number(recommendationBuyerPercent);
     const reason = recommendationReason.trim();
     if (!disputeId || !Number.isFinite(buyerPercent) || buyerPercent < 0 || buyerPercent > 100 ||
-        Math.round(buyerPercent * 100) !== buyerPercent * 100 || reason.length < 10 || reason.length > 2000) {
+        Math.abs(buyerPercent * 100 - Math.round(buyerPercent * 100)) > 1e-7 || reason.length < 10 || reason.length > 2000) {
       setFeedback({ type: "error", message: "Enter a buyer percentage from 0 to 100 (up to 2 decimals) and a reason between 10 and 2000 characters." });
       return;
     }
