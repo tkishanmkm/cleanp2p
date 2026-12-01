@@ -1,8 +1,8 @@
 -- Make the authenticated admin-status RPC use the same canonical active-admin
 -- predicate as privileged database operations. Preserve self-identity binding.
 CREATE OR REPLACE FUNCTION public.verify_admin_login(
-  p_user_uuid uuid,
-  user_uuid uuid
+  p_user_uuid uuid DEFAULT NULL::uuid,
+  user_uuid uuid DEFAULT NULL::uuid
 )
 RETURNS TABLE(
   is_valid boolean,
