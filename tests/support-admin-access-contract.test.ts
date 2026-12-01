@@ -12,6 +12,7 @@ const dashboardLayout = read("src/app/adminnarayan/dashboard/layout.tsx");
 const supportTradeRoute = read("src/app/api/admin/trades/[tradeId]/route.ts");
 const supportRestrictionMigration = read("supabase/migrations/20261201061516_support_admin_single_user_restriction.sql");
 const adminStatusMigration = read("supabase/migrations/20261201061528_sync_admin_status_updates_with_restriction_flags.sql");
+const targetAdminProtectionMigration = read("supabase/migrations/20261201061810_protect_app_metadata_admin_targets_from_support_restriction.sql");
 
 assert.match(auth, /allowSupportReadOnly\?: boolean/);
 assert.match(auth, /from\("support_admin_grants"\)/);
@@ -42,6 +43,8 @@ assert.match(supportRestrictionMigration, /two_factor_verified_at IS NOT NULL/);
 assert.match(supportRestrictionMigration, /is_restricted = true/);
 assert.match(supportRestrictionMigration, /SUPPORT_ADMIN_RESTRICT_USER/);
 assert.match(supportRestrictionMigration, /admin_audit_logs/);
+assert.match(targetAdminProtectionMigration, /raw_app_meta_data->>'role'/);
+assert.match(targetAdminProtectionMigration, /raw_app_meta_data->>'is_admin'/);
 assert.match(adminStatusMigration, /is_restricted = \(p_status = 'restricted'/);
 assert.match(adminStatusMigration, /account_status = pg_catalog\.upper\(p_status::text\)/);
 
