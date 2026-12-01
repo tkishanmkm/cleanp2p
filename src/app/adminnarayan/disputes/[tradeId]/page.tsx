@@ -377,6 +377,9 @@ export default function AdminDisputeModeratorPage({
             Sync
           </button>
 
+          {/* Support Admins may inspect trade evidence but cannot join or post to trader chat. */}
+          {!isSupportAdmin && (
+          <>
           {/* JOIN BUTTON OR ACTIVE BADGE - NEVER ANY LEAVE BUTTON */}
           {hasJoined ? (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-950/70 border border-emerald-700/80 text-emerald-300 shadow-sm">
@@ -393,8 +396,16 @@ export default function AdminDisputeModeratorPage({
               JOIN TRADE CHAT
             </button>
           )}
+          </>
+          )}
         </div>
       </div>
+
+      {isSupportAdmin && (
+        <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs text-slate-400">
+          Support Admin view is read-only for trade chat and evidence. Use the private recommendation control below to send a recommendation to Superadmin.
+        </div>
+      )}
 
       {/* Global Alert / Feedback Banner */}
       {feedback && (
@@ -659,7 +670,8 @@ export default function AdminDisputeModeratorPage({
           )}
         </div>
 
-        {/* Moderator Input Footer */}
+        {/* Moderator Input Footer — hidden for read-only Support Admins */}
+        {!isSupportAdmin && (
         <div className="p-3 bg-slate-900/90 border-t border-slate-800">
           <form onSubmit={handleSendMessage} className="flex gap-2 items-center">
             <input
@@ -684,10 +696,11 @@ export default function AdminDisputeModeratorPage({
             <span>Visible to Buyer, Seller &amp; Audit Trail</span>
           </div>
         </div>
+        )}
       </div>
 
       {/* CONFIRMATION MODAL: MODERATOR JOIN */}
-      {confirmJoinModal && (
+      {!isSupportAdmin && confirmJoinModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
           <div className="w-full max-w-md bg-slate-900 border border-purple-800/80 rounded-2xl shadow-2xl p-6 space-y-4">
             <div className="flex items-start gap-3">
