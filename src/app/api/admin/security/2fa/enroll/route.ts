@@ -8,7 +8,7 @@ import { isActiveAdminProfile } from '@/lib/admin-2fa-request';
 
 export async function POST(req: NextRequest) {
   try {
-    const adminAuth = await verifyServerAdmin(req);
+    const adminAuth = await verifyServerAdmin(req, { allowUnenrolled2FA: true });
     if (!adminAuth.authorized) return adminAuth.response!;
 
     const supabase = await createClient();
