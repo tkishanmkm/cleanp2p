@@ -116,7 +116,9 @@ test('worker coalesces concurrent in-process invocations and records fatal excep
   assert.match(worker, /let activeWorkerRun: Promise<ConfirmationWorkerResult> \| null = null/);
   assert.match(worker, /if \(activeWorkerRun\) return activeWorkerRun/);
   assert.match(worker, /activeWorkerRun = executeConfirmationsWorker\(\)\.finally\(\(\) => \{/);
-  assert.match(worker, /catch \(err: any\) \{\s*console\.error\('Fatal error in runConfirmationsWorker:', err\);\s*result\.failedCount\+\+;/);
+  // Fatal worker failures must be counted without logging raw provider errors,
+  // which can contain request details or provider responses.
+  assert.match(worker, /catch \(err: any\) \{\s*console\.error\('Fatal error in runConfirmationsWorker\.', \{ errorCode: safeErrorLabel\(err\) \}\);\s*result\.failedCount\+\+;/);
 });
 
 console.log('PASS: canonical deposit registration, claim/release leases, independent evidence and credit RPC source contracts');

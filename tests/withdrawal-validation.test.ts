@@ -39,8 +39,8 @@ test('only end-to-end enabled withdrawal asset/network combinations are supporte
   assert.equal(isSupportedWithdrawalPair('USDT', 'ERC20'), true);
   assert.equal(isSupportedWithdrawalPair('USDT', 'BEP20'), true);
   assert.equal(isSupportedWithdrawalPair('ETH', 'ETH'), true);
-  assert.equal(isSupportedWithdrawalPair('BTC', 'BTC'), false);
-  assert.equal(isSupportedWithdrawalPair('LTC', 'LTC'), false);
+  assert.equal(isSupportedWithdrawalPair('BTC', 'BTC'), true);
+  assert.equal(isSupportedWithdrawalPair('LTC', 'LTC'), true);
   assert.equal(isSupportedWithdrawalPair('USDC', 'ERC20'), false);
   assert.equal(isSupportedWithdrawalPair('USDT', 'BTC'), false);
 });
@@ -50,7 +50,8 @@ test('amount precision follows the actual token/network contract', () => {
   assert.equal(getWithdrawalAmountDecimals('USDT', 'ERC20'), 6);
   assert.equal(getWithdrawalAmountDecimals('USDT', 'BEP20'), 18);
   assert.equal(getWithdrawalAmountDecimals('ETH', 'ETH'), 18);
-  assert.equal(getWithdrawalAmountDecimals('BTC', 'BTC'), null);
+  assert.equal(getWithdrawalAmountDecimals('BTC', 'BTC'), 8);
+  assert.equal(getWithdrawalAmountDecimals('LTC', 'LTC'), 8);
 });
 
 test('EVM destination is accepted and returned in checksummed form', () => {
