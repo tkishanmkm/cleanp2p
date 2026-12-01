@@ -8,13 +8,16 @@ const migration = read('../supabase/migrations/20261201055527_support_admin_kyc_
 const auth = read('../src/lib/server-admin-auth.ts');
 const shell = read('../src/app/adminnarayan/admin-shell.tsx');
 
-test('KYC retry grant endpoint is restricted to active read-only Support Admins', () => {
-  assert.match(route, /verifyServerAdmin\(req, \{ allowSupportReadOnly: true \}\)/);
-  assert.match(route, /auth\.supportAdmin !== true \|\| auth\.supportReadOnly !== true/);
+test('KYC retry grant endpoint is restricted to active Support Admins with signed 2FA', () => {
+  assert.match(route, /verifyServerAdmin\(req, \{ allowSupportReadOnly: true, requireSupport2FA: true \}\)/);
+  assert.match(route, /auth\.supportAdmin !== true/);
+  assert.match(route, /auth\.supportReadOnly === true/);
   assert.match(route, /auth\.user\.id/);
   assert.doesNotMatch(route, /body\.supportAdminId|body\.adminId/);
   assert.match(route, /reason\.length < 10 \|\| reason\.length > 2000/);
   assert.match(route, /requestId/);
+  assert.match(auth, /options\.requireSupport2FA === true/);
+  assert.match(auth, /signed 2FA session gate below/);
 });
 
 test('database grant RPC verifies support grant, prevents admin targets, and grants exactly three attempts', () => {
@@ -36,5 +39,12 @@ test('KYC retry grant audit is append-only and inaccessible to end users', () =>
   assert.match(migration, /BEFORE UPDATE OR DELETE ON public\.support_admin_kyc_retry_grants/);
   assert.match(migration, /KYC retry grant audit records are immutable/);
   assert.match(migration, /REVOKE ALL ON FUNCTION public\.grant_support_admin_kyc_retries[\s\S]*FROM PUBLIC, anon, authenticated/);
-  assert.match(auth, /from\("support_admin_grants"\)/);
+});
+
+test('Support Admin dashboard exposes the three-attempt grant control with a reason and unique request ID', () => {
+  assert.match(shell, /handleSupportKycRetryGrant/);
+  assert.match(shell, /grant-kyc-retries/);
+  assert.match(shell, /Grant 3 KYC Attempts/);
+  assert.match(shell, /requestId: crypto\.randomUUID\(\)/);
+  assert.match(shell, /Reason \(10–2000 characters\)/);
 });
