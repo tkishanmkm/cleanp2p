@@ -53,7 +53,7 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(splitMigration, /trade_dispute_split_seller/);
   assert.match(splitMigration, /trade_dispute_split_buyer/);
   assert.match(splitMigration, /status = 'cancelled'/);
-  assert.match(splitMigration, /financial idempotency/i);
+  assert.match(splitMigration, /idempotent/i);
   assert.match(splitHardeningMigration, /DISPUTE_SPLIT_IDENTITY_MISMATCH/);
   assert.match(splitHardeningMigration, /is_disputed = false/);
   assert.match(disputeClient, /Settle Approved Split/);
