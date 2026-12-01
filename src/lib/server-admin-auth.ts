@@ -316,6 +316,7 @@ export async function verifyServerAdmin(
         routeSegments[3] === "system-message";
       const isSupportStatusPath = routePath === "/api/admin/support-admins/status";
       const isSupportKycRetryGrantPath = routePath === "/api/admin/support-admins/grant-kyc-retries";
+      const isSupportRestrictUserPath = routePath === "/api/admin/support-admins/restrict-user";
 
       // Emergency support sessions are deliberately narrower than full-admin
       // sessions. Each write route is explicitly allow-listed; all global admin,
@@ -325,7 +326,7 @@ export async function verifyServerAdmin(
         (isTradeIdPath || isTradeMessagesPath || isTradeSystemMessagePath || isSupportStatusPath);
       const allowedWrite =
         method === "POST" &&
-        (isTradeIdPath || isTradeSystemMessagePath || isSupportKycRetryGrantPath);
+        (isTradeIdPath || isTradeSystemMessagePath || isSupportKycRetryGrantPath || isSupportRestrictUserPath);
 
       if (!allowedRead && !allowedWrite) {
         return {
