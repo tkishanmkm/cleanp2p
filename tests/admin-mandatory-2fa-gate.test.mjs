@@ -17,8 +17,8 @@ test('privileged full-admin access fails closed until administrator 2FA is enrol
 });
 
 test('only first-time enrollment and enablement can bypass the not-yet-enrolled gate', () => {
-  assert.match(enroll, /verifyServerAdmin\(req, \{ allowUnenrolled2FA: true \}\)/);
-  assert.match(verifyEnable, /verifyServerAdmin\(req, \{ allowUnenrolled2FA: true \}\)/);
+  assert.match(enroll, /verifyServerAdmin\(req, \{ allowSupportReadOnly: true, allowUnenrolled2FA: true \}\)/);
+  assert.match(verifyEnable, /verifyServerAdmin\(req, \{ allowSupportReadOnly: true, allowUnenrolled2FA: true \}\)/);
   assert.doesNotMatch(disable, /allowUnenrolled2FA/);
 });
 

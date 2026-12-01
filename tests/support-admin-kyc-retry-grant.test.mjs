@@ -24,7 +24,8 @@ test('KYC retry grant endpoint is restricted to active Support Admins with signe
   assert.match(route, /reason\.length < 10 \|\| reason\.length > 2000/);
   assert.match(route, /requestId/);
   assert.match(auth, /options\.requireSupport2FA === true/);
-  assert.match(auth, /signed 2FA session gate below/);
+  assert.match(auth, /SUPPORT_EMERGENCY_SESSION_REQUIRED/);
+  assert.match(auth, /verifyAdmin2FASessionToken\(sessionCookie, user\.id, securityVersion\)/);
 });
 
 test('database grant RPC verifies support grant, prevents admin targets, and grants exactly three attempts', () => {
@@ -91,5 +92,7 @@ test('Support Admin dashboard exposes the three-attempt grant control with a rea
   assert.match(shell, /grant-kyc-retries/);
   assert.match(shell, /Grant 3 KYC Attempts/);
   assert.match(shell, /requestId: crypto\.randomUUID\(\)/);
-  assert.match(shell, /Reason \(10–2000 characters\)/);
+  assert.match(shell, /supportKycReason/);
+  assert.match(shell, /minLength=\{10\}/);
+  assert.match(shell, /maxLength=\{2000\}/);
 });
