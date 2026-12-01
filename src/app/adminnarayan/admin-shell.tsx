@@ -70,6 +70,10 @@ export function AdminShell({
   const [supportRestrictionReason, setSupportRestrictionReason] = useState("");
   const [isRestrictingUser, setIsRestrictingUser] = useState(false);
   const [supportRestrictionMessage, setSupportRestrictionMessage] = useState<string | null>(null);
+  const [supportKycTargetUserId, setSupportKycTargetUserId] = useState("");
+  const [supportKycReason, setSupportKycReason] = useState("");
+  const [isGrantingKycRetries, setIsGrantingKycRetries] = useState(false);
+  const [supportKycGrantMessage, setSupportKycGrantMessage] = useState<string | null>(null);
 
   // If we are on the login page, render children directly without admin shell chrome
   const isLoginPage = pathname === "/adminnarayan/login";
@@ -209,6 +213,35 @@ export function AdminShell({
       setSupportRestrictionMessage("Restriction review request could not be submitted. Please retry.");
     } finally {
       setIsRestrictingUser(false);
+    }
+  };
+
+  const handleSupportKycRetryGrant = async (event: { preventDefault: () => void }) => {
+    event.preventDefault();
+    setSupportKycGrantMessage(null);
+    setIsGrantingKycRetries(true);
+    try {
+      const response = await fetch("/api/admin/support-admins/grant-kyc-retries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetUserId: supportKycTargetUserId.trim(),
+          reason: supportKycReason.trim(),
+          requestId: crypto.randomUUID(),
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.success !== true) {
+        setSupportKycGrantMessage(result?.error || "KYC retry allowance could not be granted.");
+        return;
+      }
+      setSupportKycGrantMessage("Three additional KYC attempts were granted and recorded in the audit history.");
+      setSupportKycTargetUserId("");
+      setSupportKycReason("");
+    } catch {
+      setSupportKycGrantMessage("KYC retry allowance could not be granted. Please retry.");
+    } finally {
+      setIsGrantingKycRetries(false);
     }
   };
 
@@ -541,6 +574,16 @@ export function AdminShell({
                   <div className="flex items-end"><Button type="submit" disabled={isRestrictingUser || !supportTargetUserId.trim()} variant="outline" className="w-full border-sky-700 text-sky-100 hover:bg-sky-900">{isRestrictingUser ? "Submitting request…" : "Request Restriction Review"}</Button></div>
                 </form>
                 {supportRestrictionMessage && <p className="mt-3 text-sm text-sky-100" role="status">{supportRestrictionMessage}</p>}
+                <form onSubmit={handleSupportKycRetryGrant} className="mt-4 grid grid-cols-1 gap-3 border-t border-sky-800/70 pt-4 md:grid-cols-3">
+                  <label className="block text-xs text-sky-200">Grant three KYC retries to user UUID
+                    <input required value={supportKycTargetUserId} onChange={(event) => setSupportKycTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-sky-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
+                  </label>
+                  <label className="block text-xs text-sky-200">Reason (10–2000 characters)
+                    <input required minLength={10} maxLength={2000} value={supportKycReason} onChange={(event) => setSupportKycReason(event.target.value)} className="mt-1 w-full rounded-md border border-sky-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Why another KYC allowance is needed" />
+                  </label>
+                  <div className="flex items-end"><Button type="submit" disabled={isGrantingKycRetries || !supportKycTargetUserId.trim() || supportKycReason.trim().length < 10} variant="outline" className="w-full border-sky-700 text-sky-100 hover:bg-sky-900">{isGrantingKycRetries ? "Granting…" : "Grant 3 KYC Attempts"}</Button></div>
+                </form>
+                {supportKycGrantMessage && <p className="mt-3 text-sm text-sky-100" role="status">{supportKycGrantMessage}</p>}
               </section>
             )}
             {supportMode === "emergency" && (
