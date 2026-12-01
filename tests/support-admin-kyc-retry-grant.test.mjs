@@ -6,6 +6,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const route = read('../src/app/api/admin/support-admins/grant-kyc-retries/route.ts');
 const migration = read('../supabase/migrations/20261201055527_support_admin_kyc_retry_grant_audit.sql');
 const auth = read('../src/lib/server-admin-auth.ts');
+const shell = read('../src/app/adminnarayan/admin-shell.tsx');
 
 test('KYC retry grant endpoint is restricted to active read-only Support Admins', () => {
   assert.match(route, /verifyServerAdmin\(req, \{ allowSupportReadOnly: true \}\)/);
