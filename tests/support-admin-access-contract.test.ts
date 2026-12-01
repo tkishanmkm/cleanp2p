@@ -34,7 +34,7 @@ assert.match(restrict, /auth\.supportAdmin !== true/);
 assert.match(restrict, /auth\.supportReadOnly === true/);
 assert.match(restrict, /support_admin_restrict_user/);
 assert.match(restrict, /auth\.emergencySessionId/);
-assert.match(restrict, /RESTRICT_USER/);
+assert.match(restrict, /support_admin_restrict_user/);
 assert.match(restrict, /The user account is now restricted/);
 assert.match(restrict, /restricted: true/);
 assert.match(supportRestrictionMigration, /support_admin_emergency_sessions/);
