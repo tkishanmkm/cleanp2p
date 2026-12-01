@@ -317,16 +317,17 @@ export async function verifyServerAdmin(
       const isSupportStatusPath = routePath === "/api/admin/support-admins/status";
       const isSupportKycRetryGrantPath = routePath === "/api/admin/support-admins/grant-kyc-retries";
       const isSupportRestrictUserPath = routePath === "/api/admin/support-admins/restrict-user";
+      const isSupportGlobalWithdrawalsPath = routePath === "/api/admin/support-admins/global-withdrawals";
 
       // Emergency support sessions are deliberately narrower than full-admin
       // sessions. Each write route is explicitly allow-listed; all global admin,
       // wallet/ledger, role, KYC-result, and settlement endpoints remain denied.
       const allowedRead =
         (method === "GET" || method === "HEAD") &&
-        (isTradeIdPath || isTradeMessagesPath || isTradeSystemMessagePath || isSupportStatusPath);
+        (isTradeIdPath || isTradeMessagesPath || isTradeSystemMessagePath || isSupportStatusPath || isSupportGlobalWithdrawalsPath);
       const allowedWrite =
         method === "POST" &&
-        (isTradeIdPath || isTradeSystemMessagePath || isSupportKycRetryGrantPath || isSupportRestrictUserPath);
+        (isTradeIdPath || isTradeSystemMessagePath || isSupportKycRetryGrantPath || isSupportRestrictUserPath || isSupportGlobalWithdrawalsPath);
 
       if (!allowedRead && !allowedWrite) {
         return {
