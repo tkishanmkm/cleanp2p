@@ -15,6 +15,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const contentLength = Number(req.headers.get("content-length") || 0);
+  if (Number.isFinite(contentLength) && contentLength > 4096) {
+    return NextResponse.json({ success: false, error: "Request body is too large." }, { status: 413, headers: noStore });
+  }
   const rawBody = await req.text();
   if (rawBody.length > 4096) {
     return NextResponse.json({ success: false, error: "Request body is too large." }, { status: 413, headers: noStore });
@@ -34,7 +38,7 @@ export async function POST(req: NextRequest) {
   const reason = body.reason.trim();
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   if (!uuid.test(disputeId) || body.buyerPercent < 0 || body.buyerPercent > 100 ||
-      Math.round(body.buyerPercent * 100) !== body.buyerPercent * 100 ||
+      Math.abs(body.buyerPercent * 100 - Math.round(body.buyerPercent * 100)) > 1e-7 ||
       reason.length < 10 || reason.length > 2000) {
     return NextResponse.json(
       { success: false, error: "Use a valid dispute UUID, buyer percentage from 0 to 100 (up to 2 decimals), and reason between 10 and 2000 characters." },
