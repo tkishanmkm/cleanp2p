@@ -4,19 +4,27 @@ import { verifyServerAdmin } from "@/lib/server-admin-auth";
 
 export const dynamic = "force-dynamic";
 
-/**
- * Read-only support admins may raise a restriction request for review.
- * They cannot directly modify a profile, ads, balances, or platform controls.
- */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export async function POST(req: NextRequest) {
-  const auth = await verifyServerAdmin(req, { allowSupportReadOnly: true });
-  if (!auth.authorized || !auth.user || auth.supportAdmin !== true || auth.supportReadOnly !== true) {
+  const auth = await verifyServerAdmin(req, { allowSupportReadOnly: true, requireSupport2FA: true });
+  if (
+    !auth.authorized ||
+    !auth.user ||
+    auth.supportAdmin !== true ||
+    auth.supportReadOnly === true ||
+    !auth.emergencySessionId
+  ) {
     return auth.response || NextResponse.json(
-      { success: false, error: "Only a read-only support administrator may request a restriction review." },
-      { status: 403 }
+      { success: false, error: "An active Support Admin emergency session with verified 2FA is required." },
+      { status: 403 },
     );
   }
 
+  const contentLength = Number(req.headers.get("content-length") || 0);
+  if (Number.isFinite(contentLength) && contentLength > 4096) {
+    return NextResponse.json({ success: false, error: "Request body is too large." }, { status: 413 });
+  }
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ success: false, error: "A valid JSON object is required." }, { status: 400 });
@@ -24,76 +32,47 @@ export async function POST(req: NextRequest) {
 
   const targetUserId = typeof body.targetUserId === "string" ? body.targetUserId.trim() : "";
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
-  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  if (!uuidPattern.test(targetUserId) || reason.length < 10 || reason.length > 2000) {
+  if (!UUID_PATTERN.test(targetUserId) || reason.length < 10 || reason.length > 2000) {
     return NextResponse.json(
       { success: false, error: "A valid target UUID and reason between 10 and 2000 characters are required." },
-      { status: 400 }
+      { status: 400 },
     );
   }
   if (targetUserId === auth.user.id) {
-    return NextResponse.json({ success: false, error: "Support admins cannot request restriction of their own account." }, { status: 403 });
+    return NextResponse.json({ success: false, error: "Support Admins cannot restrict their own account." }, { status: 403 });
   }
 
   const db = getSupabaseAdminClient();
-  const { data: target, error: targetError } = await db
-    .from("profiles")
-    .select("id,role,is_admin,is_admin_account,is_banned,is_suspended,is_restricted,status,account_status")
-    .eq("id", targetUserId)
-    .maybeSingle();
-
-  if (targetError) {
-    console.error("[SUPPORT_RESTRICT_REQUEST] target lookup failed:", targetError.code || "unknown");
-    return NextResponse.json({ success: false, error: "Target account could not be verified." }, { status: 503 });
-  }
-  if (!target) {
-    return NextResponse.json({ success: false, error: "Target account not found." }, { status: 404 });
-  }
-
-  const { data: adminRecord, error: adminLookupError } = await db
-    .from("app_admins")
-    .select("user_id")
-    .eq("user_id", targetUserId)
-    .maybeSingle();
-  if (adminLookupError) {
-    console.error("[SUPPORT_RESTRICT_REQUEST] admin-target check failed:", adminLookupError.code || "unknown");
-    return NextResponse.json({ success: false, error: "Target privileges could not be verified." }, { status: 503 });
-  }
-  if (target.role === "admin" || target.is_admin === true || target.is_admin_account === true || adminRecord) {
-    return NextResponse.json({ success: false, error: "Support admins cannot request changes to administrator accounts." }, { status: 403 });
-  }
-
-  const { data: activity, error: activityError } = await db
-    .from("support_admin_activity")
-    .insert({
-      support_admin_id: auth.user.id,
-      emergency_session_id: null,
-      action: "REQUEST_USER_RESTRICTION_REVIEW",
-      target_type: "user",
-      target_id: targetUserId,
-      outcome: "attempted",
-      details: {
-        reason,
-        request_type: "restriction_review",
-        requires_full_admin_approval: true,
-        account_changed: false,
-        advertisements_changed: false,
-      },
-    })
-    .select("id,created_at")
-    .single();
-
-  if (activityError || !activity) {
-    console.error("[SUPPORT_RESTRICT_REQUEST] activity insert failed:", activityError?.code || "unknown");
-    return NextResponse.json({ success: false, error: "The restriction review request could not be audited." }, { status: 503 });
+  const { data, error } = await db.rpc("support_admin_restrict_user", {
+    p_support_admin_id: auth.user.id,
+    p_target_user_id: targetUserId,
+    p_emergency_session_id: auth.emergencySessionId,
+    p_reason: reason,
+  });
+  if (error || !data || data.success !== true || data.restricted !== true) {
+    console.error("[SUPPORT_ADMIN_RESTRICT] atomic restriction failed:", error?.code || "unsuccessful_rpc_result");
+    const status = error?.code === "42501" ? 403
+      : error?.code === "P0002" ? 404
+      : error?.code === "22023" ? 409
+      : 503;
+    return NextResponse.json(
+      { success: false, error: status === 403
+        ? "Support Admin authorization or target eligibility was rejected."
+        : status === 404
+          ? "The target user was not found."
+          : status === 409
+            ? "The target account already has a stronger restriction or cannot be restricted."
+            : "The restriction and its audit records could not be safely completed." },
+      { status, headers: { "Cache-Control": "no-store, max-age=0" } },
+    );
   }
 
   return NextResponse.json({
     success: true,
-    requested: true,
-    restricted: false,
-    activityId: activity.id,
-    createdAt: activity.created_at,
-    message: "The restriction request was logged for full-administrator review. No account or advertisement changes were made.",
-  }, { status: 202, headers: { "Cache-Control": "no-store, max-age=0" } });
+    restricted: true,
+    idempotent: data.idempotent === true,
+    message: data.idempotent === true
+      ? "This account was already restricted; no additional changes were made."
+      : "The user account is now restricted. The action was recorded for Superadmin oversight.",
+  }, { headers: { "Cache-Control": "no-store, max-age=0" } });
 }
