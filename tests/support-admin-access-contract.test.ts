@@ -18,6 +18,7 @@ const withdrawalsMigration = read("supabase/migrations/20261201102326_support_ad
 const superadminWithdrawalSyncMigration = read("supabase/migrations/20261201102739_sync_admin_global_withdrawals_control_rows.sql");
 const withdrawalsLockOrderMigration = read("supabase/migrations/20261201102925_support_admin_withdrawal_control_lock_order.sql");
 const withdrawals2FAMigration = read("supabase/migrations/20261201103012_support_admin_withdrawal_control_2fa_profile_flag.sql");
+const withdrawalsActorEligibilityMigration = read("supabase/migrations/20261201103152_support_admin_withdrawal_actor_eligibility.sql");
 
 assert.match(auth, /allowSupportReadOnly\?: boolean/);
 assert.match(auth, /from\("support_admin_grants"\)/);
@@ -107,6 +108,9 @@ assert.match(withdrawalsRoute, /global_kill_switch_active/);
 assert.match(withdrawalsMigration, /support_admin_emergency_sessions/);
 assert.match(withdrawalsMigration, /two_factor_verified_at IS NOT NULL/);
 assert.match(withdrawals2FAMigration, /COALESCE\(p\.admin_2fa_enabled, false\) OR COALESCE\(p\.is_2fa_enabled, false\)/);
+assert.match(withdrawalsActorEligibilityMigration, /account_status::text/);
+assert.match(withdrawalsActorEligibilityMigration, /NOT COALESCE\(p\.is_admin, false\)/);
+assert.match(withdrawalsActorEligibilityMigration, /NOT COALESCE\(p\.is_admin_account, false\)/);
 assert.match(withdrawalsMigration, /support_admin_activity/);
 assert.match(withdrawalsMigration, /admin_audit_logs/);
 assert.match(withdrawalsMigration, /withdrawals_enabled = p_enabled/);
