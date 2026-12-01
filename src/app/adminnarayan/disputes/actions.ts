@@ -1,6 +1,7 @@
 "use server";
 
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { resolveDisputeAtomically } from "@/lib/admin-dispute-settlement";
 
 /**
@@ -20,6 +21,16 @@ export async function resolveDispute(input: {
   }
   if (auth.supportAdmin === true) {
     throw new Error("Support administrators cannot resolve disputes or settle escrow.");
+  }
+  const adminDb = getSupabaseAdminClient();
+  const { data: isSuperadmin, error: superadminError } = await adminDb.rpc(
+    "is_active_superadmin_identity",
+    { p_user_id: auth.adminId },
+  );
+  if (superadminError || isSuperadmin !== true) {
+    throw new Error(superadminError
+      ? "Superadmin privileges could not be verified."
+      : "Only an active Superadmin can make final dispute decisions.");
   }
 
   return resolveDisputeAtomically({
