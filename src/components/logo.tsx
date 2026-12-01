@@ -9,7 +9,7 @@ import { useState } from 'react';
 export interface LogoProps {
   className?: string;
   imgClassName?: string;
-  variant?: 'auto' | 'desktop' | 'mobile';
+  variant?: 'auto' | 'desktop' | 'mobile' | 'auth';
   priority?: boolean;
 }
 
@@ -69,17 +69,43 @@ export function Logo({
     </div>
   );
 
+  // Auth pages use the full desktop wordmark at every breakpoint.
+  // The asset aspect ratio is approximately 2.29:1, so the frame keeps that ratio
+  // instead of squeezing the logo into a short header-sized box.
+  if (variant === 'auth') {
+    return (
+      <div className={cn("flex w-full items-center justify-center shrink-0", className)}>
+        {!desktopError ? (
+          <div className="relative h-[72px] w-[166px] sm:h-[80px] sm:w-[184px]">
+            <Image
+              src={desktopLogoSrc}
+              alt={appName}
+              fill
+              sizes="(max-width: 640px) 166px, 184px"
+              priority={priority}
+              referrerPolicy="no-referrer"
+              className={cn("object-contain object-center", imgClassName)}
+              onError={() => setDesktopError(true)}
+            />
+          </div>
+        ) : (
+          <div className="flex min-h-[72px] items-center justify-center">{renderFallback(true)}</div>
+        )}
+      </div>
+    );
+  }
+
   // Forced Mobile Variant
   if (variant === 'mobile') {
     return (
       <div className={cn("flex items-center shrink-0", className)}>
         {!mobileError ? (
-          <div className="relative h-9 w-9 flex items-center justify-center">
+          <div className="relative h-9 w-11 flex items-center justify-center">
             <Image
               src={mobileLogoSrc}
               alt={appName}
               fill
-              sizes="36px"
+              sizes="44px"
               priority={priority}
               referrerPolicy="no-referrer"
               className={cn("object-contain", imgClassName)}
@@ -98,12 +124,12 @@ export function Logo({
     return (
       <div className={cn("flex items-center shrink-0", className)}>
         {!desktopError ? (
-          <div className="relative h-9 sm:h-10 w-36 sm:w-44 flex items-center justify-start">
+          <div className="relative h-12 md:h-14 w-[110px] md:w-[128px] flex items-center justify-start">
             <Image
               src={desktopLogoSrc}
               alt={appName}
               fill
-              sizes="176px"
+              sizes="128px"
               priority={priority}
               referrerPolicy="no-referrer"
               className={cn("object-contain object-left", imgClassName)}
@@ -123,13 +149,13 @@ export function Logo({
   return (
     <div className={cn("flex items-center shrink-0 select-none", className)}>
       {/* Mobile Logo (< md) */}
-      <div className="relative h-9 w-9 md:hidden flex items-center justify-center">
+      <div className="relative h-9 w-11 md:hidden flex items-center justify-center">
         {!mobileError ? (
           <Image
             src={mobileLogoSrc}
             alt={appName}
             fill
-            sizes="36px"
+            sizes="44px"
             priority={priority}
             referrerPolicy="no-referrer"
             className={cn("object-contain", imgClassName)}
@@ -141,13 +167,13 @@ export function Logo({
       </div>
 
       {/* Desktop Logo (>= md) */}
-      <div className="relative hidden h-9 sm:h-10 w-36 sm:w-44 md:flex items-center justify-start">
+      <div className="relative hidden h-12 md:h-14 w-[110px] md:w-[128px] md:flex items-center justify-start">
         {!desktopError ? (
           <Image
             src={desktopLogoSrc}
             alt={appName}
             fill
-            sizes="176px"
+            sizes="128px"
             priority={priority}
             referrerPolicy="no-referrer"
             className={cn("object-contain object-left", imgClassName)}

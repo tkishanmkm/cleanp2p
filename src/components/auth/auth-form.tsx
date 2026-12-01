@@ -474,8 +474,8 @@ export function AuthForm({ mode }: AuthFormProps) {
     <div className="w-full max-w-md mx-auto p-6 sm:p-8 bg-white dark:bg-[#0b0e17] rounded-2xl border border-slate-200 dark:border-[#1e2640] shadow-xl">
       {/* Brand Header */}
       <div className="flex flex-col items-center mb-6">
-        <Logo />
-        <h1 className="text-xl font-bold text-slate-900 dark:text-white mt-3">
+        <Logo variant="auth" />
+        <h1 className="text-xl font-bold text-slate-900 dark:text-white mt-1">
           {mode === 'login' ? 'Welcome Back' : 'Create Free Account'}
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-1">
@@ -783,7 +783,7 @@ export function AuthForm({ mode }: AuthFormProps) {
             Don&apos;t have an account?{' '}
             <Link
               href="/signup"
-              className="text-amber-600 dark:text-amber-400 hover:underline font-semibold"
+              className="text-primary hover:text-primary/80 hover:underline underline-offset-4 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
             >
               Sign up
             </Link>
@@ -793,7 +793,7 @@ export function AuthForm({ mode }: AuthFormProps) {
             Already have an account?{' '}
             <Link
               href="/login"
-              className="text-amber-600 dark:text-amber-400 hover:underline font-semibold"
+              className="text-primary hover:text-primary/80 hover:underline underline-offset-4 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
             >
               Sign in
             </Link>

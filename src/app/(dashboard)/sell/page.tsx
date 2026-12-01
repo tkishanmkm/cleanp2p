@@ -46,7 +46,18 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ActiveTradesList } from "@/components/p2p/active-trades-list";
 
-type ExtendedCoinOption = 'ALL' | CryptoCurrency;
+const SUPPORTED_P2P_COINS = ['BTC', 'USDT', 'ETH', 'LTC'] as const;
+type P2PCoin = typeof SUPPORTED_P2P_COINS[number];
+type ExtendedCoinOption = 'ALL' | P2PCoin;
+
+function normalizeCoinOption(value: unknown): ExtendedCoinOption | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim().toUpperCase();
+  if (normalized === 'ALL') return 'ALL';
+  return (SUPPORTED_P2P_COINS as readonly string[]).includes(normalized)
+    ? normalized as P2PCoin
+    : null;
+}
 
 const COIN_CONFIG: Record<ExtendedCoinOption, { label: string; fullName: string; badgeClass: string; textClass: string }> = {
   ALL: { label: 'All Coins', fullName: 'All Coins', badgeClass: 'bg-white/20 text-white border-white/30', textClass: 'text-white' },
@@ -54,8 +65,6 @@ const COIN_CONFIG: Record<ExtendedCoinOption, { label: string; fullName: string;
   USDT: { label: 'TETHER (USDT)', fullName: 'Tether', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30', textClass: 'text-emerald-300' },
   ETH: { label: 'Ethereum (ETH)', fullName: 'Ethereum', badgeClass: 'bg-purple-300/20 text-purple-200 border-purple-300/30', textClass: 'text-purple-200' },
   LTC: { label: 'Litecoin (LTC)', fullName: 'Litecoin', badgeClass: 'bg-sky-400/20 text-sky-200 border-sky-300/30', textClass: 'text-sky-200' },
-  BNB: { label: 'BNB (BNB)', fullName: 'BNB', badgeClass: 'bg-yellow-500/20 text-yellow-300 border-yellow-400/30', textClass: 'text-yellow-300' },
-  TRX: { label: 'TRON (TRX)', fullName: 'TRON', badgeClass: 'bg-red-500/20 text-red-300 border-red-400/30', textClass: 'text-red-300' },
 };
 
 const getCountryCodeForCurrency = (currencyCode: string): string => {
@@ -170,7 +179,7 @@ function P2PMarketplaceContent() {
 
   const [amount, setAmount] = useState(searchParams.get('amount') || "");
   const [paymentMethod, setPaymentMethod] = useState(searchParams.get('paymentMethod') || "");
-  const [selectedCoin, setSelectedCoin] = useState<ExtendedCoinOption>((searchParams.get('coin') as ExtendedCoinOption) || "ALL");
+  const [selectedCoin, setSelectedCoin] = useState<ExtendedCoinOption>(normalizeCoinOption(searchParams.get('coin')) ?? 'ALL');
   const [selectedFiat, setSelectedFiat] = useState(searchParams.get('fiat') || "USD");
   const [selectedCountry, setSelectedCountry] = useState(searchParams.get('country') || "");
   
@@ -227,8 +236,8 @@ function P2PMarketplaceContent() {
       }
     }
 
-    if (urlCoin) setSelectedCoin(urlCoin as ExtendedCoinOption);
-    else if (parsedSaved?.coin) setSelectedCoin(parsedSaved.coin);
+    if (urlCoin) setSelectedCoin(normalizeCoinOption(urlCoin) ?? 'ALL');
+    else if (parsedSaved?.coin) setSelectedCoin(normalizeCoinOption(parsedSaved.coin) ?? 'ALL');
 
     if (urlFiat) {
       setSelectedFiat(urlFiat.toUpperCase());

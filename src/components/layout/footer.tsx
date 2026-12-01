@@ -13,7 +13,7 @@ export function Footer() {
         {/* Brand & Contact Information */}
         <div className="space-y-3">
           <Link href="/" className="inline-block">
-            <Logo variant="desktop" className="h-8" />
+            <Logo variant="desktop" className="h-12 md:h-14" />
           </Link>
           <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
             Secure, peer-to-peer cryptocurrency trading platform with automated escrow protection.
