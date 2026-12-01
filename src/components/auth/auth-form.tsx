@@ -708,11 +708,8 @@ export function AuthForm({ mode }: AuthFormProps) {
         {/* Responsive hCaptcha Verification Box */}
         <div className="pt-1">
           <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5 text-center sm:text-left">
-            Security Verification (Email Authentication Only)
+            Security Verification
           </label>
-          <p className="mb-2 text-[11px] text-slate-500 dark:text-slate-400 text-center sm:text-left">
-            Google and Discord sign-in do not require this challenge.
-          </p>
           <div className="w-full max-w-[304px] mx-auto flex items-center justify-center">
             <ResponsiveHCaptcha
               ref={captchaRef}
@@ -783,7 +780,7 @@ export function AuthForm({ mode }: AuthFormProps) {
             Don&apos;t have an account?{' '}
             <Link
               href="/signup"
-              className="text-primary hover:text-primary/80 hover:underline underline-offset-4 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
+              className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
             >
               Sign up
             </Link>
@@ -793,7 +790,7 @@ export function AuthForm({ mode }: AuthFormProps) {
             Already have an account?{' '}
             <Link
               href="/login"
-              className="text-primary hover:text-primary/80 hover:underline underline-offset-4 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
+              className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
             >
               Sign in
             </Link>

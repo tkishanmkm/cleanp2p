@@ -29,12 +29,18 @@ test('login and signup use a centered full-width brand lockup at all breakpoints
   assert.ok(logo.includes('object-contain object-center'));
 });
 
-test('login and signup mode-switch links use the Wayones purple primary colour', () => {
+test('login and signup mode-switch links use the same blue color as auth policy links', () => {
   const modeLinks = auth.slice(auth.indexOf('{/* Footer Mode Switch */}'));
   assert.ok(modeLinks.includes('Don&apos;t have an account?'));
   assert.ok(modeLinks.includes('Already have an account?'));
-  assert.equal((modeLinks.match(/text-primary hover:text-primary\/80/g) || []).length, 2);
-  assert.doesNotMatch(modeLinks, /text-blue-|text-amber-/);
+  assert.equal((modeLinks.match(/text-blue-600 dark:text-blue-400 hover:underline font-medium/g) || []).length, 2);
+  assert.doesNotMatch(modeLinks, /text-primary|text-amber-/);
+});
+
+test('hCaptcha label no longer contains the removed provider explanation', () => {
+  assert.ok(auth.includes('Security Verification'));
+  assert.doesNotMatch(auth, /Security Verification \(Email Authentication Only\)/);
+  assert.doesNotMatch(auth, /Google and Discord sign-in do not require this challenge\./);
 });
 
 test('buy and sell marketplace filters reject unsupported stale-price assets', () => {
