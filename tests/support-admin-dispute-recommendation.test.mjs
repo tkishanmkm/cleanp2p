@@ -8,10 +8,10 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   const route = read("src/app/api/admin/support-admins/dispute-recommendation/route.ts");
   const auth = read("src/lib/server-admin-auth.ts");
   const ui = read("src/app/adminnarayan/disputes/[tradeId]/page.tsx");
-  const migration = read("supabase/migrations/20261201104500_support_admin_private_dispute_recommendations.sql");
+  const migration = read("supabase/migrations/20261201104437_support_admin_private_dispute_recommendations.sql");
   const reviewApi = read("src/app/api/admin/support-admins/dispute-recommendations/route.ts");
-  const reviewMigration = read("supabase/migrations/20261201105000_support_admin_dispute_recommendation_superadmin_review.sql");
-  const duplicateGuardMigration = read("supabase/migrations/20261201105200_prevent_duplicate_approved_dispute_recommendations.sql");
+  const reviewMigration = read("supabase/migrations/20261201104717_support_admin_dispute_recommendation_superadmin_review.sql");
+  const duplicateGuardMigration = read("supabase/migrations/20261201105010_prevent_duplicate_approved_dispute_recommendations.sql");
   const disputePage = read("src/app/adminnarayan/disputes/page.tsx");
   const disputeClient = read("src/app/adminnarayan/disputes/dispute-table-client.tsx");
 
