@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
+import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import {
   AdminDisputeSettlementError,
   resolveDisputeAtomically,
@@ -22,6 +23,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'Support administrators cannot resolve disputes or settle escrow.' },
         { status: 403 },
+      );
+    }
+
+    const adminDb = getSupabaseAdminClient();
+    const { data: isSuperadmin, error: superadminError } = await adminDb.rpc(
+      'is_active_superadmin_identity',
+      { p_user_id: auth.adminId },
+    );
+    if (superadminError || isSuperadmin !== true) {
+      return NextResponse.json(
+        { success: false, error: superadminError ? 'Superadmin privileges could not be verified.' : 'Only an active Superadmin can make final dispute decisions.' },
+        { status: superadminError ? 503 : 403 },
       );
     }
 
