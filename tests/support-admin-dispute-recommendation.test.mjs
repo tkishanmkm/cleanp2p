@@ -71,6 +71,7 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(legacyResolveApi, /is_active_superadmin_identity/);
   assert.match(legacyResolveAction, /is_active_superadmin_identity/);
   assert.match(disputePage, /is_active_superadmin_identity/);
+  assert.match(disputePage, /if \(isSuperadmin !== true\)/);
   assert.match(disputeClient, /canResolveDisputes/);
 
 
