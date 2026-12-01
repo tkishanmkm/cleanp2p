@@ -61,11 +61,11 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const contentLength = Number(req.headers.get("content-length") || 0);
-  if (Number.isFinite(contentLength) && contentLength > 4096) {
+  const rawBody = await req.text();
+  if (rawBody.length > 4096) {
     return NextResponse.json({ success: false, error: "Request body is too large." }, { status: 413, headers: noStore });
   }
-  const body = await req.json().catch(() => null);
+  const body = (() => { try { return JSON.parse(rawBody); } catch { return null; } })();
   if (!body || typeof body !== "object" || Array.isArray(body) ||
       typeof body.enabled !== "boolean" || typeof body.reason !== "string") {
     return NextResponse.json({ success: false, error: "A boolean enabled value and reason are required." }, { status: 400, headers: noStore });
