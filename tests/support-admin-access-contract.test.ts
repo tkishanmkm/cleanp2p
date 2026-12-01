@@ -15,6 +15,7 @@ const adminStatusMigration = read("supabase/migrations/20261201061528_sync_admin
 const targetAdminProtectionMigration = read("supabase/migrations/20261201061810_protect_app_metadata_admin_targets_from_support_restriction.sql");
 const withdrawalsRoute = read("src/app/api/admin/support-admins/global-withdrawals/route.ts");
 const withdrawalsMigration = read("supabase/migrations/20261201102326_support_admin_global_withdrawals_control.sql");
+const superadminWithdrawalSyncMigration = read("supabase/migrations/20261201102739_sync_admin_global_withdrawals_control_rows.sql");
 
 assert.match(auth, /allowSupportReadOnly\?: boolean/);
 assert.match(auth, /from\("support_admin_grants"\)/);
@@ -92,6 +93,7 @@ assert.match(supportScope, /isTradeSystemMessagePath/);
 assert.match(supportScope, /isSupportStatusPath/);
 assert.match(supportScope, /isSupportRestrictUserPath/);
 assert.match(supportScope, /isSupportGlobalWithdrawalsPath/);
+assert.match(supportScope, /method === "POST"[\\s\\S]*isSupportGlobalWithdrawalsPath/);
 assert.match(supportScope, /isSupportGlobalWithdrawalsPath/);
 assert.doesNotMatch(supportScope, /users|wallets|metrics|audit-logs|platform-settings/);
 
@@ -108,6 +110,8 @@ assert.match(withdrawalsMigration, /admin_audit_logs/);
 assert.match(withdrawalsMigration, /withdrawals_enabled = p_enabled/);
 assert.match(withdrawalsMigration, /value = pg_catalog\.to_jsonb\(NOT p_enabled\)/);
 assert.match(withdrawalsMigration, /FROM PUBLIC, anon, authenticated/);
+assert.match(superadminWithdrawalSyncMigration, /withdrawals_enabled = NOT \(v_value #>>/);
+assert.match(superadminWithdrawalSyncMigration, /Global withdrawal governance row is unavailable/);
 assert.match(shell, /handleSupportGlobalWithdrawals/);
 assert.match(shell, /Turn Global Withdrawals Off/);
 assert.match(shell, /Turn Global Withdrawals On/);
