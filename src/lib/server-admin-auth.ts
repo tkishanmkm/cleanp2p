@@ -23,7 +23,7 @@ export interface AdminAuthResult {
  */
 export async function verifyServerAdmin(
   req?: NextRequest,
-  options: { allowSupportReadOnly?: boolean; allowUnenrolled2FA?: boolean } = {},
+  options: { allowSupportReadOnly?: boolean; allowUnenrolled2FA?: boolean; requireSupport2FA?: boolean } = {},
 ): Promise<AdminAuthResult> {
   try {
     const supabase = await createClient();
@@ -188,7 +188,7 @@ export async function verifyServerAdmin(
         if (activeSession) {
           supportEmergencySession = activeSession;
           isAdmin = true;
-        } else if (options.allowSupportReadOnly) {
+        } else if (options.allowSupportReadOnly && options.requireSupport2FA !== true) {
           return {
             authorized: true,
             user,
