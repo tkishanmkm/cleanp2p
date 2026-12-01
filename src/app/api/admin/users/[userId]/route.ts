@@ -287,7 +287,7 @@ export async function POST(
     const body = await req.json().catch(() => ({}));
     const { action, status, reason, banPolicy, role } = body;
     // Authoritatively resolve admin identity from verified server session
-    const adminEmail = auth.adminEmail;
+    const requestedControlReason = typeof reason === "string" ? reason.trim() : "";
     const adminId = auth.adminId;
     const supabase = getSupabaseAdminClient();
 
@@ -395,13 +395,17 @@ export async function POST(
     }
 
     if (action === "reset_kyc" || action === "verify_kyc" || action === "unverify_kyc") {
+      const actionReason = requestedControlReason || `No reason supplied by admin UI; action=${action}`;
+      if (actionReason.length < 3 || actionReason.length > 500) {
+        return NextResponse.json({ success: false, error: "Reason must be between 3 and 500 characters." }, { status: 400 });
+      }
       const { data: kycResult, error: kycError } = await supabase.rpc(
         "admin_update_user_control",
         {
           p_admin_id: adminId,
           p_target_user_id: userId,
           p_action: action,
-          p_reason: typeof reason === "string" && reason.trim() ? reason.trim().slice(0, 500) : `No reason supplied by admin UI; action=${action}`,
+          p_reason: actionReason,
           p_locked: null,
         }
       );
@@ -434,6 +438,10 @@ export async function POST(
     }
 
     if (action === "toggle_withdrawal") {
+      const actionReason = requestedControlReason || "No reason supplied by admin UI; action=toggle_withdrawal";
+      if (actionReason.length < 3 || actionReason.length > 500) {
+        return NextResponse.json({ success: false, error: "Reason must be between 3 and 500 characters." }, { status: 400 });
+      }
       if (typeof body.locked !== "boolean") {
         return NextResponse.json(
           { success: false, error: "A boolean locked value is required." },
@@ -448,7 +456,7 @@ export async function POST(
           p_admin_id: adminId,
           p_target_user_id: userId,
           p_action: "toggle_withdrawal",
-          p_reason: typeof reason === "string" && reason.trim() ? reason.trim().slice(0, 500) : "No reason supplied by admin UI; action=toggle_withdrawal",
+          p_reason: actionReason,
           p_locked: lock,
         }
       );
