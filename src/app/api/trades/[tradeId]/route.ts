@@ -88,7 +88,7 @@ export async function GET(
     // 3. Fetch current user's profile to evaluate role and status
     const { data: currentProfile, error: currentProfileError } = await adminSupabase
       .from('profiles')
-      .select('id, role, status, is_suspended')
+      .select('id, role, status, account_status, is_admin, is_admin_account, is_banned, is_suspended, is_restricted, is_on_hold, is_emergency_frozen, is_minor_restricted')
       .eq('id', user.id)
       .maybeSingle();
 
@@ -101,7 +101,41 @@ export async function GET(
       return NextResponse.json({ error: 'Account profile is unavailable.' }, { status: 403 });
     }
 
-    const isAdmin = ['admin', 'moderator'].includes(currentProfile.role || '');
+    const accountStatus = String(currentProfile.account_status || '').trim().toLowerCase();
+    const profileStatus = String(currentProfile.status || '').trim().toLowerCase();
+    const accountBlocked =
+      currentProfile.is_banned === true ||
+      currentProfile.is_suspended === true ||
+      currentProfile.is_restricted === true ||
+      currentProfile.is_on_hold === true ||
+      currentProfile.is_emergency_frozen === true ||
+      currentProfile.is_minor_restricted === true ||
+      profileStatus !== 'active' ||
+      ['banned', 'suspended', 'restricted', 'frozen', 'blocked', 'inactive', 'deleted', 'closed', 'on_hold', 'hold', 'deletion_pending'].includes(accountStatus);
+
+    if (accountBlocked) {
+      return NextResponse.json(
+        { error: 'Your account is not eligible to access trade records.' },
+        { status: 403 }
+      );
+    }
+
+    // Moderators are profile-role scoped; full administrators use the canonical
+    // database resolver, which includes provisioned app_admins and server-managed roles.
+    let isAdmin = currentProfile.role === 'moderator';
+    if (!isAdmin) {
+      const { data: adminRows, error: adminVerificationError } = await adminSupabase.rpc(
+        'verify_admin_login',
+        { user_uuid: user.id },
+      );
+      if (adminVerificationError) {
+        console.error('[trade-access] Canonical administrator lookup failed');
+        return NextResponse.json({ error: 'Unable to verify administrator access.' }, { status: 503 });
+      }
+      const adminVerification = Array.isArray(adminRows) ? adminRows[0] : null;
+      isAdmin = adminVerification?.is_valid === true && adminVerification?.suspended_val !== true;
+    }
+
     const isBuyer = trade.buyer_id === user.id;
     const isSeller = trade.seller_id === user.id;
 
@@ -109,16 +143,6 @@ export async function GET(
     if (!isBuyer && !isSeller && !isAdmin) {
       return NextResponse.json(
         { error: 'Unauthorized access to trade instance.' },
-        { status: 403 }
-      );
-    }
-
-    // 5. Banned User Isolation (Step 20.11)
-    // If current requesting participant is banned, prevent access for them.
-    // The legitimate non-banned counterparty can still access if authorized.
-    if (currentProfile?.status === 'banned' || currentProfile?.is_suspended) {
-      return NextResponse.json(
-        { error: 'Your account is banned. You cannot access or perform trade actions.' },
         { status: 403 }
       );
     }
