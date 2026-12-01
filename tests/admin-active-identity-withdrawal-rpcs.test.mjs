@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const migration = readFileSync(
-  'supabase/migrations/20261201020000_harden_active_admin_identity_for_privileged_rpcs.sql',
+  'supabase/migrations/20261201040122_harden_active_admin_identity_for_privileged_rpcs.sql',
   'utf8',
 );
 
