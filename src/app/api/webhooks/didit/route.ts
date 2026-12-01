@@ -730,7 +730,7 @@ export async function POST(req: NextRequest) {
 
       console.log(`[DIDIT WEBHOOK] User ${userId} KYC marked as in_review.`);
     } else if (overallStatus === 'declined' || overallStatus === 'rejected' || overallStatus === 'failed') {
-      // 3-Attempt Retry Logic within 24 hours
+      // Three-attempt policy: only a Support Admin grant can replenish attempts.
       const { data: userProfile, error: userProfileError } = await supabase
         .from('profiles')
         .select('kyc_retry_count, kyc_attempts, kyc_last_attempt_at')
@@ -743,15 +743,10 @@ export async function POST(req: NextRequest) {
         return new NextResponse('Unable to verify KYC retry state', { status: 503 });
       }
 
-      const lastAttemptTime = userProfile.kyc_last_attempt_at ? new Date(userProfile.kyc_last_attempt_at).getTime() : 0;
-      const hoursSinceLastAttempt = (Date.now() - lastAttemptTime) / (1000 * 60 * 60);
-
-      let currentRetries = Number(userProfile?.kyc_retry_count || userProfile?.kyc_attempts || 0);
-
-      // If more than 24 hours have passed since previous attempt, reset the attempt count
-      if (hoursSinceLastAttempt >= 24) {
-        currentRetries = 0;
-      }
+      const currentRetries = Math.max(
+        Number(userProfile?.kyc_retry_count || 0),
+        Number(userProfile?.kyc_attempts || 0),
+      );
 
       // initiate_didit_kyc increments the attempt counter when it creates
       // the provider session. A declined webhook records the outcome of that
@@ -769,7 +764,7 @@ export async function POST(req: NextRequest) {
             kyc_attempts: newRetries,
             kyc_last_attempt_at: new Date().toISOString(),
             is_kyc_locked: true,
-            suspension_reason: 'KYC failed 3 consecutive times in 24 hours. Contact support for manual verification.',
+            suspension_reason: 'KYC attempt allowance exhausted. Contact support to request another set of attempts.',
             updated_at: new Date().toISOString(),
           },
           'SUPPORT_REQUIRED',
@@ -781,7 +776,7 @@ export async function POST(req: NextRequest) {
           await supabase.from('notifications').insert({
             user_id: userId,
             title: 'KYC Verification Limit Reached',
-            message: 'You have failed 3 verification attempts in 24 hours. Please contact customer support.',
+            message: 'You have used all 3 KYC attempts. Please contact customer support to request another set of attempts.',
             type: 'kyc',
             is_read: false,
             metadata: { link: '/support?reason=kyc_limit_exceeded' },
@@ -791,7 +786,7 @@ export async function POST(req: NextRequest) {
           console.warn('Non-fatal: notification failed:', notifErr);
         }
 
-        console.warn(`[DIDIT WEBHOOK] User ${userId} reached 3 KYC attempts in 24 hours.`);
+        console.warn(`[DIDIT WEBHOOK] User ${userId} reached the 3-attempt KYC limit.`);
       } else {
         await applyEventState(
           userId,
@@ -813,7 +808,7 @@ export async function POST(req: NextRequest) {
           await supabase.from('notifications').insert({
             user_id: userId,
             title: 'KYC Verification Declined',
-            message: `Your identity verification was declined. You have ${3 - newRetries} attempt(s) remaining in this 24-hour window.`,
+            message: `Your identity verification was declined. You have ${3 - newRetries} attempt(s) remaining.`,
             type: 'kyc',
             is_read: false,
             metadata: { link: '/settings/identity' },
