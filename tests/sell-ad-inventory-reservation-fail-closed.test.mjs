@@ -10,6 +10,7 @@ const editRoute = read('src/app/api/ads/[adId]/route.ts');
 const legacyCreateRoute = read('src/app/api/p2p/ads/route.ts');
 const legacyUpdateRoute = read('src/app/api/p2p/ads/[id]/route.ts');
 const escrowInterlockMigration = read('supabase/migrations/20261123155955_enforce_sell_ad_escrow_interlock.sql');
+const sellCreateMigration = read('supabase/migrations/20261201131500_atomic_sell_ad_creation_reservation.sql');
 const statusMigration = read('supabase/migrations/20261108082000_atomic_ad_status_mirror_updates.sql');
 const contentMigration = read('supabase/migrations/20261108135907_atomic_ad_content_mirror_updates.sql');
 const inventoryMigration = read('supabase/migrations/20261201130726_create_private_ad_inventory_reservation_ledger.sql');
@@ -72,6 +73,24 @@ test('private SELL inventory ledger is isolated, auditable and feature-gated off
   assert.match(inventoryMigration, /REVOKE ALL ON TABLE public\.ad_inventory_allocations FROM PUBLIC, anon, authenticated, service_role/);
   assert.match(inventoryMigration, /REVOKE ALL ON TABLE public\.ad_inventory_events FROM PUBLIC, anon, authenticated, service_role/);
   assert.match(inventoryMigration, /VALUES \('sell_ad_inventory_enabled', 'false'::jsonb\)/);
+});
+test('atomic SELL ad creation reserves crypto principal in a separate wallet bucket', () => {
+  assert.match(sellCreateMigration, /ADD COLUMN IF NOT EXISTS ad_reserved_balance NUMERIC\(36,18\) NOT NULL DEFAULT 0/);
+  assert.match(sellCreateMigration, /wallet_assets_ad_reserved_balance_nonnegative/);
+  assert.match(sellCreateMigration, /pg_get_functiondef\([\s\S]{0,300}public\.create_buy_ad_atomic/);
+  assert.match(sellCreateMigration, /public\.create_sell_ad_atomic/);
+  assert.match(sellCreateMigration, /sell_ad_inventory_enabled'[\s\S]{0,260}SELL_INVENTORY_FEATURE_DISABLED/);
+  assert.match(sellCreateMigration, /public\.get_user_kyc_tier\(v_actor\) < 2/);
+  assert.match(sellCreateMigration, /CEIL\(\(v_max \/ v_price\) \* 100000000::numeric\) \/ 100000000::numeric/);
+  assert.match(sellCreateMigration, /SELECT wa\.balance, wa\.ad_reserved_balance[\s\S]{0,250}FOR UPDATE/);
+  assert.match(sellCreateMigration, /SET balance = balance - v_reserved_crypto,[\s\S]{0,180}ad_reserved_balance = ad_reserved_balance \+ v_reserved_crypto/);
+  assert.match(sellCreateMigration, /INSERT INTO public\.ad_inventory_reservations/);
+  assert.match(sellCreateMigration, /INSERT INTO public\.ad_inventory_events/);
+  assert.match(sellCreateMigration, /INSERT INTO public\.ledger_entries/);
+  assert.match(sellCreateMigration, /'reserved_crypto_amount', v_reserved_crypto/);
+  assert.match(sellCreateMigration, /CREATE CONSTRAINT TRIGGER ads_require_sell_inventory_reservation[\s\S]{0,180}DEFERRABLE INITIALLY DEFERRED/);
+  assert.match(sellCreateMigration, /CREATE CONSTRAINT TRIGGER p2p_ads_require_sell_inventory_reservation[\s\S]{0,180}DEFERRABLE INITIALLY DEFERRED/);
+  assert.match(sellCreateMigration, /REVOKE ALL ON FUNCTION public\.create_sell_advertisement/);
 });
 test('canonical SECURITY DEFINER escrow RPC rejects direct authenticated SELL calls', () => {
   assert.match(escrowInterlockMigration, /SELL_AD_INVENTORY_RESERVATION_UNVERIFIED/);
