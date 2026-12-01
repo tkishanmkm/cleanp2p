@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
   const reviewNote = body.reviewNote.trim();
   const buyerPercent = body.buyerPercent;
   if (!uuid.test(body.recommendationId) || reviewNote.length < 10 || reviewNote.length > 2000 ||
-      (body.decision === "approve" && (typeof buyerPercent !== "number" || !Number.isFinite(buyerPercent) || buyerPercent < 0 || buyerPercent > 100 || Math.round(buyerPercent * 100) !== buyerPercent * 100))) {
+      (body.decision === "approve" && (typeof buyerPercent !== "number" || !Number.isFinite(buyerPercent) || buyerPercent < 0 || buyerPercent > 100 || Math.abs(buyerPercent * 100 - Math.round(buyerPercent * 100)) > 1e-7))) {
     return NextResponse.json({ success: false, error: "The review note, recommendation ID or final percentage is invalid." }, { status: 400, headers: noStore });
   }
 
