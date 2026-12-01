@@ -15,6 +15,7 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   const splitMigration = read("supabase/migrations/20261201105427_admin_atomic_support_dispute_split_settlement.sql");
   const splitHardeningMigration = read("supabase/migrations/20261201105609_harden_admin_dispute_split_identity_and_terminal_state.sql");
   const splitGateMigration = read("supabase/migrations/20261201105805_require_explicit_db_gate_for_dispute_split_settlement.sql");
+  const percentageMigration = read("supabase/migrations/20261201105901_enforce_exact_two_decimal_dispute_split_percentages.sql");
   const disputePage = read("src/app/adminnarayan/disputes/page.tsx");
   const disputeClient = read("src/app/adminnarayan/disputes/dispute-table-client.tsx");
   const legacyResolveApi = read("src/app/api/admin/disputes/resolve/route.ts");
@@ -62,6 +63,7 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(splitGateMigration, /admin_dispute_split_settlement_enabled/);
   assert.match(splitGateMigration, /'false'::jsonb/);
   assert.match(splitGateMigration, /DISPUTE_SPLIT_SETTLEMENT_NOT_VERIFIED/);
+  assert.match(percentageMigration, /round\(p_buyer_percent, 2\)/);
   assert.match(reviewApi, /isSplitSettlementEnabled/);
 
   assert.match(disputeClient, /Settle Approved Split/);
