@@ -16,6 +16,7 @@ const targetAdminProtectionMigration = read("supabase/migrations/20261201061810_
 const withdrawalsRoute = read("src/app/api/admin/support-admins/global-withdrawals/route.ts");
 const withdrawalsMigration = read("supabase/migrations/20261201102326_support_admin_global_withdrawals_control.sql");
 const superadminWithdrawalSyncMigration = read("supabase/migrations/20261201102739_sync_admin_global_withdrawals_control_rows.sql");
+const withdrawalsLockOrderMigration = read("supabase/migrations/20261201102925_support_admin_withdrawal_control_lock_order.sql");
 
 assert.match(auth, /allowSupportReadOnly\?: boolean/);
 assert.match(auth, /from\("support_admin_grants"\)/);
@@ -111,6 +112,11 @@ assert.match(withdrawalsMigration, /value = pg_catalog\.to_jsonb\(NOT p_enabled\
 assert.match(withdrawalsMigration, /FROM PUBLIC, anon, authenticated/);
 assert.match(superadminWithdrawalSyncMigration, /withdrawals_enabled = NOT \(v_value #>>/);
 assert.match(superadminWithdrawalSyncMigration, /Global withdrawal governance row is unavailable/);
+assert.ok(
+  withdrawalsLockOrderMigration.indexOf("WHERE s.key = 'emergency_mode' FOR SHARE") <
+    withdrawalsLockOrderMigration.indexOf("WHERE s.key = 'prevent_withdrawals'"),
+  "Support Admin withdrawal control must lock system settings in deterministic Superadmin order",
+);
 assert.match(shell, /handleSupportGlobalWithdrawals/);
 assert.match(shell, /Turn Global Withdrawals Off/);
 assert.match(shell, /Turn Global Withdrawals On/);
