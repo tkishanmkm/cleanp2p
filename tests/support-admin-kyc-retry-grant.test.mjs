@@ -7,6 +7,9 @@ const route = read('../src/app/api/admin/support-admins/grant-kyc-retries/route.
 const migration = read('../supabase/migrations/20261201055527_support_admin_kyc_retry_grant_audit.sql');
 const auth = read('../src/lib/server-admin-auth.ts');
 const shell = read('../src/app/adminnarayan/admin-shell.tsx');
+const enroll = read('../src/app/api/admin/security/2fa/enroll/route.ts');
+const verifyEnable = read('../src/app/api/admin/security/2fa/verify-enable/route.ts');
+const enableMigration = read('../supabase/migrations/20261201060004_audit_support_admin_2fa_enrollment.sql');
 
 test('KYC retry grant endpoint is restricted to active Support Admins with signed 2FA', () => {
   assert.match(route, /verifyServerAdmin\(req, \{ allowSupportReadOnly: true, requireSupport2FA: true \}\)/);
@@ -39,6 +42,16 @@ test('KYC retry grant audit is append-only and inaccessible to end users', () =>
   assert.match(migration, /BEFORE UPDATE OR DELETE ON public\.support_admin_kyc_retry_grants/);
   assert.match(migration, /KYC retry grant audit records are immutable/);
   assert.match(migration, /REVOKE ALL ON FUNCTION public\.grant_support_admin_kyc_retries[\s\S]*FROM PUBLIC, anon, authenticated/);
+});
+
+
+test('Support Admins can enroll mandatory TOTP before using KYC retry grants', () => {
+  assert.match(enroll, /allowSupportReadOnly: true, allowUnenrolled2FA: true/);
+  assert.match(enroll, /SUPPORT_ADMIN_2FA_ENROLLMENT_STARTED/);
+  assert.match(verifyEnable, /allowSupportReadOnly: true, allowUnenrolled2FA: true/);
+  assert.match(verifyEnable, /supportGrant/);
+  assert.match(enableMigration, /SUPPORT_ADMIN_2FA_ENABLED/);
+  assert.match(enableMigration, /support_admin_activity/);
 });
 
 test('Support Admin dashboard exposes the three-attempt grant control with a reason and unique request ID', () => {
