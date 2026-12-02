@@ -203,7 +203,7 @@
     "accountNumber": "Account / UPI / IBAN Number",
     "accountHolder": "Nom du titulaire du compte",
     "routingCode": "Routing / IFSC / Sort Code",
-    "activeSessions": "Active Browser & Mobile Sessions",
+    "activeSessions": "Sessions actives du navigateur et du mobile",
     "terminateSession": "Révoquer la session",
     "terminateAllSessions": "Révoquer toutes les autres sessions",
     "platformLanguage": "Langue de la plateforme",

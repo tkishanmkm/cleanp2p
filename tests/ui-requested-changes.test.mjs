@@ -58,6 +58,12 @@ for (const locale of ['en', 'ar', 'es', 'fr', 'hi', 'ko', 'pt-BR', 'ru', 'vi', '
   assert.ok(dictionary.wallet.withdraw && !/\bcoin\b/i.test(dictionary.wallet.withdraw), locale + ' withdrawal label must not say coin');
   const englishWallet = JSON.parse(read('src/locales/en.json')).wallet;
   if (locale !== 'en') {
+    const englishSettings = JSON.parse(read('src/locales/en.json')).settings;
+    for (const key of ['sessionsTab', 'activeSessions', 'categorySecurity', 'categorySecurityDescription', 'categorySecurityBadge', 'deviceLastLogin', 'loadingDevices', 'deviceLimitDescription']) {
+      assert.notEqual(dictionary.settings[key], englishSettings[key], locale + ' settings.' + key + ' must be translated');
+    }
+  }
+  if (locale !== 'en') {
     for (const key of ['inEscrow', 'transfer', 'depositAddress', 'network', 'destinationAddress', 'networkFee', 'withdrawHistory', 'depositHistory', 'txHash', 'confirmations', 'insufficientBalance', 'addressRequired']) {
       assert.notEqual(dictionary.wallet[key], englishWallet[key], locale + ' wallet.' + key + ' must not silently fall back to English');
     }
