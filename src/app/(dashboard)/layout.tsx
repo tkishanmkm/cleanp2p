@@ -22,8 +22,8 @@ export default function DashboardLayout({
     >
       <DashboardHeader />
       <main className={cn(
-        "flex-1 flex flex-col bg-secondary/30",
-        isTradePage ? "overflow-hidden min-h-0" : "gap-4 p-2 sm:p-4 lg:p-6"
+        "flex-1 flex min-w-0 max-w-full flex-col overflow-x-clip bg-secondary/30",
+        isTradePage ? "overflow-hidden min-h-0" : "min-w-0 w-full max-w-full gap-4 p-2 sm:p-4 lg:p-6"
       )}>
         {children}
       </main>

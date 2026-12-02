@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { useOptionalI18n } from "@/context/i18n-context";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
+  "inline-flex min-w-0 max-w-full items-center justify-center whitespace-normal break-words rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [overflow-wrap:anywhere]",
   {
     variants: {
       variant: {
@@ -19,9 +19,9 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-10 px-4 py-2",
-        sm: "h-9 rounded-md px-3",
-        lg: "h-11 rounded-md px-8",
+        default: "h-auto min-h-10 px-4 py-2",
+        sm: "h-auto min-h-9 rounded-md px-3",
+        lg: "h-auto min-h-11 px-8 py-2",
         icon: "h-10 w-10",
       },
     },
@@ -31,14 +31,24 @@ const buttonVariants = cva(
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> { asChild?: boolean }
 
+const localizeChild = (child: React.ReactNode, translateText: (value: string) => string): React.ReactNode => {
+  if (typeof child === "string") return <span className="min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere]">{translateText(child)}</span>;
+  if (Array.isArray(child)) {
+    return React.Children.map(child, (nestedChild) => localizeChild(nestedChild, translateText));
+  }
+  if (React.isValidElement<{ children?: React.ReactNode }>(child) && child.props.children !== undefined) {
+    return React.cloneElement(child, { children: localizeChildren(child.props.children, translateText) });
+  }
+  return child;
+};
+
+// Preserve a single React element as a single element. Radix Slot requires this
+// for Button asChild; React.Children.map() would turn a single <Link> into an
+// array and trigger "Slot failed to slot onto its children" at runtime.
 const localizeChildren = (children: React.ReactNode, translateText: (value: string) => string): React.ReactNode =>
-  React.Children.map(children, (child) => {
-    if (typeof child === 'string') return translateText(child);
-    if (React.isValidElement<{ children?: React.ReactNode }>(child) && child.props.children !== undefined) {
-      return React.cloneElement(child, { children: localizeChildren(child.props.children, translateText) });
-    }
-    return child;
-  });
+  Array.isArray(children)
+    ? React.Children.map(children, (child) => localizeChild(child, translateText))
+    : localizeChild(children, translateText);
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild = false, children, title, 'aria-label': ariaLabel, ...props }, ref) => {

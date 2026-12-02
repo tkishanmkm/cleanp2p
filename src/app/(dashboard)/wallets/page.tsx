@@ -355,7 +355,7 @@ function DepositsHistory({ userId, onRowClick }: { userId: string; onRowClick: (
                     </div>
                   </div>
                 </div>
-                <div className="text-right">
+                <div className="w-full min-w-0 text-left sm:w-auto sm:text-right">
                   <div className="font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400">
                     +{d.amount} {d.crypto}
                   </div>
@@ -784,11 +784,11 @@ export default function WalletPage() {
         asset={activeDialogAsset}
       />
 
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-lg font-semibold md:text-2xl">{t('walletPage.walletPageTitle')}</h1>
-        <div className="text-right">
-          <p className="text-sm text-muted-foreground">{t('walletPage.totalAvailableValue')}</p>
-          <p className="text-xl font-bold">
+      <div className="mb-6 flex min-w-0 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="min-w-0 break-words text-lg font-semibold md:text-2xl [overflow-wrap:anywhere]">{t('walletPage.walletPageTitle')}</h1>
+        <div className="w-full min-w-0 text-left sm:w-auto sm:text-right">
+          <p className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">{t('walletPage.totalAvailableValue')}</p>
+          <p className="break-words text-xl font-bold tabular-nums [overflow-wrap:anywhere]">
             {totalAvailableValue.toLocaleString(language, {
               style: 'currency',
               currency: profile?.preferredCurrency || 'USD',
@@ -797,20 +797,20 @@ export default function WalletPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-4 mb-8">
+      <div className="mb-8 grid min-w-0 grid-cols-1 gap-3 min-[380px]:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         {walletSummary.map((data) => (
-          <Card key={data.coin}>
-            <CardHeader className="flex flex-row items-start justify-between pb-2">
+          <Card key={data.coin} className="min-w-0 overflow-hidden">
+            <CardHeader className="flex min-w-0 flex-row items-start justify-between gap-2 pb-2">
               <CardTitle className="text-xl font-bold">{data.coin}</CardTitle>
               <CoinLogo coin={data.coin} className="h-8 w-8" />
             </CardHeader>
-            <CardContent className="space-y-2">
+            <CardContent className="min-w-0 space-y-2">
               <div>
                 <span className="text-xs text-muted-foreground font-medium uppercase tracking-wider block">{t('wallet.availableBalance')}</span>
-                <div className="text-3xl font-bold mt-1">
+                <div className="mt-1 break-all text-xl font-bold tabular-nums sm:text-2xl xl:text-3xl">
                   {data.availableBalance === 0 ? '0' : data.availableBalance.toFixed(6)}
                 </div>
-                <p className="text-xs text-muted-foreground mt-0.5">
+                <p className="mt-0.5 break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">
                   ≈{' '}
                   {data.fiatValue.toLocaleString(language, {
                     style: 'currency',
@@ -819,28 +819,33 @@ export default function WalletPage() {
                 </p>
               </div>
             </CardContent>
-            <CardFooter className="grid grid-cols-3 gap-1 pt-2 px-3 sm:px-6">
-              <Button size="sm" variant="default" className="px-1 sm:px-2 text-[11px] sm:text-sm" onClick={() => handleDepositClick(data.coin as CryptoCurrency)}>
-                <ArrowDown className="mr-1 h-3.5 w-3.5" />
-                {t('wallet.deposit')}
+            <CardFooter className="grid grid-cols-1 gap-1.5 pt-2 px-3 sm:grid-cols-3 sm:gap-1 sm:px-4">
+              <Button
+                size="sm"
+                variant="default"
+                className="w-full min-w-0 justify-center px-2 text-[11px] leading-tight whitespace-normal sm:min-h-[52px] sm:flex-col sm:gap-1 sm:px-1 sm:text-[10px] sm:leading-tight"
+                onClick={() => handleDepositClick(data.coin as CryptoCurrency)}
+              >
+                <ArrowDown className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                <span className="min-w-0 break-words text-center">{t('wallet.deposit')} {data.coin}</span>
               </Button>
               <Button
                 size="sm"
                 variant="outline"
-                className="px-1 sm:px-2 text-[11px] sm:text-sm border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10"
+                className="w-full min-w-0 justify-center border-blue-500/30 px-2 text-[11px] leading-tight whitespace-normal text-blue-600 hover:bg-blue-500/10 dark:text-blue-400 sm:min-h-[52px] sm:flex-col sm:gap-1 sm:px-1 sm:text-[10px] sm:leading-tight"
                 onClick={() => handleTransferClick(data.coin as CryptoCurrency)}
               >
-                <Send className="mr-1 h-3.5 w-3.5" />
-                {t('walletPage.transferAction')}
+                <Send className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                <span className="min-w-0 break-words text-center">{t('walletPage.transferAction')} {data.coin}</span>
               </Button>
               <Button
                 size="sm"
                 variant="outline"
-                className="px-1 sm:px-2 text-[11px] sm:text-sm"
+                className="w-full min-w-0 justify-center px-2 text-[11px] leading-tight whitespace-normal sm:min-h-[52px] sm:flex-col sm:gap-1 sm:px-1 sm:text-[10px] sm:leading-tight"
                 onClick={() => handleWithdrawClick(data.coin as CryptoCurrency)}
               >
-                <ArrowUp className="mr-1 h-3.5 w-3.5" />
-                {t('wallet.withdraw')}
+                <ArrowUp className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                <span className="min-w-0 break-words text-center">{t('wallet.withdraw')} {data.coin}</span>
               </Button>
             </CardFooter>
           </Card>
@@ -853,10 +858,10 @@ export default function WalletPage() {
         </CardHeader>
         <CardContent>
           <Tabs defaultValue="deposits">
-            <TabsList className="grid w-full grid-cols-3">
-              <TabsTrigger value="deposits">{t('walletPage.deposits')}</TabsTrigger>
-              <TabsTrigger value="withdrawals">{t('walletPage.withdrawals')}</TabsTrigger>
-              <TabsTrigger value="transfers">{t('walletPage.transfers')}</TabsTrigger>
+            <TabsList className="grid h-auto min-h-10 w-full grid-cols-3 gap-1 p-1">
+              <TabsTrigger value="deposits" className="min-w-0 whitespace-normal break-words px-1 py-2 text-[11px] leading-tight sm:text-sm">{t('walletPage.deposits')}</TabsTrigger>
+              <TabsTrigger value="withdrawals" className="min-w-0 whitespace-normal break-words px-1 py-2 text-[11px] leading-tight sm:text-sm">{t('walletPage.withdrawals')}</TabsTrigger>
+              <TabsTrigger value="transfers" className="min-w-0 whitespace-normal break-words px-1 py-2 text-[11px] leading-tight sm:text-sm">{t('walletPage.transfers')}</TabsTrigger>
             </TabsList>
             <TabsContent value="deposits" className="mt-4">
               <DepositsHistory userId={user.uid} onRowClick={handleHistoryRowClick} />
@@ -872,7 +877,7 @@ export default function WalletPage() {
       </Card>
 
       <Dialog open={isDetailsOpen} onOpenChange={setIsDetailsOpen}>
-        <DialogContent className="max-w-md border border-blue-500/20 bg-background/95 backdrop-blur-sm shadow-xl">
+        <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto overflow-x-hidden border border-blue-500/20 bg-background/95 backdrop-blur-sm shadow-xl">
           <DialogHeader>
             <div className="flex items-center gap-3">
               {selectedTx && (
@@ -894,7 +899,7 @@ export default function WalletPage() {
           {selectedTx && (
             <div className="space-y-3.5 text-sm divide-y divide-border/50 py-1">
               {/* Amount */}
-              <div className="flex justify-between items-center pt-2">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 pt-2">
                 <span className="text-xs font-medium text-muted-foreground">{t('common.amount')}:</span>
                 <span className="font-mono font-bold text-base text-emerald-600 dark:text-emerald-400">
                   {'walletAddress' in selectedTx ? '+' : '-'}{selectedTx.amount} {selectedTx.crypto || (selectedTx as any).asset || 'USDT'}
@@ -902,7 +907,7 @@ export default function WalletPage() {
               </div>
 
               {/* Status */}
-              <div className="flex justify-between items-center pt-3">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 pt-3">
                 <span className="text-xs font-medium text-muted-foreground">{t('common.status')}:</span>
                 <Badge
                   variant="outline"
@@ -915,7 +920,7 @@ export default function WalletPage() {
               {/* Date & Time */}
               <div className="flex justify-between items-center pt-3">
                 <span className="text-xs font-medium text-muted-foreground">{t('walletPage.dateTime')}:</span>
-                <span className="text-xs font-medium text-foreground">
+                <span className="min-w-0 break-words text-xs font-medium text-foreground [overflow-wrap:anywhere]">
                   {selectedTx.createdAt ? new Date(selectedTx.createdAt).toLocaleString(language, {
                     dateStyle: 'medium',
                     timeStyle: 'medium',

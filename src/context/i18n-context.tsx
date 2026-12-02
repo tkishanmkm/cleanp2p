@@ -5,6 +5,7 @@ import { LANGUAGES, SUPPORTED_LANGUAGE_CODES } from '@/lib/constants';
 import { useOptionalAuth } from '@/components/providers/auth-provider';
 import { supabase } from '@/lib/supabase/client';
 import { createTranslationTemplate, matchTranslationTemplate, type TranslationTemplate } from '@/lib/i18n-template';
+import { isLikelyCorruptedTranslation } from '@/lib/i18n-text-quality';
 
 // Import all active locale data
 import en from '@/locales/en.json';
@@ -199,8 +200,13 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, [authenticatedUserId, authenticatedSupabaseUserId]);
 
   const t = useCallback((key: string, values?: Record<string, string | number>): string => {
-    const value = getNestedValue(messages, key);
-    const enValue = value !== undefined && value !== null && value !== '' ? value : getNestedValue(translations.en, key);
+    const candidate = getNestedValue(messages, key);
+    const value = typeof candidate === 'string' && isLikelyCorruptedTranslation(candidate)
+      ? undefined
+      : candidate;
+    const enValue = value !== undefined && value !== null && value !== ''
+      ? value
+      : getNestedValue(translations.en, key);
     if (enValue === undefined || enValue === null || enValue === '') return key;
     const text = String(enValue);
     return values ? text.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) =>

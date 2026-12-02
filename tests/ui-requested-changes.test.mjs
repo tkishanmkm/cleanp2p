@@ -30,12 +30,29 @@ assert.match(transfer, /<span className="font-bold text-xs">\{c\.name\}<\/span>/
 assert.doesNotMatch(transfer, /\(\{c\.name\}\)/);
 
 const wallets = read('src/app/(dashboard)/wallets/page.tsx');
-assert.match(wallets, /grid-cols-2 gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-4/);
+assert.match(wallets, /grid-cols-1 gap-3 min-\[380px\]:grid-cols-2 sm:gap-4 xl:grid-cols-4/);
+assert.match(wallets, /flex min-w-0 flex-col items-start gap-3 sm:flex-row/);
+assert.match(wallets, /grid h-auto min-h-10 w-full grid-cols-3/);
+assert.match(wallets, /max-h-\[90dvh\] max-w-md overflow-y-auto/);
 const constants = read('src/lib/constants.ts');
 for (const coin of ["name: 'USDT'", "name: 'BTC'", "name: 'LTC'", "name: 'ETH'"]) assert.ok(constants.includes(coin));
 
+const dashboard = read('src/app/(dashboard)/dashboard/page.tsx');
+assert.match(dashboard, /flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center/);
+assert.match(dashboard, /flex w-full flex-wrap gap-2 sm:ml-auto sm:w-auto/);
+assert.match(dashboard, /min-w-0 flex-wrap items-start justify-between gap-2/);
+const button = read('src/components/ui/button.tsx');
+assert.match(button, /whitespace-normal break-words/);
+assert.match(button, /overflow-wrap:anywhere/);
+const globalCss = read('src/app/globals.css');
+assert.match(globalCss, /main \{[\s\S]*?min-width: 0;[\s\S]*?overflow-wrap: anywhere;/);
+assert.match(globalCss, /body \{[\s\S]*?overflow-x: clip;/);
 const header = read('src/components/layout/header.tsx');
-assert.match(header, /items-center gap-1 md:gap-2/);
+assert.match(header, /items-center gap-0 md:gap-2/);
+assert.match(wallets, /\{t\('wallet\.deposit'\)\} \{data\.coin\}/);
+assert.match(wallets, /\{t\('walletPage\.transferAction'\)\} \{data\.coin\}/);
+assert.match(wallets, /\{t\('wallet\.withdraw'\)\} \{data\.coin\}/);
+assert.match(wallets, /grid-cols-1 gap-1\.5[\s\S]{0,80}sm:grid-cols-3/);
 const dashboardHeader = read('src/components/dashboard/header.tsx');
 assert.match(dashboardHeader, /items-center gap-1 sm:gap-2\.5 lg:hidden/);
 assert.match(dashboardHeader, /-ml-1 h-9 w-9/);
@@ -43,7 +60,7 @@ assert.doesNotMatch(dashboardHeader, /24\/7 help desk/);
 assert.doesNotMatch(read('src/app/(dashboard)/support/page.tsx'), /24\/7 Platform Assistance/);
 for (const path of ['src/app/academy/page.tsx', 'src/app/profile/page.tsx']) {
   const source = read(path);
-  assert.match(source, /Back to Home/);
+  assert.match(source, /(?:academyPage|profilePage)\.backHome/);
   assert.match(source, /bg-card/);
   assert.match(source, /text-foreground/);
 }

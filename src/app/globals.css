@@ -90,7 +90,29 @@
   * {
     @apply border-border;
   }
+  html,
+  body {
+    width: 100%;
+    max-width: 100%;
+  }
   body {
     @apply bg-background text-foreground;
+    overflow-x: clip;
+  }
+  main {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  main > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .card {
+    min-width: 0;
+    max-width: 100%;
+  }
+  th, td {
+    overflow-wrap: anywhere;
   }
 }

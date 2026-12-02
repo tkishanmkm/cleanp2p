@@ -268,22 +268,22 @@ export default function DashboardPage() {
 
   return (
     <>
-      <div className="flex flex-col gap-2 mb-6">
+      <div className="flex min-w-0 flex-col gap-2 mb-6">
         {isAuthLoading ? (
           <Skeleton className="h-9 w-64" />
         ) : (
-          <h1 className="text-2xl font-semibold md:text-3xl">
+          <h1 className="min-w-0 break-words text-xl font-semibold sm:text-2xl md:text-3xl [overflow-wrap:anywhere]">
             {t('dashboardPage.dashboardWelcomeBack')} {profile?.username || authUser?.displayName || 'Trader'}!
           </h1>
         )}
         <p className="text-muted-foreground">{t('dashboardPage.dashboardOverview')}</p>
       </div>
 
-      <div className="grid gap-4 md:gap-8 lg:grid-cols-3">
-        <div className="lg:col-span-2 space-y-8">
+      <div className="grid min-w-0 gap-4 md:gap-8 lg:grid-cols-3">
+        <div className="min-w-0 space-y-8 lg:col-span-2">
           <Card>
-            <CardHeader className="flex flex-row items-center">
-              <div className="grid gap-2">
+            <CardHeader className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
+              <div className="grid min-w-0 gap-2">
                 <CardTitle>{t('dashboardPage.unifiedBalance')}</CardTitle>
                 <CardDescription>
                   {t('dashboardPage.totalEstimatedValue')}{' '}
@@ -294,13 +294,13 @@ export default function DashboardPage() {
                   })}
                 </CardDescription>
               </div>
-              <div className="ml-auto flex gap-2">
-                <Button size="sm" variant="outline" asChild>
+              <div className="ml-0 flex w-full flex-wrap gap-2 sm:ml-auto sm:w-auto">
+                <Button size="sm" variant="outline" className="min-w-0 flex-1 sm:flex-none" asChild>
                   <Link href="/wallets">
                     <Minus className="h-4 w-4 mr-1" /> {t('wallet.withdraw')}
                   </Link>
                 </Button>
-                <Button size="sm" asChild>
+                <Button size="sm" className="min-w-0 flex-1 sm:flex-none" asChild>
                   <Link href="/wallets">
                     <Plus className="h-4 w-4 mr-1" /> {t('wallet.deposit')}
                   </Link>
@@ -352,18 +352,18 @@ export default function DashboardPage() {
                       )}
                     </TableBody>
                   </Table>
-                  <div className="md:hidden space-y-4">
+                  <div className="min-w-0 space-y-4 md:hidden">
                     {walletsToShow.map((wallet) => {
                       const valueUSD = (wallet.balance || 0) * (prices[wallet.crypto] || 0);
                       const valueConverted = valueUSD * exchangeRate;
                       return (
                         <Card key={wallet.crypto}>
-                          <CardHeader className="flex flex-row items-center justify-between pb-2">
-                            <div className="flex items-center gap-2">
+                          <CardHeader className="flex min-w-0 flex-wrap items-center justify-between gap-2 pb-2">
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
                               <CryptoLogo crypto={wallet.crypto} />
                               <CardTitle className="text-lg">{wallet.crypto}</CardTitle>
                             </div>
-                            <div className="font-semibold text-right">
+                            <div className="min-w-0 break-words text-right font-semibold [overflow-wrap:anywhere]">
                               {valueConverted.toLocaleString(language, {
                                 style: 'currency',
                                 currency: preferredCurrency,
@@ -372,7 +372,7 @@ export default function DashboardPage() {
                             </div>
                           </CardHeader>
                           <CardContent className="space-y-1 text-sm">
-                            <div className="flex justify-between items-center">
+                            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                               <span className="text-muted-foreground">{t('wallet.availableBalance')}</span>
                               <span className="font-mono font-medium">{(wallet.balance || 0).toFixed(8)}</span>
                             </div>
@@ -391,7 +391,7 @@ export default function DashboardPage() {
 
           <Card className="rounded-2xl border border-border shadow-xs overflow-hidden">
             <CardHeader className="bg-muted/10 border-b border-border/40 pb-4">
-              <div className="flex items-center justify-between">
+              <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
                 <div>
                   <CardTitle className="text-base font-bold text-foreground">{t('dashboardPage.activeTrades')}</CardTitle>
                   <CardDescription className="text-xs text-muted-foreground mt-0.5">
@@ -452,7 +452,7 @@ export default function DashboardPage() {
                                     )}>
                                       {trade.isBuyer ? t('dashboardPage.buy') : t('dashboardPage.sell')}
                                     </span>
-                                    <span className="font-semibold text-xs text-foreground">
+                                    <span className="min-w-0 break-words font-semibold text-xs text-foreground [overflow-wrap:anywhere]">
                                       @{trade.counterpartyUsername}
                                     </span>
                                   </div>
@@ -507,12 +507,12 @@ export default function DashboardPage() {
                   </Table>
 
                   {/* Mobile Card View */}
-                  <div className="grid gap-3 p-3 md:hidden">
+                  <div className="grid min-w-0 gap-3 p-3 md:hidden">
                     {activeTrades.map((trade: any) => {
                       return (
-                        <div key={trade.id} className="p-3.5 rounded-xl border border-border/70 bg-card/60 space-y-3">
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
+                        <div key={trade.id} className="min-w-0 space-y-3 rounded-xl border border-border/70 bg-card/60 p-3.5">
+                          <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
                               <Avatar className="h-8 w-8 rounded-full border border-border shrink-0">
                                 {trade.counterpartyAvatar && (
                                   <AvatarImage src={trade.counterpartyAvatar} alt={trade.counterpartyUsername} />
@@ -521,8 +521,8 @@ export default function DashboardPage() {
                                   {(trade.counterpartyUsername || 'TR').substring(0, 2).toUpperCase()}
                                 </AvatarFallback>
                               </Avatar>
-                              <div>
-                                <div className="flex items-center gap-1.5">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                                   <span className={cn(
                                     "text-[10px] font-bold px-1.5 py-0.2 rounded leading-tight",
                                     trade.isBuyer
@@ -531,7 +531,7 @@ export default function DashboardPage() {
                                   )}>
                                     {trade.isBuyer ? t('dashboardPage.buy') : t('dashboardPage.sell')}
                                   </span>
-                                  <span className="font-semibold text-xs text-foreground">
+                                  <span className="min-w-0 break-words font-semibold text-xs text-foreground [overflow-wrap:anywhere]">
                                     @{trade.counterpartyUsername}
                                   </span>
                                 </div>
@@ -541,20 +541,20 @@ export default function DashboardPage() {
                               </div>
                             </div>
 
-                            <Badge variant="outline" className={cn('capitalize text-xs font-semibold', statusColors[trade.status])}>
+                            <Badge variant="outline" className={cn('max-w-full whitespace-normal break-words text-xs font-semibold', statusColors[trade.status])}>
                               {trade.status === 'paid' ? t('dashboardPage.markedPaid') : (trade.status === 'disputed' ? t('common.disputed') : t('common.active'))}
                             </Badge>
                           </div>
 
-                          <div className="flex items-center justify-between pt-1 border-t border-border/40 text-xs">
-                            <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                          <div className="flex min-w-0 flex-wrap items-start justify-between gap-2 border-t border-border/40 pt-1 text-xs">
+                            <div className="flex min-w-0 flex-wrap items-center gap-1.5 font-semibold text-foreground">
                               <MiniCoinIcon symbol={trade.crypto} className="h-3.5 w-3.5" />
                               <span>{trade.amount.toFixed(4)} {trade.crypto}</span>
                               <span className="text-muted-foreground font-normal">≈</span>
                               <span className="font-mono text-muted-foreground">{trade.fiatAmount.toLocaleString(language)} {trade.fiatCurrency}</span>
                             </div>
 
-                            <span className="px-1.5 py-0.2 text-[10px] font-medium rounded bg-muted text-foreground">
+                            <span className="max-w-full break-words rounded bg-muted px-1.5 py-0.2 text-[10px] font-medium text-foreground [overflow-wrap:anywhere]">
                               {trade.paymentMethod}
                             </span>
                           </div>
