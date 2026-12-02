@@ -157,8 +157,8 @@
     "totalBalance": "预计投资组合价值",
     "availableBalance": "可用余额",
     "inEscrow": "In Active Escrow",
-    "deposit": "充值加密货币",
-    "withdraw": "提取加密货币",
+    "deposit": "充值",
+    "withdraw": "提现",
     "transfer": "Internal Zero-Fee Transfer",
     "selectAsset": "选择加密货币",
     "depositAddress": "Your Permanent Deposit Address",
@@ -225,7 +225,10 @@
     "categoryMerchantsBadge": "商家等级",
     "allCategories": "所有类别",
     "categoriesHeading": "设置类别",
-    "selectCategoryHint": "Select an option to view"
+    "selectCategoryHint": "Select an option to view",
+    "deviceLastLogin": "上次登录：",
+    "loadingDevices": "正在加载活动设备...",
+    "deviceLimitDescription": "最多显示 3 台活动设备。较早的会话将自动退出。"
   },
   "kyc": {
     "title": "身份验证（KYC）",

@@ -687,21 +687,21 @@ function P2PMarketplaceContent() {
                     <div 
                       id="tour-action-toggle"
                       className={cn(
-                        "flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700 transition-all duration-300", 
+                        "grid w-full grid-cols-2 items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700 transition-all duration-300 sm:flex sm:w-auto",
                         tourStep === 0 && "ring-4 ring-amber-400 scale-105 shadow-2xl z-50"
                       )}
                     >
                         <Button 
                           size="sm" 
                           onClick={() => handleToggle('buy')} 
-                          className={cn('flex-1 text-xs font-semibold px-4 transition-all', isBuyPage ? 'bg-emerald-500 hover:bg-emerald-400 text-white shadow-md' : 'bg-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white')}
+                          className={cn('flex min-w-0 items-center justify-center whitespace-nowrap text-xs font-semibold px-3 sm:px-4 transition-all', isBuyPage ? 'bg-emerald-500 hover:bg-emerald-400 text-white shadow-md' : 'bg-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white')}
                         >
                             <ArrowDown className="mr-1 h-3.5 w-3.5" /> {t('marketplacePage.buy')}
                         </Button>
                         <Button 
                           size="sm" 
                           onClick={() => handleToggle('sell')} 
-                          className={cn('flex-1 text-xs font-semibold px-4 transition-all', !isBuyPage ? 'bg-rose-500 hover:bg-rose-400 text-white shadow-md' : 'bg-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white')}
+                          className={cn('flex min-w-0 items-center justify-center whitespace-nowrap text-xs font-semibold px-3 sm:px-4 transition-all', !isBuyPage ? 'bg-rose-500 hover:bg-rose-400 text-white shadow-md' : 'bg-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white')}
                         >
                             <ArrowUp className="mr-1 h-3.5 w-3.5" /> {t('marketplacePage.sell')}
                         </Button>

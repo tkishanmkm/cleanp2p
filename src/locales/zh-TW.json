@@ -157,8 +157,8 @@
     "totalBalance": "预计投資組合價值",
     "availableBalance": "可用餘額",
     "inEscrow": "In Active Escrow",
-    "deposit": "儲值加密貨幣",
-    "withdraw": "提領加密貨幣",
+    "deposit": "儲值",
+    "withdraw": "提領",
     "transfer": "Internal Zero-Fee Transfer",
     "selectAsset": "选择加密貨幣",
     "depositAddress": "Your Permanent Deposit Address",
@@ -225,7 +225,10 @@
     "categoryMerchantsBadge": "商戶等級",
     "allCategories": "所有分類",
     "categoriesHeading": "設定分類",
-    "selectCategoryHint": "Select an option to view"
+    "selectCategoryHint": "Select an option to view",
+    "deviceLastLogin": "上次登入：",
+    "loadingDevices": "正在載入使用中的裝置...",
+    "deviceLimitDescription": "最多顯示 3 台使用中的裝置。較早的工作階段將自動登出。"
   },
   "kyc": {
     "title": "身分驗證（KYC）",

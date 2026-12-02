@@ -71,12 +71,9 @@ export function Footer() {
         </div>
       </div>
 
-      <p className="max-w-7xl mx-auto mb-5 text-[10px] leading-relaxed text-slate-500 dark:text-slate-500">
-        {<LocalizedText value={"\r\n        Market data attribution: Cryptocurrency reference quotes from "} />}<a href="https://www.binance.com/en/markets" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">{<LocalizedText value={"Binance"} />}</a> {<LocalizedText value="and" after=" " />}<a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">{<LocalizedText value={"CoinGecko"} />}</a>{<LocalizedText value={"; daily foreign-exchange references from "} />}<a href="https://www.exchangerate-api.com/" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">{<LocalizedText value={"ExchangeRate-API"} />}</a>{<LocalizedText value={", with "} />}<a href="https://www.frankfurter.app/" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">{<LocalizedText value={"Frankfurter"} />}</a> {<LocalizedText value={" as fallback. Rates are indicative, not guaranteed execution prices.\r\n      "} />}</p>
-
       {/* Footer Bottom Bar */}
       <div className="max-w-7xl mx-auto pt-6 border-t border-slate-200 dark:border-[#1e2640]/50 flex flex-col md:flex-row justify-between items-center gap-4 text-[11px] text-slate-500 dark:text-slate-500">
-        <p>{<LocalizedText value={"© 2026 Wayones™ "} />}{t('footer.copyright')}</p>
+        <p>{<LocalizedText value={"\u00a9 2026 Wayones "} />}{t('footer.copyright')}</p>
         <p className="flex items-center gap-1.5">
           <span>{<LocalizedText value={"Direct Channel:"} />}</span>
           <a href="mailto:support@wayones.com" className="text-slate-700 dark:text-slate-400 hover:text-[#9273FC] hover:underline flex items-center gap-1 font-mono">

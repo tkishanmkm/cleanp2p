@@ -157,8 +157,8 @@
     "totalBalance": "अनुमानित पोर्टफोलियो मूल्य",
     "availableBalance": "उपलब्ध शेष",
     "inEscrow": "In Active Escrow",
-    "deposit": "क्रिप्टो जमा करें",
-    "withdraw": "क्रिप्टो निकालें",
+    "deposit": "जमा करें",
+    "withdraw": "निकालें",
     "transfer": "Internal Zero-Fee Transfer",
     "selectAsset": "क्रिप्टोकरेंसी चुनें",
     "depositAddress": "Your Permanent Deposit Address",
@@ -225,7 +225,10 @@
     "categoryMerchantsBadge": "मर्चेंट टीयर्स",
     "allCategories": "सभी श्रेणियाँ",
     "categoriesHeading": "सेटिंग्स श्रेणियाँ",
-    "selectCategoryHint": "Select an option to view"
+    "selectCategoryHint": "Select an option to view",
+    "deviceLastLogin": "अंतिम लॉगिन:",
+    "loadingDevices": "सक्रिय डिवाइस लोड हो रहे हैं...",
+    "deviceLimitDescription": "अधिकतम 3 सक्रिय डिवाइस दिखाए जाते हैं। पुराने सेशन अपने आप लॉग आउट हो जाएंगे।"
   },
   "kyc": {
     "title": "पहचान सत्यापन (KYC)",

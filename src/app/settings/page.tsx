@@ -306,37 +306,54 @@ export default function SettingsPage() {
   const [secQuestionOtp, setSecQuestionOtp] = useState('');
 
   const [sessions, setSessions] = useState<any[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const ua = navigator.userAgent || '';
-    let browser = 'Web Browser';
-    if (ua.includes('Firefox')) browser = 'Mozilla Firefox';
-    else if (ua.includes('Edg')) browser = 'Microsoft Edge';
-    else if (ua.includes('Chrome')) browser = 'Google Chrome';
-    else if (ua.includes('Safari')) browser = 'Apple Safari';
-
-    let os = 'Desktop';
-    if (ua.includes('Mac OS')) os = 'macOS';
-    else if (ua.includes('Windows')) os = 'Windows PC';
-    else if (ua.includes('Linux')) os = 'Linux';
-    else if (ua.includes('Android')) os = 'Android Mobile';
-    else if (ua.includes('iPhone') || ua.includes('iPad')) os = 'iOS Device';
-
-    const userCountry = profile?.country || null;
-
-    setSessions([
-      {
-        id: 'current-session',
-        device: `${browser} on ${os}`,
-        userAgent: ua,
-        country: userCountry,
-        countryName: profile?.country || null,
-        lastActive: 'Active now (Current Session)',
-        isCurrent: true,
-      },
-    ]);
-  }, [profile?.country]);
+    let active = true;
+    const loadSessions = async () => {
+      setSessionsLoading(true);
+      setSessionsError(null);
+      try {
+        const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError || !session?.access_token) throw new Error('Your sign-in session could not be verified.');
+        const response = await fetch('/api/user/sessions', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'enforce' }),
+        });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || !Array.isArray(payload?.sessions)) {
+          throw new Error(payload?.error || 'Device sessions are temporarily unavailable.');
+        }
+        const formatted = payload.sessions.slice(0, 3).map((item: any) => {
+          const ua = String(item.user_agent || 'Unknown device');
+          const browser = /Edg\//i.test(ua) ? 'Microsoft Edge' : /Firefox\//i.test(ua) ? 'Mozilla Firefox' : /Chrome\//i.test(ua) ? 'Google Chrome' : /Safari\//i.test(ua) ? 'Apple Safari' : 'Web Browser';
+          const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad|iPod/i.test(ua) ? 'iOS' : /Windows/i.test(ua) ? 'Windows' : /Mac OS|Macintosh/i.test(ua) ? 'macOS' : /Linux/i.test(ua) ? 'Linux' : 'Desktop';
+          const lastActiveAt = item.refreshed_at || item.updated_at || item.created_at;
+          return {
+            id: String(item.id),
+            device: browser + ' on ' + os,
+            userAgent: ua,
+            ip: item.ip || null,
+            lastLogin: item.created_at ? new Date(item.created_at).toLocaleString(activeAppLanguage) : 'Unknown',
+            lastActive: item.is_current ? 'Active now' : lastActiveAt ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(String(lastActiveAt)) ? String(lastActiveAt) : String(lastActiveAt) + 'Z').toLocaleString(activeAppLanguage) : 'Unknown',
+            isCurrent: item.is_current === true,
+          };
+        });
+        if (active) setSessions(formatted);
+      } catch (error) {
+        if (active) {
+          setSessions([]);
+          setSessionsError(error instanceof Error ? error.message : 'Device sessions are temporarily unavailable.');
+        }
+      } finally {
+        if (active) setSessionsLoading(false);
+      }
+    };
+    void loadSessions();
+    return () => { active = false; };
+  }, [profile?.country, activeAppLanguage, supabase.auth]);
 
   // Is KYC locked (verified, approved, or pending verification)
   const isKycLocked =
@@ -2785,8 +2802,7 @@ export default function SettingsPage() {
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground border border-border">
                             {sessions.length} {<LocalizedText value={"Active"} />}</span>
                         </div>
-                        <p className="text-xs text-muted-foreground">
-                          {<LocalizedText value={"\n                          Tap to view all authorized logins and device sessions\n                        "} />}</p>
+                        <p className="text-xs text-muted-foreground">{t('settings.deviceLimitDescription')}</p>
                       </div>
                     </div>
                     {activeSecSub === 'sessions' ? (
@@ -2799,6 +2815,8 @@ export default function SettingsPage() {
                   {/* Expanded Active Sessions List */}
                   {activeSecSub === 'sessions' && (
                     <div className="p-5 sm:p-6 border-t border-border bg-card/60 space-y-4 animate-fadeIn">
+                      {sessionsError && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{sessionsError}</p>}
+                      {sessionsLoading && <p className="text-sm text-muted-foreground">{t('settings.loadingDevices')}</p>}
                       <div className="space-y-3">
                         {sessions.map((sess) => (
                           <div
@@ -2822,16 +2840,8 @@ export default function SettingsPage() {
                                     )}
                                   </div>
                                   <div className="flex items-center gap-3 text-[11px] text-muted-foreground flex-wrap">
-                                    {sess.country && (
-                                      <>
-                                        <span className="flex items-center gap-1.5 font-medium text-foreground">
-                                          <FlagIcon countryCode={sess.country} className="w-4 h-3 rounded-xs inline-block" />
-                                          <span>{sess.countryName || sess.country}</span>
-                                        </span>
-                                        <span>•</span>
-                                      </>
-                                    )}
                                     <span>{sess.lastActive}</span>
+                                    <span>{t('settings.deviceLastLogin')} {sess.lastLogin}</span>
                                   </div>
                                 </div>
                               </div>
@@ -2840,7 +2850,7 @@ export default function SettingsPage() {
                                 <button
                                   type="button"
                                   onClick={async () => {
-                                    await supabase.auth.signOut();
+                                    await supabase.auth.signOut({ scope: 'local' });
                                     window.location.href = '/login';
                                   }}
                                   className="px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-600 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 cursor-pointer shrink-0"
@@ -2851,10 +2861,23 @@ export default function SettingsPage() {
                                   type="button"
                                   onClick={async () => {
                                     try {
-                                      await (supabase.auth as any).signOut({ scope: 'others' });
-                                    } catch {}
-                                    setSessions((prev) => prev.filter((s) => s.id !== sess.id));
-                                    notify('success', `Session revoked for ${sess.device}.`);
+                                      const { data: { session } } = await supabase.auth.getSession();
+                                      if (!session?.access_token) throw new Error('Your sign-in session has expired.');
+                                      const response = await fetch('/api/user/sessions', {
+                                        method: 'POST',
+                                        headers: {
+                                          Authorization: 'Bearer ' + session.access_token,
+                                          'Content-Type': 'application/json',
+                                        },
+                                        body: JSON.stringify({ sessionId: sess.id }),
+                                      });
+                                      const result = await response.json().catch(() => null);
+                                      if (!response.ok) throw new Error(result?.error || 'Could not revoke this device.');
+                                      setSessions((prev) => prev.filter((item) => item.id !== sess.id));
+                                      notify('success', 'Session revoked for ' + sess.device + '.');
+                                    } catch (error) {
+                                      notify('error', error instanceof Error ? error.message : 'Could not revoke this device.');
+                                    }
                                   }}
                                   className="px-3 py-1.5 rounded-lg text-xs font-semibold text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 border border-border cursor-pointer shrink-0 transition-colors"
                                 >
@@ -2881,10 +2904,13 @@ export default function SettingsPage() {
                           id="sign-out-all-sessions-btn"
                           onClick={async () => {
                             try {
-                              await (supabase.auth as any).signOut({ scope: 'others' });
-                            } catch {}
-                            setSessions((prev) => prev.filter((s) => s.isCurrent));
-                            notify('success', 'All other devices logged out successfully.');
+                              const { error } = await supabase.auth.signOut({ scope: 'others' });
+                              if (error) throw error;
+                              setSessions((prev) => prev.filter((item) => item.isCurrent));
+                              notify('success', 'All other devices logged out successfully.');
+                            } catch (error) {
+                              notify('error', error instanceof Error ? error.message : 'Could not log out other devices.');
+                            }
                           }}
                           className="px-4 py-2 rounded-xl text-xs font-bold text-foreground bg-secondary hover:bg-secondary/80 transition-colors cursor-pointer"
                         >

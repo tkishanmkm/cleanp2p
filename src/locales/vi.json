@@ -157,8 +157,8 @@
     "totalBalance": "Giá trị danh mục ước tính",
     "availableBalance": "Số dư khả dụng",
     "inEscrow": "In Active Escrow",
-    "deposit": "Nạp tiền điện tử",
-    "withdraw": "Rút tiền điện tử",
+    "deposit": "Nạp",
+    "withdraw": "Rút",
     "transfer": "Internal Zero-Fee Transfer",
     "selectAsset": "Chọn tiền điện tử",
     "depositAddress": "Your Permanent Deposit Address",
@@ -225,7 +225,10 @@
     "categoryMerchantsBadge": "Các Cấp Thương Nhân",
     "allCategories": "Tất cả Danh mục",
     "categoriesHeading": "Cài đặt Danh mục",
-    "selectCategoryHint": "Select an option to view"
+    "selectCategoryHint": "Select an option to view",
+    "deviceLastLogin": "Lần đăng nhập cuối:",
+    "loadingDevices": "Đang tải thiết bị đang hoạt động...",
+    "deviceLimitDescription": "Hiển thị tối đa 3 thiết bị đang hoạt động. Các phiên cũ hơn sẽ tự động bị đăng xuất."
   },
   "kyc": {
     "title": "Xác minh danh tính (KYC)",

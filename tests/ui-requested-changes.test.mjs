@@ -52,6 +52,19 @@ assert.match(header, /items-center gap-0 md:gap-2/);
 assert.match(wallets, /\{t\('wallet\.deposit'\)\} \{data\.coin\}/);
 assert.match(wallets, /\{t\('walletPage\.transferAction'\)\} \{data\.coin\}/);
 assert.match(wallets, /\{t\('wallet\.withdraw'\)\} \{data\.coin\}/);
+for (const locale of ['en', 'ar', 'es', 'fr', 'hi', 'ko', 'pt-BR', 'ru', 'vi', 'zh-CN', 'zh-TW']) {
+  const dictionary = JSON.parse(read('src/locales/' + locale + '.json'));
+  assert.ok(dictionary.wallet.deposit && !/\bcoin\b/i.test(dictionary.wallet.deposit), locale + ' deposit label must not say coin');
+  assert.ok(dictionary.wallet.withdraw && !/\bcoin\b/i.test(dictionary.wallet.withdraw), locale + ' withdrawal label must not say coin');
+}
+const footer = read('src/components/layout/footer.tsx');
+assert.doesNotMatch(footer, /Market data attribution|Cryptocurrency reference quotes|ExchangeRate-API|coingecko\.com\/en\/api/);
+const buyPage = read('src/app/(dashboard)/buy/page.tsx');
+assert.match(buyPage, /grid w-full grid-cols-2[\s\S]{0,180}sm:flex sm:w-auto/);
+assert.match(buyPage, /whitespace-nowrap/);
+assert.match(dashboard, /CardTitle className=\"min-w-0 text-left text-lg\"/);
+assert.match(dashboard, /text-right font-mono font-semibold tabular-nums/);
+assert.match(dashboard, /wallet\.availableBalance/);
 assert.match(wallets, /grid-cols-1 gap-1\.5[\s\S]{0,80}sm:grid-cols-3/);
 const dashboardHeader = read('src/components/dashboard/header.tsx');
 assert.match(dashboardHeader, /items-center gap-1 sm:gap-2\.5 lg:hidden/);

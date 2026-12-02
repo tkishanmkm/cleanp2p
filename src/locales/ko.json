@@ -157,8 +157,8 @@
     "totalBalance": "예상 포트폴리오 가치",
     "availableBalance": "사용 가능 잔액",
     "inEscrow": "In Active Escrow",
-    "deposit": "암호화폐 입금",
-    "withdraw": "암호화폐 출금",
+    "deposit": "입금",
+    "withdraw": "출금",
     "transfer": "Internal Zero-Fee Transfer",
     "selectAsset": "암호화폐 선택",
     "depositAddress": "Your Permanent Deposit Address",
@@ -225,7 +225,10 @@
     "categoryMerchantsBadge": "상인 등급",
     "allCategories": "모든 카테고리",
     "categoriesHeading": "설정 카테고리",
-    "selectCategoryHint": "Select an option to view"
+    "selectCategoryHint": "Select an option to view",
+    "deviceLastLogin": "마지막 로그인:",
+    "loadingDevices": "활성 기기를 불러오는 중...",
+    "deviceLimitDescription": "활성 기기는 최대 3대까지 표시됩니다. 오래된 세션은 자동으로 로그아웃됩니다."
   },
   "kyc": {
     "title": "신원 인증 (KYC)",

@@ -30,16 +30,16 @@ export const FIXED_WITHDRAWAL_FEES_USD: { [key: string]: number } = {
 
 export const LANGUAGES: Language[] = [
   { code: 'en', name: 'English', nativeName: 'English' },
-  { code: 'zh-CN', name: 'Simplified Chinese', nativeName: '简体中文' },
-  { code: 'zh-TW', name: 'Traditional Chinese', nativeName: '繁體中文' },
-  { code: 'pt-BR', name: 'Brazilian Portuguese', nativeName: 'Português brasileiro' },
-  { code: 'ko', name: 'Korean', nativeName: '한국어' },
-  { code: 'fr', name: 'French', nativeName: 'Français' },
-  { code: 'es', name: 'Spanish', nativeName: 'Español' },
-  { code: 'ru', name: 'Russian', nativeName: 'Русский' },
-  { code: 'vi', name: 'Vietnamese', nativeName: 'Tiếng Việt' },
-  { code: 'ar', name: 'Arabic', nativeName: 'العربية' },
-  { code: 'hi', name: 'Hindi', nativeName: 'हिन्दी' },
+  { code: 'zh-CN', name: 'Simplified Chinese', nativeName: '\u7b80\u4f53\u4e2d\u6587' },
+  { code: 'zh-TW', name: 'Traditional Chinese', nativeName: '\u7e41\u9ad4\u4e2d\u6587' },
+  { code: 'pt-BR', name: 'Brazilian Portuguese', nativeName: 'Portugu\u00eas brasileiro' },
+  { code: 'ko', name: 'Korean', nativeName: '\ud55c\uad6d\uc5b4' },
+  { code: 'fr', name: 'French', nativeName: 'Fran\u00e7ais' },
+  { code: 'es', name: 'Spanish', nativeName: 'Espa\u00f1ol' },
+  { code: 'ru', name: 'Russian', nativeName: '\u0420\u0443\u0441\u0441\u043a\u0438\u0439' },
+  { code: 'vi', name: 'Vietnamese', nativeName: 'Ti\u1ebfng Vi\u1ec7t' },
+  { code: 'ar', name: 'Arabic', nativeName: '\u0627\u0644\u0639\u0631\u0628\u064a\u0629' },
+  { code: 'hi', name: 'Hindi', nativeName: '\u0939\u093f\u0928\u094d\u0926\u0940' },
 ];
 
 // Admin identity and authentication credentials must be managed server-side via Supabase Auth.

@@ -157,8 +157,8 @@
     "totalBalance": "Valor estimado do portfólio",
     "availableBalance": "Saldo disponível",
     "inEscrow": "In Active Escrow",
-    "deposit": "Depositar criptomoedas",
-    "withdraw": "Sacar criptomoedas",
+    "deposit": "Depositar",
+    "withdraw": "Sacar",
     "transfer": "Internal Zero-Fee Transfer",
     "selectAsset": "Selecionar criptomoeda",
     "depositAddress": "Your Permanent Deposit Address",
@@ -225,7 +225,10 @@
     "categoryMerchantsBadge": "Níveis de Comerciante",
     "allCategories": "Todas as categorias",
     "categoriesHeading": "Categorias de Configurações",
-    "selectCategoryHint": "Select an option to view"
+    "selectCategoryHint": "Select an option to view",
+    "deviceLastLogin": "Último acesso:",
+    "loadingDevices": "Carregando dispositivos ativos...",
+    "deviceLimitDescription": "Até 3 dispositivos ativos são exibidos. As sessões mais antigas serão encerradas automaticamente."
   },
   "kyc": {
     "title": "Verificação de identidade (KYC)",

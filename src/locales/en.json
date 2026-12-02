@@ -157,8 +157,8 @@
     "totalBalance": "Estimated Portfolio Value",
     "availableBalance": "Available Balance",
     "inEscrow": "In Active Escrow",
-    "deposit": "Deposit coin",
-    "withdraw": "Withdraw coin",
+    "deposit": "Deposit",
+    "withdraw": "Withdraw",
     "transfer": "Internal Zero-Fee Transfer",
     "selectAsset": "Select coin",
     "depositAddress": "Your Permanent Deposit Address",
@@ -225,7 +225,10 @@
     "categoryMerchantsBadge": "Merchant Tiers",
     "allCategories": "All Categories",
     "categoriesHeading": "Settings Categories",
-    "selectCategoryHint": "Select an option to view"
+    "selectCategoryHint": "Select an option to view",
+    "deviceLastLogin": "Last login:",
+    "loadingDevices": "Loading active devices...",
+    "deviceLimitDescription": "Showing up to 3 active devices. Older sessions are automatically signed out."
   },
   "kyc": {
     "title": "Identity Verification (KYC)",

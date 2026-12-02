@@ -358,23 +358,25 @@ export default function DashboardPage() {
                       const valueConverted = valueUSD * exchangeRate;
                       return (
                         <Card key={wallet.crypto}>
-                          <CardHeader className="flex min-w-0 flex-wrap items-center justify-between gap-2 pb-2">
-                            <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <CardHeader className="flex min-w-0 flex-row items-center justify-between gap-2 pb-2">
+                            <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
                               <CryptoLogo crypto={wallet.crypto} />
-                              <CardTitle className="text-lg">{wallet.crypto}</CardTitle>
+                              <CardTitle className="min-w-0 text-left text-lg">{wallet.crypto}</CardTitle>
                             </div>
-                            <div className="min-w-0 break-words text-right font-semibold [overflow-wrap:anywhere]">
-                              {valueConverted.toLocaleString(language, {
-                                style: 'currency',
-                                currency: preferredCurrency,
-                                minimumFractionDigits: 2,
-                              })}
+                            <div className="min-w-0 shrink text-right font-mono font-semibold tabular-nums [overflow-wrap:anywhere]">
+                              {(wallet.balance || 0).toFixed(8)}
                             </div>
                           </CardHeader>
-                          <CardContent className="space-y-1 text-sm">
-                            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                              <span className="text-muted-foreground">{t('wallet.availableBalance')}</span>
-                              <span className="font-mono font-medium">{(wallet.balance || 0).toFixed(8)}</span>
+                          <CardContent className="min-w-0 space-y-1 text-sm">
+                            <div className="min-w-0 text-left">
+                              <span className="block text-left text-xs text-muted-foreground">{t('wallet.availableBalance')}</span>
+                              <span className="mt-1 block break-words text-left font-semibold tabular-nums [overflow-wrap:anywhere]">
+                                {valueConverted.toLocaleString(language, {
+                                  style: 'currency',
+                                  currency: preferredCurrency,
+                                  minimumFractionDigits: 2,
+                                })}
+                              </span>
                             </div>
                           </CardContent>
                         </Card>

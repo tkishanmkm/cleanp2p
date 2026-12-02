@@ -157,8 +157,8 @@
     "totalBalance": "Оценочная стоимость портфеля",
     "availableBalance": "Доступный баланс",
     "inEscrow": "In Active Escrow",
-    "deposit": "Внести криптовалюту",
-    "withdraw": "Вывести криптовалюту",
+    "deposit": "Внести",
+    "withdraw": "Вывести",
     "transfer": "Internal Zero-Fee Transfer",
     "selectAsset": "Выберите криптовалюту",
     "depositAddress": "Your Permanent Deposit Address",
@@ -225,7 +225,10 @@
     "categoryMerchantsBadge": "Уровни торговцев",
     "allCategories": "Все категории",
     "categoriesHeading": "Настройки категорий",
-    "selectCategoryHint": "Select an option to view"
+    "selectCategoryHint": "Select an option to view",
+    "deviceLastLogin": "Последний вход:",
+    "loadingDevices": "Загрузка активных устройств...",
+    "deviceLimitDescription": "Отображаются не более 3 активных устройств. Более старые сеансы будут завершены автоматически."
   },
   "kyc": {
     "title": "Проверка личности (KYC)",

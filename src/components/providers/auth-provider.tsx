@@ -133,6 +133,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const { data } = supabase.auth.onAuthStateChange(async (event, newSession) => {
         if (!mounted) return;
+        if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && newSession?.access_token) {
+          void fetch('/api/user/sessions', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + newSession.access_token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'enforce' }),
+          }).then((response) => {
+            if (!response.ok) console.warn('Could not enforce the active-device limit.');
+          }).catch((error) => console.warn('Could not enforce the active-device limit:', error));
+        }
         try {
           setSession(newSession);
           const newUser = newSession?.user ?? null;

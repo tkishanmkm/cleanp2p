@@ -157,8 +157,8 @@
     "totalBalance": "القيمة التقديرية للمحفظة",
     "availableBalance": "الرصيد المتاح",
     "inEscrow": "في الضمان النشط",
-    "deposit": "إيداع عملة رقمية",
-    "withdraw": "سحب عملة رقمية",
+    "deposit": "إيداع",
+    "withdraw": "سحب",
     "transfer": "تحويل داخلي بدون رسوم",
     "selectAsset": "اختر العملة الرقمية",
     "depositAddress": "عنوان الإيداع الدائم الخاص بك",
@@ -225,7 +225,10 @@
     "categoryMerchantsBadge": "مستويات التاجر",
     "allCategories": "جميع الفئات",
     "categoriesHeading": "إعدادات الفئات",
-    "selectCategoryHint": "Select an option to view"
+    "selectCategoryHint": "Select an option to view",
+    "deviceLastLogin": "آخر تسجيل دخول:",
+    "loadingDevices": "جارٍ تحميل الأجهزة النشطة...",
+    "deviceLimitDescription": "يتم عرض ما يصل إلى 3 أجهزة نشطة. سيتم تسجيل خروج الجلسات الأقدم تلقائيًا."
   },
   "kyc": {
     "title": "التحقق من الهوية (KYC)",
