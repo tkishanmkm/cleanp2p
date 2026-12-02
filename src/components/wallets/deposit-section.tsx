@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useUserWallets, SupportedChain } from '@/hooks/useUserWallets';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface DepositSectionProps {
   userId: string;
@@ -34,7 +35,7 @@ export const DepositSection: React.FC<DepositSectionProps> = ({ userId }) => {
 
   return (
     <div className="w-full max-w-2xl mx-auto p-6 bg-slate-900 border border-slate-800 rounded-2xl shadow-xl text-white">
-      <h2 className="text-xl font-bold mb-4 text-slate-100">Deposit Crypto</h2>
+      <h2 className="text-xl font-bold mb-4 text-slate-100">{<LocalizedText value={"Deposit Crypto"} />}</h2>
 
       {/* Chain Selector Tabs */}
       <div className="flex gap-2 mb-6 border-b border-slate-800 pb-3 overflow-x-auto">
@@ -59,8 +60,8 @@ export const DepositSection: React.FC<DepositSectionProps> = ({ userId }) => {
       {/* Main Address Card */}
       <div className="space-y-4">
         <div className="flex justify-between items-center text-sm text-slate-400">
-          <span>Assigned {selectedChain} Permanent Address</span>
-          {loading && <span className="text-blue-400 animate-pulse">Syncing...</span>}
+          <span>{<LocalizedText value={"Assigned "} />}{selectedChain} {<LocalizedText value={" Permanent Address"} />}</span>
+          {loading && <span className="text-blue-400 animate-pulse">{<LocalizedText value={"Syncing..."} />}</span>}
         </div>
 
         {error ? (
@@ -70,8 +71,7 @@ export const DepositSection: React.FC<DepositSectionProps> = ({ userId }) => {
               onClick={refreshWallets}
               className="px-3 py-1 bg-red-900 hover:bg-red-800 rounded-lg text-xs"
             >
-              Retry
-            </button>
+              {<LocalizedText value={"Retry"} />}</button>
           </div>
         ) : (
           <div className="relative flex items-center bg-slate-950 border border-slate-800 rounded-xl p-3">
@@ -98,11 +98,10 @@ export const DepositSection: React.FC<DepositSectionProps> = ({ userId }) => {
 
         {/* Informational Guidance */}
         <div className="p-4 bg-slate-950/50 border border-slate-800/60 rounded-xl text-xs text-slate-400 space-y-1">
-          <p className="font-medium text-slate-300">Important Deposit Info:</p>
+          <p className="font-medium text-slate-300">{<LocalizedText value={"Important Deposit Info:"} />}</p>
           <p>
-            • Send only <strong className="text-white">{selectedChain}</strong> assets to this address.
-          </p>
-          <p>• Deposits update automatically in real-time once confirmed on-chain.</p>
+            {<LocalizedText value={"\r\n            • Send only "} />}<strong className="text-white">{selectedChain}</strong> {<LocalizedText value={" assets to this address.\r\n          "} />}</p>
+          <p>{<LocalizedText value={"• Deposits update automatically in real-time once confirmed on-chain."} />}</p>
         </div>
       </div>
     </div>

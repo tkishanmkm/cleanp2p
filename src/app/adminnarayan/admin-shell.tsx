@@ -31,6 +31,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { AdminGlobalSearch } from "@/components/admin/global-search";
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { LanguageSwitcher } from '@/components/i18n/language-switcher';
 
 interface AdminShellProps {
   children: ReactNode;
@@ -306,7 +308,7 @@ export function AdminShell({
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4 text-slate-300">
         <Loader2 className="w-8 h-8 animate-spin text-blue-500 mb-3" />
-        <p className="text-sm text-slate-400">Verifying administrative access...</p>
+        <p className="text-sm text-slate-400">{<LocalizedText value={"Verifying administrative access..."} />}</p>
       </div>
     );
   }
@@ -319,10 +321,9 @@ export function AdminShell({
             <ShieldAlert className="w-6 h-6" />
           </div>
           <div className="space-y-1">
-            <h2 className="text-xl font-bold text-white">Administrator Access Required</h2>
+            <h2 className="text-xl font-bold text-white">{<LocalizedText value={"Administrator Access Required"} />}</h2>
             <p className="text-sm text-slate-400">
-              Please sign in with your administrator credentials to access the management portal.
-            </p>
+              {<LocalizedText value={"\n              Please sign in with your administrator credentials to access the management portal.\n            "} />}</p>
           </div>
           <div className="pt-2 flex flex-col gap-2">
             <Button
@@ -332,8 +333,7 @@ export function AdminShell({
               }}
               className="w-full bg-blue-600 hover:bg-blue-500 text-white"
             >
-              Sign In to Admin Portal
-            </Button>
+              {<LocalizedText value={"\n              Sign In to Admin Portal\n            "} />}</Button>
             <Button
               id="admin-shell-home-btn"
               variant="ghost"
@@ -342,8 +342,7 @@ export function AdminShell({
               }}
               className="w-full text-slate-400 hover:text-white"
             >
-              Return to Marketplace
-            </Button>
+              {<LocalizedText value={"\n              Return to Marketplace\n            "} />}</Button>
           </div>
         </div>
       </div>
@@ -357,25 +356,22 @@ export function AdminShell({
           <div className="w-12 h-12 rounded-full bg-amber-500/10 text-amber-400 flex items-center justify-center mx-auto">
             <ShieldAlert className="w-6 h-6" />
           </div>
-          <h2 className="text-xl font-bold text-white">Admin Verification Unavailable</h2>
+          <h2 className="text-xl font-bold text-white">{<LocalizedText value={"Admin Verification Unavailable"} />}</h2>
           <p className="text-sm text-slate-400">
-            Administrator access could not be verified. Protected controls remain locked. Please retry or sign in again.
-          </p>
+            {<LocalizedText value={"\n            Administrator access could not be verified. Protected controls remain locked. Please retry or sign in again.\n          "} />}</p>
           <Button
             id="admin-shell-retry-verification-btn"
             onClick={() => window.location.reload()}
             className="w-full bg-blue-600 hover:bg-blue-500 text-white"
           >
-            Retry Verification
-          </Button>
+            {<LocalizedText value={"\n            Retry Verification\n          "} />}</Button>
           <Button
             id="admin-shell-verification-login-btn"
             variant="ghost"
             onClick={() => { window.location.href = "/adminnarayan/login"; }}
             className="w-full text-slate-400 hover:text-white"
           >
-            Return to Admin Login
-          </Button>
+            {<LocalizedText value={"\n            Return to Admin Login\n          "} />}</Button>
         </div>
       </div>
     );
@@ -389,10 +385,9 @@ export function AdminShell({
             <Shield className="w-6 h-6" />
           </div>
           <div className="space-y-1">
-            <h2 className="text-xl font-bold text-white">Access Denied</h2>
+            <h2 className="text-xl font-bold text-white">{<LocalizedText value={"Access Denied"} />}</h2>
             <p className="text-sm text-slate-400">
-              The currently logged-in account does not possess administrator privileges.
-            </p>
+              {<LocalizedText value={"\n              The currently logged-in account does not possess administrator privileges.\n            "} />}</p>
           </div>
           <div className="pt-2 flex flex-col gap-2">
             <Button
@@ -400,8 +395,7 @@ export function AdminShell({
               onClick={handleSignOut}
               className="w-full bg-red-600 hover:bg-red-500 text-white"
             >
-              Sign Out & Switch Account
-            </Button>
+              {<LocalizedText value={"\n              Sign Out & Switch Account\n            "} />}</Button>
             <Button
               id="admin-shell-unauth-home-btn"
               variant="ghost"
@@ -410,8 +404,7 @@ export function AdminShell({
               }}
               className="w-full text-slate-400 hover:text-white"
             >
-              Return to Marketplace
-            </Button>
+              {<LocalizedText value={"\n              Return to Marketplace\n            "} />}</Button>
           </div>
         </div>
       </div>
@@ -479,9 +472,9 @@ export function AdminShell({
           <div className="flex items-center gap-2">
             <Logo />
             <Badge variant="destructive" className="text-[10px] px-1.5 py-0.5 uppercase tracking-wider font-semibold">
-              Admin
-            </Badge>
+              {<LocalizedText value={"\n              Admin\n            "} />}</Badge>
           </div>
+          <LanguageSwitcher compact />
           <Button
             variant="ghost"
             size="icon"
@@ -509,8 +502,7 @@ export function AdminShell({
               <Logo variant="desktop" priority />
             </Link>
             <Badge variant="destructive" className="text-[9px] px-1.5 py-0.5 h-4 uppercase font-semibold">
-              Admin
-            </Badge>
+              {<LocalizedText value={"\n              Admin\n            "} />}</Badge>
           </div>
           <Button
             variant="ghost"
@@ -587,8 +579,7 @@ export function AdminShell({
             ) : (
               <LogOut className="mr-2 h-3.5 w-3.5 text-slate-400" />
             )}
-            Sign Out
-          </Button>
+            {<LocalizedText value={"\n            Sign Out\n          "} />}</Button>
         </div>
       </aside>
 
@@ -600,10 +591,10 @@ export function AdminShell({
             <AdminGlobalSearch />
           </div>
           <div className="flex items-center gap-3">
+            <LanguageSwitcher compact />
             <div className="flex items-center gap-1.5 text-emerald-400 bg-emerald-950/40 px-2.5 py-1 rounded-full border border-emerald-800/60 font-mono text-[11px]">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Live Ledger Connected
-            </div>
+              {<LocalizedText value={"\n              Live Ledger Connected\n            "} />}</div>
           </div>
         </header>
 
@@ -613,51 +604,45 @@ export function AdminShell({
               <section className="mb-5 rounded-xl border border-sky-700/60 bg-sky-950/40 p-4 text-sky-100" role="status">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <h2 className="font-semibold">Support Admin — View-only mode</h2>
-                    <p className="mt-1 text-sm text-sky-200">You can inspect platform data, but administrative changes are locked. Emergency mode requires a fresh authenticator code and an available use.</p>
-                    {emergencyUsesRemaining !== null && <p className="mt-1 text-xs text-sky-300">Emergency uses remaining: {emergencyUsesRemaining}</p>}
+                    <h2 className="font-semibold">{<LocalizedText value={"Support Admin — View-only mode"} />}</h2>
+                    <p className="mt-1 text-sm text-sky-200">{<LocalizedText value={"You can inspect platform data, but administrative changes are locked. Emergency mode requires a fresh authenticator code and an available use."} />}</p>
+                    {emergencyUsesRemaining !== null && <p className="mt-1 text-xs text-sky-300">{<LocalizedText value={"Emergency uses remaining: "} />}{emergencyUsesRemaining}</p>}
                   </div>
                   <Button type="button" onClick={() => { setEmergencyActionError(null); setEmergencyCode(""); setIsEmergencyDialogOpen(true); }} className="shrink-0 bg-amber-500 text-slate-950 hover:bg-amber-400">
-                    Activate Emergency Mode
-                  </Button>
+                    {<LocalizedText value={"\n                    Activate Emergency Mode\n                  "} />}</Button>
                 </div>
-                <p className="mt-4 border-t border-sky-800/70 pt-4 text-sm text-sky-200">View-only access is active. To restrict a user, grant KYC retries, or change global withdrawals, activate an audited emergency session with your authenticator code.</p>
-                <p className="mt-2 text-sm text-sky-100">Global withdrawals: {supportWithdrawalsLoading ? "Checking…" : supportWithdrawalsState ? (supportWithdrawalsState.withdrawalsEnabled ? "Enabled" : "Disabled") : "Status unavailable"}{supportWithdrawalsState?.globalKillSwitchActive ? " — blocked by global kill switch" : ""}{supportWithdrawalsState?.emergencyModeActive ? " — blocked by emergency mode" : ""}</p>
+                <p className="mt-4 border-t border-sky-800/70 pt-4 text-sm text-sky-200">{<LocalizedText value={"View-only access is active. To restrict a user, grant KYC retries, or change global withdrawals, activate an audited emergency session with your authenticator code."} />}</p>
+                <p className="mt-2 text-sm text-sky-100">{<LocalizedText value={"Global withdrawals: "} />}{supportWithdrawalsLoading ? "Checking…" : supportWithdrawalsState ? (supportWithdrawalsState.withdrawalsEnabled ? "Enabled" : "Disabled") : "Status unavailable"}{supportWithdrawalsState?.globalKillSwitchActive ? " — blocked by global kill switch" : ""}{supportWithdrawalsState?.emergencyModeActive ? " — blocked by emergency mode" : ""}</p>
                 {supportWithdrawalsMessage && <p className="mt-2 text-sm text-amber-200" role="status">{supportWithdrawalsMessage}</p>}
               </section>
             )}
             {supportMode === "emergency" && (
               <section className="mb-5 rounded-xl border border-amber-600/70 bg-amber-950/50 p-4 text-amber-100" role="status">
-                <h2 className="font-semibold">Emergency mode active</h2>
-                <p className="mt-1 text-sm">Privileged actions are enabled temporarily and audited. Session expiry: {emergencyExpiresAt ? new Date(emergencyExpiresAt).toLocaleString() : "within three hours of activation"}.</p>
+                <h2 className="font-semibold">{<LocalizedText value={"Emergency mode active"} />}</h2>
+                <p className="mt-1 text-sm">{<LocalizedText value={"Privileged actions are enabled temporarily and audited. Session expiry: "} />}{emergencyExpiresAt ? new Date(emergencyExpiresAt).toLocaleString() : "within three hours of activation"}.</p>
                 <div className="mt-4 grid grid-cols-1 gap-4 border-t border-amber-700/60 pt-4 lg:grid-cols-2">
                   <form onSubmit={handleSupportRestriction} className="space-y-3">
-                    <h3 className="text-sm font-semibold">Restrict a user account</h3>
-                    <label className="block text-xs text-amber-100">Target user UUID
-                      <input required value={supportTargetUserId} onChange={(event) => setSupportTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
+                    <h3 className="text-sm font-semibold">{<LocalizedText value={"Restrict a user account"} />}</h3>
+                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Target user UUID\n                      "} />}<input required value={supportTargetUserId} onChange={(event) => setSupportTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
                     </label>
-                    <label className="block text-xs text-amber-100">Reason (10–2000 characters)
-                      <input required minLength={10} maxLength={2000} value={supportRestrictionReason} onChange={(event) => setSupportRestrictionReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Reason for restricting this account" />
+                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Reason (10–2000 characters)\n                      "} />}<input required minLength={10} maxLength={2000} value={supportRestrictionReason} onChange={(event) => setSupportRestrictionReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Reason for restricting this account" />
                     </label>
                     <Button type="submit" disabled={isRestrictingUser || !supportTargetUserId.trim() || supportRestrictionReason.trim().length < 10} variant="outline" className="w-full border-amber-700 text-amber-100 hover:bg-amber-900">{isRestrictingUser ? "Restricting…" : "Restrict User"}</Button>
                     {supportRestrictionMessage && <p className="text-sm text-amber-100" role="status">{supportRestrictionMessage}</p>}
                   </form>
                   <form onSubmit={handleSupportKycRetryGrant} className="space-y-3">
-                    <h3 className="text-sm font-semibold">Grant three KYC attempts</h3>
-                    <label className="block text-xs text-amber-100">Target user UUID
-                      <input required value={supportKycTargetUserId} onChange={(event) => setSupportKycTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
+                    <h3 className="text-sm font-semibold">{<LocalizedText value={"Grant three KYC attempts"} />}</h3>
+                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Target user UUID\n                      "} />}<input required value={supportKycTargetUserId} onChange={(event) => setSupportKycTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
                     </label>
-                    <label className="block text-xs text-amber-100">Reason (10–2000 characters)
-                      <input required minLength={10} maxLength={2000} value={supportKycReason} onChange={(event) => setSupportKycReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Why another KYC allowance is needed" />
+                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Reason (10–2000 characters)\n                      "} />}<input required minLength={10} maxLength={2000} value={supportKycReason} onChange={(event) => setSupportKycReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Why another KYC allowance is needed" />
                     </label>
                     <Button type="submit" disabled={isGrantingKycRetries || !supportKycTargetUserId.trim() || supportKycReason.trim().length < 10} variant="outline" className="w-full border-amber-700 text-amber-100 hover:bg-amber-900">{isGrantingKycRetries ? "Granting…" : "Grant 3 KYC Attempts"}</Button>
                     {supportKycGrantMessage && <p className="text-sm text-amber-100" role="status">{supportKycGrantMessage}</p>}
                   </form>
                   <form onSubmit={handleSupportGlobalWithdrawals} className="space-y-3">
-                    <h3 className="text-sm font-semibold">Global withdrawals control</h3>
-                    <p className="text-xs text-amber-100">Current status: {supportWithdrawalsLoading ? "Checking…" : supportWithdrawalsState ? (supportWithdrawalsState.withdrawalsEnabled ? "Enabled" : "Disabled") : "Unavailable"}{supportWithdrawalsState?.globalKillSwitchActive ? " — global kill switch active" : ""}{supportWithdrawalsState?.emergencyModeActive ? " — emergency mode active" : ""}</p>
-                    <label className="block text-xs text-amber-100">Reason (10–2000 characters)
-                      <input required minLength={10} maxLength={2000} value={supportWithdrawalsReason} onChange={(event) => setSupportWithdrawalsReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Reason for pausing or resuming withdrawals" />
+                    <h3 className="text-sm font-semibold">{<LocalizedText value={"Global withdrawals control"} />}</h3>
+                    <p className="text-xs text-amber-100">{<LocalizedText value={"Current status: "} />}{supportWithdrawalsLoading ? "Checking…" : supportWithdrawalsState ? (supportWithdrawalsState.withdrawalsEnabled ? "Enabled" : "Disabled") : "Unavailable"}{supportWithdrawalsState?.globalKillSwitchActive ? " — global kill switch active" : ""}{supportWithdrawalsState?.emergencyModeActive ? " — emergency mode active" : ""}</p>
+                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Reason (10–2000 characters)\n                      "} />}<input required minLength={10} maxLength={2000} value={supportWithdrawalsReason} onChange={(event) => setSupportWithdrawalsReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Reason for pausing or resuming withdrawals" />
                     </label>
                     <Button type="submit" disabled={isUpdatingSupportWithdrawals || supportWithdrawalsLoading || !supportWithdrawalsState || supportWithdrawalsReason.trim().length < 10 || (!supportWithdrawalsState.configuredEnabled && !supportWithdrawalsState.canEnable)} variant="outline" className="w-full border-amber-700 text-amber-100 hover:bg-amber-900">{isUpdatingSupportWithdrawals ? "Updating…" : supportWithdrawalsState?.configuredEnabled ? "Turn Global Withdrawals Off" : "Turn Global Withdrawals On"}</Button>
                     {supportWithdrawalsMessage && <p className="text-sm text-amber-100" role="status">{supportWithdrawalsMessage}</p>}
@@ -667,15 +652,15 @@ export function AdminShell({
             )}
             {isEmergencyDialogOpen && (
               <section className="mb-5 max-w-xl rounded-xl border border-amber-700/60 bg-slate-900 p-4" role="dialog" aria-modal="true" aria-labelledby="support-emergency-title">
-                <h2 id="support-emergency-title" className="font-semibold text-white">Verify emergency activation</h2>
-                <p className="mt-1 text-sm text-slate-300">Enter the current authenticator code. One assigned emergency use will be consumed, and access expires after three hours.</p>
+                <h2 id="support-emergency-title" className="font-semibold text-white">{<LocalizedText value={"Verify emergency activation"} />}</h2>
+                <p className="mt-1 text-sm text-slate-300">{<LocalizedText value={"Enter the current authenticator code. One assigned emergency use will be consumed, and access expires after three hours."} />}</p>
                 <form onSubmit={handleEmergencyActivation} className="mt-4 space-y-3">
-                  <label htmlFor="support-emergency-totp" className="block text-sm text-slate-200">6-digit authenticator code</label>
+                  <label htmlFor="support-emergency-totp" className="block text-sm text-slate-200">{<LocalizedText value={"6-digit authenticator code"} />}</label>
                   <input id="support-emergency-totp" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={emergencyCode} onChange={(event) => setEmergencyCode(event.target.value.replace(/\D/g, "").slice(0, 6))} className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
                   {emergencyActionError && <p className="text-sm text-red-300" role="alert">{emergencyActionError}</p>}
                   <div className="flex flex-wrap gap-2">
                     <Button type="submit" disabled={isActivatingEmergency || emergencyCode.length !== 6} className="bg-amber-500 text-slate-950 hover:bg-amber-400">{isActivatingEmergency ? "Verifying…" : "Verify & Activate"}</Button>
-                    <Button type="button" variant="outline" disabled={isActivatingEmergency} onClick={() => { setIsEmergencyDialogOpen(false); setEmergencyCode(""); setEmergencyActionError(null); }}>Cancel</Button>
+                    <Button type="button" variant="outline" disabled={isActivatingEmergency} onClick={() => { setIsEmergencyDialogOpen(false); setEmergencyCode(""); setEmergencyActionError(null); }}>{<LocalizedText value={"Cancel"} />}</Button>
                   </div>
                 </form>
               </section>

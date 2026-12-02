@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default function BannedUserDashboard() {
   const supabase = createClient();
@@ -239,7 +240,7 @@ export default function BannedUserDashboard() {
       <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 text-white">
         <div className="flex items-center gap-3">
           <div className="w-5 h-5 border-2 border-rose-500 border-t-transparent rounded-full animate-spin" />
-          <span className="text-sm font-medium text-slate-400">Loading account status...</span>
+          <span className="text-sm font-medium text-slate-400">{<LocalizedText value={"Loading account status..."} />}</span>
         </div>
       </div>
     );
@@ -255,10 +256,9 @@ export default function BannedUserDashboard() {
         {/* Top Header Bar */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-4">
           <div className="flex items-center gap-2">
-            <span className="font-black text-xl tracking-tight text-white">Wayones</span>
+            <span className="font-black text-xl tracking-tight text-white">{<LocalizedText value={"Wayones"} />}</span>
             <span className="text-xs px-2 py-0.5 rounded bg-rose-950 text-rose-400 font-semibold border border-rose-800/60">
-              Account Restricted
-            </span>
+              {<LocalizedText value={"Account Restricted"} />}</span>
           </div>
           <Button
             variant="ghost"
@@ -266,8 +266,7 @@ export default function BannedUserDashboard() {
             onClick={handleSignOut}
             className="text-xs text-slate-400 hover:text-white hover:bg-slate-800 gap-1.5"
           >
-            <LogOut className="w-3.5 h-3.5" /> Sign Out
-          </Button>
+            <LogOut className="w-3.5 h-3.5" /> {<LocalizedText value={" Sign Out\r\n          "} />}</Button>
         </div>
 
         {/* Primary Banned Status Card */}
@@ -278,18 +277,15 @@ export default function BannedUserDashboard() {
             </div>
             <div className="space-y-1">
               <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-                You are Banned
-              </h1>
+                {<LocalizedText value={"\r\n                You are Banned\r\n              "} />}</h1>
               <p className="text-xs sm:text-sm text-rose-300 font-medium">
-                Your Wayones account access has been permanently terminated.
-              </p>
+                {<LocalizedText value={"\r\n                Your Wayones account access has been permanently terminated.\r\n              "} />}</p>
             </div>
           </div>
 
           <div className="p-4 rounded-xl bg-slate-950/80 border border-rose-900/40 space-y-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">
-              Reason for Ban
-            </span>
+              {<LocalizedText value={"\r\n              Reason for Ban\r\n            "} />}</span>
             <p className="text-sm font-semibold text-rose-200">
               {banReason}
             </p>
@@ -300,10 +296,8 @@ export default function BannedUserDashboard() {
             <Lock className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
             <div className="text-xs sm:text-sm leading-relaxed">
               <span className="font-bold block text-rose-100 uppercase tracking-wide">
-                No Appeal Entertained
-              </span>
-              This suspension is definitive and permanent under Wayones platform security and regulatory compliance policies. Appeals, tickets, or reinstatement requests will not be entertained.
-            </div>
+                {<LocalizedText value={"\r\n                No Appeal Entertained\r\n              "} />}</span>
+              {<LocalizedText value={"\r\n              This suspension is definitive and permanent under Wayones platform security and regulatory compliance policies. Appeals, tickets, or reinstatement requests will not be entertained.\r\n            "} />}</div>
           </div>
         </div>
 
@@ -316,11 +310,9 @@ export default function BannedUserDashboard() {
               </div>
               <div>
                 <h2 className="text-lg font-bold text-white">
-                  One-Time Final Balance Withdrawal
-                </h2>
+                  {<LocalizedText value={"\r\n                  One-Time Final Balance Withdrawal\r\n                "} />}</h2>
                 <p className="text-xs text-slate-400">
-                  Withdraw remaining assets. Only the maximum full balance can be selected per coin.
-                </p>
+                  {<LocalizedText value={"\r\n                  Withdraw remaining assets. Only the maximum full balance can be selected per coin.\r\n                "} />}</p>
               </div>
             </div>
 
@@ -342,7 +334,7 @@ export default function BannedUserDashboard() {
               <div className="grid sm:grid-cols-2 gap-4">
                 {/* Coin Selector */}
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-slate-300 font-semibold">Select Cryptocurrency</Label>
+                  <Label className="text-xs text-slate-300 font-semibold">{<LocalizedText value={"Select Cryptocurrency"} />}</Label>
                   <select
                     value={selectedCurrency}
                     onChange={(e) => handleCurrencyChange(e.target.value)}
@@ -350,8 +342,7 @@ export default function BannedUserDashboard() {
                   >
                     {wallets.map((w) => (
                       <option key={w.currency} value={w.currency}>
-                        {w.currency.toUpperCase()} — {w.balance} available
-                      </option>
+                        {w.currency.toUpperCase()} — {w.balance} {<LocalizedText value={" available\r\n                      "} />}</option>
                     ))}
                   </select>
                 </div>
@@ -359,10 +350,9 @@ export default function BannedUserDashboard() {
                 {/* Amount (LOCKED to MAX) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <Label className="text-xs text-slate-300 font-semibold">Withdrawal Amount</Label>
+                    <Label className="text-xs text-slate-300 font-semibold">{<LocalizedText value={"Withdrawal Amount"} />}</Label>
                     <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
-                      MAX ONLY (100%)
-                    </span>
+                      {<LocalizedText value={"\r\n                      MAX ONLY (100%)\r\n                    "} />}</span>
                   </div>
                   <div className="relative">
                     <Input
@@ -373,32 +363,31 @@ export default function BannedUserDashboard() {
                       className="bg-slate-950 border-slate-800 text-white font-mono text-sm opacity-90 cursor-not-allowed"
                     />
                     <span className="absolute right-3 top-2.5 text-xs text-slate-500 font-semibold">
-                      Full Balance
-                    </span>
+                      {<LocalizedText value={"\r\n                      Full Balance\r\n                    "} />}</span>
                   </div>
                 </div>
               </div>
 
               {/* Network */}
               <div className="space-y-1.5">
-                <Label className="text-xs text-slate-300 font-semibold">Network</Label>
+                <Label className="text-xs text-slate-300 font-semibold">{<LocalizedText value={"Network"} />}</Label>
                 <select
                   value={network}
                   onChange={(e) => setNetwork(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
                 >
-                  <option value="TRC20">TRON (TRC20) - Low Fee</option>
-                  <option value="ERC20">Ethereum (ERC20)</option>
-                  <option value="Bitcoin">Bitcoin Mainnet</option>
-                  <option value="Litecoin">Litecoin Mainnet</option>
-                  <option value="Solana">Solana (SOL)</option>
-                  <option value="BEP20">BNB Smart Chain (BEP20)</option>
+                  <option value="TRC20">{<LocalizedText value={"TRON (TRC20) - Low Fee"} />}</option>
+                  <option value="ERC20">{<LocalizedText value={"Ethereum (ERC20)"} />}</option>
+                  <option value="Bitcoin">{<LocalizedText value={"Bitcoin Mainnet"} />}</option>
+                  <option value="Litecoin">{<LocalizedText value={"Litecoin Mainnet"} />}</option>
+                  <option value="Solana">{<LocalizedText value={"Solana (SOL)"} />}</option>
+                  <option value="BEP20">{<LocalizedText value={"BNB Smart Chain (BEP20)"} />}</option>
                 </select>
               </div>
 
               {/* Destination Address */}
               <div className="space-y-1.5">
-                <Label className="text-xs text-slate-300 font-semibold">Destination Wallet Address</Label>
+                <Label className="text-xs text-slate-300 font-semibold">{<LocalizedText value={"Destination Wallet Address"} />}</Label>
                 <Input
                   type="text"
                   required
@@ -408,8 +397,7 @@ export default function BannedUserDashboard() {
                   className="bg-slate-950 border-slate-800 text-white font-mono text-sm"
                 />
                 <p className="text-[11px] text-slate-400">
-                  Verify the receiving address carefully. Transfers on the blockchain cannot be reversed.
-                </p>
+                  {<LocalizedText value={"\r\n                  Verify the receiving address carefully. Transfers on the blockchain cannot be reversed.\r\n                "} />}</p>
               </div>
 
               <Button
@@ -418,11 +406,11 @@ export default function BannedUserDashboard() {
                 className="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-black font-bold text-sm transition-colors gap-2"
               >
                 {submittingWithdrawal ? (
-                  <span>Processing Withdrawal...</span>
+                  <span>{<LocalizedText value={"Processing Withdrawal..."} />}</span>
                 ) : (
                   <>
                     <Send className="w-4 h-4" />
-                    <span>Withdraw Max {selectedCurrency.toUpperCase()} ({selectedWallet?.balance || 0})</span>
+                    <span>{<LocalizedText value={"Withdraw Max "} />}{selectedCurrency.toUpperCase()} ({selectedWallet?.balance || 0})</span>
                   </>
                 )}
               </Button>
@@ -433,8 +421,7 @@ export default function BannedUserDashboard() {
         {/* Action Controls: Trade CSV Export & Delete Account */}
         <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-4">
           <h3 className="text-sm font-bold uppercase tracking-wider text-slate-400">
-            Account Management & Data
-          </h3>
+            {<LocalizedText value={"\r\n            Account Management & Data\r\n          "} />}</h3>
 
           <div className="grid sm:grid-cols-2 gap-4">
             {/* CSV Export Button */}
@@ -457,7 +444,7 @@ export default function BannedUserDashboard() {
               className="w-full py-3 bg-rose-700 hover:bg-rose-600 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-2"
             >
               <Trash2 className="w-4 h-4" />
-              <span>Delete Account Permanently</span>
+              <span>{<LocalizedText value={"Delete Account Permanently"} />}</span>
             </Button>
           </div>
         </div>
@@ -474,11 +461,9 @@ export default function BannedUserDashboard() {
 
             <div className="space-y-1.5">
               <h3 className="text-lg font-bold text-white">
-                Permanently Delete Account?
-              </h3>
+                {<LocalizedText value={"\r\n                Permanently Delete Account?\r\n              "} />}</h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                This action is irreversible. All your profile information and active advertisements will be deleted from the system.
-              </p>
+                {<LocalizedText value={"\r\n                This action is irreversible. All your profile information and active advertisements will be deleted from the system.\r\n              "} />}</p>
             </div>
 
             {deleteError && (
@@ -494,8 +479,7 @@ export default function BannedUserDashboard() {
                 onClick={() => setShowDeleteModal(false)}
                 className="flex-1 border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs rounded-xl"
               >
-                Cancel
-              </Button>
+                {<LocalizedText value={"Cancel"} />}</Button>
               <Button
                 type="button"
                 variant="destructive"

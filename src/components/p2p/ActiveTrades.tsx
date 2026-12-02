@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface Trade {
   id: string;
@@ -91,13 +92,12 @@ export default function ActiveTrades({ currentUserId }: { currentUserId: string 
   return (
     <div className="max-w-4xl mx-auto p-6 bg-slate-900 text-slate-100 rounded-xl shadow-lg border border-slate-800 space-y-6">
       <div className="flex justify-between items-center">
-        <h2 className="text-2xl font-bold">Active P2P Trades</h2>
+        <h2 className="text-2xl font-bold">{<LocalizedText value={"Active P2P Trades"} />}</h2>
         <button
           onClick={fetchTrades}
           className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-sm font-medium rounded-lg border border-slate-700 transition"
         >
-          Refresh Trades
-        </button>
+          {<LocalizedText value={"\r\n          Refresh Trades\r\n        "} />}</button>
       </div>
 
       {error && (
@@ -107,9 +107,9 @@ export default function ActiveTrades({ currentUserId }: { currentUserId: string 
       )}
 
       {loading ? (
-        <div className="text-center py-8 text-slate-400">Loading trades...</div>
+        <div className="text-center py-8 text-slate-400">{<LocalizedText value={"Loading trades..."} />}</div>
       ) : trades.length === 0 ? (
-        <div className="text-center py-8 text-slate-400">No active trades found.</div>
+        <div className="text-center py-8 text-slate-400">{<LocalizedText value={"No active trades found."} />}</div>
       ) : (
         <div className="space-y-4">
           {trades.map((trade) => {
@@ -118,16 +118,16 @@ export default function ActiveTrades({ currentUserId }: { currentUserId: string 
               <div key={trade.id} className="p-5 bg-slate-950 border border-slate-800 rounded-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-indigo-400">Trade #{(trade.trade_id || trade.public_id || trade.id).replace(/[^a-zA-Z0-9]/g, '').slice(0, 12).toUpperCase()}</span>
+                    <span className="font-bold text-indigo-400">{<LocalizedText value={"Trade #"} />}{(trade.trade_id || trade.public_id || trade.id).replace(/[^a-zA-Z0-9]/g, '').slice(0, 12).toUpperCase()}</span>
                     <span className={`px-2 py-0.5 text-xs rounded font-semibold ${trade.status === 'COMPLETED' ? 'bg-emerald-950 text-emerald-400' : 'bg-amber-950 text-amber-400'}`}>
                       {trade.status}
                     </span>
                   </div>
                   <p className="text-sm text-slate-300 font-mono">
-                    Amount: <strong className="text-slate-100">{trade.amount} USDT</strong> | Fiat Value: <strong className="text-slate-100">{trade.fiat_amount}</strong>
+                    {<LocalizedText value={"\r\n                    Amount: "} />}<strong className="text-slate-100">{trade.amount} {<LocalizedText value={" USDT"} />}</strong> {<LocalizedText value={" | Fiat Value: "} />}<strong className="text-slate-100">{trade.fiat_amount}</strong>
                   </p>
                   <p className="text-xs text-slate-500">
-                    Role: {isSeller ? 'Seller (Escrow Locked)' : 'Buyer'}
+                    {<LocalizedText value={"\r\n                    Role: "} />}{isSeller ? 'Seller (Escrow Locked)' : 'Buyer'}
                   </p>
                 </div>
 

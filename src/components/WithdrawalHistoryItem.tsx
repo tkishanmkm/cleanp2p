@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export interface WithdrawalRecord {
   id: string;
@@ -52,31 +53,31 @@ export function WithdrawalHistoryItem({ item }: { item: WithdrawalRecord }) {
       {showDetail && (
         <div id={`withdrawal-modal-${item.id}`} className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg p-5 max-w-md w-full shadow-xl">
-            <h3 className="text-lg font-bold text-slate-900 mb-4">Withdrawal Details</h3>
+            <h3 className="text-lg font-bold text-slate-900 mb-4">{<LocalizedText value={"Withdrawal Details"} />}</h3>
             
             <div className="space-y-3 text-sm">
               <div className="flex justify-between border-b pb-2">
-                <span className="text-slate-500">Receipt Address</span>
+                <span className="text-slate-500">{<LocalizedText value={"Receipt Address"} />}</span>
                 <span className="text-slate-900 font-mono text-xs break-all text-right max-w-[220px]">{item.to_address}</span>
               </div>
               <div className="flex justify-between border-b pb-2">
-                <span className="text-slate-500">Time</span>
+                <span className="text-slate-500">{<LocalizedText value={"Time"} />}</span>
                 <span className="text-slate-900 text-xs">{new Date(item.created_at).toLocaleString()}</span>
               </div>
               <div className="flex justify-between border-b pb-2">
-                <span className="text-slate-500">Amount</span>
+                <span className="text-slate-500">{<LocalizedText value={"Amount"} />}</span>
                 <span className="text-slate-900 font-semibold">{item.amount} {item.currency}</span>
               </div>
               <div className="flex justify-between border-b pb-2">
-                <span className="text-slate-500">Coin</span>
+                <span className="text-slate-500">{<LocalizedText value={"Coin"} />}</span>
                 <span className="text-slate-900 font-medium">{item.currency}</span>
               </div>
               <div className="flex justify-between border-b pb-2">
-                <span className="text-slate-500">Gas Fee</span>
+                <span className="text-slate-500">{<LocalizedText value={"Gas Fee"} />}</span>
                 <span className="text-slate-900 font-mono">{item.estimated_gas_fee} {item.currency}</span>
               </div>
               <div className="flex justify-between border-b pb-2">
-                <span className="text-slate-500">Status</span>
+                <span className="text-slate-500">{<LocalizedText value={"Status"} />}</span>
                 <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusInfo.style}`}>
                   {statusInfo.label}
                 </span>
@@ -88,8 +89,7 @@ export function WithdrawalHistoryItem({ item }: { item: WithdrawalRecord }) {
               onClick={() => setShowDetail(false)}
               className="mt-5 w-full py-2 bg-slate-900 text-white rounded-md font-medium hover:bg-slate-800 transition-colors"
             >
-              Close
-            </button>
+              {<LocalizedText value={"Close"} />}</button>
           </div>
         </div>
       )}

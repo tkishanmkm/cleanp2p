@@ -29,9 +29,12 @@ import { useToast } from '@/hooks/use-toast';
 import { createClient } from '@/lib/supabase/client';
 import { MERCHANT_TIERS, type MerchantTier } from '@/lib/merchant';
 import { MerchantBadge } from '@/components/merchant/merchant-badge';
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { useI18n } from '@/context/i18n-context';
 
 export default function AdminMerchantsPage() {
   const { toast } = useToast();
+  const { translateText } = useI18n();
   const supabase = createClient();
   const [merchants, setMerchants] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -67,11 +70,11 @@ export default function AdminMerchantsPage() {
       setMerchants(data || []);
     } catch (err: any) {
       console.error('Error loading merchants:', err);
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to load merchant data.' });
+      toast({ variant: 'destructive', title: translateText('Error'), description: translateText('Failed to load merchant data.') });
     } finally {
       setLoading(false);
     }
-  }, [supabase, toast]);
+  }, [supabase, toast, translateText]);
 
   useEffect(() => {
     loadMerchants();
@@ -97,13 +100,13 @@ export default function AdminMerchantsPage() {
       }
 
       toast({
-        title: 'Merchant Tier Updated',
+        title: translateText('Merchant Tier Updated'),
         description: `User tier successfully updated to ${newTier || 'Standard'}.`,
       });
       loadMerchants();
       setSelectedUser(null);
     } catch (err: any) {
-      toast({ variant: 'destructive', title: 'Update Failed', description: err.message });
+      toast({ variant: 'destructive', title: translateText('Update Failed'), description: translateText(err.message) });
     } finally {
       setUpdating(false);
     }
@@ -130,16 +133,14 @@ export default function AdminMerchantsPage() {
         <div>
           <h1 className="text-2xl font-black text-white flex items-center gap-2.5">
             <Award className="h-7 w-7 text-amber-500" />
-            <span>Merchant Tier Engine & Approvals</span>
+            <span>{<LocalizedText value={"Merchant Tier Engine & Approvals"} />}</span>
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Review security deposits, volume thresholds, and authorize Gold, Diamond, and Elite verified merchant badges.
-          </p>
+            {<LocalizedText value={"\r\n            Review security deposits, volume thresholds, and authorize Gold, Diamond, and Elite verified merchant badges.\r\n          "} />}</p>
         </div>
 
         <Button onClick={loadMerchants} variant="outline" size="sm" className="border-slate-700 text-xs">
-          <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Refresh List
-        </Button>
+          <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> {<LocalizedText value={" Refresh List\r\n        "} />}</Button>
       </div>
 
       {/* Overview Tier Cards */}
@@ -155,22 +156,21 @@ export default function AdminMerchantsPage() {
                   <span>{info.label}</span>
                 </CardTitle>
                 <Badge variant="outline" className="border-amber-500/30 text-amber-400 font-mono text-xs">
-                  {(info.requiredDepositUsdt || 0).toLocaleString()} USDT Bond
-                </Badge>
+                  {(info.requiredDepositUsdt || 0).toLocaleString()} {<LocalizedText value={" USDT Bond\r\n                "} />}</Badge>
               </div>
             </CardHeader>
             <CardContent className="space-y-2 text-xs text-slate-400">
               <div className="flex justify-between py-1 border-b border-slate-800">
-                <span>Min Trading Volume:</span>
+                <span>{<LocalizedText value={"Min Trading Volume:"} />}</span>
                 <span className="font-semibold text-slate-200">${(info.requiredVolumeUsd || 0).toLocaleString()}</span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-800">
-                <span>Tier Level:</span>
+                <span>{<LocalizedText value={"Tier Level:"} />}</span>
                 <span className="font-semibold text-amber-400 font-mono">{key}</span>
               </div>
               <div className="flex justify-between py-1">
-                <span>Priority:</span>
-                <span className="font-semibold text-emerald-400">MERCHANT REVIEW</span>
+                <span>{<LocalizedText value={"Priority:"} />}</span>
+                <span className="font-semibold text-emerald-400">{<LocalizedText value={"MERCHANT REVIEW"} />}</span>
               </div>
             </CardContent>
           </Card>
@@ -182,7 +182,7 @@ export default function AdminMerchantsPage() {
         <div className="relative w-full sm:w-80">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           <Input
-            placeholder="Search by username, email, ID..."
+            placeholder={translateText("Search by username, email, ID...")}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="pl-9 bg-slate-950 border-slate-800 text-xs h-9"
@@ -193,15 +193,15 @@ export default function AdminMerchantsPage() {
           <Filter className="h-4 w-4 text-slate-400" />
           <Select value={tierFilter} onValueChange={setTierFilter}>
             <SelectTrigger className="w-48 bg-slate-950 border-slate-800 text-xs h-9">
-              <SelectValue placeholder="Filter Tier" />
+              <SelectValue placeholder={translateText("Filter Tier")} />
             </SelectTrigger>
             <SelectContent className="bg-slate-900 border-slate-800 text-slate-200">
-              <SelectItem value="ALL">All Traders</SelectItem>
-              <SelectItem value="MERCHANTS_ONLY">Active Merchants Only</SelectItem>
-              <SelectItem value="APPLICATIONS">Pending Applications</SelectItem>
-              <SelectItem value="GOLD">Gold Tier</SelectItem>
-              <SelectItem value="DIAMOND">Diamond Tier</SelectItem>
-              <SelectItem value="ELITE">Elite Tier</SelectItem>
+              <SelectItem value="ALL">{<LocalizedText value={"All Traders"} />}</SelectItem>
+              <SelectItem value="MERCHANTS_ONLY">{<LocalizedText value={"Active Merchants Only"} />}</SelectItem>
+              <SelectItem value="APPLICATIONS">{<LocalizedText value={"Pending Applications"} />}</SelectItem>
+              <SelectItem value="GOLD">{<LocalizedText value={"Gold Tier"} />}</SelectItem>
+              <SelectItem value="DIAMOND">{<LocalizedText value={"Diamond Tier"} />}</SelectItem>
+              <SelectItem value="ELITE">{<LocalizedText value={"Elite Tier"} />}</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -213,24 +213,23 @@ export default function AdminMerchantsPage() {
           {loading ? (
             <div className="py-16 flex flex-col items-center justify-center gap-2 text-slate-400">
               <Loader2 className="h-8 w-8 text-amber-500 animate-spin" />
-              <p className="text-xs">Loading merchant registry...</p>
+              <p className="text-xs">{<LocalizedText value={"Loading merchant registry..."} />}</p>
             </div>
           ) : filteredMerchants.length === 0 ? (
             <div className="py-16 text-center text-slate-500 text-sm">
-              No traders found matching the filter criteria.
-            </div>
+              {<LocalizedText value={"\r\n              No traders found matching the filter criteria.\r\n            "} />}</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-950/80 border-b border-slate-800 text-slate-400 uppercase font-semibold">
                   <tr>
-                    <th className="p-3.5">Trader</th>
-                    <th className="p-3.5">Current Tier</th>
-                    <th className="p-3.5">Locked Deposit</th>
-                    <th className="p-3.5">Trade Volume</th>
-                    <th className="p-3.5">KYC Status</th>
-                    <th className="p-3.5">Completed Trades</th>
-                    <th className="p-3.5 text-right">Actions</th>
+                    <th className="p-3.5">{<LocalizedText value={"Trader"} />}</th>
+                    <th className="p-3.5">{<LocalizedText value={"Current Tier"} />}</th>
+                    <th className="p-3.5">{<LocalizedText value={"Locked Deposit"} />}</th>
+                    <th className="p-3.5">{<LocalizedText value={"Trade Volume"} />}</th>
+                    <th className="p-3.5">{<LocalizedText value={"KYC Status"} />}</th>
+                    <th className="p-3.5">{<LocalizedText value={"Completed Trades"} />}</th>
+                    <th className="p-3.5 text-right">{<LocalizedText value={"Actions"} />}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800 text-slate-300">
@@ -245,7 +244,7 @@ export default function AdminMerchantsPage() {
                             <span>@{m.username || 'unnamed'}</span>
                             {isPending && (
                               <Badge variant="outline" className="bg-amber-500/10 border-amber-500/30 text-amber-400 text-[10px]">
-                                Applied for {m.merchant_applied_tier}
+                                {<LocalizedText value={"\r\n                                Applied for "} />}{m.merchant_applied_tier}
                               </Badge>
                             )}
                           </div>
@@ -256,7 +255,7 @@ export default function AdminMerchantsPage() {
                           {hasTier ? (
                             <MerchantBadge tier={m.merchant_tier} size="md" />
                           ) : (
-                            <span className="text-slate-500">Standard</span>
+                            <span className="text-slate-500">{<LocalizedText value={"Standard"} />}</span>
                           )}
                         </td>
 
@@ -293,8 +292,7 @@ export default function AdminMerchantsPage() {
                             className="h-7 text-[11px] border-amber-500/30 text-amber-400 hover:bg-amber-500/10"
                             onClick={() => setSelectedUser(m)}
                           >
-                            Manage Tier
-                          </Button>
+                            {<LocalizedText value={"\r\n                            Manage Tier\r\n                          "} />}</Button>
                         </td>
                       </tr>
                     );
@@ -313,7 +311,7 @@ export default function AdminMerchantsPage() {
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <h3 className="font-black text-lg text-white flex items-center gap-2">
                 <Award className="h-5 w-5 text-amber-500" />
-                <span>Manage Merchant Tier: @{selectedUser.username}</span>
+                <span>{<LocalizedText value={"Manage Merchant Tier: @"} />}{selectedUser.username}</span>
               </h3>
               <button 
                 type="button"
@@ -326,13 +324,13 @@ export default function AdminMerchantsPage() {
 
             <div className="space-y-3 text-xs">
               <div className="p-3 bg-slate-950 rounded-xl space-y-1">
-                <p className="text-slate-400">Current Status: <span className="font-bold text-white">{selectedUser.merchant_tier || 'Standard'}</span></p>
-                <p className="text-slate-400">Current Deposit: <span className="font-bold text-amber-400">{selectedUser.merchant_deposit_usdt || 0} USDT</span></p>
-                <p className="text-slate-400">Trade Volume: <span className="font-bold text-slate-200">${Number(selectedUser.total_volume_usd || 0).toLocaleString()}</span></p>
+                <p className="text-slate-400">{<LocalizedText value={"Current Status: "} />}<span className="font-bold text-white">{selectedUser.merchant_tier || 'Standard'}</span></p>
+                <p className="text-slate-400">{<LocalizedText value={"Current Deposit: "} />}<span className="font-bold text-amber-400">{selectedUser.merchant_deposit_usdt || 0} {<LocalizedText value={" USDT"} />}</span></p>
+                <p className="text-slate-400">{<LocalizedText value={"Trade Volume: "} />}<span className="font-bold text-slate-200">${Number(selectedUser.total_volume_usd || 0).toLocaleString()}</span></p>
               </div>
 
               <div className="space-y-2">
-                <label className="font-bold text-slate-300 block">Select Merchant Tier Authority</label>
+                <label className="font-bold text-slate-300 block">{<LocalizedText value={"Select Merchant Tier Authority"} />}</label>
                 <div className="grid grid-cols-3 gap-2">
                   <Button
                     type="button"
@@ -342,7 +340,7 @@ export default function AdminMerchantsPage() {
                     onClick={() => handleUpdateTier(selectedUser.id, 'GOLD', 1000)}
                   >
                     <MerchantBadge tier="GOLD" size="sm" />
-                    <span className="text-[10px] mt-1 text-slate-400">1,000 USDT</span>
+                    <span className="text-[10px] mt-1 text-slate-400">{<LocalizedText value={"1,000 USDT"} />}</span>
                   </Button>
 
                   <Button
@@ -353,7 +351,7 @@ export default function AdminMerchantsPage() {
                     onClick={() => handleUpdateTier(selectedUser.id, 'DIAMOND', 10000)}
                   >
                     <MerchantBadge tier="DIAMOND" size="sm" />
-                    <span className="text-[10px] mt-1 text-slate-400">10,000 USDT</span>
+                    <span className="text-[10px] mt-1 text-slate-400">{<LocalizedText value={"10,000 USDT"} />}</span>
                   </Button>
 
                   <Button
@@ -364,7 +362,7 @@ export default function AdminMerchantsPage() {
                     onClick={() => handleUpdateTier(selectedUser.id, 'ELITE', 50000)}
                   >
                     <MerchantBadge tier="ELITE" size="sm" />
-                    <span className="text-[10px] mt-1 text-slate-400">50,000 USDT</span>
+                    <span className="text-[10px] mt-1 text-slate-400">{<LocalizedText value={"50,000 USDT"} />}</span>
                   </Button>
                 </div>
               </div>
@@ -378,8 +376,7 @@ export default function AdminMerchantsPage() {
                   disabled={updating}
                   onClick={() => handleUpdateTier(selectedUser.id, null, 0)}
                 >
-                  Revoke Merchant Tier
-                </Button>
+                  {<LocalizedText value={"\r\n                  Revoke Merchant Tier\r\n                "} />}</Button>
 
                 <Button
                   type="button"
@@ -388,8 +385,7 @@ export default function AdminMerchantsPage() {
                   className="text-xs border-slate-700"
                   onClick={() => setSelectedUser(null)}
                 >
-                  Cancel
-                </Button>
+                  {<LocalizedText value={"Cancel"} />}</Button>
               </div>
             </div>
           </div>

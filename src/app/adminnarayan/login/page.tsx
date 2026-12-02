@@ -10,6 +10,7 @@ import { AlertCircle, ShieldAlert, Loader2 } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { ResponsiveHCaptcha, ResponsiveHCaptchaRef } from "@/components/auth/responsive-hcaptcha";
 import Link from "next/link";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 function AdminLoginForm() {
   const router = useRouter();
@@ -203,10 +204,9 @@ function AdminLoginForm() {
             </div>
           </div>
           <div>
-            <CardTitle className="text-2xl font-bold text-white">Admin Portal</CardTitle>
+            <CardTitle className="text-2xl font-bold text-white">{<LocalizedText value={"Admin Portal"} />}</CardTitle>
             <CardDescription className="text-slate-400">
-              Enter your credentials to access the marketplace dashboard.
-            </CardDescription>
+              {<LocalizedText value={"\r\n              Enter your credentials to access the marketplace dashboard.\r\n            "} />}</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -214,7 +214,7 @@ function AdminLoginForm() {
             <div className="p-3 bg-red-950/80 border border-red-500/50 text-red-200 rounded-lg text-sm flex items-start gap-2 break-words">
               <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="font-semibold text-red-300">Login Failed</p>
+                <p className="font-semibold text-red-300">{<LocalizedText value={"Login Failed"} />}</p>
                 <p>{errorMsg}</p>
               </div>
             </div>
@@ -224,7 +224,7 @@ function AdminLoginForm() {
             <div className="p-4 bg-blue-950/60 border border-blue-600/40 rounded-lg space-y-3">
               <div className="flex items-center gap-2 text-sm text-blue-200">
                 <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Signed in with Administrator Access</span>
+                <span>{<LocalizedText value={"Signed in with Administrator Access"} />}</span>
               </div>
               <Button
                 id="continue-to-dashboard-btn"
@@ -239,8 +239,7 @@ function AdminLoginForm() {
                 }}
                 className="w-full bg-blue-600 hover:bg-blue-500 text-white font-medium"
               >
-                Continue to Admin Dashboard
-              </Button>
+                {<LocalizedText value={"\r\n                Continue to Admin Dashboard\r\n              "} />}</Button>
               <Button
                 id="switch-account-btn"
                 variant="ghost"
@@ -248,15 +247,14 @@ function AdminLoginForm() {
                 onClick={handleSwitchAccount}
                 className="w-full text-xs text-slate-400 hover:text-white"
               >
-                Sign In as Different User
-              </Button>
+                {<LocalizedText value={"\r\n                Sign In as Different User\r\n              "} />}</Button>
             </div>
           )}
 
           {(!existingAdmin || searchError) && (
             <form onSubmit={handleLogin} className="space-y-4">
               <div className="space-y-2">
-                <label className="text-sm font-medium text-slate-300">Email</label>
+                <label className="text-sm font-medium text-slate-300">{<LocalizedText value={"Email"} />}</label>
                 <Input
                   name="email"
                   type="email"
@@ -267,7 +265,7 @@ function AdminLoginForm() {
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium text-slate-300">Password</label>
+                <label className="text-sm font-medium text-slate-300">{<LocalizedText value={"Password"} />}</label>
                 <Input
                   name="password"
                   type="password"

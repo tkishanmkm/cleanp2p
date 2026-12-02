@@ -8,6 +8,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Loader2, Upload, Trash2 } from 'lucide-react';
 import type { User } from '@/lib/types';
 import { useRouter } from 'next/navigation';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function ProfileSettings({ user }: { user: User }) {
   const { toast } = useToast();
@@ -114,8 +115,8 @@ export function ProfileSettings({ user }: { user: User }) {
   return (
     <Card className="w-full">
       <CardHeader>
-        <CardTitle>Profile Picture</CardTitle>
-        <CardDescription>Update your avatar. This is how other users will see you across the platform.</CardDescription>
+        <CardTitle>{<LocalizedText value={"Profile Picture"} />}</CardTitle>
+        <CardDescription>{<LocalizedText value={"Update your avatar. This is how other users will see you across the platform."} />}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col items-center gap-6 text-center">
         <Avatar className="h-32 w-32 border-4 border-secondary shadow-md">
@@ -125,8 +126,7 @@ export function ProfileSettings({ user }: { user: User }) {
           </AvatarFallback>
         </Avatar>
         <div className="text-sm text-muted-foreground">
-          For best results, upload a square image. Supported formats: PNG, JPEG, WebP. Max file size: 10MB.
-        </div>
+          {<LocalizedText value={"\r\n          For best results, upload a square image. Supported formats: PNG, JPEG, WebP. Max file size: 10MB.\r\n        "} />}</div>
       </CardContent>
       <CardFooter className="border-t px-6 py-4 flex-col sm:flex-row gap-3 justify-between items-center">
         <input
@@ -139,8 +139,7 @@ export function ProfileSettings({ user }: { user: User }) {
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <Button variant="outline" onClick={handleUploadClick} className="flex-1 sm:flex-initial">
             <Upload className="mr-2 h-4 w-4" />
-            Choose Picture
-          </Button>
+            {<LocalizedText value={"\r\n            Choose Picture\r\n          "} />}</Button>
           {previewUrl && (
             <Button 
               variant="destructive" 
@@ -149,8 +148,7 @@ export function ProfileSettings({ user }: { user: User }) {
               className="flex-1 sm:flex-initial bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20"
             >
               {isDeleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
-              Remove
-            </Button>
+              {<LocalizedText value={"\r\n              Remove\r\n            "} />}</Button>
           )}
         </div>
         <Button onClick={handleSave} disabled={!fileToUpload || isUploading} className="w-full sm:w-auto">

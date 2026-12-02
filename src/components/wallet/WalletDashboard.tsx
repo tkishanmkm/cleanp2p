@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface Wallet {
   id: string;
@@ -82,13 +83,12 @@ export default function WalletDashboard({ userId }: { userId?: string }) {
   return (
     <div className="max-w-4xl mx-auto p-6 bg-slate-900 text-slate-100 rounded-xl shadow-lg border border-slate-800 space-y-6">
       <div className="flex justify-between items-center">
-        <h2 className="text-2xl font-bold">Wallet & Escrow Balances</h2>
+        <h2 className="text-2xl font-bold">{<LocalizedText value={"Wallet & Escrow Balances"} />}</h2>
         <button
           onClick={fetchWallets}
           className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-sm font-medium rounded-lg border border-slate-700 transition"
         >
-          Refresh Balances
-        </button>
+          {<LocalizedText value={"\r\n          Refresh Balances\r\n        "} />}</button>
       </div>
 
       {error && (
@@ -105,24 +105,24 @@ export default function WalletDashboard({ userId }: { userId?: string }) {
 
       {/* Wallet Cards */}
       {loading ? (
-        <div className="text-center py-8 text-slate-400">Loading wallets...</div>
+        <div className="text-center py-8 text-slate-400">{<LocalizedText value={"Loading wallets..."} />}</div>
       ) : wallets.length === 0 ? (
-        <div className="text-center py-8 text-slate-400">No active wallets found. Deposit funds to get started.</div>
+        <div className="text-center py-8 text-slate-400">{<LocalizedText value={"No active wallets found. Deposit funds to get started."} />}</div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {wallets.map((wallet) => (
             <div key={wallet.id} className="p-5 bg-slate-950 border border-slate-800 rounded-xl space-y-3">
               <div className="flex justify-between items-center">
                 <span className="font-bold text-lg text-indigo-400">{wallet.asset_symbol}</span>
-                <span className="text-xs text-slate-500 font-mono">ID: {wallet.id.slice(0, 8)}...</span>
+                <span className="text-xs text-slate-500 font-mono">{<LocalizedText value={"ID: "} />}{wallet.id.slice(0, 8)}...</span>
               </div>
               <div className="grid grid-cols-2 gap-2 text-sm pt-2 border-t border-slate-900">
                 <div>
-                  <span className="text-slate-400 text-xs block">Available Balance</span>
+                  <span className="text-slate-400 text-xs block">{<LocalizedText value={"Available Balance"} />}</span>
                   <span className="font-mono font-bold text-emerald-400 text-base">{wallet.balance}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 text-xs block">In P2P Escrow</span>
+                  <span className="text-slate-400 text-xs block">{<LocalizedText value={"In P2P Escrow"} />}</span>
                   <span className="font-mono font-bold text-amber-400 text-base">{wallet.locked_balance}</span>
                 </div>
               </div>
@@ -133,22 +133,22 @@ export default function WalletDashboard({ userId }: { userId?: string }) {
 
       {/* Deposit / Withdrawal Form */}
       <div className="p-6 bg-slate-950 border border-slate-800 rounded-xl">
-        <h3 className="text-lg font-semibold mb-4">Manage Funds</h3>
+        <h3 className="text-lg font-semibold mb-4">{<LocalizedText value={"Manage Funds"} />}</h3>
         <form onSubmit={handleLedgerAction} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Action Type</label>
+              <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Action Type"} />}</label>
               <select
                 value={actionType}
                 onChange={(e) => setActionType(e.target.value as 'DEPOSIT' | 'WITHDRAW')}
                 className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
               >
-                <option value="DEPOSIT">Deposit Funds</option>
-                <option value="WITHDRAW">Withdraw Funds</option>
+                <option value="DEPOSIT">{<LocalizedText value={"Deposit Funds"} />}</option>
+                <option value="WITHDRAW">{<LocalizedText value={"Withdraw Funds"} />}</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Asset Symbol</label>
+              <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Asset Symbol"} />}</label>
               <input
                 type="text"
                 value={assetSymbol}
@@ -160,7 +160,7 @@ export default function WalletDashboard({ userId }: { userId?: string }) {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Amount</label>
+            <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Amount"} />}</label>
             <input
               type="number"
               step="0.01"

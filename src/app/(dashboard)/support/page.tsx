@@ -5,19 +5,21 @@ import { useSearchParams } from 'next/navigation';
 import { SupportForm } from '@/components/support/support-form';
 import { LifeBuoy, Clock, ShieldAlert, CheckCircle2, ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
+import { useI18n } from '@/context/i18n-context';
 
 function SupportContent() {
   const searchParams = useSearchParams();
+  const { t } = useI18n();
   const reason = searchParams.get('reason');
   const isKycIssue = reason === 'kyc_limit_exceeded';
 
   const [submitted, setSubmitted] = useState(false);
   const [subject, setSubject] = useState(
-    isKycIssue ? 'KYC Manual Review Request' : 'General Inquiry'
+    isKycIssue ? t('supportPage.kycSubject') : t('supportPage.generalSubject')
   );
   const [message, setMessage] = useState(
     isKycIssue
-      ? 'My identity verification failed after 3 attempts. Please assist with manual KYC review.'
+      ? t('supportPage.kycMessage')
       : ''
   );
   const [submitting, setSubmitting] = useState(false);
@@ -41,17 +43,17 @@ function SupportContent() {
           <CheckCircle2 className="w-6 h-6" />
         </div>
         <h2 className="text-xl font-bold text-green-800 dark:text-green-300">
-          Support Request Received
+          {t('supportPage.supportRequestReceived')}
         </h2>
         <p className="text-sm text-green-700 dark:text-green-400 leading-relaxed">
-          Our compliance team will review your request and contact you via email within 24 hours.
+          {t('supportPage.supportRequestDescription')}
         </p>
         <div className="pt-2">
           <Link
             href="/settings/identity"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> Return to Identity Settings
+            <ArrowLeft className="w-3.5 h-3.5" /> {t('supportPage.returnIdentitySettings')}
           </Link>
         </div>
       </div>
@@ -67,19 +69,19 @@ function SupportContent() {
             <ShieldAlert className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-gray-900 dark:text-white">Contact Compliance Support</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Manual review request for KYC verification</p>
+            <h1 className="text-xl font-bold text-gray-900 dark:text-white">{t('supportPage.kycTitle')}</h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{t('supportPage.kycSubtitle')}</p>
           </div>
         </div>
 
         <div className="p-3.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-xl text-xs text-red-700 dark:text-red-300 leading-relaxed">
-          You have reached the maximum automated verification attempts (3/3). Please submit this form to initiate manual review with our compliance officers.
+          {t('supportPage.attemptsReached')}
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300 mb-1.5">
-              Subject
+              {t('supportPage.subject')}
             </label>
             <input
               type="text"
@@ -91,7 +93,7 @@ function SupportContent() {
           </div>
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300 mb-1.5">
-              Message
+              {t('supportPage.message')}
             </label>
             <textarea
               rows={4}
@@ -106,7 +108,7 @@ function SupportContent() {
             disabled={submitting}
             className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition disabled:opacity-50 text-sm cursor-pointer shadow-md"
           >
-            {submitting ? 'Submitting...' : 'Submit Ticket'}
+            {submitting ? t('supportPage.submitting') : t('supportPage.submitTicket')}
           </button>
         </form>
       </div>
@@ -122,11 +124,11 @@ function SupportContent() {
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 text-xs font-medium text-white mb-2">
               <LifeBuoy className="w-3.5 h-3.5" />
-              <span>Support Requests & Tickets</span>
+              <span>{t('supportPage.supportRequestsTickets')}</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Customer Support</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">{t('supportPage.customerSupport')}</h1>
             <p className="text-white/80 text-sm mt-1 max-w-xl">
-              Need assistance with an escrow trade, deposit, or account verification? Submit a support request and our team will review it.
+              {t('supportPage.supportDescription')}
             </p>
           </div>
         </div>
@@ -137,14 +139,19 @@ function SupportContent() {
   );
 }
 
+function SupportLoading() {
+  const { t } = useI18n();
+  return (
+    <div className="min-h-[40vh] flex items-center justify-center text-sm text-slate-400">
+      {t('supportPage.loading')}
+    </div>
+  );
+}
+
 export default function SupportPage() {
   return (
     <Suspense
-      fallback={
-        <div className="min-h-[40vh] flex items-center justify-center text-sm text-slate-400">
-          Loading support portal...
-        </div>
-      }
+      fallback={<SupportLoading />}
     >
       <SupportContent />
     </Suspense>

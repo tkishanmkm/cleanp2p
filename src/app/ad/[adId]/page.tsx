@@ -3,6 +3,7 @@ import AdDetailClient from './AdDetailClient'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 import { findAdById } from '@/lib/ad-lookup'
 import { ArrowLeft, Search, AlertCircle, ShoppingCart } from 'lucide-react'
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface PageProps {
   params: Promise<{ adId: string }>
@@ -23,10 +24,9 @@ export default async function AdDetailPage({ params }: PageProps) {
         <div className="w-16 h-16 rounded-full bg-amber-500/10 border border-amber-500/20 flex items-center justify-center mb-4 text-amber-500">
           <AlertCircle className="w-8 h-8" />
         </div>
-        <h1 className="text-2xl font-bold tracking-tight mb-2">Advertisement Not Found</h1>
+        <h1 className="text-2xl font-bold tracking-tight mb-2">{<LocalizedText value={"Advertisement Not Found"} />}</h1>
         <p className="text-muted-foreground text-sm max-w-md mb-8">
-          The advertisement listing <span className="font-mono font-medium text-foreground bg-muted px-1.5 py-0.5 rounded">{cleanId || 'unknown'}</span> may have been completed, expired, removed by the seller, or the link is invalid.
-        </p>
+          {<LocalizedText value={"\r\n          The advertisement listing "} />}<span className="font-mono font-medium text-foreground bg-muted px-1.5 py-0.5 rounded">{cleanId || 'unknown'}</span> {<LocalizedText value={" may have been completed, expired, removed by the seller, or the link is invalid.\r\n        "} />}</p>
 
         <div className="flex flex-wrap items-center justify-center gap-3">
           <Link
@@ -34,22 +34,19 @@ export default async function AdDetailPage({ params }: PageProps) {
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity"
           >
             <ShoppingCart className="w-4 h-4" />
-            Browse Buy Ads
-          </Link>
+            {<LocalizedText value={"\r\n            Browse Buy Ads\r\n          "} />}</Link>
           <Link
             href="/sell"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border bg-background text-foreground text-sm font-medium hover:bg-muted transition-colors"
           >
             <Search className="w-4 h-4" />
-            Browse Sell Ads
-          </Link>
+            {<LocalizedText value={"\r\n            Browse Sell Ads\r\n          "} />}</Link>
           <Link
             href="/"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground text-sm font-medium hover:text-foreground transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
-            Home
-          </Link>
+            {<LocalizedText value={"\r\n            Home\r\n          "} />}</Link>
         </div>
       </div>
     )

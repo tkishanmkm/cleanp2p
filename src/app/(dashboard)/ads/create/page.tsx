@@ -23,6 +23,7 @@ import {
   Plus,
   ChevronDown 
 } from 'lucide-react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const ALL_COUNTRIES = [
   { name: 'Afghanistan', code: 'af' },
@@ -919,8 +920,7 @@ export default function CreateP2PAdPage() {
               </button>
             </div>
             <p id="sell-ad-unavailable" role="status" className="text-xs text-amber-700 dark:text-amber-300">
-              SELL advertisements are temporarily unavailable while secure per-ad crypto reservation and cancellation/refund handling are being completed. Your wallet will not be reserved by an unavailable listing.
-            </p>
+              {<LocalizedText value={"\r\n              SELL advertisements are temporarily unavailable while secure per-ad crypto reservation and cancellation/refund handling are being completed. Your wallet will not be reserved by an unavailable listing.\r\n            "} />}</p>
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
@@ -1183,8 +1183,7 @@ export default function CreateP2PAdPage() {
                   </span>
                   .
                   <br />
-                  {t('adForm.adjustmentHelp')} Allowed adjustment: -50% to +150% of market price.
-                </p>
+                  {t('adForm.adjustmentHelp')} {<LocalizedText value={" Allowed adjustment: -50% to +150% of market price.\r\n                "} />}</p>
               </div>
             ) : (
               <div className="space-y-2">
@@ -1229,8 +1228,7 @@ export default function CreateP2PAdPage() {
                     {t('adForm.minAmount')}
                   </label>
                   <span className="text-[11px] font-medium text-purple-600 dark:text-purple-400">
-                    {t('adForm.minimumShort')} {dynamicMinLimit.toLocaleString(language)} {fiat.code} ($10 USD)
-                  </span>
+                    {t('adForm.minimumShort')} {dynamicMinLimit.toLocaleString(language)} {fiat.code} {<LocalizedText value={" ($10 USD)\r\n                  "} />}</span>
                 </div>
                 <div className="relative">
                   <input

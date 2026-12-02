@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface SystemAlert {
   id: string;
@@ -59,7 +60,7 @@ export default function AlertsBanner({ authToken }: { authToken: string }) {
     <div id="admin-alerts-banner" className="space-y-3 mb-6">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-2">
-          <span>🔔</span> Active System Alerts ({alerts.length})
+          <span>🔔</span> {<LocalizedText value={" Active System Alerts ("} />}{alerts.length})
         </h3>
       </div>
 
@@ -86,7 +87,7 @@ export default function AlertsBanner({ authToken }: { authToken: string }) {
             </div>
             <p className="text-xs mt-1 text-slate-300 font-sans">{alert.message}</p>
             <span className="text-[10px] text-slate-400 font-mono mt-1 block">
-              Logged at: {new Date(alert.created_at).toLocaleString()}
+              {<LocalizedText value={"\r\n              Logged at: "} />}{new Date(alert.created_at).toLocaleString()}
             </span>
           </div>
 
@@ -95,8 +96,7 @@ export default function AlertsBanner({ authToken }: { authToken: string }) {
             onClick={() => handleDismiss(alert.id)}
             className="text-xs px-2.5 py-1 bg-slate-800/80 hover:bg-slate-700 text-slate-200 rounded border border-slate-700 font-sans font-medium shrink-0 transition"
           >
-            Dismiss
-          </button>
+            {<LocalizedText value={"\r\n            Dismiss\r\n          "} />}</button>
         </div>
       ))}
     </div>

@@ -26,9 +26,12 @@ import { useAuth } from '@/components/providers/auth-provider';
 import { MERCHANT_TIERS, type MerchantTier } from '@/lib/merchant';
 import { MerchantBadge } from '@/components/merchant/merchant-badge';
 import { createClient } from '@/lib/supabase/client';
+import { useI18n } from '@/context/i18n-context';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default function MerchantsProgramPage() {
   const { user } = useAuth();
+  const { t } = useI18n();
   const { toast } = useToast();
   const supabase = createClient();
 
@@ -62,8 +65,8 @@ export default function MerchantsProgramPage() {
     if (!user) {
       toast({
         variant: 'destructive',
-        title: 'Authentication Required',
-        description: 'Please sign in to apply for Wayones Verified Merchant status.',
+        title: t('merchantPage.authRequired'),
+        description: t('merchantPage.authRequiredDescription'),
       });
       return;
     }
@@ -77,11 +80,11 @@ export default function MerchantsProgramPage() {
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to submit application');
+      if (!res.ok) throw new Error(data.error || t('merchantPage.applicationError'));
 
       toast({
-        title: 'Application Submitted',
-        description: data.message,
+        title: t('merchantPage.applicationSubmitted'),
+        description: t('merchantPage.applicationSubmitted'),
       });
 
       setProfile((prev: any) => ({
@@ -90,7 +93,7 @@ export default function MerchantsProgramPage() {
         merchant_status: 'PENDING',
       }));
     } catch (err: any) {
-      toast({ variant: 'destructive', title: 'Application Error', description: err.message });
+      toast({ variant: 'destructive', title: t('merchantPage.applicationError'), description: t('merchantPage.applicationError') });
     } finally {
       setApplyingTier(null);
     }
@@ -102,21 +105,20 @@ export default function MerchantsProgramPage() {
       <div className="text-center space-y-4 max-w-3xl mx-auto">
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-bold">
           <Award className="h-4 w-4" />
-          <span>Wayones Verified Merchant Program</span>
+          <span>{t('merchantPage.title')}</span>
         </div>
 
         <h1 className="text-3xl sm:text-5xl font-black text-slate-900 dark:text-white tracking-tight leading-tight">
-          Accelerate Your P2P Volume with Verified Trust
+          {t('merchantPage.headline')}
         </h1>
 
         <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed font-normal">
-          Lock in exclusive merchant badges, priority ad placement, enhanced active listing limits, 
-          and merchant tools designed for high-frequency liquidity providers.
+          {t('merchantPage.subtitle')}
         </p>
 
         {profile?.merchant_tier && (
           <div className="pt-2 flex items-center justify-center gap-2">
-            <span className="text-xs font-semibold text-slate-500">Your Current Status:</span>
+            <span className="text-xs font-semibold text-slate-500">{t('merchantPage.currentStatus')}</span>
             <MerchantBadge tier={profile.merchant_tier} size="md" />
           </div>
         )}
@@ -141,7 +143,7 @@ export default function MerchantsProgramPage() {
               >
                 {key === 'DIAMOND' && (
                   <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-cyan-500 text-slate-950 font-black text-[10px] uppercase tracking-wider shadow-md">
-                    Most Popular
+                    {t('merchantPage.mostPopular')}
                   </div>
                 )}
 
@@ -149,23 +151,23 @@ export default function MerchantsProgramPage() {
                   <div className="flex items-center justify-between">
                     <MerchantBadge tier={key as MerchantTier} size="md" />
                     <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                      {key === 'ELITE' ? 'Elite tier' : key === 'DIAMOND' ? 'Enhanced visibility' : 'Merchant tier'}
+                      {key === 'ELITE' ? t('merchantPage.eliteLabel') : key === 'DIAMOND' ? t('merchantPage.diamondLabel') : t('merchantPage.goldLabel')}
                     </span>
                   </div>
 
                   <div>
                     <CardTitle className="text-2xl font-black text-slate-900 dark:text-white">
-                      {info.label}
+                      {key === 'ELITE' ? t('merchantPage.eliteLabel') : key === 'DIAMOND' ? t('merchantPage.diamondLabel') : t('merchantPage.goldLabel')}
                     </CardTitle>
                     <CardDescription className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                      Ideal for {key === 'GOLD' ? 'growing volume traders' : key === 'DIAMOND' ? 'established liquidity desks' : 'institutional market makers'}.
+                      {key === 'GOLD' ? t('merchantPage.goldAudience') : key === 'DIAMOND' ? t('merchantPage.diamondAudience') : t('merchantPage.eliteAudience')}
                     </CardDescription>
                   </div>
 
                   <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <p className="text-xs font-medium text-slate-400">Security Deposit Bond:</p>
+                    <p className="text-xs font-medium text-slate-400">{t('merchantPage.securityDepositBond')}</p>
                     <p className="text-3xl font-black text-amber-500 mt-0.5 font-mono">
-                      {(info.requiredDepositUsdt || 0).toLocaleString()} <span className="text-base text-slate-400 font-sans">USDT</span>
+                      {(info.requiredDepositUsdt || 0).toLocaleString()} <span className="text-base text-slate-400 font-sans">{<LocalizedText value={"USDT"} />}</span>
                     </p>
                   </div>
                 </CardHeader>
@@ -174,12 +176,12 @@ export default function MerchantsProgramPage() {
                   <div className="space-y-2.5 pt-2">
                     <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
                       <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-                      <span><strong>${(info.requiredVolumeUsd || 0).toLocaleString()}</strong> 30-day volume target</span>
+                      <span><strong>${(info.requiredVolumeUsd || 0).toLocaleString()}</strong> {t('merchantPage.volumeTarget')}</span>
                     </div>
                     {info.perks?.map((perk, idx) => (
                       <div key={idx} className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
                         <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-                        <span>{perk}</span>
+                        <span>{t(({ GOLD: ['merchantPage.goldBond','merchantPage.goldBadge','merchantPage.goldRanking','merchantPage.goldDispute'], DIAMOND: ['merchantPage.diamondBond','merchantPage.diamondBadge','merchantPage.diamondPlacement','merchantPage.diamondSupport','merchantPage.diamondZeroFees'], ELITE: ['merchantPage.eliteBond','merchantPage.eliteBadge','merchantPage.eliteOrderFlow','merchantPage.eliteDispute','merchantPage.eliteOtc'] } as Record<string, string[]>)[key]?.[idx] || 'merchantPage.subtitle')}</span>
                       </div>
                     ))}
                   </div>
@@ -188,11 +190,11 @@ export default function MerchantsProgramPage() {
                 <CardFooter className="p-6 pt-0">
                   {isCurrentTier ? (
                     <Button disabled className="w-full bg-emerald-600/20 text-emerald-600 dark:text-emerald-400 font-bold border border-emerald-500/30">
-                      <CheckCircle2 className="mr-2 h-4 w-4" /> Active Tier
+                      <CheckCircle2 className="mr-2 h-4 w-4" /> {t('merchantPage.activeTier')}
                     </Button>
                   ) : isPending ? (
                     <Button disabled className="w-full bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold border border-amber-500/30">
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Application Under Review
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t('merchantPage.applicationUnderReview')}
                     </Button>
                   ) : (
                     <Button 
@@ -201,9 +203,9 @@ export default function MerchantsProgramPage() {
                       className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-md cursor-pointer transition-colors"
                     >
                       {applyingTier === key ? (
-                        <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Locking Deposit & Applying...</>
+                        <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t('merchantPage.lockingDeposit')}</>
                       ) : (
-                        <>Lock {info.requiredDepositUsdt} USDT & Activate {info.label} <ArrowRight className="ml-1.5 h-4 w-4" /></>
+                        <>{t('merchantPage.lockActivate').replace('{amount}', String(info.requiredDepositUsdt)).replace('{tier}', key === 'ELITE' ? t('merchantPage.eliteLabel') : key === 'DIAMOND' ? t('merchantPage.diamondLabel') : t('merchantPage.goldLabel'))} <ArrowRight className="ml-1.5 h-4 w-4" /></>
                       )}
                     </Button>
                   )}
@@ -217,27 +219,25 @@ export default function MerchantsProgramPage() {
       <div className="rounded-3xl p-6 sm:p-8 bg-white dark:bg-[#0f1423] border border-slate-200 dark:border-[#1e2640] shadow-sm space-y-4">
         <div className="flex items-center gap-3 text-slate-900 dark:text-white">
           <ShieldAlert className="h-6 w-6 text-amber-500" />
-          <h2 className="text-xl font-bold">Merchant Security Deposit & Legal Terms</h2>
+          <h2 className="text-xl font-bold">{t('merchantPage.legalTerms')}</h2>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
           <div className="space-y-2 p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800">
             <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-              <Lock className="h-3.5 w-3.5 text-amber-500" /> Deposit Custody & Refundability
+              <Lock className="h-3.5 w-3.5 text-amber-500" /> {t('merchantPage.depositCustody')}
             </h3>
             <p>
-              Security deposits remain in segregated cold escrow wallets. Merchants may request deposit release after a 
-              14-day cooling period following the closure of all active marketplace ads and open trade disputes.
+              {t('merchantPage.depositDescription')}
             </p>
           </div>
 
           <div className="space-y-2 p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800">
             <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-              <Scale className="h-3.5 w-3.5 text-blue-500" /> Dispute Integrity & Forfeiture Rules
+              <Scale className="h-3.5 w-3.5 text-blue-500" /> {t('merchantPage.disputeIntegrity')}
             </h3>
             <p>
-              Intentional coin locking, payment chargebacks, third-party payment fraud, or off-platform contact sharing 
-              will result in immediate badge revocation and potential forfeiture of the merchant security bond.
+              {t('merchantPage.disputeDescription')}
             </p>
           </div>
         </div>

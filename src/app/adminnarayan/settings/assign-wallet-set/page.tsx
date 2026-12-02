@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Loader2, AlertTriangle, DatabaseZap } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default function AssignWalletSetPage() {
   const { toast } = useToast();
@@ -87,16 +88,15 @@ export default function AssignWalletSetPage() {
   return (
     <div className="grid gap-6">
       <div className="flex items-center">
-        <h1 className="text-lg font-semibold md:text-2xl">Wallet Index Integrity</h1>
+        <h1 className="text-lg font-semibold md:text-2xl">{<LocalizedText value={"Wallet Index Integrity"} />}</h1>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Verify Wallet Indexes</CardTitle>
+          <CardTitle>{<LocalizedText value={"Verify Wallet Indexes"} />}</CardTitle>
           <CardDescription className="flex items-start gap-2 pt-2">
             <AlertTriangle className="h-5 w-5 flex-shrink-0 text-amber-500" />
             <div>
-              New profiles receive a unique monotonic wallet index during signup from the shared database sequence. This tool only verifies existing profiles for missing or invalid indexes; it never rewrites indexes or advances the sequence.
-            </div>
+              {<LocalizedText value={"\r\n              New profiles receive a unique monotonic wallet index during signup from the shared database sequence. This tool only verifies existing profiles for missing or invalid indexes; it never rewrites indexes or advances the sequence.\r\n            "} />}</div>
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -122,19 +122,17 @@ export default function AssignWalletSetPage() {
                 ) : (
                   <DatabaseZap className="mr-2 h-4 w-4" />
                 )}
-                Verify Wallet Indexes
-              </Button>
+                {<LocalizedText value={"\r\n                Verify Wallet Indexes\r\n              "} />}</Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+                <AlertDialogTitle>{<LocalizedText value={"Are you sure?"} />}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This checks for missing or invalid wallet indexes. It does not change profile rows or advance the sequence. Any legacy gaps are blocked for a reviewed database repair.
-                </AlertDialogDescription>
+                  {<LocalizedText value={"\r\n                  This checks for missing or invalid wallet indexes. It does not change profile rows or advance the sequence. Any legacy gaps are blocked for a reviewed database repair.\r\n                "} />}</AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={handleAssignSet}>Run Integrity Check</AlertDialogAction>
+                <AlertDialogCancel>{<LocalizedText value={"Cancel"} />}</AlertDialogCancel>
+                <AlertDialogAction onClick={handleAssignSet}>{<LocalizedText value={"Run Integrity Check"} />}</AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>

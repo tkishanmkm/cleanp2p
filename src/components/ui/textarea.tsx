@@ -1,9 +1,12 @@
-import * as React from 'react';
+'use client';
 
-import {cn} from '@/lib/utils';
+import * as React from 'react';
+import { cn } from '@/lib/utils';
+import { useOptionalI18n } from '@/context/i18n-context';
 
 const Textarea = React.forwardRef<HTMLTextAreaElement, React.ComponentProps<'textarea'>>(
-  ({className, ...props}, ref) => {
+  ({ className, placeholder, title, 'aria-label': ariaLabel, ...props }, ref) => {
+    const { translateText } = useOptionalI18n();
     return (
       <textarea
         className={cn(
@@ -11,6 +14,9 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, React.ComponentProps<'tex
           className
         )}
         ref={ref}
+        placeholder={typeof placeholder === 'string' ? translateText(placeholder) : placeholder}
+        title={typeof title === 'string' ? translateText(title) : title}
+        aria-label={typeof ariaLabel === 'string' ? translateText(ariaLabel) : ariaLabel}
         {...props}
       />
     );
@@ -18,4 +24,4 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, React.ComponentProps<'tex
 );
 Textarea.displayName = 'Textarea';
 
-export {Textarea};
+export { Textarea };

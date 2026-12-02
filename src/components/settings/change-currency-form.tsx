@@ -34,6 +34,7 @@ import { Loader2 } from 'lucide-react';
 import { useEffect } from 'react';
 import { supabase } from '@/lib/supabase/client';
 import { useAuth } from '@/components/providers/auth-provider';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const currencySchema = z.object({
   currency: z.string().min(1, 'Please select a currency.'),
@@ -87,10 +88,9 @@ export function ChangeCurrencyForm({ user: userData }: { user: User }) {
       <Form {...form}>
         <form onSubmit={form.handleSubmit(handleCurrencyChange)}>
           <CardHeader>
-            <CardTitle>Preferred Currency</CardTitle>
+            <CardTitle>{<LocalizedText value={"Preferred Currency"} />}</CardTitle>
             <CardDescription>
-              Select the currency used to display wallet values and estimates across the platform.
-            </CardDescription>
+              {<LocalizedText value={"\r\n              Select the currency used to display wallet values and estimates across the platform.\r\n            "} />}</CardDescription>
           </CardHeader>
           <CardContent>
             <FormField
@@ -98,7 +98,7 @@ export function ChangeCurrencyForm({ user: userData }: { user: User }) {
               name="currency"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Currency</FormLabel>
+                  <FormLabel>{<LocalizedText value={"Currency"} />}</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
                       <SelectTrigger>
@@ -121,8 +121,7 @@ export function ChangeCurrencyForm({ user: userData }: { user: User }) {
           <CardFooter className="border-t px-6 py-4">
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Save Currency
-            </Button>
+              {<LocalizedText value={"\r\n              Save Currency\r\n            "} />}</Button>
           </CardFooter>
         </form>
       </Form>

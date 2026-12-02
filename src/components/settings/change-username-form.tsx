@@ -30,6 +30,7 @@ import { supabase } from '@/lib/supabase/client';
 import { useAuth } from '@/components/providers/auth-provider';
 
 import { USERNAME_REGEX, sanitizeUsername } from '@/lib/utils';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const usernameSchema = z.object({
   newUsername: z
@@ -112,14 +113,14 @@ export function ChangeUsernameForm({ user: userData }: { user: User }) {
     return (
       <Card>
         <CardHeader>
-          <CardTitle>Change Username</CardTitle>
+          <CardTitle>{<LocalizedText value={"Change Username"} />}</CardTitle>
         </CardHeader>
         <CardContent>
           <Alert>
             <Info className="h-4 w-4" />
-            <AlertTitle>Username Already Changed</AlertTitle>
+            <AlertTitle>{<LocalizedText value={"Username Already Changed"} />}</AlertTitle>
             <AlertDescription>
-              You can only change your username once. Your current username is{' '}
+              {<LocalizedText value={"\r\n              You can only change your username once. Your current username is"} />}{' '}
               <span className="font-bold">{userData.userId || userData.username}</span>.
             </AlertDescription>
           </Alert>
@@ -133,8 +134,8 @@ export function ChangeUsernameForm({ user: userData }: { user: User }) {
       <Form {...form}>
         <form onSubmit={form.handleSubmit(handleUsernameChange)}>
           <CardHeader>
-            <CardTitle>Change Username</CardTitle>
-            <CardDescription>You can only change your username once. This action cannot be undone.</CardDescription>
+            <CardTitle>{<LocalizedText value={"Change Username"} />}</CardTitle>
+            <CardDescription>{<LocalizedText value={"You can only change your username once. This action cannot be undone."} />}</CardDescription>
           </CardHeader>
           <CardContent>
             <FormField
@@ -142,11 +143,11 @@ export function ChangeUsernameForm({ user: userData }: { user: User }) {
               name="newUsername"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>New Username</FormLabel>
+                  <FormLabel>{<LocalizedText value={"New Username"} />}</FormLabel>
                   <FormControl>
                     <Input placeholder="Enter your new unique username" {...field} />
                   </FormControl>
-                  <FormDescription>This will be your new public identity on the platform.</FormDescription>
+                  <FormDescription>{<LocalizedText value={"This will be your new public identity on the platform."} />}</FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
@@ -155,8 +156,7 @@ export function ChangeUsernameForm({ user: userData }: { user: User }) {
           <CardFooter className="border-t px-6 py-4">
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Save Username
-            </Button>
+              {<LocalizedText value={"\r\n              Save Username\r\n            "} />}</Button>
           </CardFooter>
         </form>
       </Form>

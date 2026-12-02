@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePresenceStatus, resolveUserLastSeen } from '@/lib/presence';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export interface OfferCardProps {
   offer: {
@@ -96,7 +97,7 @@ export default function OfferCard({ offer }: OfferCardProps) {
 
         {/* Dynamic Trade Stats and Status */}
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
-          <span>{tradeCount} Trades</span>
+          <span>{tradeCount} {<LocalizedText value={" Trades"} />}</span>
           <span>•</span>
           <span
             className={`px-2 py-0.5 rounded font-semibold text-xs ${
@@ -127,12 +128,12 @@ export default function OfferCard({ offer }: OfferCardProps) {
       {/* Pricing & Call to Action */}
       <div className="text-right flex md:flex-col justify-between w-full md:w-auto items-center md:items-end gap-2">
         <div>
-          <div className="text-xs text-muted-foreground uppercase font-medium">Price</div>
+          <div className="text-xs text-muted-foreground uppercase font-medium">{<LocalizedText value={"Price"} />}</div>
           <div className="text-xl font-extrabold text-foreground">
             {formatCurrency(Number(offer.price), offer.fiat_symbol)}
           </div>
           <div className="text-xs text-muted-foreground mt-0.5">
-            Limits: {formatCurrency(minLimit, offer.fiat_symbol)} -{' '}
+            {<LocalizedText value="Limits:" after=" " />}{formatCurrency(minLimit, offer.fiat_symbol)} -{' '}
             {formatCurrency(effectiveMaxLimit, offer.fiat_symbol)}
           </div>
         </div>

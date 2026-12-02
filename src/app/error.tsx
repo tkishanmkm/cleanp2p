@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default function Error({
   error,
@@ -18,7 +19,7 @@ export default function Error({
       <div className="rounded-full bg-destructive/10 text-destructive p-4 mb-4">
         <span className="text-2xl font-bold">!</span>
       </div>
-      <h2 className="text-xl font-semibold mb-2">Something went wrong</h2>
+      <h2 className="text-xl font-semibold mb-2">{<LocalizedText value={"Something went wrong"} />}</h2>
       <p className="text-sm text-muted-foreground max-w-sm mb-6">
         {error.message || 'An unexpected error occurred while loading this page.'}
       </p>
@@ -26,8 +27,7 @@ export default function Error({
         onClick={() => reset()}
         className="px-4 py-2 bg-primary text-primary-foreground text-sm font-medium rounded-lg hover:opacity-90 transition-opacity"
       >
-        Try again
-      </button>
+        {<LocalizedText value={"\r\n        Try again\r\n      "} />}</button>
     </div>
   );
 }

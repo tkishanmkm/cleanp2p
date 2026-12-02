@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { AlertCircle, ShieldCheck, KeyRound, ArrowLeft, Loader2, CheckCircle2 } from "lucide-react";
 import { Logo } from "@/components/logo";
 import Link from "next/link";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 function Admin2FAChallengeForm() {
   const router = useRouter();
@@ -84,29 +85,26 @@ function Admin2FAChallengeForm() {
               </div>
             </div>
             <div>
-              <CardTitle className="text-xl font-bold text-white">Emergency Recovery Used</CardTitle>
+              <CardTitle className="text-xl font-bold text-white">{<LocalizedText value={"Emergency Recovery Used"} />}</CardTitle>
               <CardDescription className="text-slate-300">
-                Your emergency recovery password was verified. A fresh one-time recovery key has been generated.
-              </CardDescription>
+                {<LocalizedText value={"\r\n                Your emergency recovery password was verified. A fresh one-time recovery key has been generated.\r\n              "} />}</CardDescription>
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="p-3.5 bg-slate-950/80 border border-amber-500/50 rounded-lg space-y-2">
-              <span className="text-xs font-semibold text-amber-400 uppercase tracking-wider">New Recovery Key</span>
+              <span className="text-xs font-semibold text-amber-400 uppercase tracking-wider">{<LocalizedText value={"New Recovery Key"} />}</span>
               <p className="font-mono text-sm sm:text-base font-bold text-white tracking-widest break-all select-all">
                 {newRecoveryKey}
               </p>
             </div>
             <p className="text-xs text-slate-400">
-              Please save this key in a secure offline vault. It replaces your old recovery password.
-            </p>
+              {<LocalizedText value={"\r\n              Please save this key in a secure offline vault. It replaces your old recovery password.\r\n            "} />}</p>
             <Button
               id="ack-recovery-key-btn"
               onClick={handleAcknowledgeNewKeyAndProceed}
               className="w-full bg-amber-600 hover:bg-amber-500 text-white font-medium"
             >
-              I Have Saved My New Key — Continue to Dashboard
-            </Button>
+              {<LocalizedText value={"\r\n              I Have Saved My New Key — Continue to Dashboard\r\n            "} />}</Button>
           </CardContent>
         </Card>
       </div>
@@ -126,7 +124,7 @@ function Admin2FAChallengeForm() {
             </div>
           </div>
           <div>
-            <CardTitle className="text-2xl font-bold text-white">Two-Factor Authentication</CardTitle>
+            <CardTitle className="text-2xl font-bold text-white">{<LocalizedText value={"Two-Factor Authentication"} />}</CardTitle>
             <CardDescription className="text-slate-400">
               {useRecovery
                 ? "Enter your 2FA emergency recovery password to access the portal."
@@ -139,7 +137,7 @@ function Admin2FAChallengeForm() {
             <div className="p-3 bg-red-950/80 border border-red-500/50 text-red-200 rounded-lg text-sm flex items-start gap-2 break-words">
               <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="font-semibold text-red-300">Verification Failed</p>
+                <p className="font-semibold text-red-300">{<LocalizedText value={"Verification Failed"} />}</p>
                 <p>{errorMsg}</p>
               </div>
             </div>
@@ -148,7 +146,7 @@ function Admin2FAChallengeForm() {
           <form onSubmit={handleSubmit} className="space-y-4">
             {!useRecovery ? (
               <div className="space-y-2">
-                <label className="text-sm font-medium text-slate-300">6-Digit Authenticator Code</label>
+                <label className="text-sm font-medium text-slate-300">{<LocalizedText value={"6-Digit Authenticator Code"} />}</label>
                 <Input
                   id="admin-2fa-code-input"
                   name="code"
@@ -167,7 +165,7 @@ function Admin2FAChallengeForm() {
               </div>
             ) : (
               <div className="space-y-2">
-                <label className="text-sm font-medium text-slate-300">Emergency Recovery Password</label>
+                <label className="text-sm font-medium text-slate-300">{<LocalizedText value={"Emergency Recovery Password"} />}</label>
                 <Input
                   id="admin-2fa-recovery-input"
                   name="recoveryPassword"
@@ -191,8 +189,7 @@ function Admin2FAChallengeForm() {
               {loading ? (
                 <span className="flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Verifying Security Token...
-                </span>
+                  {<LocalizedText value={"\r\n                  Verifying Security Token...\r\n                "} />}</span>
               ) : (
                 "Verify & Enter Portal"
               )}
@@ -214,12 +211,10 @@ function Admin2FAChallengeForm() {
             >
               {useRecovery ? (
                 <span className="flex items-center gap-1.5">
-                  <ArrowLeft className="w-3.5 h-3.5" /> Use Authenticator 6-Digit Code
-                </span>
+                  <ArrowLeft className="w-3.5 h-3.5" /> {<LocalizedText value={" Use Authenticator 6-Digit Code\r\n                "} />}</span>
               ) : (
                 <span className="flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5" /> Lost access? Use Recovery Password
-                </span>
+                  <KeyRound className="w-3.5 h-3.5" /> {<LocalizedText value={" Lost access? Use Recovery Password\r\n                "} />}</span>
               )}
             </Button>
 
@@ -227,8 +222,7 @@ function Admin2FAChallengeForm() {
               href="/adminnarayan/login"
               className="text-center text-xs text-slate-400 hover:text-slate-200 transition-colors py-1"
             >
-              Return to Login
-            </Link>
+              {<LocalizedText value={"\r\n              Return to Login\r\n            "} />}</Link>
           </div>
         </CardContent>
       </Card>

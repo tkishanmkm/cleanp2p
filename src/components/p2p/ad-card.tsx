@@ -25,6 +25,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { ScrollArea } from '../ui/scroll-area';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 // 1. App-Specific Supported Cryptos (BTC, USDT, LTC, ETH)
 const SUPPORTED_CRYPTO_ICONS: Record<string, string> = {
@@ -245,7 +246,7 @@ export function AdCard({ ad, marketPriceUsd: propMarketPriceUsd, fiatExchangeRat
                     <Award className="h-3 w-3 text-amber-500" />
                   </span>
                 ))}
-                {hiddenBadgesCount > 0 && <Badge variant="secondary">+{hiddenBadgesCount} more</Badge>}
+                {hiddenBadgesCount > 0 && <Badge variant="secondary">+{hiddenBadgesCount} {<LocalizedText value={" more"} />}</Badge>}
               </div>
               <div className="text-xs text-muted-foreground flex items-center gap-3 flex-wrap">
                 <span>{t('p2pAdCard.tradesCount').replace('{count}', String(adCreator?.total_completed_trades ?? adCreator?.completedTrades ?? adCreator?.completed_trades ?? adCreator?.tradesCount ?? 0))}</span>

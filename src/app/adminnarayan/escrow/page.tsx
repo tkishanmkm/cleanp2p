@@ -23,6 +23,8 @@ import { useToast } from '@/hooks/use-toast';
 import { toDate } from '@/lib/utils';
 import { BtcLogo, EthLogo, LtcLogo, UsdtLogo } from '@/components/icons';
 import { supabase } from '@/lib/supabase/client';
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { useI18n } from '@/context/i18n-context';
 
 const CryptoLogo = ({ crypto, className }: { crypto: CryptoCurrency; className?: string }) => {
   switch (crypto) {
@@ -42,6 +44,7 @@ const CryptoLogo = ({ crypto, className }: { crypto: CryptoCurrency; className?:
 export default function AdminEscrowPage() {
   const { isAdmin, isLoading: isAdminLoading } = useAdminStatus();
   const { toast } = useToast();
+  const { t } = useI18n();
   const [ledgerEntries, setLedgerEntries] = useState<EscrowLedger[] | null>(null);
   const [totals, setTotals] = useState<Record<string, number>>({});
   const [isLoading, setIsLoading] = useState(true);
@@ -84,19 +87,19 @@ export default function AdminEscrowPage() {
         }, {} as Record<string, number>);
         setTotals(calculatedTotals);
       } catch (error) {
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not fetch escrow ledger data.' });
+        toast({ variant: 'destructive', title: t('adminNotifications.escrowFetchFailed'), description: t('adminNotifications.escrowFetchFailed') });
       } finally {
         setIsLoading(false);
       }
     };
 
     fetchLedger();
-  }, [isAdmin, isAdminLoading, toast]);
+  }, [isAdmin, isAdminLoading, toast, t]);
 
   return (
     <>
       <div className="flex items-center">
-        <h1 className="text-lg font-semibold md:text-2xl">Escrow Fee Balance</h1>
+        <h1 className="text-lg font-semibold md:text-2xl">{<LocalizedText value={"Escrow Fee Balance"} />}</h1>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -114,7 +117,7 @@ export default function AdminEscrowPage() {
           : Object.entries(totals).map(([crypto, total]) => (
               <Card key={crypto}>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">Total {crypto} Fees</CardTitle>
+                  <CardTitle className="text-sm font-medium">{<LocalizedText value="Total" after=" " />}{crypto} {<LocalizedText value={" Fees"} />}</CardTitle>
                   <CryptoLogo crypto={crypto as CryptoCurrency} className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
                 <CardContent>
@@ -126,17 +129,17 @@ export default function AdminEscrowPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Recent Fee Transactions</CardTitle>
-          <CardDescription>A log of all escrow fees collected from completed trades.</CardDescription>
+          <CardTitle>{<LocalizedText value={"Recent Fee Transactions"} />}</CardTitle>
+          <CardDescription>{<LocalizedText value={"A log of all escrow fees collected from completed trades."} />}</CardDescription>
         </CardHeader>
         <CardContent>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Date</TableHead>
-                <TableHead>Trade ID</TableHead>
-                <TableHead>Fee Amount</TableHead>
-                <TableHead>Asset</TableHead>
+                <TableHead>{<LocalizedText value={"Date"} />}</TableHead>
+                <TableHead>{<LocalizedText value={"Trade ID"} />}</TableHead>
+                <TableHead>{<LocalizedText value={"Fee Amount"} />}</TableHead>
+                <TableHead>{<LocalizedText value={"Asset"} />}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

@@ -45,6 +45,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ActiveTradesList } from "@/components/p2p/active-trades-list";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const SUPPORTED_P2P_COINS = ['BTC', 'USDT', 'ETH', 'LTC'] as const;
 type P2PCoin = typeof SUPPORTED_P2P_COINS[number];
@@ -732,25 +733,25 @@ function P2PMarketplaceContent() {
                               <SelectItem value="BTC">
                                 <div className="flex items-center gap-2">
                                   <BtcLogo className="h-4 w-4" />
-                                  <span className="text-amber-600 dark:text-amber-300 font-medium">Bitcoin (BTC)</span>
+                                  <span className="text-amber-600 dark:text-amber-300 font-medium">{<LocalizedText value={"Bitcoin (BTC)"} />}</span>
                                 </div>
                               </SelectItem>
                               <SelectItem value="USDT">
                                 <div className="flex items-center gap-2">
                                   <UsdtLogo className="h-4 w-4" />
-                                  <span className="text-emerald-600 dark:text-emerald-300 font-medium">TETHER (USDT)</span>
+                                  <span className="text-emerald-600 dark:text-emerald-300 font-medium">{<LocalizedText value={"TETHER (USDT)"} />}</span>
                                 </div>
                               </SelectItem>
                               <SelectItem value="ETH">
                                 <div className="flex items-center gap-2">
                                   <EthLogo className="h-4 w-4" />
-                                  <span className="text-purple-600 dark:text-purple-200 font-medium">Ethereum (ETH)</span>
+                                  <span className="text-purple-600 dark:text-purple-200 font-medium">{<LocalizedText value={"Ethereum (ETH)"} />}</span>
                                 </div>
                               </SelectItem>
                               <SelectItem value="LTC">
                                 <div className="flex items-center gap-2">
                                   <LtcLogo className="h-4 w-4" />
-                                  <span className="text-sky-600 dark:text-sky-200 font-medium">Litecoin (LTC)</span>
+                                  <span className="text-sky-600 dark:text-sky-200 font-medium">{<LocalizedText value={"Litecoin (LTC)"} />}</span>
                                 </div>
                               </SelectItem>
                           </SelectContent>
@@ -839,8 +840,7 @@ function P2PMarketplaceContent() {
                 </span>
               </div>
               <Link href="/settings" className="text-blue-600 dark:text-blue-400 font-semibold underline hover:opacity-80 shrink-0">
-                {t('marketplacePage.completeKyc')} &rarr;
-              </Link>
+                {t('marketplacePage.completeKyc')} {<LocalizedText value={" &rarr;\r\n              "} />}</Link>
             </div>
           )}
 
@@ -1066,7 +1066,7 @@ function P2PMarketplaceContent() {
                   <Globe className="h-4 w-4 text-primary flex-shrink-0" />
                   <span className="text-sm font-semibold">{t('marketplacePage.allCurrencies')}</span>
                 </div>
-                <span className="font-bold text-xs text-primary bg-primary/10 px-2 py-0.5 rounded">ALL</span>
+                <span className="font-bold text-xs text-primary bg-primary/10 px-2 py-0.5 rounded">{<LocalizedText value={"ALL"} />}</span>
               </Button>
               {filteredFiats.map(c => {
                 const countryCode = getCountryCodeForCurrency(c.code);

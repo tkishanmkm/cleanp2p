@@ -45,6 +45,8 @@ export const LANGUAGES: Language[] = [
 // Admin identity and authentication credentials must be managed server-side via Supabase Auth.
 // Never place administrator passwords or trusted identity checks in client-bundled constants.
 
+export const SUPPORTED_LANGUAGE_CODES = LANGUAGES.map((language) => language.code);
+
 export const SECURITY_QUESTIONS = [
     "What was your first pet's name?",
     "What is your mother's maiden name?",

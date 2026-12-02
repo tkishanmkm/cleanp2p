@@ -49,6 +49,7 @@ import { DefaultAvatar } from '@/components/icons';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getPublicHandle } from '@/utils/userPrivacy';
 import { NotificationBell } from '@/components/notifications/notification-bell';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 
 const mobileNavLinks = [
@@ -59,7 +60,7 @@ const mobileNavLinks = [
 ];
 
 export function Header() {
-  const { language, setLanguage } = useI18n();
+  const { language, setLanguage, t } = useI18n();
   const { user, isUserLoading, signOut } = useAuth();
   const { totalConvertedValue, preferredCurrency } = useWallet();
   const router = useRouter();
@@ -79,7 +80,7 @@ export function Header() {
       toast({ title: "Logged Out", description: "You have been successfully logged out." });
       router.push('/login');
     } catch (error) {
-      toast({ variant: "destructive", title: "Logout Failed", description: "An error occurred during logout." });
+      toast({ variant: "destructive", title: t('navigation.logoutFailed'), description: t('navigation.logoutFailedDescription') });
     }
   };
 
@@ -91,7 +92,7 @@ export function Header() {
               <SheetTrigger asChild>
                 <Button variant="ghost" size="icon" className="md:hidden -ml-1 h-9 w-9">
                   <Menu className="h-6 w-6" />
-                  <span className="sr-only">Toggle navigation menu</span>
+                  <span className="sr-only">{t('navigation.toggleNavigation')}</span>
                 </Button>
               </SheetTrigger>
               <SheetContent side="left" className="flex flex-col">
@@ -101,7 +102,7 @@ export function Header() {
                               <Logo />
                           </Link>
                       </SheetTitle>
-                      <SheetDescription className="sr-only">Main navigation menu</SheetDescription>
+                      <SheetDescription className="sr-only">{t('navigation.mainNavigation')}</SheetDescription>
                   </SheetHeader>
                 <nav className="flex flex-col gap-4">
                   {mobileNavLinks.map((link) => {
@@ -113,7 +114,7 @@ export function Header() {
                         className="flex items-center gap-3 text-lg font-medium text-foreground hover:text-accent-foreground py-2"
                       >
                         {IconComponent && <IconComponent className="h-5 w-5 text-[#9273FC]" />}
-                        <span>{link.label}</span>
+                        <span>{link.href === '/buy' ? t('navigation.buyCoin') : link.href === '/sell' ? t('navigation.sellCoin') : link.href === '/wallets' ? t('navigation.wallet') : t('navigation.support')}</span>
                       </Link>
                     );
                   })}
@@ -171,8 +172,7 @@ export function Header() {
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                  <Button variant="ghost" className="font-medium text-foreground/80 transition-colors hover:text-foreground px-0">
-                    Trade
-                    <ChevronDown className="relative top-[1px] ml-1 h-3 w-3" />
+                    {<LocalizedText value={"\r\n                    Trade\r\n                    "} />}<ChevronDown className="relative top-[1px] ml-1 h-3 w-3" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent>
@@ -180,20 +180,17 @@ export function Header() {
                     <DropdownMenuItem asChild>
                         <Link href="/buy" className="flex items-center gap-2">
                             <HdBuyCoinIcon className="h-4 w-4 text-[#9273FC]" />
-                            Buy Coin
-                        </Link>
+                            {<LocalizedText value={"Buy Coin"} />}</Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild>
                         <Link href="/sell" className="flex items-center gap-2">
                             <HdSellCoinIcon className="h-4 w-4 text-[#9273FC]" />
-                            Sell Coin
-                        </Link>
+                            {<LocalizedText value={"Sell Coin"} />}</Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild>
                         <Link href="/ads/create" className="flex items-center gap-2">
                             <HdCreateAdIcon className="h-4 w-4 text-[#9273FC]" />
-                            Create Ad
-                        </Link>
+                            {<LocalizedText value={"Create Ad"} />}</Link>
                     </DropdownMenuItem>
                 </DropdownMenuGroup>
               </DropdownMenuContent>
@@ -202,13 +199,11 @@ export function Header() {
                 href="/wallets"
                 className="font-medium text-foreground/80 transition-colors hover:text-foreground"
               >
-                Wallet
-              </Link>
+                {<LocalizedText value={"Wallet"} />}</Link>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" className="font-medium text-foreground/80 transition-colors hover:text-foreground px-0">
-                  Resources
-                  <ChevronDown className="relative top-[1px] ml-1 h-3 w-3" />
+                  {<LocalizedText value={"\r\n                  Resources\r\n                  "} />}<ChevronDown className="relative top-[1px] ml-1 h-3 w-3" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent>
@@ -216,32 +211,27 @@ export function Header() {
                   <DropdownMenuItem asChild>
                     <Link href="/academy" className="flex items-center gap-2">
                       <HdGuideBookIcon className="h-4 w-4 text-[#9273FC]" />
-                      Wayones Academy
-                    </Link>
+                      {<LocalizedText value={"Wayones Academy"} />}</Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href="/faq" className="flex items-center gap-2">
                       <HdSupportIcon className="h-4 w-4 text-[#9273FC]" />
-                      FAQ
-                    </Link>
+                      {<LocalizedText value={"FAQ"} />}</Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href="/guides" className="flex items-center gap-2">
                       <HdGuideBookIcon className="h-4 w-4 text-[#9273FC]" />
-                      Trading Guides
-                    </Link>
+                      {<LocalizedText value={"\r\n                      Trading Guides\r\n                    "} />}</Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href="/terms" className="flex items-center gap-2">
                       <HdTermsPolicyIcon className="h-4 w-4 text-[#9273FC]" />
-                      Terms of Service
-                    </Link>
+                      {<LocalizedText value={"Terms of Service"} />}</Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href="/policy" className="flex items-center gap-2">
                       <HdSecurityShieldIcon className="h-4 w-4 text-[#9273FC]" />
-                      Privacy Policy
-                    </Link>
+                      {<LocalizedText value={"Privacy Policy"} />}</Link>
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
               </DropdownMenuContent>
@@ -250,8 +240,7 @@ export function Header() {
                 href="/contact"
                 className="font-medium text-foreground/80 transition-colors hover:text-foreground"
               >
-                Support
-              </Link>
+                {<LocalizedText value={"Support"} />}</Link>
           </nav>
         </div>
 
@@ -353,59 +342,59 @@ export function Header() {
                   <DropdownMenuItem asChild>
                     <Link href="/dashboard" className="flex items-center gap-2.5">
                       <HdDashboardIcon className="h-4 w-4 text-[#9273FC]" />
-                      <span>Dashboard</span>
+                      <span>{t('navigation.dashboard')}</span>
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href="/profile" className="flex items-center gap-2.5">
                       <HdProfileIcon className="h-4 w-4 text-[#9273FC]" />
-                      <span>Profile</span>
+                      <span>{t('navigation.profile')}</span>
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href="/wallets" className="flex items-center gap-2.5">
                       <HdWalletsIcon className="h-4 w-4 text-[#9273FC]" />
-                      <span>Wallets</span>
+                      <span>{t('navigation.wallets')}</span>
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href="/my-ads" className="flex items-center gap-2.5">
                       <HdMyAdsIcon className="h-4 w-4 text-[#9273FC]" />
-                      <span>My Ads</span>
+                      <span>{t('navigation.myAds')}</span>
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href="/trades" className="flex items-center gap-2.5">
                       <HdMyTradesIcon className="h-4 w-4 text-[#9273FC]" />
-                      <span>My Trades</span>
+                      <span>{t('navigation.myTrades')}</span>
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href="/my-tickets" className="flex items-center gap-2.5">
                       <HdTicketsIcon className="h-4 w-4 text-[#9273FC]" />
-                      <span>My Tickets</span>
+                      <span>{t('navigation.myTickets')}</span>
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href="/settings" className="flex items-center gap-2.5">
                       <HdSettingsIcon className="h-4 w-4 text-[#9273FC]" />
-                      <span>Settings</span>
+                      <span>{t('navigation.settings')}</span>
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={handleLogout} className="text-destructive">
                     <LogOut className="mr-2 h-4 w-4" />
-                    <span>Logout</span>
+                    <span>{t('navigation.logout')}</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : (
               <>
                 <Button variant="ghost" asChild className="text-foreground/80 px-2 font-semibold">
-                  <Link href="/login">Log in</Link>
+                  <Link href="/login">{t('navigation.login')}</Link>
                 </Button>
                 <Button asChild>
-                  <Link href="/signup">Join us</Link>
+                  <Link href="/signup">{t('navigation.joinUs')}</Link>
                 </Button>
               </>
             )}

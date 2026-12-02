@@ -46,6 +46,7 @@ import { ScrollArea } from '../ui/scroll-area';
 import { useI18n } from '@/context/i18n-context';
 import { FlagIcon } from '@/components/ui/flag-icon';
 import { cn } from '@/lib/utils';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const getFlagCode = (currencyCode: string) =>
   getCurrencyCountryCode(currencyCode);
@@ -260,11 +261,10 @@ function FormContent({ type }: { type: 'buy' | 'sell' }) {
               <div className="w-8 h-8 rounded-lg bg-blue-600/10 dark:bg-blue-600/20 flex items-center justify-center text-blue-600 dark:text-blue-400">
                 <Globe className="w-4 h-4" />
               </div>
-              <span>Select Fiat Currency</span>
+              <span>{<LocalizedText value={"Select Fiat Currency"} />}</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500 dark:text-slate-400">
-              Choose your local currency to calculate live conversion and filter peer-to-peer advertisements.
-            </DialogDescription>
+              {<LocalizedText value={"\r\n              Choose your local currency to calculate live conversion and filter peer-to-peer advertisements.\r\n            "} />}</DialogDescription>
           </DialogHeader>
 
           {/* Search Input */}
@@ -290,7 +290,7 @@ function FormContent({ type }: { type: 'buy' | 'sell' }) {
           {/* Popular Fast Chips */}
           {!fiatSearch && (
             <div className="flex items-center gap-1.5 flex-wrap pb-2 pt-0.5 shrink-0">
-              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mr-1">Popular:</span>
+              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mr-1">{<LocalizedText value={"Popular:"} />}</span>
               {['USD', 'EUR', 'GBP', 'INR', 'CAD', 'AUD', 'AED', 'NGN'].map((code) => {
                 const isSelected = fiatCurrency === code;
                 return (
@@ -364,7 +364,7 @@ function FormContent({ type }: { type: 'buy' | 'sell' }) {
             })}
             {filteredFiats.length === 0 && (
               <div className="text-center py-8 text-sm text-muted-foreground">
-                No currencies found matching "{fiatSearch}"
+                {<LocalizedText value={"\r\n                No currencies found matching \""} />}{fiatSearch}"
               </div>
             )}
           </div>
@@ -379,11 +379,10 @@ function FormContent({ type }: { type: 'buy' | 'sell' }) {
               <div className="w-8 h-8 rounded-lg bg-blue-600/10 dark:bg-blue-600/20 flex items-center justify-center text-blue-600 dark:text-blue-400">
                 <CreditCard className="w-4 h-4" />
               </div>
-              <span>Select Payment Method</span>
+              <span>{<LocalizedText value={"Select Payment Method"} />}</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500 dark:text-slate-400">
-              Filter trading offers by your preferred payment channel or browse all available methods.
-            </DialogDescription>
+              {<LocalizedText value={"\r\n              Filter trading offers by your preferred payment channel or browse all available methods.\r\n            "} />}</DialogDescription>
           </DialogHeader>
 
           {/* Search Input */}
@@ -431,10 +430,9 @@ function FormContent({ type }: { type: 'buy' | 'sell' }) {
                   <Layers className="w-5 h-5" />
                 </div>
                 <div>
-                  <div className="font-bold text-sm">All Payment Methods</div>
+                  <div className="font-bold text-sm">{<LocalizedText value={"All Payment Methods"} />}</div>
                   <div className={cn('text-xs', !paymentMethod ? 'text-white/80' : 'text-muted-foreground')}>
-                    Show offers across all supported payment gateways & channels
-                  </div>
+                    {<LocalizedText value={"\r\n                    Show offers across all supported payment gateways & channels\r\n                  "} />}</div>
                 </div>
               </div>
               {!paymentMethod && <Check className="w-5 h-5 text-white stroke-[3]" />}
@@ -497,8 +495,7 @@ function FormContent({ type }: { type: 'buy' | 'sell' }) {
                   }}
                 >
                   <Search className="mr-2 h-4 w-4" />
-                  Use "{paymentSearch.trim()}" as custom payment filter
-                </Button>
+                  {<LocalizedText value={"\r\n                  Use \""} />}{paymentSearch.trim()}{<LocalizedText value={"\" as custom payment filter\r\n                "} />}</Button>
               </div>
             )}
           </div>

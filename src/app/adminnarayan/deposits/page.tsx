@@ -14,9 +14,12 @@ import {
   AlertCircle
 } from "lucide-react";
 import { formatUtcDateTime } from "@/lib/date-utils";
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { useI18n } from '@/context/i18n-context';
 
 export default function AdminDepositsPage() {
   const supabase = createClient();
+  const { t } = useI18n();
   const [deposits, setDeposits] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -135,9 +138,9 @@ export default function AdminDepositsPage() {
 
   async function handleAdjustBalance(e: React.FormEvent) {
     e.preventDefault();
-    if (!targetUserId) return alert("Please select or specify a target user.");
+    if (!targetUserId) return alert(t("adminNotifications.depositTargetUserRequired"));
     const numAmount = parseFloat(amount);
-    if (isNaN(numAmount) || numAmount <= 0) return alert("Please enter a valid positive amount.");
+    if (isNaN(numAmount) || numAmount <= 0) return alert(t("adminNotifications.depositPositiveAmountRequired"));
 
     setActionLoading(true);
     try {
@@ -156,16 +159,16 @@ export default function AdminDepositsPage() {
 
       const data = await res.json();
       if (!data.success) {
-        throw new Error(data.error || "Adjustment failed.");
+        throw new Error(data.error || t("adminNotifications.balanceAdjustmentFailed"));
       }
 
-      alert(`Successfully adjusted balance! New ${currency} Balance: ${data.new_balance ?? "Updated"}`);
+      alert(t("adminNotifications.depositBalanceAdjusted").replace("{currency}", currency).replace("{balance}", String(data.new_balance ?? "Updated")));
       setShowAdjustModal(false);
       setAmount("");
       setReason("");
       fetchDeposits();
     } catch (err: any) {
-      alert(`Adjustment error: ${err.message}`);
+      alert(t("adminNotifications.depositBalanceAdjustmentFailed").replace("{error}", err.message));
     } finally {
       setActionLoading(false);
     }
@@ -215,11 +218,9 @@ export default function AdminDepositsPage() {
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
             <ArrowDownToLine className="w-6 h-6 text-emerald-500" />
-            User Deposits & Ledger Reconciliation
-          </h1>
+            {<LocalizedText value={"\r\n            User Deposits & Ledger Reconciliation\r\n          "} />}</h1>
           <p className="text-xs text-slate-400 mt-1">
-            Search across user identities, verify blockchain deposits, and credit or adjust user balances on demand.
-          </p>
+            {<LocalizedText value={"\r\n            Search across user identities, verify blockchain deposits, and credit or adjust user balances on demand.\r\n          "} />}</p>
         </div>
 
         <div className="flex items-center gap-3 w-full md:w-auto">
@@ -245,8 +246,7 @@ export default function AdminDepositsPage() {
             className="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap"
           >
             <Coins className="w-4 h-4" />
-            Adjust Balance
-          </button>
+            {<LocalizedText value={"\r\n            Adjust Balance\r\n          "} />}</button>
 
           <button
             onClick={() => fetchDeposits()}
@@ -263,13 +263,13 @@ export default function AdminDepositsPage() {
         <table className="w-full text-left text-sm text-slate-300">
           <thead className="bg-slate-950 text-slate-400 uppercase text-xs border-b border-slate-800 font-semibold">
             <tr>
-              <th className="p-3.5">Deposit ID</th>
-              <th className="p-3.5">User Details</th>
-              <th className="p-3.5">Currency</th>
-              <th className="p-3.5">Amount</th>
-              <th className="p-3.5">Status</th>
-              <th className="p-3.5">Date (UTC)</th>
-              <th className="p-3.5 text-right">Actions</th>
+              <th className="p-3.5">{<LocalizedText value={"Deposit ID"} />}</th>
+              <th className="p-3.5">{<LocalizedText value={"User Details"} />}</th>
+              <th className="p-3.5">{<LocalizedText value={"Currency"} />}</th>
+              <th className="p-3.5">{<LocalizedText value={"Amount"} />}</th>
+              <th className="p-3.5">{<LocalizedText value={"Status"} />}</th>
+              <th className="p-3.5">{<LocalizedText value={"Date (UTC)"} />}</th>
+              <th className="p-3.5 text-right">{<LocalizedText value={"Actions"} />}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/80">
@@ -278,14 +278,13 @@ export default function AdminDepositsPage() {
                 <td colSpan={7} className="p-8 text-center text-slate-400">
                   <div className="flex justify-center items-center gap-2">
                     <RefreshCw className="w-4 h-4 animate-spin text-emerald-500" />
-                    Loading deposit records...
-                  </div>
+                    {<LocalizedText value={"\r\n                    Loading deposit records...\r\n                  "} />}</div>
                 </td>
               </tr>
             ) : filteredDeposits.length === 0 ? (
               <tr>
                 <td colSpan={7} className="p-8 text-center text-slate-500">
-                  No deposits found matching "{searchQuery}".
+                  {<LocalizedText value={"\r\n                  No deposits found matching \""} />}{searchQuery}".
                 </td>
               </tr>
             ) : (
@@ -358,14 +357,12 @@ export default function AdminDepositsPage() {
                       title="Adjust this user's balance"
                     >
                       <Coins className="w-3 h-3" />
-                      Adjust Balance
-                    </button>
+                      {<LocalizedText value={"\r\n                      Adjust Balance\r\n                    "} />}</button>
                     <Link
                       href={`/adminnarayan/users/${d.user_id}`}
                       className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1.5 rounded-lg border border-slate-700 transition-colors"
                     >
-                      Inspect User
-                    </Link>
+                      {<LocalizedText value={"\r\n                      Inspect User\r\n                    "} />}</Link>
                   </td>
                 </tr>
               ))
@@ -382,11 +379,9 @@ export default function AdminDepositsPage() {
               <div>
                 <h2 className="text-lg font-bold flex items-center gap-2">
                   <Coins className="w-5 h-5 text-blue-400" />
-                  Adjust User Balance
-                </h2>
+                  {<LocalizedText value={"\r\n                  Adjust User Balance\r\n                "} />}</h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Execute atomic ledger credit/debit with real-time balance update.
-                </p>
+                  {<LocalizedText value={"\r\n                  Execute atomic ledger credit/debit with real-time balance update.\r\n                "} />}</p>
               </div>
               <button onClick={() => setShowAdjustModal(false)} className="text-slate-400 hover:text-white text-sm">
                 ✕
@@ -396,7 +391,7 @@ export default function AdminDepositsPage() {
             <form onSubmit={handleAdjustBalance} className="space-y-4">
               {/* Target User Selector / Search */}
               <div>
-                <label className="text-xs font-semibold text-slate-300">Target User</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Target User"} />}</label>
                 {targetUserInfo ? (
                   <div className="mt-1 p-3 bg-slate-950 border border-blue-500/40 rounded-lg space-y-2">
                     <div className="flex justify-between items-start">
@@ -404,7 +399,7 @@ export default function AdminDepositsPage() {
                         <p className="text-sm font-bold text-white">{targetUserInfo.full_name || "User Account"}</p>
                         <p className="text-xs text-slate-300">{targetUserInfo.email}</p>
                         <p className="text-xs text-slate-400 font-mono">
-                          Username: <span className="text-blue-400">@{targetUserInfo.username || "None"}</span> | UUID: {targetUserInfo.id}
+                          {<LocalizedText value={"\r\n                          Username: "} />}<span className="text-blue-400">@{targetUserInfo.username || "None"}</span> {<LocalizedText value={" | UUID: "} />}{targetUserInfo.id}
                         </p>
                       </div>
                       <button
@@ -415,14 +410,13 @@ export default function AdminDepositsPage() {
                         }}
                         className="text-xs text-slate-400 hover:text-rose-400 underline"
                       >
-                        Change
-                      </button>
+                        {<LocalizedText value={"Change"} />}</button>
                     </div>
 
                     {/* Current Balances Display */}
                     {targetUserInfo.wallets && targetUserInfo.wallets.length > 0 && (
                       <div className="pt-2 border-t border-slate-800/80">
-                        <p className="text-[11px] font-semibold text-slate-400 mb-1">Current Wallet Balances:</p>
+                        <p className="text-[11px] font-semibold text-slate-400 mb-1">{<LocalizedText value={"Current Wallet Balances:"} />}</p>
                         <div className="grid grid-cols-2 gap-1.5 text-xs font-mono">
                           {targetUserInfo.wallets.map((w: any) => (
                             <div key={w.id || w.currency} className="bg-slate-900 px-2 py-1 rounded border border-slate-800 flex justify-between">
@@ -448,7 +442,7 @@ export default function AdminDepositsPage() {
                     </div>
 
                     {searchingUsers && (
-                      <p className="text-xs text-slate-400 animate-pulse">Searching users...</p>
+                      <p className="text-xs text-slate-400 animate-pulse">{<LocalizedText value={"Searching users..."} />}</p>
                     )}
 
                     {userSearchResults.length > 0 && (
@@ -464,15 +458,14 @@ export default function AdminDepositsPage() {
                               <p className="text-slate-400 font-mono text-[11px]">{u.email} • @{u.username || u.id.slice(0, 8)}</p>
                             </div>
                             <span className="text-blue-400 font-semibold text-[11px] bg-blue-950/60 px-2 py-0.5 rounded border border-blue-800">
-                              Select
-                            </span>
+                              {<LocalizedText value={"\r\n                              Select\r\n                            "} />}</span>
                           </div>
                         ))}
                       </div>
                     )}
 
                     <div>
-                      <p className="text-[11px] text-slate-500">Or enter UUID directly:</p>
+                      <p className="text-[11px] text-slate-500">{<LocalizedText value={"Or enter UUID directly:"} />}</p>
                       <input
                         type="text"
                         value={targetUserId}
@@ -486,22 +479,22 @@ export default function AdminDepositsPage() {
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-300">Cryptocurrency</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Cryptocurrency"} />}</label>
                 <select
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value)}
                   className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-lg mt-1 text-sm text-white focus:ring-2 focus:ring-blue-500"
                 >
-                  <option value="BTC">BTC — Bitcoin</option>
-                  <option value="ETH">ETH — Ethereum</option>
-                  <option value="USDT">USDT — Tether</option>
-                  <option value="LTC">LTC — Litecoin</option>
-                  <option value="TRX">TRX — Tron</option>
+                  <option value="BTC">{<LocalizedText value={"BTC — Bitcoin"} />}</option>
+                  <option value="ETH">{<LocalizedText value={"ETH — Ethereum"} />}</option>
+                  <option value="USDT">{<LocalizedText value={"USDT — Tether"} />}</option>
+                  <option value="LTC">{<LocalizedText value={"LTC — Litecoin"} />}</option>
+                  <option value="TRX">{<LocalizedText value={"TRX — Tron"} />}</option>
                 </select>
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-300">Adjustment Action</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Adjustment Action"} />}</label>
                 <div className="grid grid-cols-2 gap-2 mt-1">
                   <button
                     type="button"
@@ -512,8 +505,7 @@ export default function AdminDepositsPage() {
                         : "bg-slate-950 text-slate-400 border-slate-800 hover:text-white"
                     }`}
                   >
-                    + Add Funds (Credit)
-                  </button>
+                    {<LocalizedText value={"\r\n                    + Add Funds (Credit)\r\n                  "} />}</button>
                   <button
                     type="button"
                     onClick={() => setAction("subtract")}
@@ -523,13 +515,12 @@ export default function AdminDepositsPage() {
                         : "bg-slate-950 text-slate-400 border-slate-800 hover:text-white"
                     }`}
                   >
-                    - Subtract Funds (Debit)
-                  </button>
+                    {<LocalizedText value={"\r\n                    - Subtract Funds (Debit)\r\n                  "} />}</button>
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-300">Crypto Amount</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Crypto Amount"} />}</label>
                 <input
                   type="number"
                   step="any"
@@ -543,7 +534,7 @@ export default function AdminDepositsPage() {
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-300">Audit Reason / Reconciliation Note</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Audit Reason / Reconciliation Note"} />}</label>
                 <input
                   type="text"
                   required
@@ -560,8 +551,7 @@ export default function AdminDepositsPage() {
                   onClick={() => setShowAdjustModal(false)}
                   className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs"
                 >
-                  Cancel
-                </button>
+                  {<LocalizedText value={"Cancel"} />}</button>
                 <button
                   type="submit"
                   disabled={actionLoading}

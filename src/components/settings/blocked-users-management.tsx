@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/dialog';
 import { ScrollArea } from '../ui/scroll-area';
 import { useAuth } from '@/components/providers/auth-provider';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 type BlockedUserDisplay = Pick<User, 'id' | 'userId' | 'username' | 'photoURL' | 'isAdminAccount'>;
 
@@ -161,14 +162,13 @@ export function BlockedUsersManagement({ user: currentUserData }: { user: User }
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Blocked Users</CardTitle>
+        <CardTitle>{<LocalizedText value={"Blocked Users"} />}</CardTitle>
         <CardDescription>
-          Manage users you have blocked. They will not be able to trade with you, and you will not see their ads.
-        </CardDescription>
+          {<LocalizedText value={"\r\n          Manage users you have blocked. They will not be able to trade with you, and you will not see their ads.\r\n        "} />}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         <div>
-          <h3 className="text-sm font-medium mb-2">Block a User</h3>
+          <h3 className="text-sm font-medium mb-2">{<LocalizedText value={"Block a User"} />}</h3>
           <div className="flex gap-2">
             <Input
               placeholder="Enter user ID to block"
@@ -187,8 +187,7 @@ export function BlockedUsersManagement({ user: currentUserData }: { user: User }
             <div className="border rounded-md max-h-48 overflow-y-auto mt-2">
               {isSearching ? (
                 <div className="p-2 flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Searching...
-                </div>
+                  <Loader2 className="h-4 w-4 animate-spin" /> {<LocalizedText value={" Searching...\r\n                "} />}</div>
               ) : (
                 searchResults.map((user) => (
                   <div
@@ -213,11 +212,10 @@ export function BlockedUsersManagement({ user: currentUserData }: { user: User }
             </div>
           )}
           <p className="text-xs text-muted-foreground mt-2">
-            You have blocked {blockedUserIds.length} / {BLOCK_LIMIT} users.
-          </p>
+            {<LocalizedText value={"\r\n            You have blocked "} />}{blockedUserIds.length} / {BLOCK_LIMIT} {<LocalizedText value={" users.\r\n          "} />}</p>
         </div>
         <div>
-          <h3 className="text-sm font-medium mb-2">Currently Blocked</h3>
+          <h3 className="text-sm font-medium mb-2">{<LocalizedText value={"Currently Blocked"} />}</h3>
           <div className="space-y-2 rounded-md border p-2 min-h-[80px]">
             {isLoading && <Skeleton className="h-12 w-full" />}
             {!isLoading && blockedUsers && blockedUsers.length > 0 ? (
@@ -244,19 +242,18 @@ export function BlockedUsersManagement({ user: currentUserData }: { user: User }
                 </div>
               ))
             ) : (
-              <p className="text-center text-sm text-muted-foreground py-4">You haven&apos;t blocked any users.</p>
+              <p className="text-center text-sm text-muted-foreground py-4">{<LocalizedText value={"You haven&apos;t blocked any users."} />}</p>
             )}
             {blockedUsers && blockedUsers.length > 3 && (
               <Dialog>
                 <DialogTrigger asChild>
                   <Button variant="secondary" className="w-full mt-2">
-                    View all {blockedUsers.length} blocked users
-                  </Button>
+                    {<LocalizedText value={"\r\n                    View all "} />}{blockedUsers.length} {<LocalizedText value={" blocked users\r\n                  "} />}</Button>
                 </DialogTrigger>
                 <DialogContent>
                   <DialogHeader>
-                    <DialogTitle>All Blocked Users</DialogTitle>
-                    <DialogDescription>Unblock users to interact with them again.</DialogDescription>
+                    <DialogTitle>{<LocalizedText value={"All Blocked Users"} />}</DialogTitle>
+                    <DialogDescription>{<LocalizedText value={"Unblock users to interact with them again."} />}</DialogDescription>
                   </DialogHeader>
                   <ScrollArea className="h-72 w-full rounded-md border">
                     <div className="p-2 space-y-1">
@@ -278,8 +275,7 @@ export function BlockedUsersManagement({ user: currentUserData }: { user: User }
                             <span className="font-medium">{bu.userId || bu.username}</span>
                           </div>
                           <Button variant="ghost" size="sm" onClick={() => handleUnblockUser(bu.id)}>
-                            Unblock
-                          </Button>
+                            {<LocalizedText value={"Unblock"} />}</Button>
                         </div>
                       ))}
                     </div>

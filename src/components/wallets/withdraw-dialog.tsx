@@ -21,6 +21,7 @@ import { supabase } from '@/lib/supabase/client';
 import { isTier2User } from '@/lib/kyc';
 import { useI18n } from '@/context/i18n-context';
 import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const createWithdrawSchema = (t: (key: string) => string) => z.object({
   address: z.string().min(1, t('withdrawDialog.schemaAddressRequired')),
@@ -474,7 +475,7 @@ export function WithdrawDialog({ open, onOpenChange, asset, userWallets }: Withd
                   <div className="flex justify-between items-center text-xs text-muted-foreground pt-1">
                     <span>{t('withdrawDialog.available')}: {Number(availableBalance || 0) === 0 ? '0' : Number(availableBalance || 0).toFixed(8)} {asset}</span>
                     {asset && prices[asset] ? (
-                      <span>≈ ${(Number(availableBalance || 0) * (prices[asset] || 0)).toFixed(2)} USD</span>
+                      <span>≈ ${(Number(availableBalance || 0) * (prices[asset] || 0)).toFixed(2)} {<LocalizedText value={" USD"} />}</span>
                     ) : null}
                   </div>
                   <FormMessage />
@@ -506,14 +507,14 @@ export function WithdrawDialog({ open, onOpenChange, asset, userWallets }: Withd
               {gasFeeData?.sat_per_vbyte && (
                 <div className="flex justify-between text-[11px] text-muted-foreground/80 pl-5">
                   <span>{t('withdrawDialog.mempoolRate')}:</span>
-                  <span>{gasFeeData.sat_per_vbyte} sat/vB</span>
+                  <span>{gasFeeData.sat_per_vbyte} {<LocalizedText value={" sat/vB"} />}</span>
                 </div>
               )}
 
               {gasFeeData?.base_fee_gwei && (
                 <div className="flex justify-between text-[11px] text-muted-foreground/80 pl-5">
                   <span>{t('withdrawDialog.evmGasPrice')}:</span>
-                  <span>{(Number(gasFeeData.base_fee_gwei) + Number(gasFeeData.priority_fee_gwei || 0)).toFixed(1)} Gwei</span>
+                  <span>{(Number(gasFeeData.base_fee_gwei) + Number(gasFeeData.priority_fee_gwei || 0)).toFixed(1)} {<LocalizedText value={" Gwei"} />}</span>
                 </div>
               )}
 

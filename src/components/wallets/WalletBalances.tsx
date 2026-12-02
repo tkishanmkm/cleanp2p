@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase/client';
 import { normalizePrimaryWalletAssetBalance } from '@/lib/wallet-balance-normalization';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export interface WalletAsset {
   asset_symbol: string;
@@ -86,7 +87,7 @@ export default function WalletBalances({
           </p>
           {typeof asset.locked === 'number' && asset.locked > 0 && (
             <p className="text-xs text-muted-foreground mt-1">
-              Locked: {asset.locked}
+              {<LocalizedText value={"\r\n              Locked: "} />}{asset.locked}
             </p>
           )}
         </div>

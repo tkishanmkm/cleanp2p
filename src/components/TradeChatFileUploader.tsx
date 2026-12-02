@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Paperclip, Send, X, AlertTriangle } from 'lucide-react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default function TradeChatFileUploader({
   tradeId,
@@ -163,10 +164,9 @@ export default function TradeChatFileUploader({
               onClick={() => setShowLinkInput(true)}
               className="text-xs text-slate-400 hover:text-slate-200 underline underline-offset-2"
             >
-              Share cloud link
-            </button>
+              {<LocalizedText value={"\r\n              Share cloud link\r\n            "} />}</button>
           </div>
-          <span className="text-[10px] text-slate-500">Per trade: 3 images, 3 documents, 3 videos · 32 MB per file</span>
+          <span className="text-[10px] text-slate-500">{<LocalizedText value={"Per trade: 3 images, 3 documents, 3 videos · 32 MB per file"} />}</span>
         </div>
       )}
     </div>

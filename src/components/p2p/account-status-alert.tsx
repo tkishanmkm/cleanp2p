@@ -3,15 +3,16 @@ import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Ban, PauseCircle } from 'lucide-react';
 import type { User } from '@/lib/types';
 import Link from 'next/link';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function AccountStatusAlert({ user }: { user: User }) {
   if (user.isBanned) {
     return (
       <Alert variant="destructive">
         <Ban className="h-4 w-4" />
-        <AlertTitle>Account Banned</AlertTitle>
+        <AlertTitle>{<LocalizedText value={"Account Banned"} />}</AlertTitle>
         <AlertDescription>
-          Your account has been banned. All trading functionalities, including creating ads and depositing, have been disabled. You are only permitted to <Link href="/wallets" className="underline font-semibold">withdraw your existing funds</Link>.
+          {<LocalizedText value={"\r\n          Your account has been banned. All trading functionalities, including creating ads and depositing, have been disabled. You are only permitted to "} />}<Link href="/wallets" className="underline font-semibold">{<LocalizedText value={"withdraw your existing funds"} />}</Link>.
         </AlertDescription>
       </Alert>
     );
@@ -20,10 +21,9 @@ export function AccountStatusAlert({ user }: { user: User }) {
     return (
       <Alert variant="default" className="border-yellow-500 text-yellow-800 dark:text-yellow-400 dark:bg-yellow-950">
         <PauseCircle className="h-4 w-4" />
-        <AlertTitle>Account On Hold</AlertTitle>
+        <AlertTitle>{<LocalizedText value={"Account On Hold"} />}</AlertTitle>
         <AlertDescription>
-          Your account is currently on hold. Trading, creating ads, and depositing are temporarily disabled. Please contact support if you believe this is an error.
-        </AlertDescription>
+          {<LocalizedText value={"\r\n          Your account is currently on hold. Trading, creating ads, and depositing are temporarily disabled. Please contact support if you believe this is an error.\r\n        "} />}</AlertDescription>
       </Alert>
     );
   }

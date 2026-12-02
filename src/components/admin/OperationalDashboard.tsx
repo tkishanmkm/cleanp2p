@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { supabase } from '@/lib/supabase/client';
 import AlertsBanner from './AlertsBanner';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface ReconciliationData {
   db_liability: number;
@@ -124,8 +125,7 @@ export default function OperationalDashboard({ authToken }: { authToken?: string
   if (loading && !reconciliation) {
     return (
       <div id="ops-dashboard-loading" className="p-6 text-gray-400">
-        Loading Operational Metrics...
-      </div>
+        {<LocalizedText value={"\r\n        Loading Operational Metrics...\r\n      "} />}</div>
     );
   }
 
@@ -133,8 +133,7 @@ export default function OperationalDashboard({ authToken }: { authToken?: string
     <div id="operational-dashboard-container" className="p-6 space-y-8 bg-slate-900 text-white min-h-screen">
       <div className="flex flex-wrap items-center justify-between border-b border-slate-800 pb-4 gap-4">
         <h1 id="ops-dashboard-title" className="text-2xl font-bold">
-          Platform Operations & Solvency Control
-        </h1>
+          {<LocalizedText value={"\r\n          Platform Operations & Solvency Control\r\n        "} />}</h1>
         <button
           id="ops-refresh-btn"
           onClick={fetchData}
@@ -161,14 +160,13 @@ export default function OperationalDashboard({ authToken }: { authToken?: string
           <div className="flex items-center justify-between flex-wrap gap-4">
             <div>
               <span className="text-xs uppercase tracking-wider font-semibold text-gray-400">
-                Solvency Verification Status
-              </span>
+                {<LocalizedText value={"\r\n                Solvency Verification Status\r\n              "} />}</span>
               <h2 id="ops-solvency-heading" className="text-xl font-bold mt-1">
                 {reconciliation.is_balanced ? 'Fully Collateralized ✅' : 'Under-Collateralized Warning ⚠️'}
               </h2>
             </div>
             <div className="text-right">
-              <span className="text-xs text-gray-400">Variance / Discrepancy</span>
+              <span className="text-xs text-gray-400">{<LocalizedText value={"Variance / Discrepancy"} />}</span>
               <p
                 id="ops-discrepancy-val"
                 className={`text-xl font-mono font-bold ${
@@ -176,23 +174,20 @@ export default function OperationalDashboard({ authToken }: { authToken?: string
                 }`}
               >
                 {reconciliation.discrepancy >= 0 ? '+' : ''}
-                {Number(reconciliation.discrepancy).toFixed(2)} USDT
-              </p>
+                {Number(reconciliation.discrepancy).toFixed(2)} {<LocalizedText value={" USDT\r\n              "} />}</p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6 pt-4 border-t border-slate-800/80">
             <div>
-              <span className="text-xs text-gray-400">Total User Liabilities (DB)</span>
+              <span className="text-xs text-gray-400">{<LocalizedText value={"Total User Liabilities (DB)"} />}</span>
               <p id="ops-liability-val" className="text-lg font-mono font-semibold">
-                {Number(reconciliation.db_liability).toFixed(2)} USDT
-              </p>
+                {Number(reconciliation.db_liability).toFixed(2)} {<LocalizedText value={" USDT\r\n              "} />}</p>
             </div>
             <div>
-              <span className="text-xs text-gray-400">Hot Wallet On-Chain Reserves</span>
+              <span className="text-xs text-gray-400">{<LocalizedText value={"Hot Wallet On-Chain Reserves"} />}</span>
               <p id="ops-onchain-val" className="text-lg font-mono font-semibold">
-                {Number(reconciliation.onchain_balance).toFixed(2)} USDT
-              </p>
+                {Number(reconciliation.onchain_balance).toFixed(2)} {<LocalizedText value={" USDT\r\n              "} />}</p>
             </div>
           </div>
         </div>
@@ -201,7 +196,7 @@ export default function OperationalDashboard({ authToken }: { authToken?: string
       {/* 2. Hot Wallet Gas Reserves */}
       {reconciliation?.gas_snapshot && reconciliation.gas_snapshot.length > 0 && (
         <div id="ops-gas-section">
-          <h3 className="text-lg font-semibold mb-4 text-slate-200">Hot Wallet Gas Token Reserves</h3>
+          <h3 className="text-lg font-semibold mb-4 text-slate-200">{<LocalizedText value={"Hot Wallet Gas Token Reserves"} />}</h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {reconciliation.gas_snapshot.map((gas) => (
               <div
@@ -234,26 +229,25 @@ export default function OperationalDashboard({ authToken }: { authToken?: string
       {/* 3. Pending High-Value Approval Queue */}
       <div id="ops-approvals-section">
         <h3 className="text-lg font-semibold mb-4 text-slate-200">
-          High-Value Withdrawal Approval Queue ({approvals.length})
+          {<LocalizedText value={"\r\n          High-Value Withdrawal Approval Queue ("} />}{approvals.length})
         </h3>
         {approvals.length === 0 ? (
           <div
             id="ops-no-approvals"
             className="p-8 rounded-lg border border-slate-800 text-center text-slate-500 bg-slate-800/20"
           >
-            No pending high-value withdrawals requiring review.
-          </div>
+            {<LocalizedText value={"\r\n            No pending high-value withdrawals requiring review.\r\n          "} />}</div>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-slate-800">
             <table id="ops-approvals-table" className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-800/80 text-slate-400 text-xs uppercase tracking-wider">
-                  <th className="p-3">Network</th>
-                  <th className="p-3">Destination Address</th>
-                  <th className="p-3">Amount</th>
-                  <th className="p-3">Fee</th>
-                  <th className="p-3">Submitted At</th>
-                  <th className="p-3 text-right">Actions</th>
+                  <th className="p-3">{<LocalizedText value={"Network"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Destination Address"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Amount"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Fee"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Submitted At"} />}</th>
+                  <th className="p-3 text-right">{<LocalizedText value={"Actions"} />}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800 font-mono text-sm">
@@ -265,8 +259,8 @@ export default function OperationalDashboard({ authToken }: { authToken?: string
                         ? `${item.to_address.slice(0, 6)}...${item.to_address.slice(-6)}`
                         : 'N/A'}
                     </td>
-                    <td className="p-3 font-bold">{Number(item.amount).toFixed(2)} USDT</td>
-                    <td className="p-3 text-slate-400">{Number(item.fee).toFixed(2)} USDT</td>
+                    <td className="p-3 font-bold">{Number(item.amount).toFixed(2)} {<LocalizedText value={" USDT"} />}</td>
+                    <td className="p-3 text-slate-400">{Number(item.fee).toFixed(2)} {<LocalizedText value={" USDT"} />}</td>
                     <td className="p-3 text-slate-400 text-xs font-sans">
                       {new Date(item.created_at).toLocaleString()}
                     </td>

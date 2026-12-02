@@ -20,6 +20,7 @@ import {
   DollarSign
 } from "lucide-react";
 import { formatUtcDateTime } from "@/lib/date-utils";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 function normalizeLegacyBrandDisplay(value: unknown): string {
   const legacyBrand = String.fromCharCode(80, 97, 120, 111, 110, 101, 115);
@@ -238,7 +239,7 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
   if (loading) {
     return (
       <div className="p-8 text-center text-slate-400">
-        <p>Loading trade oversight and chat records...</p>
+        <p>{<LocalizedText value={"Loading trade oversight and chat records..."} />}</p>
       </div>
     );
   }
@@ -248,8 +249,7 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
       <div className="p-8 text-center text-rose-500 space-y-4">
         <p>{errorMessage || `Trade ID "${tradeId}" not found in the platform database.`}</p>
         <Link href="/adminnarayan/trades" className="underline text-sm text-slate-400">
-          Return to Trades
-        </Link>
+          {<LocalizedText value={"\r\n          Return to Trades\r\n        "} />}</Link>
       </div>
     );
   }
@@ -272,8 +272,7 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold text-white flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-purple-400" />
-                Trade Moderator Oversight Room
-              </h1>
+                {<LocalizedText value={"\r\n                Trade Moderator Oversight Room\r\n              "} />}</h1>
               <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                 trade.status === "completed"
                   ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
@@ -285,7 +284,7 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
               </span>
             </div>
             <p className="text-xs text-slate-400 font-mono mt-0.5">
-              Trade UUID: {trade.id} | Created: {formatUtcDateTime(trade.created_at)}
+              {<LocalizedText value={"\r\n              Trade UUID: "} />}{trade.id} {<LocalizedText value={" | Created: "} />}{formatUtcDateTime(trade.created_at)}
             </p>
           </div>
         </div>
@@ -298,13 +297,11 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
               className="bg-purple-600 hover:bg-purple-500 text-white font-semibold text-xs px-4 py-2 rounded-lg shadow-md shadow-purple-600/30 transition-colors flex items-center gap-1.5"
             >
               <ShieldCheck className="w-4 h-4" />
-              Join as Moderator
-            </button>
+              {<LocalizedText value={"\r\n              Join as Moderator\r\n            "} />}</button>
           ) : (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-950/80 text-emerald-300 border border-emerald-800">
               <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              Moderator Active in Room
-            </span>
+              {<LocalizedText value={"\r\n              Moderator Active in Room\r\n            "} />}</span>
           )}
 
           {/* Protective Intervention Button */}
@@ -318,8 +315,7 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
               className="bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs px-3.5 py-2 rounded-lg shadow-md transition-colors flex items-center gap-1.5"
             >
               <AlertTriangle className="w-4 h-4" />
-              Intervene & Protect Escrow
-            </button>
+              {<LocalizedText value={"\r\n              Intervene & Protect Escrow\r\n            "} />}</button>
           )}
         </div>
       </div>
@@ -329,40 +325,40 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
         {/* Buyer Card */}
         <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
           <p className="text-xs font-bold uppercase tracking-wider text-blue-400 flex items-center justify-between">
-            <span>Buyer</span>
+            <span>{<LocalizedText value={"Buyer"} />}</span>
             {trade.buyer?.id && (
               <Link
                 href={`/adminnarayan/users/${trade.buyer.id}`}
                 className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1"
               >
-                Inspect User <ExternalLink className="w-3 h-3" />
+                {<LocalizedText value={"\r\n                Inspect User "} />}<ExternalLink className="w-3 h-3" />
               </Link>
             )}
           </p>
           <p className="font-semibold text-white">{trade.buyer?.full_name || "Customer Buyer"}</p>
           <p className="text-xs text-slate-400 font-mono">{trade.buyer?.email || "No email"}</p>
           <p className="text-[11px] text-slate-500 font-mono">
-            Username: <span className="text-slate-300">@{trade.buyer?.username || "N/A"}</span>
+            {<LocalizedText value={"\r\n            Username: "} />}<span className="text-slate-300">@{trade.buyer?.username || "N/A"}</span>
           </p>
         </div>
 
         {/* Seller Card */}
         <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
           <p className="text-xs font-bold uppercase tracking-wider text-purple-400 flex items-center justify-between">
-            <span>Seller</span>
+            <span>{<LocalizedText value={"Seller"} />}</span>
             {trade.seller?.id && (
               <Link
                 href={`/adminnarayan/users/${trade.seller.id}`}
                 className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1"
               >
-                Inspect User <ExternalLink className="w-3 h-3" />
+                {<LocalizedText value={"\r\n                Inspect User "} />}<ExternalLink className="w-3 h-3" />
               </Link>
             )}
           </p>
           <p className="font-semibold text-white">{trade.seller?.full_name || "Customer Seller"}</p>
           <p className="text-xs text-slate-400 font-mono">{trade.seller?.email || "No email"}</p>
           <p className="text-[11px] text-slate-500 font-mono">
-            Username: <span className="text-slate-300">@{trade.seller?.username || "N/A"}</span>
+            {<LocalizedText value={"\r\n            Username: "} />}<span className="text-slate-300">@{trade.seller?.username || "N/A"}</span>
           </p>
         </div>
 
@@ -370,16 +366,15 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
         <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
           <p className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
             <Lock className="w-3.5 h-3.5" />
-            Escrowed Asset
-          </p>
+            {<LocalizedText value={"\r\n            Escrowed Asset\r\n          "} />}</p>
           <p className="text-xl font-mono font-bold text-white">
             {trade.amount} <span className="text-emerald-400">{cryptoSym}</span>
           </p>
           <p className="text-xs text-slate-400 font-mono">
-            Fiat Value: ${Number(trade.fiat_amount || 0).toFixed(2)} {fiatSym}
+            {<LocalizedText value={"\r\n            Fiat Value: $"} />}{Number(trade.fiat_amount || 0).toFixed(2)} {fiatSym}
           </p>
           <p className="text-[11px] text-slate-500">
-            Payment Method: <span className="text-slate-300">{trade.payment_method || "Direct Bank/P2P"}</span>
+            {<LocalizedText value="Payment Method:" after=" " />}<span className="text-slate-300">{trade.payment_method || "Direct Bank/P2P"}</span>
           </p>
         </div>
       </div>
@@ -390,10 +385,9 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
         <div className="p-3.5 bg-slate-950 border-b border-slate-800 flex justify-between items-center text-xs">
           <span className="font-semibold text-slate-300 flex items-center gap-2">
             <MessageSquare className="w-4 h-4 text-purple-400" />
-            Live Marketplace Trade Chat
-          </span>
+            {<LocalizedText value={"\r\n            Live Marketplace Trade Chat\r\n          "} />}</span>
           <span className="text-slate-500 font-mono">
-            Admin: <strong className="text-purple-300">{adminEmail || "Authenticated"}</strong>
+            {<LocalizedText value={"\r\n            Admin: "} />}<strong className="text-purple-300">{adminEmail || "Authenticated"}</strong>
           </span>
         </div>
 
@@ -401,8 +395,7 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
         <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-slate-950/40">
           {messages.length === 0 ? (
             <div className="h-full flex items-center justify-center text-xs text-slate-500">
-              No chat messages recorded in this trade session yet.
-            </div>
+              {<LocalizedText value={"\r\n              No chat messages recorded in this trade session yet.\r\n            "} />}</div>
           ) : (
             messages.map((m) => {
               const displayMessage = normalizeLegacyBrandDisplay(m.message || "");
@@ -462,14 +455,12 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
           {!hasJoined ? (
             <div className="flex items-center justify-between p-2 rounded-lg bg-purple-950/40 border border-purple-800/80 text-xs">
               <span className="text-purple-200">
-                You are currently reviewing this trade in observe mode. Join as moderator to communicate with parties.
-              </span>
+                {<LocalizedText value={"\r\n                You are currently reviewing this trade in observe mode. Join as moderator to communicate with parties.\r\n              "} />}</span>
               <button
                 onClick={handleJoinAsModerator}
                 className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white font-semibold rounded-lg text-xs"
               >
-                Join as Moderator
-              </button>
+                {<LocalizedText value={"\r\n                Join as Moderator\r\n              "} />}</button>
             </div>
           ) : (
             <form onSubmit={handleSendMessage} className="flex gap-2">
@@ -486,8 +477,7 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
                 className="px-4 py-2.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 <Send className="w-3.5 h-3.5" />
-                Send
-              </button>
+                {<LocalizedText value={"\r\n                Send\r\n              "} />}</button>
             </form>
           )}
         </div>
@@ -501,22 +491,21 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
               <div>
                 <h2 className="text-lg font-bold flex items-center gap-2">
                   <AlertTriangle className="w-5 h-5 text-amber-400" />
-                  Admin Protective Escrow Intervention
-                </h2>
-                <p className="text-xs text-slate-400 font-mono mt-0.5">Trade: {trade.id.slice(0, 8)}...</p>
+                  {<LocalizedText value={"\r\n                  Admin Protective Escrow Intervention\r\n                "} />}</h2>
+                <p className="text-xs text-slate-400 font-mono mt-0.5">{<LocalizedText value={"Trade: "} />}{trade.id.slice(0, 8)}...</p>
               </div>
               <button onClick={() => setShowInterveneModal(false)} className="text-slate-400 hover:text-white">✕</button>
             </div>
 
             <form onSubmit={handleInterveneEscrow} className="space-y-4">
               <div className="p-3 bg-slate-950 border border-slate-800 rounded-lg text-xs space-y-1">
-                <p><strong>Amount to Transfer:</strong> <span className="font-mono text-emerald-400">{trade.amount} {cryptoSym}</span></p>
-                <p><strong>Buyer:</strong> {trade.buyer?.email} (@{trade.buyer?.username})</p>
-                <p><strong>Seller:</strong> {trade.seller?.email} (@{trade.seller?.username})</p>
+                <p><strong>{<LocalizedText value={"Amount to Transfer:"} />}</strong> <span className="font-mono text-emerald-400">{trade.amount} {cryptoSym}</span></p>
+                <p><strong>{<LocalizedText value={"Buyer:"} />}</strong> {trade.buyer?.email} (@{trade.buyer?.username})</p>
+                <p><strong>{<LocalizedText value={"Seller:"} />}</strong> {trade.seller?.email} (@{trade.seller?.username})</p>
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-300">Intervention Decision</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Intervention Decision"} />}</label>
                 <div className="grid grid-cols-2 gap-2 mt-1">
                   <button
                     type="button"
@@ -527,8 +516,7 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
                         : "bg-slate-950 text-slate-400 border-slate-800 hover:text-white"
                     }`}
                   >
-                    Release to Buyer
-                  </button>
+                    {<LocalizedText value={"\r\n                    Release to Buyer\r\n                  "} />}</button>
                   <button
                     type="button"
                     onClick={() => setInterveneAction("refund")}
@@ -538,14 +526,13 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
                         : "bg-slate-950 text-slate-400 border-slate-800 hover:text-white"
                     }`}
                   >
-                    Refund to Seller
-                  </button>
+                    {<LocalizedText value={"\r\n                    Refund to Seller\r\n                  "} />}</button>
                 </div>
               </div>
 
               <div>
                 <label className="text-xs font-semibold text-slate-300">
-                  Mandatory Audit Reason / Scam Prevention Note <span className="text-rose-400">*</span>
+                  {<LocalizedText value={"\r\n                  Mandatory Audit Reason / Scam Prevention Note "} />}<span className="text-rose-400">*</span>
                 </label>
                 <textarea
                   required
@@ -558,8 +545,7 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
               </div>
 
               <div className="text-[11px] text-slate-400 bg-slate-950/80 p-2.5 rounded-lg border border-slate-800">
-                • Audit log will record: Admin ({adminEmail}), Trade ID, Action, Amount ({trade.amount} {cryptoSym}), Reason, and Date.
-              </div>
+                {<LocalizedText value={"\r\n                • Audit log will record: Admin ("} />}{adminEmail}{<LocalizedText value={"), Trade ID, Action, Amount ("} />}{trade.amount} {cryptoSym}{<LocalizedText value={"), Reason, and Date.\r\n              "} />}</div>
 
               <div className="flex justify-end space-x-2 pt-2 border-t border-slate-800">
                 <button
@@ -567,8 +553,7 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
                   onClick={() => setShowInterveneModal(false)}
                   className="px-4 py-2 bg-slate-800 text-slate-300 rounded-lg text-xs"
                 >
-                  Cancel
-                </button>
+                  {<LocalizedText value={"Cancel"} />}</button>
                 <button
                   type="submit"
                   disabled={interveneLoading}

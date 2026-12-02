@@ -7,6 +7,7 @@ import { UserStatusIndicator } from "@/components/user-status";
 import { Button } from "@/components/ui/button";
 import { TradeInitiationModal, AdData } from "@/components/p2p/trade-initiation-modal";
 import { Loader2 } from "lucide-react";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function AdFeed({ type }: { type?: "BUY" | "SELL" }) {
   const [ads, setAds] = useState<any[]>([]);
@@ -142,8 +143,7 @@ export function AdFeed({ type }: { type?: "BUY" | "SELL" }) {
   if (ads.length === 0) {
     return (
       <div className="text-center py-12 border border-dashed rounded-lg text-muted-foreground">
-        No active ads found.
-      </div>
+        {<LocalizedText value={"\r\n        No active ads found.\r\n      "} />}</div>
     );
   }
 
@@ -164,7 +164,7 @@ export function AdFeed({ type }: { type?: "BUY" | "SELL" }) {
                 <UserStatusIndicator user={sellerProfile} />
               </div>
               <p className="text-xs text-muted-foreground">
-                Ad #{ad.id}
+                {<LocalizedText value={"\r\n                Ad #"} />}{ad.id}
               </p>
             </div>
 
@@ -174,7 +174,7 @@ export function AdFeed({ type }: { type?: "BUY" | "SELL" }) {
                   {ad.price} {ad.fiat_symbol}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Limit: {ad.min_limit} - {ad.max_limit} {ad.fiat_symbol}
+                  {<LocalizedText value={"\r\n                  Limit: "} />}{ad.min_limit} - {ad.max_limit} {ad.fiat_symbol}
                 </p>
               </div>
 
@@ -183,8 +183,7 @@ export function AdFeed({ type }: { type?: "BUY" | "SELL" }) {
                   href={`/ad/${ad.id}`}
                   className="px-3 py-2 text-xs font-medium border border-border text-muted-foreground hover:text-foreground rounded-lg transition-colors"
                 >
-                  Details
-                </Link>
+                  {<LocalizedText value={"Details"} />}</Link>
                 <Button
                   onClick={() => handleOpenTradeModal(ad)}
                   className="px-4 py-2 text-sm font-medium bg-[#5D45F9] hover:bg-[#4833D8] text-white rounded-lg transition-colors h-auto"

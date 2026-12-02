@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import UserAvatar from '@/components/common/UserAvatar';
 import { getPresenceStatus, formatJoinedDate, usePresenceStatus, resolveUserLastSeen } from '@/lib/presence';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export interface AdData {
   id?: string;
@@ -99,7 +100,7 @@ export function AdCard({ ad }: { ad: AdData }) {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         {/* Unit Price */}
         <div className="space-y-1">
-          <div className="text-xs text-neutral-500 dark:text-neutral-400 uppercase font-semibold">Unit Price</div>
+          <div className="text-xs text-neutral-500 dark:text-neutral-400 uppercase font-semibold">{<LocalizedText value={"Unit Price"} />}</div>
           <div className="text-lg font-extrabold font-mono text-neutral-900 dark:text-neutral-100">
             {unitPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
             <span className="text-xs font-normal text-neutral-500">{fiatCurrency} / {cryptoSymbol}</span>
@@ -108,7 +109,7 @@ export function AdCard({ ad }: { ad: AdData }) {
 
         {/* Available Limits */}
         <div className="space-y-1 md:text-right">
-          <div className="text-xs text-neutral-500 dark:text-neutral-400 font-medium">Order Limits</div>
+          <div className="text-xs text-neutral-500 dark:text-neutral-400 font-medium">{<LocalizedText value={"Order Limits"} />}</div>
           {isAvailable ? (
             <div className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
               {minLimit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} – {effectiveMaxLimit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
@@ -116,8 +117,7 @@ export function AdCard({ ad }: { ad: AdData }) {
             </div>
           ) : (
             <div className="text-xs font-semibold text-red-500">
-              Insufficient Balance
-            </div>
+              {<LocalizedText value={"\r\n              Insufficient Balance\r\n            "} />}</div>
           )}
         </div>
 
@@ -130,7 +130,7 @@ export function AdCard({ ad }: { ad: AdData }) {
             href={`/trade/${ad?.id || ''}`}
             className="px-4 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600 rounded-lg transition-colors"
           >
-            Sell {cryptoSymbol}
+            {<LocalizedText value="Sell" after=" " />}{cryptoSymbol}
           </Link>
         </div>
       </div>

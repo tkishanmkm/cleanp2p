@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function AdminWorkerPanel() {
   const [loadingWorker, setLoadingWorker] = useState<'deposit' | 'withdrawal' | null>(null);
@@ -33,9 +34,8 @@ export function AdminWorkerPanel() {
       <div className="flex items-center justify-between mb-3">
         <h4 className="text-sm font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse"></span>
-          Dev Controls: Worker Triggers
-        </h4>
-        <span className="text-xs text-gray-500 font-mono">Environment: Preview</span>
+          {<LocalizedText value={"\r\n          Dev Controls: Worker Triggers\r\n        "} />}</h4>
+        <span className="text-xs text-gray-500 font-mono">{<LocalizedText value={"Environment: Preview"} />}</span>
       </div>
 
       <div className="flex flex-wrap gap-3 mb-3">

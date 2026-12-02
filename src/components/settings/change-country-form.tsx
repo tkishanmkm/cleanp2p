@@ -35,6 +35,7 @@ import { useEffect } from 'react';
 import { FlagIcon } from '../ui/flag-icon';
 import { supabase } from '@/lib/supabase/client';
 import { useAuth } from '@/components/providers/auth-provider';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const countrySchema = z.object({
   country: z.string().min(1, 'Please select a country.'),
@@ -88,10 +89,9 @@ export function ChangeCountryForm({ user: userData }: { user: User }) {
       <Form {...form}>
         <form onSubmit={form.handleSubmit(handleCountryChange)}>
           <CardHeader>
-            <CardTitle>Country of Residence</CardTitle>
+            <CardTitle>{<LocalizedText value={"Country of Residence"} />}</CardTitle>
             <CardDescription>
-              Set your country. This helps tailor your experience and is shown to other traders.
-            </CardDescription>
+              {<LocalizedText value={"\r\n              Set your country. This helps tailor your experience and is shown to other traders.\r\n            "} />}</CardDescription>
           </CardHeader>
           <CardContent>
             <FormField
@@ -99,7 +99,7 @@ export function ChangeCountryForm({ user: userData }: { user: User }) {
               name="country"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Country</FormLabel>
+                  <FormLabel>{<LocalizedText value={"Country"} />}</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
                       <SelectTrigger>
@@ -125,8 +125,7 @@ export function ChangeCountryForm({ user: userData }: { user: User }) {
           <CardFooter className="border-t px-6 py-4">
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Save Country
-            </Button>
+              {<LocalizedText value={"\r\n              Save Country\r\n            "} />}</Button>
           </CardFooter>
         </form>
       </Form>

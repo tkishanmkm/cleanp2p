@@ -3,6 +3,8 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { RefreshCw, ShieldCheck, ShieldAlert, Users, Clock3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { useI18n } from '@/context/i18n-context';
 
 type SupportGrant = {
   user_id: string;
@@ -28,6 +30,7 @@ type SupportActivity = {
 };
 
 export default function SupportAdminsPage() {
+  const { t } = useI18n();
   const [grants, setGrants] = useState<SupportGrant[]>([]);
   const [activity, setActivity] = useState<SupportActivity[]>([]);
   const [userId, setUserId] = useState("");
@@ -45,7 +48,7 @@ export default function SupportAdminsPage() {
       const response = await fetch("/api/admin/support-admins", { cache: "no-store" });
       const result = await response.json().catch(() => null);
       if (!response.ok || result?.success !== true) {
-        throw new Error(result?.error || "Could not load support-admin records.");
+        throw new Error(result?.error || t('adminNotifications.supportAdminsLoadFailed'));
       }
       setGrants(Array.isArray(result.supportAdmins) ? result.supportAdmins : []);
       setActivity(Array.isArray(result.activity) ? result.activity : []);
@@ -54,7 +57,7 @@ export default function SupportAdminsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -71,9 +74,9 @@ export default function SupportAdminsPage() {
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || result?.success !== true) {
-        throw new Error(result?.error || "Support-admin update failed.");
+        throw new Error(result?.error || t('adminNotifications.supportAdminUpdateFailed'));
       }
-      setMessage("Support-admin permissions updated and audited.");
+      setMessage(t('adminNotifications.supportAdminUpdated'));
       setUserId("");
       setAddEmergencyUses(0);
       await load();
@@ -88,37 +91,33 @@ export default function SupportAdminsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-white">Support Admins</h1>
-          <p className="mt-1 text-sm text-slate-400">Grant view-only access and allocate one-time, three-hour emergency sessions.</p>
+          <h1 className="text-2xl font-bold text-white">{<LocalizedText value={"Support Admins"} />}</h1>
+          <p className="mt-1 text-sm text-slate-400">{<LocalizedText value={"Grant view-only access and allocate one-time, three-hour emergency sessions."} />}</p>
         </div>
         <Button variant="outline" onClick={() => void load()} disabled={loading} className="gap-2">
-          <RefreshCw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} /> Refresh
-        </Button>
+          <RefreshCw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} /> {<LocalizedText value={" Refresh\r\n        "} />}</Button>
       </div>
 
       <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
         <div className="mb-4 flex items-center gap-2">
           <ShieldCheck className="h-5 w-5 text-sky-400" />
-          <h2 className="font-semibold text-white">Grant or update support access</h2>
+          <h2 className="font-semibold text-white">{<LocalizedText value={"Grant or update support access"} />}</h2>
         </div>
         <form onSubmit={submit} className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
           <label className="block text-sm text-slate-300 xl:col-span-2">
-            User UUID
-            <input required value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="UUID from the user's profile" className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
+            {<LocalizedText value={"\r\n            User UUID\r\n            "} />}<input required value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="UUID from the user's profile" className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
           </label>
           <label className="block text-sm text-slate-300">
-            Additional emergency uses
-            <input required type="number" min={0} max={1000} step={1} value={addEmergencyUses} onChange={(e) => setAddEmergencyUses(Number(e.target.value))} className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
+            {<LocalizedText value={"\r\n            Additional emergency uses\r\n            "} />}<input required type="number" min={0} max={1000} step={1} value={addEmergencyUses} onChange={(e) => setAddEmergencyUses(Number(e.target.value))} className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
           </label>
           <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-300">
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="h-4 w-4" />
-            Support access enabled
-          </label>
+            {<LocalizedText value={"\r\n            Support access enabled\r\n          "} />}</label>
           <div className="md:col-span-2 xl:col-span-4">
             <Button type="submit" disabled={saving || !userId.trim()}>{saving ? "Saving…" : "Save Support Permissions"}</Button>
           </div>
         </form>
-        <p className="mt-3 text-xs text-slate-500">Setting additional uses to zero does not replenish an exhausted allowance. Each successful activation consumes one use. Disabling access prevents future support access.</p>
+        <p className="mt-3 text-xs text-slate-500">{<LocalizedText value={"Setting additional uses to zero does not replenish an exhausted allowance. Each successful activation consumes one use. Disabling access prevents future support access."} />}</p>
       </section>
 
       {error && <div role="alert" className="rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
@@ -127,12 +126,12 @@ export default function SupportAdminsPage() {
       <section className="rounded-xl border border-slate-800 bg-slate-900/70">
         <div className="flex items-center gap-2 border-b border-slate-800 p-4">
           <Users className="h-5 w-5 text-sky-400" />
-          <h2 className="font-semibold text-white">Configured support admins</h2>
+          <h2 className="font-semibold text-white">{<LocalizedText value={"Configured support admins"} />}</h2>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="bg-slate-950/60 text-xs uppercase text-slate-400">
-              <tr><th className="p-3">User UUID</th><th className="p-3">Access</th><th className="p-3">Uses granted</th><th className="p-3">Consumed</th><th className="p-3">Remaining</th><th className="p-3">Updated</th></tr>
+              <tr><th className="p-3">{<LocalizedText value={"User UUID"} />}</th><th className="p-3">{<LocalizedText value={"Access"} />}</th><th className="p-3">{<LocalizedText value={"Uses granted"} />}</th><th className="p-3">{<LocalizedText value={"Consumed"} />}</th><th className="p-3">{<LocalizedText value={"Remaining"} />}</th><th className="p-3">{<LocalizedText value={"Updated"} />}</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
               {grants.map((grant) => (
@@ -142,7 +141,7 @@ export default function SupportAdminsPage() {
                   <td className="p-3">{grant.emergency_uses_granted}</td><td className="p-3">{grant.emergency_uses_consumed}</td><td className="p-3 font-semibold">{grant.emergency_uses_remaining}</td><td className="p-3 text-xs text-slate-400">{new Date(grant.updated_at).toLocaleString()}</td>
                 </tr>
               ))}
-              {!loading && grants.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-slate-500">No support admins configured.</td></tr>}
+              {!loading && grants.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-slate-500">{<LocalizedText value={"No support admins configured."} />}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -151,13 +150,13 @@ export default function SupportAdminsPage() {
       <section className="rounded-xl border border-slate-800 bg-slate-900/70">
         <div className="flex items-center gap-2 border-b border-slate-800 p-4">
           <Clock3 className="h-5 w-5 text-amber-400" />
-          <h2 className="font-semibold text-white">Recent emergency activity</h2>
-          <span className="ml-auto text-xs text-slate-500">Latest 100 records</span>
+          <h2 className="font-semibold text-white">{<LocalizedText value={"Recent emergency activity"} />}</h2>
+          <span className="ml-auto text-xs text-slate-500">{<LocalizedText value={"Latest 100 records"} />}</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="bg-slate-950/60 text-xs uppercase text-slate-400">
-              <tr><th className="p-3">Time</th><th className="p-3">Support admin</th><th className="p-3">Action</th><th className="p-3">Target</th><th className="p-3">Outcome</th><th className="p-3">Session</th></tr>
+              <tr><th className="p-3">{<LocalizedText value={"Time"} />}</th><th className="p-3">{<LocalizedText value={"Support admin"} />}</th><th className="p-3">{<LocalizedText value={"Action"} />}</th><th className="p-3">{<LocalizedText value={"Target"} />}</th><th className="p-3">{<LocalizedText value={"Outcome"} />}</th><th className="p-3">{<LocalizedText value={"Session"} />}</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
               {activity.map((item) => (
@@ -170,11 +169,11 @@ export default function SupportAdminsPage() {
                   <td className="break-all p-3 font-mono text-xs">{item.emergency_session_id || "—"}</td>
                 </tr>
               ))}
-              {!loading && activity.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-slate-500">No emergency activity recorded yet.</td></tr>}
+              {!loading && activity.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-slate-500">{<LocalizedText value={"No emergency activity recorded yet."} />}</td></tr>}
             </tbody>
           </table>
         </div>
-        <div className="border-t border-slate-800 p-3 text-xs text-slate-500"><ShieldAlert className="mr-1 inline h-3.5 w-3.5" />Activity records are append-only from the application's support-admin flow. Requests are logged as attempted before the protected action executes.</div>
+        <div className="border-t border-slate-800 p-3 text-xs text-slate-500"><ShieldAlert className="mr-1 inline h-3.5 w-3.5" />{<LocalizedText value={"Activity records are append-only from the application's support-admin flow. Requests are logged as attempted before the protected action executes."} />}</div>
       </section>
     </div>
   );

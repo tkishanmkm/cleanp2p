@@ -54,6 +54,8 @@ import { cn, toDate } from '@/lib/utils';
 import { useAdminStatus } from '@/hooks/use-admin-status';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { useI18n } from '@/context/i18n-context';
 
 const statusColors: Record<string, string> = {
   pending: 'border-yellow-500/50 text-yellow-600 bg-yellow-50',
@@ -87,21 +89,20 @@ function WithdrawalsTable({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>User</TableHead>
-              <TableHead>Asset</TableHead>
-              <TableHead>Amount</TableHead>
-              <TableHead>Address</TableHead>
-              <TableHead>Date</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead>{<LocalizedText value={"User"} />}</TableHead>
+              <TableHead>{<LocalizedText value={"Asset"} />}</TableHead>
+              <TableHead>{<LocalizedText value={"Amount"} />}</TableHead>
+              <TableHead>{<LocalizedText value={"Address"} />}</TableHead>
+              <TableHead>{<LocalizedText value={"Date"} />}</TableHead>
+              <TableHead>{<LocalizedText value={"Status"} />}</TableHead>
+              <TableHead className="text-right">{<LocalizedText value={"Actions"} />}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && (
               <TableRow>
                 <TableCell colSpan={7} className="text-center">
-                  Loading withdrawals...
-                </TableCell>
+                  {<LocalizedText value={"\r\n                  Loading withdrawals...\r\n                "} />}</TableCell>
               </TableRow>
             )}
             {!isLoading &&
@@ -128,14 +129,14 @@ function WithdrawalsTable({
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                          <DropdownMenuLabel>{<LocalizedText value={"Actions"} />}</DropdownMenuLabel>
                           <DropdownMenuItem onClick={() => onApprove(w)}>
                             <Check className="mr-2 h-4 w-4 text-green-600" />
-                            <span>Approve</span>
+                            <span>{<LocalizedText value={"Approve"} />}</span>
                           </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => onDecline(w)} className="text-destructive">
                             <X className="mr-2 h-4 w-4" />
-                            <span>Decline</span>
+                            <span>{<LocalizedText value={"Decline"} />}</span>
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -146,8 +147,7 @@ function WithdrawalsTable({
             {!isLoading && !withdrawals?.length && (
               <TableRow>
                 <TableCell colSpan={7} className="h-24 text-center">
-                  No withdrawals found.
-                </TableCell>
+                  {<LocalizedText value={"\r\n                  No withdrawals found.\r\n                "} />}</TableCell>
               </TableRow>
             )}
           </TableBody>
@@ -155,7 +155,7 @@ function WithdrawalsTable({
       </div>
 
       <div className="grid gap-4 md:hidden">
-        {isLoading && <p className="text-center text-sm text-muted-foreground py-4">Loading withdrawals...</p>}
+        {isLoading && <p className="text-center text-sm text-muted-foreground py-4">{<LocalizedText value={"Loading withdrawals..."} />}</p>}
         {!isLoading &&
           withdrawals?.map((w) => (
             <Card key={w.id} onClick={() => onRowClick(w)}>
@@ -174,30 +174,28 @@ function WithdrawalsTable({
               </CardHeader>
               <CardContent className="text-sm space-y-2">
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Amount</span>
+                  <span className="text-muted-foreground">{<LocalizedText value={"Amount"} />}</span>
                   <span className="font-medium">
                     {w.amount.toFixed(8)} {w.crypto}
                   </span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Address</span>
+                  <span className="text-muted-foreground">{<LocalizedText value={"Address"} />}</span>
                   <span className="font-mono text-xs max-w-[200px] truncate">{w.address}</span>
                 </div>
               </CardContent>
               {w.status === 'pending' && (
                 <CardFooter className="flex justify-end gap-2 border-t pt-4" onClick={(e) => e.stopPropagation()}>
                   <Button variant="outline" size="sm" onClick={() => onDecline(w)}>
-                    <X className="mr-2 h-4 w-4 text-destructive" /> Decline
-                  </Button>
+                    <X className="mr-2 h-4 w-4 text-destructive" /> {<LocalizedText value={" Decline\r\n                  "} />}</Button>
                   <Button size="sm" onClick={() => onApprove(w)}>
-                    <Check className="mr-2 h-4 w-4" /> Approve
-                  </Button>
+                    <Check className="mr-2 h-4 w-4" /> {<LocalizedText value={" Approve\r\n                  "} />}</Button>
                 </CardFooter>
               )}
             </Card>
           ))}
         {!isLoading && !withdrawals?.length && (
-          <p className="text-center text-sm text-muted-foreground py-8">No withdrawals found.</p>
+          <p className="text-center text-sm text-muted-foreground py-8">{<LocalizedText value={"No withdrawals found."} />}</p>
         )}
       </div>
     </>
@@ -207,6 +205,7 @@ function WithdrawalsTable({
 export default function AdminWithdrawalsPage() {
   const { user } = useAuth();
   const { toast } = useToast();
+  const { t } = useI18n();
   const { isAdmin, isLoading: isAdminLoading } = useAdminStatus();
 
   const [allWithdrawals, setAllWithdrawals] = useState<Withdrawal[] | null>(null);
@@ -251,14 +250,14 @@ export default function AdminWithdrawalsPage() {
         setAllWithdrawals(withdrawalsData);
       } catch (error) {
         console.error('Error fetching withdrawals:', error);
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not fetch withdrawals.' });
+        toast({ variant: 'destructive', title: t('adminNotifications.withdrawalsFetchFailed'), description: t('adminNotifications.withdrawalsFetchFailed') });
       } finally {
         setIsLoading(false);
       }
     };
 
     fetchWithdrawals();
-  }, [isAdmin, isAdminLoading, toast]);
+  }, [isAdmin, isAdminLoading, toast, t]);
 
   const filteredWithdrawals = useMemo(() => {
     if (!allWithdrawals) return null;
@@ -372,7 +371,7 @@ export default function AdminWithdrawalsPage() {
           withdrawals?.map((w) => (w.id === selectedWithdrawal.id ? { ...w, status: 'declined' } : w)) || null
       );
     } catch (e: any) {
-      toast({ variant: 'destructive', title: 'Decline Failed', description: e.message });
+      toast({ variant: 'destructive', title: t('adminNotifications.withdrawalDeclineFailed'), description: e.message || t('adminNotifications.withdrawalDeclineFailed') });
     }
     setIsDeclineAlertOpen(false);
     setSelectedWithdrawal(null);
@@ -395,18 +394,18 @@ export default function AdminWithdrawalsPage() {
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
-    toast({ title: 'Copied to clipboard' });
+    toast({ title: t('adminNotifications.copiedToClipboard') });
   };
 
   return (
     <>
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold md:text-2xl">Withdrawal Requests</h1>
+        <h1 className="text-lg font-semibold md:text-2xl">{<LocalizedText value={"Withdrawal Requests"} />}</h1>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Manage Withdrawals</CardTitle>
-          <CardDescription>Review, approve, or decline user withdrawal requests.</CardDescription>
+          <CardTitle>{<LocalizedText value={"Manage Withdrawals"} />}</CardTitle>
+          <CardDescription>{<LocalizedText value={"Review, approve, or decline user withdrawal requests."} />}</CardDescription>
           <div className="relative mt-4">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -420,8 +419,8 @@ export default function AdminWithdrawalsPage() {
         <CardContent>
           <Tabs defaultValue="pending">
             <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="pending">Pending</TabsTrigger>
-              <TabsTrigger value="all">All Withdrawals</TabsTrigger>
+              <TabsTrigger value="pending">{<LocalizedText value={"Pending"} />}</TabsTrigger>
+              <TabsTrigger value="all">{<LocalizedText value={"All Withdrawals"} />}</TabsTrigger>
             </TabsList>
             <TabsContent value="pending" className="mt-4">
               <WithdrawalsTable
@@ -448,45 +447,40 @@ export default function AdminWithdrawalsPage() {
       <AlertDialog open={isApproveAlertOpen} onOpenChange={setIsApproveAlertOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Approve Withdrawal?</AlertDialogTitle>
+            <AlertDialogTitle>{<LocalizedText value={"Approve Withdrawal?"} />}</AlertDialogTitle>
             <AlertDialogDescription>
-              This will mark the withdrawal as complete and debit the locked funds from the user's wallet. This action
-              cannot be undone.
-            </AlertDialogDescription>
+              {<LocalizedText value={"\r\n              This will mark the withdrawal as complete and debit the locked funds from the user's wallet. This action\r\n              cannot be undone.\r\n            "} />}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleApprove}>Confirm & Approve</AlertDialogAction>
+            <AlertDialogCancel>{<LocalizedText value={"Cancel"} />}</AlertDialogCancel>
+            <AlertDialogAction onClick={handleApprove}>{<LocalizedText value={"Confirm & Approve"} />}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog open={isDeclineAlertOpen} onOpenChange={setIsDeclineAlertOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Decline Withdrawal?</AlertDialogTitle>
+            <AlertDialogTitle>{<LocalizedText value={"Decline Withdrawal?"} />}</AlertDialogTitle>
             <AlertDialogDescription>
-              This will cancel the request and return the locked funds to the user's available balance. This action cannot
-              be undone.
-            </AlertDialogDescription>
+              {<LocalizedText value={"\r\n              This will cancel the request and return the locked funds to the user's available balance. This action cannot\r\n              be undone.\r\n            "} />}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{<LocalizedText value={"Cancel"} />}</AlertDialogCancel>
             <AlertDialogAction onClick={handleDecline} className="bg-destructive hover:bg-destructive/90">
-              Confirm & Decline
-            </AlertDialogAction>
+              {<LocalizedText value={"\r\n              Confirm & Decline\r\n            "} />}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
       <Dialog open={isDetailsOpen} onOpenChange={setIsDetailsOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Withdrawal Details</DialogTitle>
-            <DialogDescription>Full details for the transaction.</DialogDescription>
+            <DialogTitle>{<LocalizedText value={"Withdrawal Details"} />}</DialogTitle>
+            <DialogDescription>{<LocalizedText value={"Full details for the transaction."} />}</DialogDescription>
           </DialogHeader>
           {selectedWithdrawal && (
             <div className="space-y-4 py-4 text-sm">
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Withdrawal ID</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Withdrawal ID"} />}</span>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs">{selectedWithdrawal.id}</span>
                   <Button
@@ -500,27 +494,27 @@ export default function AdminWithdrawalsPage() {
                 </div>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">User</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"User"} />}</span>
                 <span className="font-medium">{selectedWithdrawal.userDisplayName}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Status</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Status"} />}</span>
                 <Badge variant="outline" className={cn('capitalize', statusColors[selectedWithdrawal.status])}>
                   {selectedWithdrawal.status}
                 </Badge>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Amount</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Amount"} />}</span>
                 <span className="font-medium">
                   {selectedWithdrawal.amount.toFixed(8)} {selectedWithdrawal.crypto}
                 </span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Chain</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Chain"} />}</span>
                 <span className="font-medium">{selectedWithdrawal.chain}</span>
               </div>
               <div className="flex justify-between items-start gap-4">
-                <span className="text-muted-foreground flex-shrink-0">Address</span>
+                <span className="text-muted-foreground flex-shrink-0">{<LocalizedText value={"Address"} />}</span>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs break-all text-right">{selectedWithdrawal.address}</span>
                   <Button
@@ -534,14 +528,14 @@ export default function AdminWithdrawalsPage() {
                 </div>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Date Requested (UTC)</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Date Requested (UTC)"} />}</span>
                 <span className="font-medium">
                   {formatUtcDateTime(selectedWithdrawal.createdAt)}
                 </span>
               </div>
               {selectedWithdrawal.adminId && (
                 <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Processed by Admin</span>
+                  <span className="text-muted-foreground">{<LocalizedText value={"Processed by Admin"} />}</span>
                   <span className="font-mono text-xs">{selectedWithdrawal.adminId}</span>
                 </div>
               )}

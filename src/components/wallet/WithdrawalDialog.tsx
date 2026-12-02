@@ -6,6 +6,7 @@ import type { CryptoCurrency } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { getWithdrawalFeeConfig, resolveWithdrawalFee } from '@/lib/fees';
 import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface WithdrawalDialogProps {
   isOpen: boolean;
@@ -89,10 +90,9 @@ export function WithdrawalDialog({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
       <div className="w-full max-w-md rounded-xl bg-gray-900 p-6 text-white shadow-2xl border border-gray-800">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-bold">Withdraw {assetSymbol}</h2>
+          <h2 className="text-xl font-bold">{<LocalizedText value={"Withdraw "} />}{assetSymbol}</h2>
           <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-500/10 text-blue-400 font-mono border border-blue-500/20">
-            {chain} Network
-          </span>
+            {chain} {<LocalizedText value={"Network"} />}</span>
         </div>
 
         {errorMsg && (
@@ -104,8 +104,7 @@ export function WithdrawalDialog({
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">
-              Available to Spend
-            </label>
+              {<LocalizedText value={"\r\n              Available to Spend\r\n            "} />}</label>
             <div className="text-lg font-bold font-mono text-emerald-400">
               {availableBalance.toFixed(6)} {assetSymbol}
             </div>
@@ -113,7 +112,7 @@ export function WithdrawalDialog({
 
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">
-              Destination Address ({chain})
+              {<LocalizedText value={"\r\n              Destination Address ("} />}{chain})
             </label>
             <input
               type="text"
@@ -128,14 +127,13 @@ export function WithdrawalDialog({
           <div>
             <div className="flex justify-between items-center mb-1">
               <label className="block text-xs font-semibold uppercase tracking-wider text-gray-400">
-                Amount
-              </label>
+                {<LocalizedText value={"Amount"} />}</label>
               <button
                 type="button"
                 onClick={() => setAmount(String(availableBalance))}
                 className="text-xs text-blue-400 hover:text-blue-300 font-medium cursor-pointer"
               >
-                Max ({availableBalance.toFixed(4)})
+                {<LocalizedText value={"\r\n                Max ("} />}{availableBalance.toFixed(4)})
               </button>
             </div>
             <input
@@ -151,8 +149,7 @@ export function WithdrawalDialog({
           </div>
 
           <div className="rounded-lg bg-gray-800/50 p-3 text-xs text-gray-400 border border-gray-800">
-            Funds will be deducted immediately from your spendable balance. The transaction will be recorded with status <span className="text-blue-400 font-mono">PENDING</span> until on-chain broadcast completes.
-          </div>
+            {<LocalizedText value={"\r\n            Funds will be deducted immediately from your spendable balance. The transaction will be recorded with status "} />}<span className="text-blue-400 font-mono">{<LocalizedText value={"PENDING"} />}</span> {<LocalizedText value={" until on-chain broadcast completes.\r\n          "} />}</div>
 
           <div className="flex justify-end space-x-3 pt-3">
             <button
@@ -160,8 +157,7 @@ export function WithdrawalDialog({
               onClick={onClose}
               className="rounded-lg px-4 py-2 text-sm font-medium text-gray-400 hover:bg-gray-800 cursor-pointer"
             >
-              Cancel
-            </button>
+              {<LocalizedText value={"Cancel"} />}</button>
             <button
               type="submit"
               disabled={isSubmitting}

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default function CreateOrderForm({ onOrderCreated }: { onOrderCreated?: () => void }) {
   const [orderType, setOrderType] = useState<'BUY' | 'SELL'>('SELL');
@@ -75,7 +76,7 @@ export default function CreateOrderForm({ onOrderCreated }: { onOrderCreated?: (
 
   return (
     <div className="max-w-xl mx-auto p-6 bg-slate-900 text-slate-100 rounded-xl shadow-lg border border-slate-800">
-      <h3 className="text-xl font-bold mb-4">Post P2P Listing</h3>
+      <h3 className="text-xl font-bold mb-4">{<LocalizedText value={"Post P2P Listing"} />}</h3>
 
       {message && (
         <div className={`mb-4 p-3 rounded-lg text-sm border ${message.success ? 'bg-emerald-950 border-emerald-800 text-emerald-200' : 'bg-red-950 border-red-800 text-red-200'}`}>
@@ -86,18 +87,18 @@ export default function CreateOrderForm({ onOrderCreated }: { onOrderCreated?: (
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Order Type</label>
+            <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Order Type"} />}</label>
             <select
               value={orderType}
               onChange={(e) => setOrderType(e.target.value as 'BUY' | 'SELL')}
               className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
             >
-              <option value="SELL">SELL (Maker)</option>
-              <option value="BUY">BUY (Maker)</option>
+              <option value="SELL">{<LocalizedText value={"SELL (Maker)"} />}</option>
+              <option value="BUY">{<LocalizedText value={"BUY (Maker)"} />}</option>
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Asset Symbol</label>
+            <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Asset Symbol"} />}</label>
             <input
               type="text"
               value={assetSymbol}
@@ -110,7 +111,7 @@ export default function CreateOrderForm({ onOrderCreated }: { onOrderCreated?: (
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Price per Unit ({fiatCurrency})</label>
+            <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Price per Unit ("} />}{fiatCurrency})</label>
             <input
               type="number"
               step="0.01"
@@ -122,7 +123,7 @@ export default function CreateOrderForm({ onOrderCreated }: { onOrderCreated?: (
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Total Amount ({assetSymbol})</label>
+            <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Total Amount ("} />}{assetSymbol})</label>
             <input
               type="number"
               step="0.01"
@@ -137,7 +138,7 @@ export default function CreateOrderForm({ onOrderCreated }: { onOrderCreated?: (
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Min Limit ({fiatCurrency})</label>
+            <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Min Limit ("} />}{fiatCurrency})</label>
             <input
               type="number"
               step="1"
@@ -149,7 +150,7 @@ export default function CreateOrderForm({ onOrderCreated }: { onOrderCreated?: (
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Max Limit ({fiatCurrency})</label>
+            <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Max Limit ("} />}{fiatCurrency})</label>
             <input
               type="number"
               step="1"
@@ -163,7 +164,7 @@ export default function CreateOrderForm({ onOrderCreated }: { onOrderCreated?: (
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-400 mb-1">Payment Methods (comma separated)</label>
+          <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Payment Methods (comma separated)"} />}</label>
           <input
             type="text"
             value={paymentMethods}

@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { updateAppSettingsAction, updateWithdrawalGovernanceAction } from "./actions";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface PlatformSettingsState {
   emergency_mode: boolean;
@@ -385,10 +386,9 @@ export default function PlatformSettingsSwitchboard({
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-white flex items-center gap-2">
             <ShieldAlert className="w-8 h-8 text-amber-400" />
-            Global Platform Switchboard & Emergency Controls
-          </h1>
+            {<LocalizedText value={"\r\n            Global Platform Switchboard & Emergency Controls\r\n          "} />}</h1>
           <p className="text-slate-400 text-sm mt-1">
-            Authoritative, real-time control panel backed by <code className="text-amber-400/90 font-mono text-xs">public.system_settings</code>.
+            {<LocalizedText value={"\r\n            Authoritative, real-time control panel backed by "} />}<code className="text-amber-400/90 font-mono text-xs">public.system_settings</code>.
           </p>
         </div>
         <button
@@ -427,8 +427,7 @@ export default function PlatformSettingsSwitchboard({
             onClick={() => setFeedback(null)}
             className="text-slate-400 hover:text-white text-xs font-semibold px-2 py-0.5 rounded bg-slate-900/60"
           >
-            Dismiss
-          </button>
+            {<LocalizedText value={"\r\n            Dismiss\r\n          "} />}</button>
         </div>
       )}
 
@@ -438,14 +437,11 @@ export default function PlatformSettingsSwitchboard({
           <ShieldAlert className="w-8 h-8 text-red-500 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <h3 className="text-lg font-bold tracking-tight text-red-200">
-              MASTER EMERGENCY MODE IS ACTIVE
-            </h3>
+              {<LocalizedText value={"\r\n              MASTER EMERGENCY MODE IS ACTIVE\r\n            "} />}</h3>
             <p className="text-sm text-red-100">
-              Emergency Mode blocks new platform activity while allowing qualifying active trades to continue safely. All new P2P trades, withdrawals, internal transfers, advertisement creation, and new user signups/logins are strictly suspended across all database boundaries and API services.
-            </p>
+              {<LocalizedText value={"\r\n              Emergency Mode blocks new platform activity while allowing qualifying active trades to continue safely. All new P2P trades, withdrawals, internal transfers, advertisement creation, and new user signups/logins are strictly suspended across all database boundaries and API services.\r\n            "} />}</p>
             <p className="text-xs text-red-300 font-mono pt-1">
-              Active Trade Policy: Qualifying active trades are permitted to complete safely. Normal users without active trades are restricted.
-            </p>
+              {<LocalizedText value={"\r\n              Active Trade Policy: Qualifying active trades are permitted to complete safely. Normal users without active trades are restricted.\r\n            "} />}</p>
           </div>
         </div>
       )}
@@ -455,23 +451,21 @@ export default function PlatformSettingsSwitchboard({
         <div className="p-4 rounded-xl border border-rose-700/80 bg-rose-950/40 text-rose-200 flex items-start gap-3 shadow-lg">
           <ShieldAlert className="w-6 h-6 text-rose-400 shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <p className="font-semibold text-white">Platform restrictions currently active ({activeRestrictions.length}):</p>
+            <p className="font-semibold text-white">{<LocalizedText value={"Platform restrictions currently active ("} />}{activeRestrictions.length}):</p>
             <ul className="list-disc list-inside text-sm space-y-0.5 text-rose-300">
               {activeRestrictions.map((ctrl) => (
                 <li key={ctrl.key}>
-                  <strong className="text-white">{ctrl.title}</strong> — {ctrl.dangerLevel} level lock
-                </li>
+                  <strong className="text-white">{ctrl.title}</strong> — {ctrl.dangerLevel} {<LocalizedText value={" level lock\r\n                "} />}</li>
               ))}
             </ul>
             <p className="text-xs text-rose-400/90 pt-1">
-              Admin portal (<code className="font-mono text-rose-300">/adminnarayan</code>) and legitimate administrative recovery remain operational.
-            </p>
+              {<LocalizedText value={"\r\n              Admin portal ("} />}<code className="font-mono text-rose-300">/adminnarayan</code>{<LocalizedText value={") and legitimate administrative recovery remain operational.\r\n            "} />}</p>
           </div>
         </div>
       ) : (
         <div className="p-3 rounded-lg border border-emerald-800/50 bg-emerald-950/20 text-emerald-300 text-xs flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>All 8 global platform switches are currently in normal operational state (All OFF). Marketplace is unrestricted.</span>
+          <span>{<LocalizedText value={"All 8 global platform switches are currently in normal operational state (All OFF). Marketplace is unrestricted."} />}</span>
         </div>
       )}
 
@@ -480,15 +474,13 @@ export default function PlatformSettingsSwitchboard({
         <CardHeader className="border-b border-slate-800/80 pb-4">
           <CardTitle className="text-white text-lg flex items-center justify-between">
             <span className="flex items-center gap-2">
-              <Power className="w-5 h-5 text-amber-400" /> Canonical Global Platform Controls (8)
-            </span>
+              <Power className="w-5 h-5 text-amber-400" /> {<LocalizedText value={" Canonical Global Platform Controls (8)\r\n            "} />}</span>
             <span className="text-xs font-normal text-slate-400 font-mono">
-              Last synced: {new Date(settings.updated_at).toLocaleTimeString()}
+              {<LocalizedText value={"\r\n              Last synced: "} />}{new Date(settings.updated_at).toLocaleTimeString()}
             </span>
           </CardTitle>
           <CardDescription className="text-slate-400 text-xs">
-            Toggle global feature gates. Every state alteration is verified against the database and logged to the admin audit trail.
-          </CardDescription>
+            {<LocalizedText value={"\r\n            Toggle global feature gates. Every state alteration is verified against the database and logged to the admin audit trail.\r\n          "} />}</CardDescription>
         </CardHeader>
         <CardContent className="p-4 sm:p-6 space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -548,12 +540,10 @@ export default function PlatformSettingsSwitchboard({
                     >
                       {isEnabled ? (
                         <>
-                          <Unlock className="w-3.5 h-3.5" /> Deactivate
-                        </>
+                          <Unlock className="w-3.5 h-3.5" /> {<LocalizedText value={"Deactivate"} />}</>
                       ) : (
                         <>
-                          <Lock className="w-3.5 h-3.5" /> Enable Lock
-                        </>
+                          <Lock className="w-3.5 h-3.5" /> {<LocalizedText value={" Enable Lock\r\n                        "} />}</>
                       )}
                     </button>
                   </div>
@@ -568,18 +558,15 @@ export default function PlatformSettingsSwitchboard({
       <Card className="bg-slate-900 border-slate-800 shadow-md">
         <CardHeader className="border-b border-slate-800/80 pb-4">
           <CardTitle className="text-white text-lg flex items-center gap-2">
-            <Flame className="w-5 h-5 text-rose-400" /> Emergency Bulk Platform Actions
-          </CardTitle>
+            <Flame className="w-5 h-5 text-rose-400" /> {<LocalizedText value={" Emergency Bulk Platform Actions\r\n          "} />}</CardTitle>
           <CardDescription className="text-slate-400 text-xs">
-            High-impact administrative commands. All operations exclude administrators, preserve active trade escrow balances, and create auditable records.
-          </CardDescription>
+            {<LocalizedText value={"\r\n            High-impact administrative commands. All operations exclude administrators, preserve active trade escrow balances, and create auditable records.\r\n          "} />}</CardDescription>
         </CardHeader>
         <CardContent className="p-4 sm:p-6 space-y-6">
           {/* Ad Operations */}
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-3 flex items-center gap-2">
-              <PauseCircle className="w-4 h-4 text-amber-400" /> Bulk Advertisement Actions
-            </h3>
+              <PauseCircle className="w-4 h-4 text-amber-400" /> {<LocalizedText value={" Bulk Advertisement Actions\r\n            "} />}</h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <button
                 onClick={() =>
@@ -592,8 +579,7 @@ export default function PlatformSettingsSwitchboard({
                 }
                 className="p-3 bg-slate-950 border border-amber-900/40 hover:border-amber-700 text-amber-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all hover:bg-amber-950/20"
               >
-                <PauseCircle className="w-4 h-4" /> Pause ALL Ads
-              </button>
+                <PauseCircle className="w-4 h-4" /> {<LocalizedText value={" Pause ALL Ads\r\n              "} />}</button>
 
               <button
                 onClick={() =>
@@ -606,8 +592,7 @@ export default function PlatformSettingsSwitchboard({
                 }
                 className="p-3 bg-slate-950 border border-emerald-900/40 hover:border-emerald-700 text-emerald-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all hover:bg-emerald-950/20"
               >
-                <PlayCircle className="w-4 h-4" /> Resume Paused Ads
-              </button>
+                <PlayCircle className="w-4 h-4" /> {<LocalizedText value={" Resume Paused Ads\r\n              "} />}</button>
 
               <button
                 onClick={() =>
@@ -621,16 +606,14 @@ export default function PlatformSettingsSwitchboard({
                 }
                 className="p-3 bg-slate-950 border border-rose-900/40 hover:border-rose-700 text-rose-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all hover:bg-rose-950/20"
               >
-                <Trash2 className="w-4 h-4" /> Delete ALL Ads
-              </button>
+                <Trash2 className="w-4 h-4" /> {<LocalizedText value={" Delete ALL Ads\r\n              "} />}</button>
             </div>
           </div>
 
           {/* User Operations */}
           <div className="pt-4 border-t border-slate-800">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-3 flex items-center gap-2">
-              <Users className="w-4 h-4 text-purple-400" /> Bulk User Status Actions
-            </h3>
+              <Users className="w-4 h-4 text-purple-400" /> {<LocalizedText value={" Bulk User Status Actions\r\n            "} />}</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
               <button
                 onClick={() =>
@@ -644,8 +627,7 @@ export default function PlatformSettingsSwitchboard({
                 }
                 className="p-3 bg-slate-950 border border-rose-900/40 hover:border-rose-700 text-rose-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all hover:bg-rose-950/20"
               >
-                <Ban className="w-4 h-4" /> Ban ALL Users
-              </button>
+                <Ban className="w-4 h-4" /> {<LocalizedText value={" Ban ALL Users\r\n              "} />}</button>
 
               <button
                 onClick={() =>
@@ -658,8 +640,7 @@ export default function PlatformSettingsSwitchboard({
                 }
                 className="p-3 bg-slate-950 border border-blue-900/40 hover:border-blue-700 text-blue-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all hover:bg-blue-950/20"
               >
-                <UserCheck className="w-4 h-4" /> Unban All Users
-              </button>
+                <UserCheck className="w-4 h-4" /> {<LocalizedText value={" Unban All Users\r\n              "} />}</button>
 
               <button
                 onClick={() =>
@@ -672,8 +653,7 @@ export default function PlatformSettingsSwitchboard({
                 }
                 className="p-3 bg-slate-950 border border-orange-900/40 hover:border-orange-700 text-orange-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all hover:bg-orange-950/20"
               >
-                <UserX className="w-4 h-4" /> Restrict ALL Users
-              </button>
+                <UserX className="w-4 h-4" /> {<LocalizedText value={" Restrict ALL Users\r\n              "} />}</button>
 
               <button
                 onClick={() =>
@@ -686,8 +666,7 @@ export default function PlatformSettingsSwitchboard({
                 }
                 className="p-3 bg-slate-950 border border-emerald-900/40 hover:border-emerald-700 text-emerald-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all hover:bg-emerald-950/20"
               >
-                <ShieldCheck className="w-4 h-4" /> Unrestrict All Users
-              </button>
+                <ShieldCheck className="w-4 h-4" /> {<LocalizedText value={" Unrestrict All Users\r\n              "} />}</button>
             </div>
           </div>
         </CardContent>
@@ -698,35 +677,31 @@ export default function PlatformSettingsSwitchboard({
         <CardHeader className="border-b border-slate-800/80 pb-4">
           <CardTitle className="text-white text-lg flex items-center justify-between">
             <span className="flex items-center gap-2">
-              <ShieldX className="w-5 h-5 text-indigo-400" /> User-to-User Block Relationships
-            </span>
+              <ShieldX className="w-5 h-5 text-indigo-400" /> {<LocalizedText value={" User-to-User Block Relationships\r\n            "} />}</span>
             <span className="text-xs font-normal text-slate-400 font-mono">
-              Total active blocks: {userBlocks.length}
+              {<LocalizedText value={"\r\n              Total active blocks: "} />}{userBlocks.length}
             </span>
           </CardTitle>
           <CardDescription className="text-slate-400 text-xs">
-            Inspect peer-to-peer user blocks stored in <code className="text-indigo-300 font-mono text-xs">public.user_blocks</code>. Administrators can unblock relationships on behalf of users.
-          </CardDescription>
+            {<LocalizedText value={"\r\n            Inspect peer-to-peer user blocks stored in "} />}<code className="text-indigo-300 font-mono text-xs">public.user_blocks</code>{<LocalizedText value={". Administrators can unblock relationships on behalf of users.\r\n          "} />}</CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           {loadingBlocks ? (
             <div className="p-8 text-center text-slate-400 text-sm flex items-center justify-center gap-2">
-              <RefreshCw className="w-4 h-4 animate-spin text-indigo-400" /> Loading user block relationships...
-            </div>
+              <RefreshCw className="w-4 h-4 animate-spin text-indigo-400" /> {<LocalizedText value={" Loading user block relationships...\r\n            "} />}</div>
           ) : userBlocks.length === 0 ? (
             <div className="p-8 text-center text-slate-500 text-sm">
-              No active user-to-user block relationships recorded in the database.
-            </div>
+              {<LocalizedText value={"\r\n              No active user-to-user block relationships recorded in the database.\r\n            "} />}</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs text-slate-300">
                 <thead className="bg-slate-950/80 text-slate-400 uppercase font-semibold border-b border-slate-800">
                   <tr>
-                    <th className="px-4 py-3">Blocker (Initiator)</th>
-                    <th className="px-4 py-3">Blocked Counterpart</th>
-                    <th className="px-4 py-3">Created At</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Admin Action</th>
+                    <th className="px-4 py-3">{<LocalizedText value={"Blocker (Initiator)"} />}</th>
+                    <th className="px-4 py-3">{<LocalizedText value={"Blocked Counterpart"} />}</th>
+                    <th className="px-4 py-3">{<LocalizedText value={"Created At"} />}</th>
+                    <th className="px-4 py-3">{<LocalizedText value={"Status"} />}</th>
+                    <th className="px-4 py-3 text-right">{<LocalizedText value={"Admin Action"} />}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
@@ -745,16 +720,14 @@ export default function PlatformSettingsSwitchboard({
                       </td>
                       <td className="px-4 py-3">
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
-                          BLOCKED
-                        </span>
+                          {<LocalizedText value={"\r\n                          BLOCKED\r\n                        "} />}</span>
                       </td>
                       <td className="px-4 py-3 text-right">
                         <button
                           onClick={() => setUnblockModal(block)}
                           className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-rose-300 hover:text-white rounded border border-slate-700 text-xs font-medium transition-colors"
                         >
-                          Unblock Peer
-                        </button>
+                          {<LocalizedText value={"\r\n                          Unblock Peer\r\n                        "} />}</button>
                       </td>
                     </tr>
                   ))}
@@ -769,10 +742,9 @@ export default function PlatformSettingsSwitchboard({
       <Card className="bg-slate-900 border-slate-800 shadow-md">
         <CardHeader className="border-b border-slate-800/80 pb-4">
           <CardTitle className="text-white text-lg flex items-center gap-2">
-            <Percent className="w-5 h-5 text-emerald-400" /> Marketplace Fees & Limits
-          </CardTitle>
+            <Percent className="w-5 h-5 text-emerald-400" /> {<LocalizedText value={" Marketplace Fees & Limits\r\n          "} />}</CardTitle>
           <CardDescription className="text-slate-400 text-xs">
-            Standard transaction fee percentages and minimum order sizes stored in <code className="text-emerald-300 font-mono text-xs">public.app_settings</code>.
+            {<LocalizedText value={"\r\n            Standard transaction fee percentages and minimum order sizes stored in "} />}<code className="text-emerald-300 font-mono text-xs">public.app_settings</code>.
           </CardDescription>
         </CardHeader>
         <CardContent className="p-4 sm:p-6">
@@ -792,8 +764,7 @@ export default function PlatformSettingsSwitchboard({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-slate-300 uppercase flex items-center gap-1.5">
-                  <Percent className="w-3.5 h-3.5 text-emerald-400" /> Internal Transfer Fee Percentage (%)
-                </label>
+                  <Percent className="w-3.5 h-3.5 text-emerald-400" /> {<LocalizedText value={" Internal Transfer Fee Percentage (%)\r\n                "} />}</label>
                 <input
                   type="number"
                   step="0.01"
@@ -807,8 +778,7 @@ export default function PlatformSettingsSwitchboard({
 
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-slate-300 uppercase flex items-center gap-1.5">
-                  <Percent className="w-3.5 h-3.5 text-emerald-400" /> P2P Escrow Fee Percentage (%)
-                </label>
+                  <Percent className="w-3.5 h-3.5 text-emerald-400" /> {<LocalizedText value={" P2P Escrow Fee Percentage (%)\r\n                "} />}</label>
                 <input
                   type="number"
                   step="0.01"
@@ -822,8 +792,7 @@ export default function PlatformSettingsSwitchboard({
 
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-slate-300 uppercase flex items-center gap-1.5">
-                  <DollarSign className="w-3.5 h-3.5 text-emerald-400" /> Minimum Trade Amount ($)
-                </label>
+                  <DollarSign className="w-3.5 h-3.5 text-emerald-400" /> {<LocalizedText value={" Minimum Trade Amount ($)\r\n                "} />}</label>
                 <input
                   type="number"
                   step="0.01"
@@ -853,11 +822,9 @@ export default function PlatformSettingsSwitchboard({
       <Card className="bg-slate-900 border-slate-800 shadow-md">
         <CardHeader className="border-b border-slate-800/80 pb-4">
           <CardTitle className="text-white text-lg flex items-center gap-2">
-            <ShieldAlert className="w-5 h-5 text-amber-400" /> Withdrawal Governance & Risk Thresholds
-          </CardTitle>
+            <ShieldAlert className="w-5 h-5 text-amber-400" /> {<LocalizedText value={" Withdrawal Governance & Risk Thresholds\r\n          "} />}</CardTitle>
           <CardDescription className="text-slate-400 text-xs">
-            Server-enforced limits stored in <code className="text-amber-300 font-mono text-xs">public.platform_settings</code>. Requires admin 2FA verification.
-          </CardDescription>
+            {<LocalizedText value={"\r\n            Server-enforced limits stored in "} />}<code className="text-amber-300 font-mono text-xs">public.platform_settings</code>{<LocalizedText value={". Requires admin 2FA verification.\r\n          "} />}</CardDescription>
         </CardHeader>
         <CardContent className="p-4 sm:p-6">
           <form
@@ -876,8 +843,7 @@ export default function PlatformSettingsSwitchboard({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-slate-300 uppercase flex items-center gap-1.5">
-                  <DollarSign className="w-3.5 h-3.5 text-amber-400" /> Single Withdrawal Maximum ($ USD)
-                </label>
+                  <DollarSign className="w-3.5 h-3.5 text-amber-400" /> {<LocalizedText value={" Single Withdrawal Maximum ($ USD)\r\n                "} />}</label>
                 <input
                   type="number"
                   step="1"
@@ -886,13 +852,12 @@ export default function PlatformSettingsSwitchboard({
                   defaultValue={withdrawalGovernance.max_single_withdrawal_usd}
                   className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono focus:outline-none focus:border-amber-500 text-sm"
                 />
-                <p className="text-[11px] text-slate-500">Hard ceiling per transaction. Requests exceeding this trigger security freeze.</p>
+                <p className="text-[11px] text-slate-500">{<LocalizedText value={"Hard ceiling per transaction. Requests exceeding this trigger security freeze."} />}</p>
               </div>
 
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-slate-300 uppercase flex items-center gap-1.5">
-                  <DollarSign className="w-3.5 h-3.5 text-amber-400" /> Admin Approval Threshold ($ USD)
-                </label>
+                  <DollarSign className="w-3.5 h-3.5 text-amber-400" /> {<LocalizedText value={" Admin Approval Threshold ($ USD)\r\n                "} />}</label>
                 <input
                   type="number"
                   step="1"
@@ -901,13 +866,12 @@ export default function PlatformSettingsSwitchboard({
                   defaultValue={withdrawalGovernance.withdrawal_approval_threshold_usd}
                   className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono focus:outline-none focus:border-amber-500 text-sm"
                 />
-                <p className="text-[11px] text-slate-500">Withdrawals at or above this threshold transition to PENDING_APPROVAL.</p>
+                <p className="text-[11px] text-slate-500">{<LocalizedText value={"Withdrawals at or above this threshold transition to PENDING_APPROVAL."} />}</p>
               </div>
 
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-slate-300 uppercase flex items-center gap-1.5">
-                  <DollarSign className="w-3.5 h-3.5 text-amber-400" /> Daily Cumulative Limit ($ USD)
-                </label>
+                  <DollarSign className="w-3.5 h-3.5 text-amber-400" /> {<LocalizedText value={" Daily Cumulative Limit ($ USD)\r\n                "} />}</label>
                 <input
                   type="number"
                   step="1"
@@ -916,13 +880,12 @@ export default function PlatformSettingsSwitchboard({
                   defaultValue={withdrawalGovernance.daily_withdrawal_limit_usd}
                   className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono focus:outline-none focus:border-amber-500 text-sm"
                 />
-                <p className="text-[11px] text-slate-500">Rolling 24-hour total withdrawal ceiling per user account.</p>
+                <p className="text-[11px] text-slate-500">{<LocalizedText value={"Rolling 24-hour total withdrawal ceiling per user account."} />}</p>
               </div>
 
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-slate-300 uppercase flex items-center gap-1.5">
-                  <Percent className="w-3.5 h-3.5 text-amber-400" /> Withdrawal Network Gas Multiplier (×)
-                </label>
+                  <Percent className="w-3.5 h-3.5 text-amber-400" /> {<LocalizedText value={" Withdrawal Network Gas Multiplier (×)\r\n                "} />}</label>
                 <input
                   type="number"
                   step="0.1"
@@ -932,13 +895,12 @@ export default function PlatformSettingsSwitchboard({
                   defaultValue={withdrawalGovernance.withdrawal_fee_multiplier}
                   className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono focus:outline-none focus:border-amber-500 text-sm"
                 />
-                <p className="text-[11px] text-slate-500">User withdrawal fee = estimated network gas × this multiplier. Default: 2×.</p>
+                <p className="text-[11px] text-slate-500">{<LocalizedText value={"User withdrawal fee = estimated network gas × this multiplier. Default: 2×."} />}</p>
               </div>
 
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-slate-300 uppercase flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-amber-400" /> Password Change Hold (Hours)
-                </label>
+                  <Clock className="w-3.5 h-3.5 text-amber-400" /> {<LocalizedText value={" Password Change Hold (Hours)\r\n                "} />}</label>
                 <input
                   type="number"
                   step="1"
@@ -948,7 +910,7 @@ export default function PlatformSettingsSwitchboard({
                   defaultValue={withdrawalGovernance.password_change_withdrawal_hold_hours}
                   className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono focus:outline-none focus:border-amber-500 text-sm"
                 />
-                <p className="text-[11px] text-slate-500">Duration withdrawals are held after user changes or resets password (default: 24h).</p>
+                <p className="text-[11px] text-slate-500">{<LocalizedText value={"Duration withdrawals are held after user changes or resets password (default: 24h)."} />}</p>
               </div>
             </div>
 
@@ -980,10 +942,10 @@ export default function PlatformSettingsSwitchboard({
               </div>
               <div className="space-y-1">
                 <h3 className="text-lg font-bold text-white">
-                  Confirm {pendingToggle.nextValue ? "Enabling" : "Disabling"}: {pendingToggle.config.title}
+                  {<LocalizedText value="Confirm" after=" " />}{pendingToggle.nextValue ? "Enabling" : "Disabling"}: {pendingToggle.config.title}
                 </h3>
                 <p className="text-xs text-slate-400">
-                  Danger Level:{" "}
+                  {<LocalizedText value={"\r\n                  Danger Level:"} />}{" "}
                   <span className="font-bold text-rose-400">{pendingToggle.config.dangerLevel}</span>
                 </p>
               </div>
@@ -997,8 +959,7 @@ export default function PlatformSettingsSwitchboard({
 
             <div className="space-y-2">
               <label className="text-xs font-semibold text-slate-300">
-                Audit Reason / Note (Optional):
-              </label>
+                {<LocalizedText value={"\r\n                Audit Reason / Note (Optional):\r\n              "} />}</label>
               <input
                 type="text"
                 value={toggleReason}
@@ -1015,8 +976,7 @@ export default function PlatformSettingsSwitchboard({
                 disabled={isSubmittingToggle}
                 className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold transition-colors"
               >
-                Cancel
-              </button>
+                {<LocalizedText value={"Cancel"} />}</button>
               <button
                 type="button"
                 onClick={confirmToggle}
@@ -1029,10 +989,9 @@ export default function PlatformSettingsSwitchboard({
               >
                 {isSubmittingToggle ? (
                   <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Applying...
-                  </>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" /> {<LocalizedText value={" Applying...\r\n                  "} />}</>
                 ) : (
-                  <>Confirm & Apply</>
+                  <>{<LocalizedText value={"Confirm & Apply"} />}</>
                 )}
               </button>
             </div>
@@ -1051,7 +1010,7 @@ export default function PlatformSettingsSwitchboard({
               <div className="space-y-1">
                 <h3 className="text-lg font-bold text-white">{bulkModal.title}</h3>
                 <p className="text-xs text-rose-300">
-                  Danger Level: <span className="font-bold">{bulkModal.dangerLevel}</span>
+                  {<LocalizedText value={"\r\n                  Danger Level: "} />}<span className="font-bold">{bulkModal.dangerLevel}</span>
                 </p>
               </div>
             </div>
@@ -1063,8 +1022,7 @@ export default function PlatformSettingsSwitchboard({
             {bulkModal.requiresPhrase && (
               <div className="space-y-2 p-3 bg-rose-950/40 rounded-xl border border-rose-800/60">
                 <label className="text-xs font-semibold text-rose-300">
-                  Type <span className="font-mono font-bold text-white bg-slate-950 px-1.5 py-0.5 rounded border border-rose-700">{bulkModal.requiresPhrase}</span> to confirm:
-                </label>
+                  {<LocalizedText value="Type" after=" " />}<span className="font-mono font-bold text-white bg-slate-950 px-1.5 py-0.5 rounded border border-rose-700">{bulkModal.requiresPhrase}</span> {<LocalizedText value={" to confirm:\r\n                "} />}</label>
                 <input
                   type="text"
                   value={typedPhrase}
@@ -1085,8 +1043,7 @@ export default function PlatformSettingsSwitchboard({
                 disabled={isExecutingBulk}
                 className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold transition-colors"
               >
-                Cancel
-              </button>
+                {<LocalizedText value={"Cancel"} />}</button>
               <button
                 type="button"
                 onClick={executeBulkAction}
@@ -1098,10 +1055,9 @@ export default function PlatformSettingsSwitchboard({
               >
                 {isExecutingBulk ? (
                   <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Executing...
-                  </>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" /> {<LocalizedText value={" Executing...\r\n                  "} />}</>
                 ) : (
-                  <>Execute Operation</>
+                  <>{<LocalizedText value={"Execute Operation"} />}</>
                 )}
               </button>
             </div>
@@ -1114,21 +1070,18 @@ export default function PlatformSettingsSwitchboard({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
           <div className="w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl p-6 space-y-4">
             <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-indigo-400" /> Confirm Administrative Unblock
-            </h3>
+              <ShieldCheck className="w-5 h-5 text-indigo-400" /> {<LocalizedText value={" Confirm Administrative Unblock\r\n            "} />}</h3>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Are you sure you want to remove the block between{" "}
-              <strong className="text-white">{unblockModal.blockerUsername}</strong> and{" "}
-              <strong className="text-white">{unblockModal.blockedUsername}</strong>? This action will be recorded in the admin audit log.
-            </p>
+              {<LocalizedText value={"\r\n              Are you sure you want to remove the block between"} />}{" "}
+              <strong className="text-white">{unblockModal.blockerUsername}</strong> {<LocalizedText value={"and"} />}{" "}
+              <strong className="text-white">{unblockModal.blockedUsername}</strong>{<LocalizedText value={"? This action will be recorded in the admin audit log.\r\n            "} />}</p>
             <div className="flex items-center justify-end gap-3 pt-3">
               <button
                 onClick={() => setUnblockModal(null)}
                 disabled={isUnblocking}
                 className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold"
               >
-                Cancel
-              </button>
+                {<LocalizedText value={"Cancel"} />}</button>
               <button
                 onClick={executeAdminUnblock}
                 disabled={isUnblocking}

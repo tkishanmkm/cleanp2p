@@ -6,6 +6,7 @@ import { clearSessionIdempotencyKey, getOrCreateSessionIdempotencyKey } from '@/
 import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeftRight, ShieldCheck, Tag, FileText, AlertCircle, Loader2 } from 'lucide-react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default function TradeInitiationPage() {
   const params = useParams();
@@ -158,7 +159,7 @@ export default function TradeInitiationPage() {
   };
 
   if (loading) return <div className="min-h-[60vh] flex items-center justify-center text-slate-400"><Loader2 className="h-8 w-8 animate-spin text-indigo-500" /></div>;
-  if (!ad) return <div className="p-8 text-center text-rose-400">Ad not found or inactive.</div>;
+  if (!ad) return <div className="p-8 text-center text-rose-400">{<LocalizedText value={"Ad not found or inactive."} />}</div>;
 
   const isBuy = (ad.type || '').toUpperCase() === 'SELL'; // Ad is SELL -> Viewer is Buying
   const availablePaymentMethods: string[] = Array.isArray(ad.payment_methods)
@@ -176,10 +177,10 @@ export default function TradeInitiationPage() {
             }`}>
               {isBuy ? 'BUY' : 'SELL'} {ad.asset}
             </span>
-            <span className="text-sm font-semibold text-slate-300">with {ad.fiat_currency}</span>
+            <span className="text-sm font-semibold text-slate-300">{<LocalizedText value={"with "} />}{ad.fiat_currency}</span>
           </div>
           <div className="text-right">
-            <p className="text-[10px] text-slate-400">Unit Price</p>
+            <p className="text-[10px] text-slate-400">{<LocalizedText value={"Unit Price"} />}</p>
             <p className="text-base font-mono font-extrabold text-white">{Number(ad.price || 0).toLocaleString()} {ad.fiat_currency}/{ad.asset}</p>
           </div>
         </div>
@@ -187,15 +188,14 @@ export default function TradeInitiationPage() {
         {/* Dynamic Presence Indicator */}
         <div className="flex items-center gap-2 pt-2 border-t border-slate-800/80 text-xs text-slate-400">
           <span className={`h-2.5 w-2.5 rounded-full ${ad.trader_presence === 'Online' ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}`} />
-          <span>Trader status: <strong className="text-slate-200">{ad.trader_presence || 'Offline'}</strong></span>
+          <span>{<LocalizedText value={"Trader status: "} />}<strong className="text-slate-200">{ad.trader_presence || 'Offline'}</strong></span>
         </div>
       </div>
 
       {/* Amount Calculator Card */}
       <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 shadow-2xl space-y-5">
         <h2 className="text-sm font-bold text-white flex items-center gap-2">
-          <ArrowLeftRight className="h-4 w-4 text-indigo-400" /> Enter Trade Amount
-        </h2>
+          <ArrowLeftRight className="h-4 w-4 text-indigo-400" /> {<LocalizedText value={"Enter Trade Amount"} />}</h2>
 
         {/* Tab Selection */}
         <div className="flex rounded-xl bg-slate-950 p-1 border border-slate-800">
@@ -205,7 +205,7 @@ export default function TradeInitiationPage() {
               activeTab === 'FIAT' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
-            Pay in {ad.fiat_currency}
+            {<LocalizedText value={"\r\n            Pay in "} />}{ad.fiat_currency}
           </button>
           <button
             onClick={() => setActiveTab('CRYPTO')}
@@ -213,7 +213,7 @@ export default function TradeInitiationPage() {
               activeTab === 'CRYPTO' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
-            Receive in {ad.asset}
+            {<LocalizedText value={"\r\n            Receive in "} />}{ad.asset}
           </button>
         </div>
 
@@ -234,7 +234,7 @@ export default function TradeInitiationPage() {
               <span className="absolute right-4 top-3.5 text-xs font-bold text-slate-400">{ad.fiat_currency}</span>
             </div>
             <p className="text-[11px] text-slate-500 mt-1 font-mono">
-              Limit: {Number(ad.min_limit || 0).toLocaleString()} - {Number(ad.max_limit || 0).toLocaleString()} {ad.fiat_currency}
+              {<LocalizedText value={"\r\n              Limit: "} />}{Number(ad.min_limit || 0).toLocaleString()} - {Number(ad.max_limit || 0).toLocaleString()} {ad.fiat_currency}
             </p>
           </div>
 
@@ -258,8 +258,7 @@ export default function TradeInitiationPage() {
         {/* Payment method is selected from the advertisement's allowlist only. */}
         <div className="space-y-2">
           <label htmlFor="trade-payment-method" className="text-xs font-semibold text-slate-300">
-            Payment method
-          </label>
+            {<LocalizedText value={"Payment method"} />}</label>
           {availablePaymentMethods.length > 1 ? (
             <select
               id="trade-payment-method"
@@ -267,7 +266,7 @@ export default function TradeInitiationPage() {
               onChange={(event) => setPaymentMethod(event.target.value)}
               className="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500"
             >
-              <option value="">Select a payment method</option>
+              <option value="">{<LocalizedText value={"Select a payment method"} />}</option>
               {availablePaymentMethods.map((method) => (
                 <option key={method} value={method}>{method}</option>
               ))}
@@ -277,7 +276,7 @@ export default function TradeInitiationPage() {
               {availablePaymentMethods[0]}
             </div>
           ) : (
-            <p className="text-xs text-rose-400">No valid payment methods are available for this advertisement.</p>
+            <p className="text-xs text-rose-400">{<LocalizedText value={"No valid payment methods are available for this advertisement."} />}</p>
           )}
         </div>
 
@@ -305,8 +304,7 @@ export default function TradeInitiationPage() {
       {/* Offer Details & Terms & Conditions Card */}
       <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 shadow-2xl space-y-4">
         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
-          <FileText className="h-4 w-4 text-indigo-400" /> Offer Terms & Conditions
-        </h3>
+          <FileText className="h-4 w-4 text-indigo-400" /> {<LocalizedText value={" Offer Terms & Conditions\r\n        "} />}</h3>
 
         {ad.offer_tags && ad.offer_tags.length > 0 && (
           <div className="flex flex-wrap gap-2">

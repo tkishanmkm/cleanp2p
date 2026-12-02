@@ -62,6 +62,7 @@ import { calculateMinimumFiatAmount, BASE_PLATFORM_USD_MINIMUM } from "@/lib/cur
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { FlagIcon } from "../ui/flag-icon";
 import { Label } from "../ui/label";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const adTags = AD_TAGS.map((label) => ({
   id: label.toLowerCase().replace(/ /g, '-'),
@@ -447,8 +448,8 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                       className="w-full"
                     >
                       <TabsList className="grid w-full grid-cols-2">
-                        <TabsTrigger value="buy" className="data-[state=active]:bg-green-600 data-[state=active]:text-primary-foreground">I want to Buy</TabsTrigger>
-                        <TabsTrigger value="sell" className="data-[state=active]:bg-red-600 data-[state=active]:text-primary-foreground">I want to Sell</TabsTrigger>
+                        <TabsTrigger value="buy" className="data-[state=active]:bg-green-600 data-[state=active]:text-primary-foreground">{<LocalizedText value={"I want to Buy"} />}</TabsTrigger>
+                        <TabsTrigger value="sell" className="data-[state=active]:bg-red-600 data-[state=active]:text-primary-foreground">{<LocalizedText value={"I want to Sell"} />}</TabsTrigger>
                       </TabsList>
                     </Tabs>
                   </FormControl>
@@ -463,7 +464,7 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                 name="crypto"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Coin</FormLabel>
+                    <FormLabel>{<LocalizedText value={"Coin"} />}</FormLabel>
                     <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger><SelectValue placeholder="Select a coin" /></SelectTrigger>
@@ -483,7 +484,7 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                   const selectedCurrency = currencies.find(c => c.code === field.value);
                   return (
                     <FormItem>
-                      <FormLabel>With Fiat</FormLabel>
+                      <FormLabel>{<LocalizedText value={"With Fiat"} />}</FormLabel>
                       <div className="flex items-center justify-between p-4 border rounded-lg bg-secondary/50">
                         <div>
                           <p className="font-semibold text-lg">{selectedCurrency?.name || 'Select a currency'}</p>
@@ -493,15 +494,13 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                           <Sheet open={isCurrencySheetOpen} onOpenChange={setIsCurrencySheetOpen}>
                             <SheetTrigger asChild>
                               <Button type="button" variant="outline">
-                                <Edit className="mr-2 h-4 w-4" /> Change
-                              </Button>
+                                <Edit className="mr-2 h-4 w-4" /> {<LocalizedText value={"Change"} />}</Button>
                             </SheetTrigger>
                             <SheetContent className="flex flex-col">
                               <SheetHeader>
-                                <SheetTitle>Change Fiat Currency</SheetTitle>
+                                <SheetTitle>{<LocalizedText value={"Change Fiat Currency"} />}</SheetTitle>
                                 <SheetDescription>
-                                  Select the currency for your ad.
-                                </SheetDescription>
+                                  {<LocalizedText value={"\r\n                                  Select the currency for your ad.\r\n                                "} />}</SheetDescription>
                               </SheetHeader>
                               <div className="space-y-4 flex-grow">
                                 <Input
@@ -549,8 +548,8 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
               name="paymentMethods"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Payment Methods</FormLabel>
-                  <FormDescription>Select up to 5 methods from the supported list.</FormDescription>
+                  <FormLabel>{<LocalizedText value={"Payment Methods"} />}</FormLabel>
+                  <FormDescription>{<LocalizedText value={"Select up to 5 methods from the supported list."} />}</FormDescription>
                   <div className="flex flex-wrap gap-2 pt-2 min-h-[2.5rem]">
                     {field.value?.map((pm, index) => (
                       <Badge key={index} variant="secondary">
@@ -558,17 +557,17 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                         <button type="button" onClick={() => {
                           const updatedPms = field.value?.filter((_, i) => i !== index) || [];
                           field.onChange(updatedPms);
-                        }} className="ml-2 rounded-full hover:bg-destructive/50 p-0.5">&times;</button>
+                        }} className="ml-2 rounded-full hover:bg-destructive/50 p-0.5">{<LocalizedText value={"&times;"} />}</button>
                       </Badge>
                     ))}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-2">
-                    <Button type="button" variant="outline" onClick={() => setPaymentSheetState(s => ({ ...s, bank: true }))}><Landmark className="mr-2 h-4 w-4" /> Bank Transfers</Button>
-                    <Button type="button" variant="outline" onClick={() => setPaymentSheetState(s => ({ ...s, wallet: true }))}><Wallet className="mr-2 h-4 w-4" /> Online Wallets</Button>
-                    <Button type="button" variant="outline" onClick={() => setPaymentSheetState(s => ({ ...s, mobile: true }))}><Smartphone className="mr-2 h-4 w-4" /> Mobile Money</Button>
-                    <Button type="button" variant="outline" onClick={() => setPaymentSheetState(s => ({ ...s, cash: true }))}><Car className="mr-2 h-4 w-4" /> Cash Payments</Button>
-                    <Button type="button" variant="outline" onClick={() => setPaymentSheetState(s => ({ ...s, giftCard: true }))}><CreditCard className="mr-2 h-4 w-4" /> Gift Cards</Button>
+                    <Button type="button" variant="outline" onClick={() => setPaymentSheetState(s => ({ ...s, bank: true }))}><Landmark className="mr-2 h-4 w-4" /> {<LocalizedText value={"Bank Transfers"} />}</Button>
+                    <Button type="button" variant="outline" onClick={() => setPaymentSheetState(s => ({ ...s, wallet: true }))}><Wallet className="mr-2 h-4 w-4" /> {<LocalizedText value={"Online Wallets"} />}</Button>
+                    <Button type="button" variant="outline" onClick={() => setPaymentSheetState(s => ({ ...s, mobile: true }))}><Smartphone className="mr-2 h-4 w-4" /> {<LocalizedText value={"Mobile Money"} />}</Button>
+                    <Button type="button" variant="outline" onClick={() => setPaymentSheetState(s => ({ ...s, cash: true }))}><Car className="mr-2 h-4 w-4" /> {<LocalizedText value={"Cash Payments"} />}</Button>
+                    <Button type="button" variant="outline" onClick={() => setPaymentSheetState(s => ({ ...s, giftCard: true }))}><CreditCard className="mr-2 h-4 w-4" /> {<LocalizedText value={"Gift Cards"} />}</Button>
                   </div>
 
                   <PaymentMethodSheet
@@ -622,7 +621,7 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
               name="rateType"
               render={({ field }) => (
                 <FormItem className="space-y-3">
-                  <FormLabel>Pricing</FormLabel>
+                  <FormLabel>{<LocalizedText value={"Pricing"} />}</FormLabel>
                   <FormControl>
                     <RadioGroup
                       onValueChange={field.onChange}
@@ -631,11 +630,11 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                     >
                       <FormItem className="flex-1 flex items-center space-x-3 space-y-0 border p-4 rounded-md has-[:checked]:border-primary">
                         <FormControl><RadioGroupItem value="market" /></FormControl>
-                        <FormLabel className="font-normal w-full">Market Rate</FormLabel>
+                        <FormLabel className="font-normal w-full">{<LocalizedText value={"Market Rate"} />}</FormLabel>
                       </FormItem>
                       <FormItem className="flex-1 flex items-center space-x-3 space-y-0 border p-4 rounded-md has-[:checked]:border-primary">
                         <FormControl><RadioGroupItem value="fixed" /></FormControl>
-                        <FormLabel className="font-normal w-full">Fixed Rate</FormLabel>
+                        <FormLabel className="font-normal w-full">{<LocalizedText value={"Fixed Rate"} />}</FormLabel>
                       </FormItem>
                     </RadioGroup>
                   </FormControl>
@@ -650,15 +649,14 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                 name="ratePercent"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Market Rate Adjustment</FormLabel>
+                    <FormLabel>{<LocalizedText value={"Market Rate Adjustment"} />}</FormLabel>
                     <div className="relative">
                       <Input type="number" step="0.01" placeholder="e.g. 5" {...field} onChange={(e) => field.onChange(parseFloat(e.target.value))} value={field.value ?? ''} />
                       <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">%</span>
                     </div>
                     <FormDescription>
-                      Your price will float with the market. {arePricesLoading ? 'Loading market price...' : `Current price is approx. ${currentMarketPriceInFiat.toLocaleString(undefined, { style: 'currency', currency: form.getValues('fiatCurrency'), minimumFractionDigits: 2 })}.`} <br />
-                      Set your adjustment percentage (from -50% to 50%). E.g., '1.5' for 1.5% above market.
-                    </FormDescription>
+                      {<LocalizedText value={"\r\n                      Your price will float with the market. "} />}{arePricesLoading ? 'Loading market price...' : `Current price is approx. ${currentMarketPriceInFiat.toLocaleString(undefined, { style: 'currency', currency: form.getValues('fiatCurrency'), minimumFractionDigits: 2 })}.`} <br />
+                      {<LocalizedText value={"\r\n                      Set your adjustment percentage (from -50% to 50%). E.g., '1.5' for 1.5% above market.\r\n                    "} />}</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -669,7 +667,7 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                 name="fixedRate"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Fixed Price per Coin</FormLabel>
+                    <FormLabel>{<LocalizedText value={"Fixed Price per Coin"} />}</FormLabel>
                     <Input
                       type="number"
                       step="any"
@@ -678,7 +676,7 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                       onChange={(e) => field.onChange(parseFloat(e.target.value))}
                       value={field.value ?? ''}
                     />
-                    <FormDescription>The fixed price in {form.getValues('fiatCurrency')}. Current market price is approx. {currentMarketPriceInFiat.toLocaleString(undefined, { style: 'currency', currency: form.getValues('fiatCurrency'), minimumFractionDigits: 2 })}.</FormDescription>
+                    <FormDescription>{<LocalizedText value={"The fixed price in "} />}{form.getValues('fiatCurrency')}{<LocalizedText value={". Current market price is approx. "} />}{currentMarketPriceInFiat.toLocaleString(undefined, { style: 'currency', currency: form.getValues('fiatCurrency'), minimumFractionDigits: 2 })}.</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -691,11 +689,10 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                 name="minAmount"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Minimum Trade Amount</FormLabel>
+                    <FormLabel>{<LocalizedText value={"Minimum Trade Amount"} />}</FormLabel>
                     <Input type="number" placeholder={String(dynamicPlatformMin)} {...field} />
                     <FormDescription>
-                      Minimum allowed: {dynamicPlatformMin} {watchedFiat || 'USD'} ($${BASE_PLATFORM_USD_MINIMUM} USD equivalent).
-                    </FormDescription>
+                      {<LocalizedText value={"\r\n                      Minimum allowed: "} />}{dynamicPlatformMin} {watchedFiat || 'USD'} ($${BASE_PLATFORM_USD_MINIMUM} {<LocalizedText value={" USD equivalent).\r\n                    "} />}</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -705,9 +702,9 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                 name="maxAmount"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Maximum Trade Amount</FormLabel>
+                    <FormLabel>{<LocalizedText value={"Maximum Trade Amount"} />}</FormLabel>
                     <Input type="number" placeholder="5000" {...field} />
-                    <FormDescription>In your selected fiat currency.</FormDescription>
+                    <FormDescription>{<LocalizedText value={"In your selected fiat currency."} />}</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -717,7 +714,7 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                 name="paymentTimeLimit"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Payment Window</FormLabel>
+                    <FormLabel>{<LocalizedText value={"Payment Window"} />}</FormLabel>
                     <Select onValueChange={(val) => field.onChange(parseInt(val))} defaultValue={String(field.value)}>
                       <FormControl>
                         <SelectTrigger>
@@ -727,12 +724,11 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                       <SelectContent>
                         {[30, 60, 90, 120].map(time => (
                           <SelectItem key={time} value={String(time)}>
-                            {time} minutes
-                          </SelectItem>
+                            {time} {<LocalizedText value={" minutes\r\n                          "} />}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
-                    <FormDescription>Time buyer has to pay.</FormDescription>
+                    <FormDescription>{<LocalizedText value={"Time buyer has to pay."} />}</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -745,15 +741,15 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                 name="targetedCountries"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Targeted Countries (Optional)</FormLabel>
-                    <FormDescription>Only show this ad to users from these countries.</FormDescription>
+                    <FormLabel>{<LocalizedText value={"Targeted Countries (Optional)"} />}</FormLabel>
+                    <FormDescription>{<LocalizedText value={"Only show this ad to users from these countries."} />}</FormDescription>
                     <div className="flex flex-wrap gap-2 pt-2 min-h-[2.5rem]">
                       {field.value?.map((code, index) => {
                         const country = countries.find(c => c.code === code) || { name: code };
                         return (
                           <Badge key={index} variant="secondary">
                             {country.name}
-                            <button type="button" onClick={() => field.onChange(field.value?.filter(c => c !== code))} className="ml-2 rounded-full hover:bg-destructive/50 p-0.5">&times;</button>
+                            <button type="button" onClick={() => field.onChange(field.value?.filter(c => c !== code))} className="ml-2 rounded-full hover:bg-destructive/50 p-0.5">{<LocalizedText value={"&times;"} />}</button>
                           </Badge>
                         )
                       })}
@@ -761,11 +757,10 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                     <Sheet open={isTargetCountrySheetOpen} onOpenChange={setIsTargetCountrySheetOpen}>
                       <SheetTrigger asChild>
                         <Button type="button" variant="outline" className="w-full">
-                          <Edit className="mr-2 h-4 w-4" /> Select Targeted Countries
-                        </Button>
+                          <Edit className="mr-2 h-4 w-4" /> {<LocalizedText value={"Select Targeted Countries"} />}</Button>
                       </SheetTrigger>
                       <SheetContent className="flex flex-col">
-                        <SheetHeader><SheetTitle>Select Countries</SheetTitle></SheetHeader>
+                        <SheetHeader><SheetTitle>{<LocalizedText value={"Select Countries"} />}</SheetTitle></SheetHeader>
                         <Input placeholder="Search countries..." value={countrySearchTerm} onChange={(e) => setCountrySearchTerm(e.target.value)} />
                         <ScrollArea className="flex-grow rounded-md border">
                           <div className="p-4 space-y-1">
@@ -804,15 +799,15 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                 name="blockedCountries"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Blocked Countries (Optional)</FormLabel>
-                    <FormDescription>Hide this ad from users in these countries.</FormDescription>
+                    <FormLabel>{<LocalizedText value={"Blocked Countries (Optional)"} />}</FormLabel>
+                    <FormDescription>{<LocalizedText value={"Hide this ad from users in these countries."} />}</FormDescription>
                     <div className="flex flex-wrap gap-2 pt-2 min-h-[2.5rem]">
                       {field.value?.map((code, index) => {
                         const country = countries.find(c => c.code === code) || { name: code };
                         return (
                           <Badge key={index} variant="destructive">
                             {country.name}
-                            <button type="button" onClick={() => field.onChange(field.value?.filter(c => c !== code))} className="ml-2 rounded-full hover:bg-destructive/50 p-0.5">&times;</button>
+                            <button type="button" onClick={() => field.onChange(field.value?.filter(c => c !== code))} className="ml-2 rounded-full hover:bg-destructive/50 p-0.5">{<LocalizedText value={"&times;"} />}</button>
                           </Badge>
                         )
                       })}
@@ -820,11 +815,10 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                     <Sheet open={isBlockedCountrySheetOpen} onOpenChange={setIsBlockedCountrySheetOpen}>
                       <SheetTrigger asChild>
                         <Button type="button" variant="outline" className="w-full">
-                          <Edit className="mr-2 h-4 w-4" /> Select Blocked Countries
-                        </Button>
+                          <Edit className="mr-2 h-4 w-4" /> {<LocalizedText value={"Select Blocked Countries"} />}</Button>
                       </SheetTrigger>
                       <SheetContent className="flex flex-col">
-                        <SheetHeader><SheetTitle>Select Countries</SheetTitle></SheetHeader>
+                        <SheetHeader><SheetTitle>{<LocalizedText value={"Select Countries"} />}</SheetTitle></SheetHeader>
                         <Input placeholder="Search countries..." value={countrySearchTerm} onChange={(e) => setCountrySearchTerm(e.target.value)} />
                         <ScrollArea className="flex-grow rounded-md border">
                           <div className="p-4 space-y-1">
@@ -860,7 +854,7 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
               name="terms"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Terms & Conditions</FormLabel>
+                  <FormLabel>{<LocalizedText value={"Terms & Conditions"} />}</FormLabel>
                   <FormControl>
                     <Textarea
                       placeholder="e.g., Fast release upon payment receipt. Please include the reference number..."
@@ -878,11 +872,11 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
               name="offerLabel"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Offer Label (Optional)</FormLabel>
+                  <FormLabel>{<LocalizedText value={"Offer Label (Optional)"} />}</FormLabel>
                   <FormControl>
                     <Input placeholder="e.g., Best rate on the market!" {...field} value={field.value ?? ''} />
                   </FormControl>
-                  <FormDescription>A short, eye-catching label for your ad (max 30 characters).</FormDescription>
+                  <FormDescription>{<LocalizedText value={"A short, eye-catching label for your ad (max 30 characters)."} />}</FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
@@ -894,8 +888,8 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
               render={() => (
                 <FormItem>
                   <div className="mb-4">
-                    <FormLabel>Ad Tags</FormLabel>
-                    <FormDescription>Select tags that apply to your ad.</FormDescription>
+                    <FormLabel>{<LocalizedText value={"Ad Tags"} />}</FormLabel>
+                    <FormDescription>{<LocalizedText value={"Select tags that apply to your ad."} />}</FormDescription>
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     {adTags.map((item) => (
@@ -938,13 +932,13 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
             />
 
             <div className="space-y-6">
-              <h3 className="font-medium text-lg">Trader Requirements</h3>
+              <h3 className="font-medium text-lg">{<LocalizedText value={"Trader Requirements"} />}</h3>
               <FormField
                 control={form.control}
                 name="minCompletedTrades"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Minimum Completed Trades</FormLabel>
+                    <FormLabel>{<LocalizedText value={"Minimum Completed Trades"} />}</FormLabel>
                     <Select onValueChange={(val) => field.onChange(parseInt(val))} defaultValue={String(field.value)}>
                       <FormControl>
                         <SelectTrigger>
@@ -959,7 +953,7 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                         ))}
                       </SelectContent>
                     </Select>
-                    <FormDescription>Set a minimum number of trades a user must have completed to start a trade with you.</FormDescription>
+                    <FormDescription>{<LocalizedText value={"Set a minimum number of trades a user must have completed to start a trade with you."} />}</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -969,11 +963,11 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
             {balanceError && (
               <Alert variant="destructive">
                 <Wallet className="h-4 w-4" />
-                <AlertTitle>Insufficient Balance</AlertTitle>
+                <AlertTitle>{<LocalizedText value={"Insufficient Balance"} />}</AlertTitle>
                 <AlertDescription>
                   {balanceError}
                   <Button asChild variant="link" className="p-0 h-auto ml-1" onClick={() => router.push('/wallets')}>
-                    <Link href="/wallets">Fund your wallet</Link>
+                    <Link href="/wallets">{<LocalizedText value={"Fund your wallet"} />}</Link>
                   </Button>
                 </AlertDescription>
               </Alert>

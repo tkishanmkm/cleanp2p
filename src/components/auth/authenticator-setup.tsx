@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Loader2, Copy, RefreshCw, CheckCircle2, AlertTriangle, ShieldCheck } from 'lucide-react';
 import QRCode from 'qrcode.react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface AuthenticatorSetupProps {
   onSuccess?: () => void;
@@ -109,10 +110,9 @@ export default function AuthenticatorSetup({
           <div className="h-12 w-12 rounded-full bg-emerald-500/20 text-emerald-500 flex items-center justify-center mx-auto">
             <CheckCircle2 className="h-6 w-6" />
           </div>
-          <h3 className="text-base font-bold text-slate-900 dark:text-white">2FA Successfully Enabled!</h3>
+          <h3 className="text-base font-bold text-slate-900 dark:text-white">{<LocalizedText value={"2FA Successfully Enabled!"} />}</h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-            Your account is protected. Save your single-use recovery codes before continuing.
-          </p>
+            {<LocalizedText value={"\r\n            Your account is protected. Save your single-use recovery codes before continuing.\r\n          "} />}</p>
         </div>
         {recoveryCodes.length > 0 ? (
           <div className="space-y-3">
@@ -140,8 +140,7 @@ export default function AuthenticatorSetup({
           </div>
         ) : (
           <p className="text-xs text-rose-600 dark:text-rose-400 text-center">
-            Recovery codes were not returned. Contact support before leaving this screen.
-          </p>
+            {<LocalizedText value={"\r\n            Recovery codes were not returned. Contact support before leaving this screen.\r\n          "} />}</p>
         )}
         <button
           type="button"
@@ -149,8 +148,7 @@ export default function AuthenticatorSetup({
           disabled={recoveryCodes.length === 0}
           className="w-full rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
         >
-          I saved my recovery codes — Continue
-        </button>
+          {<LocalizedText value={"\r\n          I saved my recovery codes — Continue\r\n        "} />}</button>
         {error && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
       </div>
     );
@@ -162,16 +160,15 @@ export default function AuthenticatorSetup({
         <div className="inline-flex p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 mb-1">
           <ShieldCheck className="h-6 w-6" />
         </div>
-        <h3 className="text-lg font-bold text-slate-900 dark:text-white">Set Up Google Authenticator</h3>
+        <h3 className="text-lg font-bold text-slate-900 dark:text-white">{<LocalizedText value={"Set Up Google Authenticator"} />}</h3>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Scan the QR code below using Google Authenticator, Authy, or 1Password.
-        </p>
+          {<LocalizedText value={"\r\n          Scan the QR code below using Google Authenticator, Authy, or 1Password.\r\n        "} />}</p>
       </div>
 
       {loading ? (
         <div className="py-12 flex flex-col items-center justify-center gap-3">
           <Loader2 className="h-8 w-8 text-amber-500 animate-spin" />
-          <p className="text-xs text-slate-400 font-medium">Generating secure setup key...</p>
+          <p className="text-xs text-slate-400 font-medium">{<LocalizedText value={"Generating secure setup key..."} />}</p>
         </div>
       ) : (
         <div className="space-y-5">
@@ -182,26 +179,23 @@ export default function AuthenticatorSetup({
                 <QRCode value={totpUri} size={160} level="M" />
               ) : (
                 <div className="h-40 w-40 flex items-center justify-center text-xs text-slate-400">
-                  Loading QR code...
-                </div>
+                  {<LocalizedText value={"\r\n                  Loading QR code...\r\n                "} />}</div>
               )}
             </div>
             <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2 text-center font-medium">
-              Point your authenticator camera at this QR code
-            </p>
+              {<LocalizedText value={"\r\n              Point your authenticator camera at this QR code\r\n            "} />}</p>
           </div>
 
           {/* Manual Entry Secret */}
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-500 dark:text-slate-400 font-medium">Can&apos;t scan? Enter key manually:</span>
+              <span className="text-slate-500 dark:text-slate-400 font-medium">{<LocalizedText value={"Can&apos;t scan? Enter key manually:"} />}</span>
               <button
                 type="button"
                 onClick={generateSecret}
                 className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 cursor-pointer"
               >
-                <RefreshCw className="h-3 w-3" /> Regenerate
-              </button>
+                <RefreshCw className="h-3 w-3" /> {<LocalizedText value={" Regenerate\r\n              "} />}</button>
             </div>
             <div className="flex items-center gap-2">
               <code className="flex-1 p-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-xs font-bold tracking-wider text-slate-900 dark:text-white truncate select-all">
@@ -222,8 +216,7 @@ export default function AuthenticatorSetup({
           <form onSubmit={handleVerify} className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="auth-setup-totp-input" className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                Enter 6-Digit Authenticator Code
-              </label>
+                {<LocalizedText value={"\r\n                Enter 6-Digit Authenticator Code\r\n              "} />}</label>
               <input
                 id="auth-setup-totp-input"
                 type="text"
@@ -252,8 +245,7 @@ export default function AuthenticatorSetup({
                   disabled={verifying}
                   className="flex-1 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold transition-colors cursor-pointer"
                 >
-                  Cancel
-                </button>
+                  {<LocalizedText value={"Cancel"} />}</button>
               )}
               <button
                 type="submit"
@@ -261,7 +253,7 @@ export default function AuthenticatorSetup({
                 className="flex-1 h-10 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 {verifying && <Loader2 className="h-4 w-4 animate-spin" />}
-                <span>Verify & Enable</span>
+                <span>{<LocalizedText value={"Verify & Enable"} />}</span>
               </button>
             </div>
           </form>

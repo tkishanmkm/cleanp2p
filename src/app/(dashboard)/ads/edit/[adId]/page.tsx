@@ -26,6 +26,7 @@ import {
   ArrowLeft
 } from 'lucide-react';
 import Link from 'next/link';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const ALL_COUNTRIES = [
   { name: 'Afghanistan', code: 'af' },
@@ -1166,8 +1167,7 @@ export default function EditAdPage() {
                   </span>
                   .
                   <br />
-                  {t('adForm.adjustmentHelp')} Allowed adjustment: -50% to +150% of market price.
-                </p>
+                  {t('adForm.adjustmentHelp')} {<LocalizedText value={" Allowed adjustment: -50% to +150% of market price.\r\n                "} />}</p>
               </div>
             ) : (
               <div className="space-y-2">
@@ -1212,8 +1212,7 @@ export default function EditAdPage() {
                     {t('adForm.minAmount')}
                   </label>
                   <span className="text-[11px] font-medium text-purple-600 dark:text-purple-400">
-                    {t('adForm.minimumShort')} {dynamicMinLimit.toLocaleString(language)} {fiat.code} ($10 USD)
-                  </span>
+                    {t('adForm.minimumShort')} {dynamicMinLimit.toLocaleString(language)} {fiat.code} {<LocalizedText value={" ($10 USD)\r\n                  "} />}</span>
                 </div>
                 <div className="relative">
                   <input

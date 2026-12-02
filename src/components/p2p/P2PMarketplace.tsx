@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface P2POrder {
   id: string;
@@ -84,13 +85,12 @@ export default function P2PMarketplace() {
   return (
     <div className="max-w-4xl mx-auto p-6 bg-slate-900 text-slate-100 rounded-xl shadow-lg border border-slate-800">
       <div className="flex justify-between items-center mb-6">
-        <h2 className="text-2xl font-bold">P2P Marketplace (USDT)</h2>
+        <h2 className="text-2xl font-bold">{<LocalizedText value={"P2P Marketplace (USDT)"} />}</h2>
         <button
           onClick={fetchOrders}
           className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-sm font-medium rounded-lg border border-slate-700 transition"
         >
-          Refresh Orders
-        </button>
+          {<LocalizedText value={"\r\n          Refresh Orders\r\n        "} />}</button>
       </div>
 
       {error && (
@@ -101,33 +101,32 @@ export default function P2PMarketplace() {
 
       {tradeResult && (
         <div className="mb-6 p-4 bg-emerald-950 border border-emerald-800 text-emerald-200 rounded-lg">
-          <p className="font-semibold">Trade Initiated Successfully!</p>
-          <p className="text-sm">Trade ID: {tradeResult.tradeId}</p>
-          <p className="text-sm">Total Fiat Amount: {tradeResult.fiatAmount}</p>
+          <p className="font-semibold">{<LocalizedText value={"Trade Initiated Successfully!"} />}</p>
+          <p className="text-sm">{<LocalizedText value={"Trade ID: "} />}{tradeResult.tradeId}</p>
+          <p className="text-sm">{<LocalizedText value={"Total Fiat Amount: "} />}{tradeResult.fiatAmount}</p>
           <button
             onClick={() => { setTradeResult(null); setSelectedOrder(null); }}
             className="mt-3 px-3 py-1 bg-emerald-800 hover:bg-emerald-700 text-xs rounded font-medium"
           >
-            Close
-          </button>
+            {<LocalizedText value={"Close"} />}</button>
         </div>
       )}
 
       {loading ? (
-        <div className="text-center py-10 text-slate-400">Loading order book...</div>
+        <div className="text-center py-10 text-slate-400">{<LocalizedText value={"Loading order book..."} />}</div>
       ) : orders.length === 0 ? (
-        <div className="text-center py-10 text-slate-400">No active P2P orders available.</div>
+        <div className="text-center py-10 text-slate-400">{<LocalizedText value={"No active P2P orders available."} />}</div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-800 text-slate-400 text-xs uppercase tracking-wider">
-                <th className="py-3 px-4">Type</th>
-                <th className="py-3 px-4">Price / Unit</th>
-                <th className="py-3 px-4">Available</th>
-                <th className="py-3 px-4">Limits</th>
-                <th className="py-3 px-4">Methods</th>
-                <th className="py-3 px-4 text-right">Action</th>
+                <th className="py-3 px-4">{<LocalizedText value={"Type"} />}</th>
+                <th className="py-3 px-4">{<LocalizedText value={"Price / Unit"} />}</th>
+                <th className="py-3 px-4">{<LocalizedText value={"Available"} />}</th>
+                <th className="py-3 px-4">{<LocalizedText value={"Limits"} />}</th>
+                <th className="py-3 px-4">{<LocalizedText value={"Methods"} />}</th>
+                <th className="py-3 px-4 text-right">{<LocalizedText value={"Action"} />}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800 text-sm">
@@ -161,8 +160,7 @@ export default function P2PMarketplace() {
                       onClick={() => setSelectedOrder(order)}
                       className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg transition"
                     >
-                      Buy USDT
-                    </button>
+                      {<LocalizedText value={"\r\n                      Buy USDT\r\n                    "} />}</button>
                   </td>
                 </tr>
               ))}
@@ -176,17 +174,17 @@ export default function P2PMarketplace() {
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
           <div className="bg-slate-900 border border-slate-800 rounded-xl max-w-md w-full p-6 shadow-2xl">
             <h3 className="text-xl font-bold mb-4">
-              Initiate Trade ({selectedOrder.order_type} {selectedOrder.asset_symbol})
+              {<LocalizedText value={"\r\n              Initiate Trade ("} />}{selectedOrder.order_type} {selectedOrder.asset_symbol})
             </h3>
             <p className="text-sm text-slate-400 mb-4">
-              Price: <span className="text-slate-100 font-mono">{selectedOrder.price_per_unit} {selectedOrder.fiat_currency}</span>
+              {<LocalizedText value={"\r\n              Price: "} />}<span className="text-slate-100 font-mono">{selectedOrder.price_per_unit} {selectedOrder.fiat_currency}</span>
               <br />
-              Available: <span className="text-slate-100 font-mono">{selectedOrder.available_amount} {selectedOrder.asset_symbol}</span>
+              {<LocalizedText value="Available:" after=" " />}<span className="text-slate-100 font-mono">{selectedOrder.available_amount} {selectedOrder.asset_symbol}</span>
             </p>
 
             <form onSubmit={handleInitiateTrade} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Amount to Buy</label>
+                <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Amount to Buy"} />}</label>
                 <input
                   type="number"
                   step="0.01"
@@ -201,7 +199,7 @@ export default function P2PMarketplace() {
 
               {tradeAmount && (
                 <div className="p-3 bg-slate-950 rounded-lg text-sm">
-                  <span className="text-slate-400">Total Fiat Cost: </span>
+                  <span className="text-slate-400">{<LocalizedText value={"Total Fiat Cost: "} />}</span>
                   <span className="font-bold text-indigo-400 font-mono">
                     {(Number(tradeAmount) * selectedOrder.price_per_unit).toFixed(2)} {selectedOrder.fiat_currency}
                   </span>
@@ -214,8 +212,7 @@ export default function P2PMarketplace() {
                   onClick={() => setSelectedOrder(null)}
                   className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-sm rounded-lg font-medium"
                 >
-                  Cancel
-                </button>
+                  {<LocalizedText value={"Cancel"} />}</button>
                 <button
                   type="submit"
                   disabled={submitting}

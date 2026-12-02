@@ -1,4 +1,5 @@
 'use client';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default function GlobalError({
   error,
@@ -14,7 +15,7 @@ export default function GlobalError({
           <div className="rounded-full bg-red-100 text-red-600 dark:bg-red-950/50 dark:text-red-400 p-4 mb-4">
             <span className="text-2xl font-bold">!</span>
           </div>
-          <h2 className="text-xl font-bold mb-2">Application Error</h2>
+          <h2 className="text-xl font-bold mb-2">{<LocalizedText value={"Application Error"} />}</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 max-w-sm mb-6">
             {error.message || 'An unexpected error occurred. Please try reloading the page.'}
           </p>
@@ -22,8 +23,7 @@ export default function GlobalError({
             onClick={() => reset()}
             className="px-4 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-500 transition-colors"
           >
-            Try again
-          </button>
+            {<LocalizedText value={"\r\n            Try again\r\n          "} />}</button>
         </div>
       </body>
     </html>

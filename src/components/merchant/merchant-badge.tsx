@@ -4,6 +4,7 @@ import React from 'react';
 import { ShieldCheck, Sparkles, Gem, Crown } from 'lucide-react';
 import { MERCHANT_TIERS, type MerchantTier } from '@/lib/merchant';
 import { cn } from '@/lib/utils';
+import { useI18n } from '@/context/i18n-context';
 import {
   Tooltip,
   TooltipContent,
@@ -24,12 +25,14 @@ export function MerchantBadge({
   size = 'md',
   className,
 }: MerchantBadgeProps) {
+  const { t } = useI18n();
   const normTier = (tier || '').toUpperCase() as MerchantTier;
   if (!normTier || normTier === 'NONE' || !MERCHANT_TIERS[normTier]) {
     return null;
   }
 
   const config = MERCHANT_TIERS[normTier];
+  const translatedTierLabel = normTier === 'GOLD' ? t('merchantPage.goldLabel') : normTier === 'DIAMOND' ? t('merchantPage.diamondLabel') : t('merchantPage.eliteLabel');
 
   const getIcon = () => {
     switch (normTier) {
@@ -58,7 +61,7 @@ export function MerchantBadge({
       )}
     >
       {getIcon()}
-      {showLabel && <span>{config.label}</span>}
+      {showLabel && <span>{translatedTierLabel}</span>}
     </span>
   );
 
@@ -69,10 +72,10 @@ export function MerchantBadge({
         <TooltipContent className="bg-slate-900 border border-slate-800 text-white p-3 text-xs max-w-xs shadow-xl rounded-xl">
           <div className="space-y-1.5">
             <p className="font-bold flex items-center gap-1.5 text-slate-100">
-              {getIcon()} {config.label}
+              {getIcon()} {translatedTierLabel}
             </p>
             <p className="text-[11px] text-slate-400">
-              Verified Security Deposit: ${config.requiredDepositUsdt.toLocaleString()} USDT locked in Wayones Escrow Reserve.
+              {t('merchantPage.verifiedSecurityDeposit').replace('{amount}', config.requiredDepositUsdt.toLocaleString())}
             </p>
           </div>
         </TooltipContent>

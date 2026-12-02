@@ -6,6 +6,7 @@ import { ShieldCheck, UserCheck, AlertTriangle, UploadCloud, ExternalLink, Arrow
 import Link from 'next/link';
 import { KYCVerifyButton } from '@/components/KYCVerifyButton';
 import { getIdentityVerificationState } from '@/utils/userPrivacy';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default function IdentitySettingsPage() {
   const supabase = createClient();
@@ -87,10 +88,9 @@ export default function IdentitySettingsPage() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Link href="/settings" className="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition text-sm flex items-center gap-1 font-medium">
-              <ArrowLeft className="w-4 h-4" /> Settings
-            </Link>
+              <ArrowLeft className="w-4 h-4" /> {<LocalizedText value={"Settings"} />}</Link>
           </div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Identity & Verification</h1>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">{<LocalizedText value={"Identity & Verification"} />}</h1>
         </div>
       </div>
 
@@ -121,11 +121,9 @@ export default function IdentitySettingsPage() {
         </div>
         <div className="flex-1 text-center sm:text-left">
           <h2 className="font-semibold text-lg flex items-center justify-center sm:justify-start gap-2 text-slate-900 dark:text-white">
-            <UserCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" /> Profile Picture (DP)
-          </h2>
+            <UserCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" /> {<LocalizedText value={" Profile Picture (DP)\r\n          "} />}</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-3 mt-1">
-            Publicly visible across ads, trade chats, and your user profile.
-          </p>
+            {<LocalizedText value={"\r\n            Publicly visible across ads, trade chats, and your user profile.\r\n          "} />}</p>
           <label className="cursor-pointer inline-flex items-center gap-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 transition shadow-xs">
             <UploadCloud className="w-4 h-4" />
             {uploadingDp ? 'Uploading...' : 'Change DP'}
@@ -145,9 +143,8 @@ export default function IdentitySettingsPage() {
         <div className="flex justify-between items-center">
           <div>
             <h2 className="font-semibold text-lg flex items-center gap-2 text-slate-900 dark:text-white">
-              <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" /> KYC Verification
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Powered by Secure Identity Verification Service</p>
+              <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" /> {<LocalizedText value={" KYC Verification\r\n            "} />}</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{<LocalizedText value={"Powered by Secure Identity Verification Service"} />}</p>
           </div>
           <span
             className={`px-3 py-1 text-xs font-bold rounded-full ${
@@ -163,7 +160,7 @@ export default function IdentitySettingsPage() {
         {/* Progress & Limits */}
         <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2">
           <div className="flex justify-between text-xs font-medium">
-            <span className="text-slate-500 dark:text-slate-400">Trading Volume Limit:</span>
+            <span className="text-slate-500 dark:text-slate-400">{<LocalizedText value={"Trading Volume Limit:"} />}</span>
             <span className="text-slate-900 dark:text-slate-100 font-semibold">{isVerified ? 'No platform-imposed limit' : `$${totalTraded.toFixed(2)} / $1,000.00 USD`}</span>
           </div>
           {!isVerified && (
@@ -193,12 +190,10 @@ export default function IdentitySettingsPage() {
                 href="/support?reason=kyc_help"
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold text-xs rounded-lg border border-slate-200 dark:border-slate-700 transition"
               >
-                Contact Support
-              </Link>
+                {<LocalizedText value={"Contact Support"} />}</Link>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              Unverified accounts are limited to $1,000 in total cumulative trades. Verification is processed via automated biometric identity verification. If your KYC is rejected, you have three attempts. After the third unsuccessful attempt, contact Support to request another set of three attempts.
-            </p>
+              {<LocalizedText value={"\r\n              Unverified accounts are limited to $1,000 in total cumulative trades. Verification is processed via automated biometric identity verification. If your KYC is rejected, you have three attempts. After the third unsuccessful attempt, contact Support to request another set of three attempts.\r\n            "} />}</p>
           </div>
         )}
       </div>

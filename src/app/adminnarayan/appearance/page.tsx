@@ -11,6 +11,8 @@ import { useToast } from '@/hooks/use-toast';
 import Image from 'next/image';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { useI18n } from '@/context/i18n-context';
 
 type LogoKey = 'appLogoDesktop' | 'appLogoMobile' | 'btcLogo' | 'ethLogo' | 'ltcLogo' | 'usdtLogo';
 
@@ -24,6 +26,7 @@ interface LogoFieldConfig {
 
 export default function AdminAppearancePage() {
   const { toast } = useToast();
+  const { translateText } = useI18n();
   const { branding, isLoading: isBrandingLoading, setBrandingConfig } = useBranding();
 
   const [previews, setPreviews] = useState<Record<string, string>>({});
@@ -99,18 +102,18 @@ export default function AdminAppearancePage() {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(result.error || 'Could not persist branding settings.');
+        throw new Error(result.error || translateText('Could not persist branding settings.'));
       }
 
       toast({
-        title: 'Settings Saved',
-        description: 'Desktop, mobile, and asset branding settings have been saved.',
+        title: translateText('Settings Saved'),
+        description: translateText('Desktop, mobile, and asset branding settings have been saved.'),
       });
     } catch (error: any) {
       toast({
         variant: 'destructive',
-        title: 'Save Failed',
-        description: error.message,
+        title: translateText('Save Failed'),
+        description: translateText(error.message),
       });
     } finally {
       setIsSaving(false);
@@ -120,41 +123,41 @@ export default function AdminAppearancePage() {
   const logoSections: LogoFieldConfig[] = [
     {
       key: 'appLogoDesktop',
-      title: 'App Logo (Desktop)',
-      description: 'Primary high-resolution brand logo displayed on desktop navigation bars and wide screens (recommended: 150x40px PNG/SVG).',
+      title: translateText('App Logo (Desktop)'),
+      description: translateText('Primary high-resolution brand logo displayed on desktop navigation bars and wide screens (recommended: 150x40px PNG/SVG).'),
       type: 'desktop_logo',
     },
     {
       key: 'appLogoMobile',
-      title: 'App Logo (Mobile)',
-      description: 'Compact icon or brand emblem optimized for mobile viewports and mobile headers (recommended: 40x40px square PNG/SVG).',
+      title: translateText('App Logo (Mobile)'),
+      description: translateText('Compact icon or brand emblem optimized for mobile viewports and mobile headers (recommended: 40x40px square PNG/SVG).'),
       type: 'mobile_logo',
     },
     {
       key: 'btcLogo',
-      title: 'Bitcoin (BTC)',
-      description: 'Asset badge icon for Bitcoin wallet and trade displays.',
+      title: translateText('Bitcoin (BTC)'),
+      description: translateText('Asset badge icon for Bitcoin wallet and trade displays.'),
       type: 'crypto',
       fallbackIcon: BtcLogo,
     },
     {
       key: 'ethLogo',
-      title: 'Ethereum (ETH)',
-      description: 'Asset badge icon for Ethereum wallet and trade displays.',
+      title: translateText('Ethereum (ETH)'),
+      description: translateText('Asset badge icon for Ethereum wallet and trade displays.'),
       type: 'crypto',
       fallbackIcon: EthLogo,
     },
     {
       key: 'ltcLogo',
-      title: 'Litecoin (LTC)',
-      description: 'Asset badge icon for Litecoin wallet and trade displays.',
+      title: translateText('Litecoin (LTC)'),
+      description: translateText('Asset badge icon for Litecoin wallet and trade displays.'),
       type: 'crypto',
       fallbackIcon: LtcLogo,
     },
     {
       key: 'usdtLogo',
-      title: 'Tether (USDT)',
-      description: 'Asset badge icon for Tether USDT wallet and trade displays.',
+      title: translateText('Tether (USDT)'),
+      description: translateText('Asset badge icon for Tether USDT wallet and trade displays.'),
       type: 'crypto',
       fallbackIcon: UsdtLogo,
     },
@@ -164,25 +167,22 @@ export default function AdminAppearancePage() {
     <div className="p-6 space-y-6 max-w-5xl mx-auto text-slate-100">
       <div className="flex justify-between items-start">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Appearance & Branding</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-white">{<LocalizedText value={"Appearance & Branding"} />}</h1>
           <p className="text-xs text-slate-400 mt-1">
-            Configure independent brand logos for desktop and mobile devices, and customize cryptocurrency icons across the platform.
-          </p>
+            {<LocalizedText value={"\r\n            Configure independent brand logos for desktop and mobile devices, and customize cryptocurrency icons across the platform.\r\n          "} />}</p>
         </div>
         <Button onClick={handleSave} disabled={isSaving} className="bg-blue-600 hover:bg-blue-500 text-white font-semibold">
           {isSaving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-          Save All Changes
-        </Button>
+          {<LocalizedText value={"\r\n          Save All Changes\r\n        "} />}</Button>
       </div>
 
       <div className="space-y-6">
         {/* App Logos Card */}
         <Card className="bg-slate-900 border-slate-800 text-slate-100">
           <CardHeader>
-            <CardTitle className="text-base text-white">Platform Application Logos</CardTitle>
+            <CardTitle className="text-base text-white">{<LocalizedText value={"Platform Application Logos"} />}</CardTitle>
             <CardDescription className="text-xs text-slate-400">
-              Desktop and mobile interfaces have dedicated, independent logo controls. The old combined logo setting has been retired.
-            </CardDescription>
+              {<LocalizedText value={"\r\n              Desktop and mobile interfaces have dedicated, independent logo controls. The old combined logo setting has been retired.\r\n            "} />}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             {logoSections.filter(s => s.type !== 'crypto').map((section) => {
@@ -218,7 +218,7 @@ export default function AdminAppearancePage() {
                           unoptimized
                         />
                       ) : (
-                        <span className="text-xs text-slate-500 font-mono italic">No custom logo</span>
+                        <span className="text-xs text-slate-500 font-mono italic">{<LocalizedText value={"No custom logo"} />}</span>
                       )}
                     </div>
                   </div>
@@ -227,8 +227,7 @@ export default function AdminAppearancePage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800/60">
                     <div>
                       <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">
-                        Upload Image File
-                      </label>
+                        {<LocalizedText value={"\r\n                        Upload Image File\r\n                      "} />}</label>
                       <input
                         type="file"
                         ref={fileInputRefs[section.key] as any}
@@ -245,8 +244,7 @@ export default function AdminAppearancePage() {
                           className="w-full bg-slate-900 border-slate-700 hover:bg-slate-800 text-xs text-slate-200"
                         >
                           <Upload className="w-3.5 h-3.5 mr-1.5 text-blue-400" />
-                          Choose File...
-                        </Button>
+                          {<LocalizedText value={"\r\n                          Choose File...\r\n                        "} />}</Button>
                         {currentSrc && (
                           <Button
                             type="button"
@@ -255,16 +253,14 @@ export default function AdminAppearancePage() {
                             onClick={() => handleClear(section.key)}
                             className="text-rose-400 hover:text-rose-300 hover:bg-rose-950/30 text-xs"
                           >
-                            Clear
-                          </Button>
+                            {<LocalizedText value={"\r\n                            Clear\r\n                          "} />}</Button>
                         )}
                       </div>
                     </div>
 
                     <div>
                       <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">
-                        Or Enter Image URL
-                      </label>
+                        {<LocalizedText value={"\r\n                        Or Enter Image URL\r\n                      "} />}</label>
                       <div className="flex gap-2">
                         <Input
                           type="url"
@@ -280,8 +276,7 @@ export default function AdminAppearancePage() {
                           onClick={() => handleUrlApply(section.key)}
                           className="h-8 px-3 text-xs bg-slate-800 hover:bg-slate-700 text-slate-200"
                         >
-                          Set
-                        </Button>
+                          {<LocalizedText value={"\r\n                          Set\r\n                        "} />}</Button>
                       </div>
                     </div>
                   </div>
@@ -294,10 +289,9 @@ export default function AdminAppearancePage() {
         {/* Cryptocurrency Logos Card */}
         <Card className="bg-slate-900 border-slate-800 text-slate-100">
           <CardHeader>
-            <CardTitle className="text-base text-white">Cryptocurrency Asset Logos</CardTitle>
+            <CardTitle className="text-base text-white">{<LocalizedText value={"Cryptocurrency Asset Logos"} />}</CardTitle>
             <CardDescription className="text-xs text-slate-400">
-              Customize asset icons for supported currencies across wallets, trade offers, and settlement receipts.
-            </CardDescription>
+              {<LocalizedText value={"\r\n              Customize asset icons for supported currencies across wallets, trade offers, and settlement receipts.\r\n            "} />}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {logoSections.filter(s => s.type === 'crypto').map((section) => {
@@ -343,8 +337,7 @@ export default function AdminAppearancePage() {
                       className="bg-slate-900 border-slate-700 hover:bg-slate-800 text-xs text-slate-300"
                     >
                       <Upload className="w-3 h-3 mr-1 text-slate-400" />
-                      Upload
-                    </Button>
+                      {<LocalizedText value={"\r\n                      Upload\r\n                    "} />}</Button>
                     {currentSrc && (
                       <Button
                         type="button"
@@ -353,8 +346,7 @@ export default function AdminAppearancePage() {
                         onClick={() => handleClear(section.key)}
                         className="text-xs text-rose-400 hover:text-rose-300 hover:bg-rose-950/30"
                       >
-                        Reset
-                      </Button>
+                        {<LocalizedText value={"Reset"} />}</Button>
                     )}
                   </div>
                 </div>
@@ -364,8 +356,7 @@ export default function AdminAppearancePage() {
           <CardFooter className="flex justify-end pt-2 border-t border-slate-800/80">
             <Button onClick={handleSave} disabled={isSaving} className="bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs">
               {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : null}
-              Save Appearance Settings
-            </Button>
+              {<LocalizedText value={"\r\n              Save Appearance Settings\r\n            "} />}</Button>
           </CardFooter>
         </Card>
       </div>

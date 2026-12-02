@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { useBranding } from '@/context/branding-context';
 import Image from 'next/image';
 import { useState } from 'react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export interface LogoProps {
   className?: string;
@@ -62,8 +63,7 @@ export function Logo({
             {appName}
           </span>
           <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:bg-indigo-500/25 dark:text-indigo-300 border border-indigo-500/20">
-            P2P
-          </span>
+            {<LocalizedText value={"\r\n            P2P\r\n          "} />}</span>
         </div>
       )}
     </div>

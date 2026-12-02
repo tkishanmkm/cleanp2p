@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Loader2, Download, Upload, AlertTriangle } from 'lucide-react';
 import { supabase } from '@/lib/supabase/client';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const TABLES_TO_BACKUP = [
   'profiles',
@@ -127,35 +128,32 @@ export default function DataManagementPage() {
   return (
     <div className="grid gap-6">
       <div className="flex items-center">
-        <h1 className="text-lg font-semibold md:text-2xl">Data Management</h1>
+        <h1 className="text-lg font-semibold md:text-2xl">{<LocalizedText value={"Data Management"} />}</h1>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Export Data</CardTitle>
-          <CardDescription>Download a full JSON backup of all major tables in your database.</CardDescription>
+          <CardTitle>{<LocalizedText value={"Export Data"} />}</CardTitle>
+          <CardDescription>{<LocalizedText value={"Download a full JSON backup of all major tables in your database."} />}</CardDescription>
         </CardHeader>
         <CardFooter>
           <Button onClick={handleExport} disabled={isExporting}>
             {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-            Download All Data
-          </Button>
+            {<LocalizedText value={"\r\n            Download All Data\r\n          "} />}</Button>
         </CardFooter>
       </Card>
 
       <Card className="border-destructive">
         <CardHeader>
-          <CardTitle>Import Data</CardTitle>
+          <CardTitle>{<LocalizedText value={"Import Data"} />}</CardTitle>
           <CardDescription className="flex items-start gap-2 text-destructive">
             <AlertTriangle className="h-5 w-5 flex-shrink-0" />
             <div>
-              <span className="font-bold">Warning:</span> This is a destructive action. Uploading a file will update or
-              overwrite existing records.
-            </div>
+              <span className="font-bold">{<LocalizedText value={"Warning:"} />}</span> {<LocalizedText value={" This is a destructive action. Uploading a file will update or\r\n              overwrite existing records.\r\n            "} />}</div>
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div>
-            <Label htmlFor="import-file">Backup JSON File</Label>
+            <Label htmlFor="import-file">{<LocalizedText value={"Backup JSON File"} />}</Label>
             <Input id="import-file" type="file" accept="application/json" onChange={handleFileChange} />
           </div>
         </CardContent>
@@ -164,22 +162,20 @@ export default function DataManagementPage() {
             <AlertDialogTrigger asChild>
               <Button variant="destructive" disabled={!uploadFile || isImporting}>
                 {isImporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
-                Upload and Restore
-              </Button>
+                {<LocalizedText value={"\r\n                Upload and Restore\r\n              "} />}</Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+                <AlertDialogTitle>{<LocalizedText value={"Are you absolutely sure?"} />}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This will update your database with the data from the file{' '}
+                  {<LocalizedText value={"\r\n                  This will update your database with the data from the file"} />}{' '}
                   <span className="font-mono bg-muted p-1 rounded-sm">{uploadFile?.name}</span>.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogCancel>{<LocalizedText value={"Cancel"} />}</AlertDialogCancel>
                 <AlertDialogAction onClick={handleImport} className="bg-destructive hover:bg-destructive/90">
-                  Yes, Overwrite My Data
-                </AlertDialogAction>
+                  {<LocalizedText value={"\r\n                  Yes, Overwrite My Data\r\n                "} />}</AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>

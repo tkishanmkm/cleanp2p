@@ -23,9 +23,11 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/components/providers/auth-provider';
+import { useI18n } from '@/context/i18n-context';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { formatCurrencyValue, getIdentityVerificationState } from '@/utils/userPrivacy';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface AccountData {
   id: string;
@@ -50,6 +52,7 @@ interface AccountData {
 
 export default function ProfilePage() {
   const { user, isLoading: authLoading } = useAuth();
+  const { t, language } = useI18n();
   const [account, setAccount] = useState<AccountData | null>(null);
   const [loading, setLoading] = useState(true);
   const [blockedUsers, setBlockedUsers] = useState<any[]>([]);
@@ -373,7 +376,7 @@ export default function ProfilePage() {
     return (
       <div className="min-h-[500px] flex flex-col items-center justify-center gap-3">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <span className="text-xs text-muted-foreground font-medium">Loading your profile & activity...</span>
+        <span className="text-xs text-muted-foreground font-medium">{t('profilePage.loading')}</span>
       </div>
     );
   }
@@ -384,15 +387,15 @@ export default function ProfilePage() {
         <div className="w-14 h-14 bg-primary/10 text-primary rounded-full flex items-center justify-center mx-auto border border-primary/20">
           <AlertCircle className="w-7 h-7" />
         </div>
-        <h2 className="text-xl font-bold text-foreground">Sign In Required</h2>
+        <h2 className="text-xl font-bold text-foreground">{t('profilePage.signInRequired')}</h2>
         <p className="text-xs text-muted-foreground">
-          Please sign in to view your private profile, account details, feedback, and security settings.
+          {t('profilePage.signInDescription')}
         </p>
         <Link
           href="/login"
           className="inline-flex items-center justify-center gap-2 w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold py-2.5 px-4 rounded-xl text-xs transition shadow-sm"
         >
-          Go to Login
+          {t('profilePage.goToLogin')}
         </Link>
       </div>
     );
@@ -405,26 +408,26 @@ export default function ProfilePage() {
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
       <Link href="/dashboard" className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors">
-        <ArrowLeft className="h-4 w-4" /> Back to Home
+        <ArrowLeft className="h-4 w-4" /> {t('profilePage.backHome')}
       </Link>
       {/* Account Owner Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-6 bg-card border border-border rounded-3xl gap-4 shadow-xl">
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-bold text-foreground">Account Owner</h1>
+            <h1 className="text-2xl font-bold text-foreground">{t('profilePage.accountOwner')}</h1>
             <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-              Private Profile
+              {t('profilePage.privateProfile')}
             </span>
             <Link
               href={`/users/${account.username}`}
               className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
             >
-              <span>View Public Profile</span>
+              <span>{t('profilePage.viewPublic')}</span>
               <ExternalLink className="h-3 w-3" />
             </Link>
           </div>
           <p className="text-xs text-muted-foreground mt-1">
-            Logged in as <span className="font-bold text-foreground">@{account.username}</span> ({account.email})
+            {t('profilePage.loggedInAs').replace('{username}', account.username).replace('{email}', account.email)}
           </p>
         </div>
 
@@ -432,7 +435,7 @@ export default function ProfilePage() {
           {account.is_2fa_enabled && (
             <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20 font-semibold">
               <ShieldCheck className="h-3.5 w-3.5" />
-              2FA Protected
+              {t('profilePage.protected2FA')}
             </span>
           )}
         </div>
@@ -449,7 +452,7 @@ export default function ProfilePage() {
               : 'text-muted-foreground hover:text-foreground'
           }`}
         >
-          Details & Performance
+          {t('profilePage.detailsPerformance')}
         </button>
         <button
           type="button"
@@ -460,7 +463,7 @@ export default function ProfilePage() {
               : 'text-muted-foreground hover:text-foreground'
           }`}
         >
-          <span>Blocked Users</span>
+          <span>{t('profilePage.blockedUsers')}</span>
           {blockedUsers.length > 0 && (
             <span className="px-2 py-0.2 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[10px]">
               {blockedUsers.length}
@@ -476,7 +479,7 @@ export default function ProfilePage() {
               : 'text-muted-foreground hover:text-foreground'
           }`}
         >
-          <span>Feedbacks</span>
+          <span>{t('profilePage.feedbacks')}</span>
           <span className="px-2 py-0.2 rounded-full bg-muted text-muted-foreground text-[10px]">
             {feedbacks.length}
           </span>
@@ -491,38 +494,37 @@ export default function ProfilePage() {
             <CardHeader className="pb-3 border-b border-border">
               <CardTitle className="text-sm font-bold flex items-center justify-between">
                 <span className="flex items-center gap-2 text-foreground">
-                  <User className="h-4 w-4 text-primary" /> Private Information
+                  <User className="h-4 w-4 text-primary" /> {t('profilePage.privateInfo')}
                 </span>
                 <Link href="/settings" className="text-xs text-primary hover:underline">
-                  Edit in Settings →
-                </Link>
+                  {<LocalizedText value={"\r\n                  Edit in Settings →\r\n                "} />}</Link>
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 pt-4 text-xs">
               <div className="flex justify-between py-1.5 border-b border-border">
-                <span className="text-muted-foreground">Legal Name</span>
+                <span className="text-muted-foreground">{t('profilePage.legalName')}</span>
                 <span className="font-semibold text-foreground">{account.full_name}</span>
               </div>
               <div className="flex justify-between py-1.5 border-b border-border">
-                <span className="text-muted-foreground">Username Handle</span>
+                <span className="text-muted-foreground">{t('profilePage.usernameHandle')}</span>
                 <span className="font-mono font-semibold text-primary">@{account.username}</span>
               </div>
               <div className="flex justify-between py-1.5 border-b border-border">
-                <span className="text-muted-foreground">Email Address</span>
+                <span className="text-muted-foreground">{t('profilePage.emailAddress')}</span>
                 <span className="font-semibold text-foreground">{account.email}</span>
               </div>
               <div className="flex justify-between py-1.5 border-b border-border">
-                <span className="text-muted-foreground">Date of Birth</span>
+                <span className="text-muted-foreground">{t('profilePage.dateOfBirth')}</span>
                 <span className="font-medium text-foreground">{account.dob}</span>
               </div>
               <div className="flex justify-between py-1.5 border-b border-border">
-                <span className="text-muted-foreground">Preferred Fiat</span>
+                <span className="text-muted-foreground">{t('profilePage.preferredFiat')}</span>
                 <span className="font-bold text-foreground">{account.preferred_fiat}</span>
               </div>
               <div className="flex justify-between py-1.5">
-                <span className="text-muted-foreground">Two-Factor Authentication</span>
+                <span className="text-muted-foreground">{t('profilePage.twoFactorAuth')}</span>
                 <span className={`font-semibold ${account.is_2fa_enabled ? 'text-emerald-500' : 'text-muted-foreground'}`}>
-                  {account.is_2fa_enabled ? 'Enabled (Authenticator App)' : 'Not Enabled'}
+                  {account.is_2fa_enabled ? t('profilePage.enabledAuthenticator') : t('profilePage.notEnabled')}
                 </span>
               </div>
             </CardContent>
@@ -532,40 +534,40 @@ export default function ProfilePage() {
           <Card className="rounded-3xl border-border bg-card">
             <CardHeader className="pb-3 border-b border-border">
               <CardTitle className="text-sm font-bold flex items-center gap-2 text-foreground">
-                <Award className="h-4 w-4 text-primary" /> Trading Performance
+                <Award className="h-4 w-4 text-primary" /> {t('profilePage.tradingPerformance')}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 pt-4 text-xs">
               <div className="flex justify-between py-1.5 border-b border-border">
-                <span className="text-muted-foreground">Total Volume</span>
+                <span className="text-muted-foreground">{t('profilePage.totalVolume')}</span>
                 <span className="font-bold text-foreground">
                   {formatCurrencyValue(account.total_volume, account.preferred_fiat)}
                 </span>
               </div>
               <div className="flex justify-between py-1.5 border-b border-border">
-                <span className="text-muted-foreground">Completed Trades</span>
+                <span className="text-muted-foreground">{t('profilePage.completedTrades')}</span>
                 <span className="font-bold text-foreground">{account.completed_trades}</span>
               </div>
               <div className="flex justify-between py-1.5 border-b border-border">
-                <span className="text-muted-foreground">Avg. Payment Time</span>
+                <span className="text-muted-foreground">{t('profilePage.avgPaymentTime')}</span>
                 <span className="font-medium text-foreground">
                   {account.avg_payment_time !== null ? `${account.avg_payment_time} min` : '—'}
                 </span>
               </div>
               <div className="flex justify-between py-1.5 border-b border-border">
-                <span className="text-muted-foreground">Avg. Release Time</span>
+                <span className="text-muted-foreground">{t('profilePage.avgReleaseTime')}</span>
                 <span className="font-medium text-foreground">
                   {account.avg_release_time !== null ? `${account.avg_release_time} min` : '—'}
                 </span>
               </div>
               <div className="flex justify-between py-1.5 border-b border-border">
-                <span className="text-muted-foreground">Positive Feedback</span>
+                <span className="text-muted-foreground">{t('profilePage.positiveFeedback')}</span>
                 <span className="font-semibold text-emerald-600 dark:text-emerald-400">
                   {account.positive_rating_pct !== null && account.positive_rating_pct !== undefined ? `${account.positive_rating_pct}%` : '—'}
                 </span>
               </div>
               <div className="flex justify-between py-1.5">
-                <span className="text-muted-foreground">Verification Tier</span>
+                <span className="text-muted-foreground">{t('profilePage.verificationTier')}</span>
                 <span className="font-semibold text-emerald-600 dark:text-emerald-400">
                   {getIdentityVerificationState(account).tierLabel}
                 </span>
@@ -581,17 +583,17 @@ export default function ProfilePage() {
           <CardHeader className="border-b border-border">
             <CardTitle className="text-sm font-bold flex items-center justify-between text-foreground">
               <span className="flex items-center gap-2">
-                <Ban className="h-4 w-4 text-rose-500" /> Blocked Users List
+                <Ban className="h-4 w-4 text-rose-500" /> {t('profilePage.blockedUsersList')}
               </span>
               <span className="text-xs text-muted-foreground font-normal">
-                {blockedUsers.length} blocked
+                {t('profilePage.blockedCount').replace('{count}', String(blockedUsers.length))}
               </span>
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-4">
             {blockedUsers.length === 0 ? (
               <div className="py-12 text-center text-muted-foreground text-xs">
-                You haven't blocked any users.
+                {t('profilePage.noBlockedUsers')}
               </div>
             ) : (
               <div className="divide-y divide-border">
@@ -603,7 +605,7 @@ export default function ProfilePage() {
                       </div>
                       <div>
                         <p className="text-xs font-bold text-foreground">@{u.username}</p>
-                        <p className="text-[10px] text-muted-foreground">Blocked on {new Date(u.blockedAt).toLocaleDateString()}</p>
+                        <p className="text-[10px] text-muted-foreground">{t('profilePage.blockedOn').replace('{date}', new Date(u.blockedAt).toLocaleDateString(language))}</p>
                       </div>
                     </div>
 
@@ -614,7 +616,7 @@ export default function ProfilePage() {
                       disabled={unblockingId === u.userId}
                       className="text-xs h-8 px-3 text-foreground hover:bg-muted"
                     >
-                      {unblockingId === u.userId ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <><Unlock className="h-3.5 w-3.5 mr-1" /> Unblock</>}
+                      {unblockingId === u.userId ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <><Unlock className="h-3.5 w-3.5 mr-1" /> {t('profilePage.unblock')}</>}
                     </Button>
                   </div>
                 ))}
@@ -638,7 +640,7 @@ export default function ProfilePage() {
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                Feedback Received ({receivedFeedbacks.length})
+                {t('profilePage.feedbackReceived').replace('{count}', String(receivedFeedbacks.length))}
               </button>
               <button
                 type="button"
@@ -649,14 +651,14 @@ export default function ProfilePage() {
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                Feedback Given ({givenFeedbacks.length})
+                {t('profilePage.feedbackGiven').replace('{count}', String(givenFeedbacks.length))}
               </button>
             </div>
           </div>
 
           {displayedFeedbacks.length === 0 ? (
             <div className="p-12 text-center rounded-3xl bg-card border border-border text-muted-foreground text-xs">
-              No feedback records found in this category.
+              {t('profilePage.noFeedbackRecords')}
             </div>
           ) : (
             <div className="space-y-3">
@@ -687,7 +689,7 @@ export default function ProfilePage() {
                       </div>
 
                       <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                        {fb.comment || (isPositive ? 'Smooth transaction, fast escrow release.' : 'Disputed or delayed trade.')}
+                        {fb.comment || (isPositive ? t('profilePage.smoothTransactionComment') : t('profilePage.disputedTradeComment'))}
                       </p>
                     </div>
                   </div>

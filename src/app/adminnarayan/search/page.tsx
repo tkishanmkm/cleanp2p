@@ -17,6 +17,7 @@ import {
   Coins,
   ChevronRight
 } from "lucide-react";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default function AdminGlobalSearchPage() {
   const supabase = createClient();
@@ -127,11 +128,9 @@ export default function AdminGlobalSearchPage() {
       <div className="space-y-3">
         <h1 className="text-2xl font-bold text-white flex items-center gap-2">
           <Search className="w-6 h-6 text-purple-400" />
-          Global Platform Search
-        </h1>
+          {<LocalizedText value={"\r\n          Global Platform Search\r\n        "} />}</h1>
         <p className="text-xs text-slate-400">
-          Search across the entire platform database: Users, Admins, Trades, Escrows, Deposits, Withdrawals, Ads, and Disputes.
-        </p>
+          {<LocalizedText value={"\r\n          Search across the entire platform database: Users, Admins, Trades, Escrows, Deposits, Withdrawals, Ads, and Disputes.\r\n        "} />}</p>
 
         {/* Input */}
         <div className="relative max-w-3xl">
@@ -159,7 +158,7 @@ export default function AdminGlobalSearchPage() {
               : "bg-slate-900 text-slate-400 border-slate-800 hover:text-white"
           }`}
         >
-          All Results ({totalResults})
+          {<LocalizedText value={"\r\n          All Results ("} />}{totalResults})
         </button>
         <button
           onClick={() => setActiveFilter("users")}
@@ -169,7 +168,7 @@ export default function AdminGlobalSearchPage() {
               : "bg-slate-900 text-slate-400 border-slate-800 hover:text-white"
           }`}
         >
-          Users ({regularUsers.length})
+          {<LocalizedText value={"\r\n          Users ("} />}{regularUsers.length})
         </button>
         <button
           onClick={() => setActiveFilter("admins")}
@@ -179,7 +178,7 @@ export default function AdminGlobalSearchPage() {
               : "bg-slate-900 text-slate-400 border-slate-800 hover:text-white"
           }`}
         >
-          Admins ({admins.length})
+          {<LocalizedText value={"\r\n          Admins ("} />}{admins.length})
         </button>
         <button
           onClick={() => setActiveFilter("trades")}
@@ -189,7 +188,7 @@ export default function AdminGlobalSearchPage() {
               : "bg-slate-900 text-slate-400 border-slate-800 hover:text-white"
           }`}
         >
-          Trades ({trades.length})
+          {<LocalizedText value={"\r\n          Trades ("} />}{trades.length})
         </button>
         <button
           onClick={() => setActiveFilter("deposits")}
@@ -199,7 +198,7 @@ export default function AdminGlobalSearchPage() {
               : "bg-slate-900 text-slate-400 border-slate-800 hover:text-white"
           }`}
         >
-          Deposits ({deposits.length})
+          {<LocalizedText value={"\r\n          Deposits ("} />}{deposits.length})
         </button>
         <button
           onClick={() => setActiveFilter("withdrawals")}
@@ -209,7 +208,7 @@ export default function AdminGlobalSearchPage() {
               : "bg-slate-900 text-slate-400 border-slate-800 hover:text-white"
           }`}
         >
-          Withdrawals ({withdrawals.length})
+          {<LocalizedText value={"\r\n          Withdrawals ("} />}{withdrawals.length})
         </button>
         <button
           onClick={() => setActiveFilter("ads")}
@@ -219,7 +218,7 @@ export default function AdminGlobalSearchPage() {
               : "bg-slate-900 text-slate-400 border-slate-800 hover:text-white"
           }`}
         >
-          Ads ({ads.length})
+          {<LocalizedText value={"\r\n          Ads ("} />}{ads.length})
         </button>
         <button
           onClick={() => setActiveFilter("disputes")}
@@ -229,7 +228,7 @@ export default function AdminGlobalSearchPage() {
               : "bg-slate-900 text-slate-400 border-slate-800 hover:text-white"
           }`}
         >
-          Disputes ({disputes.length})
+          {<LocalizedText value={"\r\n          Disputes ("} />}{disputes.length})
         </button>
       </div>
 
@@ -240,7 +239,7 @@ export default function AdminGlobalSearchPage() {
           <div className="space-y-3">
             <h2 className="text-sm font-bold uppercase tracking-wider text-purple-400 flex items-center gap-2">
               <Crown className="w-4 h-4 text-yellow-400" />
-              Administrators ({admins.length})
+              {<LocalizedText value={"\r\n              Administrators ("} />}{admins.length})
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {admins.map((admin) => (
@@ -258,7 +257,7 @@ export default function AdminGlobalSearchPage() {
                         {admin.full_name || "Admin Account"}
                       </p>
                       <p className="text-xs text-slate-400 font-mono">{admin.email}</p>
-                      <p className="text-[11px] text-purple-400 font-mono">@{admin.username || "admin"} | UUID: {admin.id.slice(0, 8)}...</p>
+                      <p className="text-[11px] text-purple-400 font-mono">@{admin.username || "admin"} {<LocalizedText value={" | UUID: "} />}{admin.id.slice(0, 8)}...</p>
                     </div>
                   </div>
                   <ChevronRight className="w-5 h-5 text-slate-500 group-hover:text-purple-400 transition-colors" />
@@ -273,7 +272,7 @@ export default function AdminGlobalSearchPage() {
           <div className="space-y-3">
             <h2 className="text-sm font-bold uppercase tracking-wider text-blue-400 flex items-center gap-2">
               <User className="w-4 h-4" />
-              Users ({regularUsers.length})
+              {<LocalizedText value={"\r\n              Users ("} />}{regularUsers.length})
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {regularUsers.map((user) => (
@@ -302,7 +301,7 @@ export default function AdminGlobalSearchPage() {
                         </span>
                       </div>
                       <p className="text-xs text-slate-400 font-mono">{user.email}</p>
-                      <p className="text-[11px] text-slate-500 font-mono">@{user.username || "user"} | UUID: {user.id.slice(0, 8)}...</p>
+                      <p className="text-[11px] text-slate-500 font-mono">@{user.username || "user"} {<LocalizedText value={" | UUID: "} />}{user.id.slice(0, 8)}...</p>
                     </div>
                   </div>
                   <ChevronRight className="w-5 h-5 text-slate-500 group-hover:text-blue-400 transition-colors" />
@@ -317,7 +316,7 @@ export default function AdminGlobalSearchPage() {
           <div className="space-y-3">
             <h2 className="text-sm font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-2">
               <ArrowLeftRight className="w-4 h-4" />
-              Trades ({trades.length})
+              {<LocalizedText value={"\r\n              Trades ("} />}{trades.length})
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {trades.map((t) => (
@@ -329,7 +328,7 @@ export default function AdminGlobalSearchPage() {
                   <div>
                     <div className="flex items-center gap-2">
                       <p className="font-mono text-sm font-bold text-emerald-400 group-hover:underline">
-                        Trade #{t.id.slice(0, 8)}...
+                        {<LocalizedText value={"\r\n                        Trade #"} />}{t.id.slice(0, 8)}...
                       </p>
                       <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
                         t.status === "completed" 
@@ -345,7 +344,7 @@ export default function AdminGlobalSearchPage() {
                       {t.amount} {t.crypto || t.crypto_currency} (${Number(t.fiat_amount || 0).toFixed(2)})
                     </p>
                     <p className="text-[11px] text-slate-400 font-mono mt-0.5">
-                      Buyer: {t.buyer?.email || t.buyer_id?.slice(0, 8)} | Seller: {t.seller?.email || t.seller_id?.slice(0, 8)}
+                      {<LocalizedText value={"\r\n                      Buyer: "} />}{t.buyer?.email || t.buyer_id?.slice(0, 8)} {<LocalizedText value={" | Seller: "} />}{t.seller?.email || t.seller_id?.slice(0, 8)}
                     </p>
                   </div>
                   <ChevronRight className="w-5 h-5 text-slate-500 group-hover:text-emerald-400 transition-colors" />
@@ -360,7 +359,7 @@ export default function AdminGlobalSearchPage() {
           <div className="space-y-3">
             <h2 className="text-sm font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-2">
               <ArrowDownToLine className="w-4 h-4" />
-              Deposits ({deposits.length})
+              {<LocalizedText value={"\r\n              Deposits ("} />}{deposits.length})
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {deposits.map((d) => (
@@ -370,7 +369,7 @@ export default function AdminGlobalSearchPage() {
                 >
                   <div>
                     <div className="flex items-center gap-2">
-                      <p className="font-mono text-xs font-bold text-white">Deposit {d.id.slice(0, 8)}...</p>
+                      <p className="font-mono text-xs font-bold text-white">{<LocalizedText value={"Deposit "} />}{d.id.slice(0, 8)}...</p>
                       <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-cyan-950 text-cyan-300 border border-cyan-800">
                         {d.status}
                       </span>
@@ -378,14 +377,13 @@ export default function AdminGlobalSearchPage() {
                     <p className="text-sm font-mono font-bold text-emerald-400 mt-1">
                       {d.amount} {d.currency || d.asset_code}
                     </p>
-                    <p className="text-[11px] text-slate-400 font-mono">User UUID: {d.user_id?.slice(0, 8)}...</p>
+                    <p className="text-[11px] text-slate-400 font-mono">{<LocalizedText value={"User UUID: "} />}{d.user_id?.slice(0, 8)}...</p>
                   </div>
                   <Link
                     href={`/adminnarayan/users/${d.user_id}`}
                     className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg border border-slate-700"
                   >
-                    User Profile
-                  </Link>
+                    {<LocalizedText value={"\r\n                    User Profile\r\n                  "} />}</Link>
                 </div>
               ))}
             </div>
@@ -397,7 +395,7 @@ export default function AdminGlobalSearchPage() {
           <div className="space-y-3">
             <h2 className="text-sm font-bold uppercase tracking-wider text-rose-400 flex items-center gap-2">
               <ArrowUpFromLine className="w-4 h-4" />
-              Withdrawals ({withdrawals.length})
+              {<LocalizedText value={"\r\n              Withdrawals ("} />}{withdrawals.length})
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {withdrawals.map((w) => (
@@ -407,7 +405,7 @@ export default function AdminGlobalSearchPage() {
                 >
                   <div>
                     <div className="flex items-center gap-2">
-                      <p className="font-mono text-xs font-bold text-white">WD #{w.id.slice(0, 8)}...</p>
+                      <p className="font-mono text-xs font-bold text-white">{<LocalizedText value={"WD #"} />}{w.id.slice(0, 8)}...</p>
                       <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-950 text-rose-300 border border-rose-800">
                         {w.status}
                       </span>
@@ -416,15 +414,14 @@ export default function AdminGlobalSearchPage() {
                       {w.amount} {w.currency || w.asset_code}
                     </p>
                     <p className="text-[11px] text-slate-400 font-mono truncate max-w-xs">
-                      Address: {w.address || w.destination_address}
+                      {<LocalizedText value={"\r\n                      Address: "} />}{w.address || w.destination_address}
                     </p>
                   </div>
                   <Link
                     href={`/adminnarayan/users/${w.user_id}`}
                     className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg border border-slate-700"
                   >
-                    User Profile
-                  </Link>
+                    {<LocalizedText value={"\r\n                    User Profile\r\n                  "} />}</Link>
                 </div>
               ))}
             </div>
@@ -436,7 +433,7 @@ export default function AdminGlobalSearchPage() {
           <div className="space-y-3">
             <h2 className="text-sm font-bold uppercase tracking-wider text-amber-400 flex items-center gap-2">
               <ShieldAlert className="w-4 h-4" />
-              Disputes ({disputes.length})
+              {<LocalizedText value={"\r\n              Disputes ("} />}{disputes.length})
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {disputes.map((disp) => (
@@ -446,9 +443,9 @@ export default function AdminGlobalSearchPage() {
                   className="p-4 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800/80 transition-colors flex justify-between items-center group"
                 >
                   <div>
-                    <p className="text-xs font-bold font-mono text-amber-400">Dispute #{disp.id.slice(0, 8)}...</p>
-                    <p className="text-sm text-white font-semibold mt-0.5">Reason: {disp.reason || "Under review"}</p>
-                    <p className="text-[11px] text-slate-400 font-mono">Linked Trade: {disp.trade_id}</p>
+                    <p className="text-xs font-bold font-mono text-amber-400">{<LocalizedText value={"Dispute #"} />}{disp.id.slice(0, 8)}...</p>
+                    <p className="text-sm text-white font-semibold mt-0.5">{<LocalizedText value={"Reason: "} />}{disp.reason || "Under review"}</p>
+                    <p className="text-[11px] text-slate-400 font-mono">{<LocalizedText value={"Linked Trade: "} />}{disp.trade_id}</p>
                   </div>
                   <ChevronRight className="w-5 h-5 text-slate-500 group-hover:text-amber-400" />
                 </Link>
@@ -460,8 +457,8 @@ export default function AdminGlobalSearchPage() {
         {/* No results fallback */}
         {!loading && searchTerm.trim() && totalResults === 0 && (
           <div className="p-12 text-center text-slate-500 bg-slate-900/50 rounded-2xl border border-slate-800">
-            <p className="text-base font-semibold text-slate-400">No records found matching "{searchTerm}".</p>
-            <p className="text-xs text-slate-500 mt-1">Try searching by UUID, full email address, trade ID, or transaction hash.</p>
+            <p className="text-base font-semibold text-slate-400">{<LocalizedText value={"No records found matching \""} />}{searchTerm}".</p>
+            <p className="text-xs text-slate-500 mt-1">{<LocalizedText value={"Try searching by UUID, full email address, trade ID, or transaction hash."} />}</p>
           </div>
         )}
       </div>

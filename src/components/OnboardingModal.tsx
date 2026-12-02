@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import { AlertTriangle, Shield, Mail, Calendar, User, HelpCircle, Lock } from 'lucide-react';
 import { useAuth } from '@/components/providers/auth-provider';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function OnboardingModal() {
   const { toast } = useToast();
@@ -198,14 +199,11 @@ export function OnboardingModal() {
             </div>
             <div className="space-y-2">
               <DialogTitle className="text-xl font-bold text-slate-900 dark:text-white">
-                Age Requirement Notice (18+ Only)
-              </DialogTitle>
+                {<LocalizedText value={"\r\n                Age Requirement Notice (18+ Only)\r\n              "} />}</DialogTitle>
               <DialogDescription className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Wayones is a peer-to-peer cryptocurrency financial exchange and is strictly restricted to individuals 18 years of age or older for child safety and regulatory compliance.
-              </DialogDescription>
+                {<LocalizedText value={"\r\n                Wayones is a peer-to-peer cryptocurrency financial exchange and is strictly restricted to individuals 18 years of age or older for child safety and regulatory compliance.\r\n              "} />}</DialogDescription>
               <p className="text-xs text-rose-600 dark:text-rose-400 font-semibold pt-1">
-                The date of birth you entered indicates you are under 18 years old.
-              </p>
+                {<LocalizedText value={"\r\n                The date of birth you entered indicates you are under 18 years old.\r\n              "} />}</p>
             </div>
 
             <div className="pt-4 flex flex-col sm:flex-row gap-3">
@@ -216,8 +214,7 @@ export function OnboardingModal() {
                 }}
                 className="w-full sm:flex-1 min-h-[48px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 active:scale-[0.98] text-slate-800 dark:text-slate-200 font-semibold text-sm transition-all touch-manipulation cursor-pointer flex items-center justify-center select-none shadow-xs"
               >
-                Correct Date of Birth
-              </button>
+                {<LocalizedText value={"Correct Date of Birth"} />}</button>
               <button
                 type="button"
                 disabled={isDeletingAccount}
@@ -250,19 +247,18 @@ export function OnboardingModal() {
                 <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
                   <Shield className="w-4 h-4 text-primary" />
                 </div>
-                <span>First-Time Security Profile Setup</span>
+                <span>{<LocalizedText value={"First-Time Security Profile Setup"} />}</span>
               </div>
-              <DialogTitle className="text-xl font-bold">Complete Your Identity &amp; Security</DialogTitle>
+              <DialogTitle className="text-xl font-bold">{<LocalizedText value={"Complete Your Identity &amp; Security"} />}</DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
-                To ensure account protection and secure P2P trading, please confirm your full name, email, date of birth, and setup your security question.
-              </DialogDescription>
+                {<LocalizedText value={"\r\n                To ensure account protection and secure P2P trading, please confirm your full name, email, date of birth, and setup your security question.\r\n              "} />}</DialogDescription>
             </DialogHeader>
 
             {suspendedError ? (
               <div className="p-4 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-600 dark:text-rose-400 space-y-2 my-2">
                 <div className="flex items-center gap-2 font-bold text-xs">
                   <AlertTriangle className="w-4 h-4" />
-                  <span>Identity Verification Violation</span>
+                  <span>{<LocalizedText value={"Identity Verification Violation"} />}</span>
                 </div>
                 <p className="text-xs leading-relaxed">{suspendedError}</p>
               </div>
@@ -273,7 +269,7 @@ export function OnboardingModal() {
                   <div className="space-y-1.5">
                     <Label htmlFor="onboardingFullName" className="text-xs font-semibold flex items-center gap-1.5">
                       <User className="w-3.5 h-3.5 text-muted-foreground" />
-                      <span>Legal Full Name</span>
+                      <span>{<LocalizedText value={"Legal Full Name"} />}</span>
                       <span className="text-rose-500">*</span>
                     </Label>
                     <Input
@@ -290,7 +286,7 @@ export function OnboardingModal() {
                   <div className="space-y-1.5">
                     <Label htmlFor="onboardingEmail" className="text-xs font-semibold flex items-center gap-1.5">
                       <Mail className="w-3.5 h-3.5 text-muted-foreground" />
-                      <span>Email Address</span>
+                      <span>{<LocalizedText value={"Email Address"} />}</span>
                     </Label>
                     <Input
                       id="onboardingEmail"
@@ -307,7 +303,7 @@ export function OnboardingModal() {
                 <div className="space-y-1.5">
                   <Label htmlFor="onboardingDob" className="text-xs font-semibold flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
-                    <span>Date of Birth (DOB)</span>
+                    <span>{<LocalizedText value={"Date of Birth (DOB)"} />}</span>
                     <span className="text-rose-500">*</span>
                   </Label>
                   <Input
@@ -319,15 +315,14 @@ export function OnboardingModal() {
                     required
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    Required for regulatory compliance and identity verification (18+ only).
-                  </p>
+                    {<LocalizedText value={"\r\n                    Required for regulatory compliance and identity verification (18+ only).\r\n                  "} />}</p>
                 </div>
 
                 {/* Security Question Selection */}
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold flex items-center gap-1.5">
                     <HelpCircle className="w-3.5 h-3.5 text-muted-foreground" />
-                    <span>Security Question</span>
+                    <span>{<LocalizedText value={"Security Question"} />}</span>
                     <span className="text-rose-500">*</span>
                   </Label>
                   <Select value={securityQuestion} onValueChange={setSecurityQuestion}>
@@ -335,13 +330,13 @@ export function OnboardingModal() {
                       <SelectValue placeholder="Select security question" />
                     </SelectTrigger>
                     <SelectContent className="max-h-60">
-                      <SelectItem value="first_pet">What was the name of your first pet?</SelectItem>
-                      <SelectItem value="mother_maiden">What is your mother&apos;s maiden name?</SelectItem>
-                      <SelectItem value="first_school">What was the name of your first school?</SelectItem>
-                      <SelectItem value="birth_city">In what city or town were you born?</SelectItem>
-                      <SelectItem value="childhood_nickname">What was your childhood nickname?</SelectItem>
-                      <SelectItem value="first_car">What was the make of your first car?</SelectItem>
-                      <SelectItem value="favorite_teacher">What was the last name of your favorite teacher?</SelectItem>
+                      <SelectItem value="first_pet">{<LocalizedText value={"What was the name of your first pet?"} />}</SelectItem>
+                      <SelectItem value="mother_maiden">{<LocalizedText value={"What is your mother&apos;s maiden name?"} />}</SelectItem>
+                      <SelectItem value="first_school">{<LocalizedText value={"What was the name of your first school?"} />}</SelectItem>
+                      <SelectItem value="birth_city">{<LocalizedText value={"In what city or town were you born?"} />}</SelectItem>
+                      <SelectItem value="childhood_nickname">{<LocalizedText value={"What was your childhood nickname?"} />}</SelectItem>
+                      <SelectItem value="first_car">{<LocalizedText value={"What was the make of your first car?"} />}</SelectItem>
+                      <SelectItem value="favorite_teacher">{<LocalizedText value={"What was the last name of your favorite teacher?"} />}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -350,7 +345,7 @@ export function OnboardingModal() {
                 <div className="space-y-1.5">
                   <Label htmlFor="onboardingSecurityAnswer" className="text-xs font-semibold flex items-center gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-muted-foreground" />
-                    <span>Security Answer</span>
+                    <span>{<LocalizedText value={"Security Answer"} />}</span>
                     <span className="text-rose-500">*</span>
                   </Label>
                   <Input
@@ -363,8 +358,7 @@ export function OnboardingModal() {
                     required
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    This answer will be used to verify high-security actions or account recovery.
-                  </p>
+                    {<LocalizedText value={"\r\n                    This answer will be used to verify high-security actions or account recovery.\r\n                  "} />}</p>
                 </div>
 
                 <label className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/20 p-3 text-xs leading-relaxed cursor-pointer">
@@ -376,14 +370,12 @@ export function OnboardingModal() {
                     required
                   />
                   <span>
-                    I have read, understood, and agree to both the{' '}
+                    {<LocalizedText value={"I have read, understood, and agree to both the"} />}{' '}
                     <Link href="/terms" target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline">
-                      Terms of Service
-                    </Link>
-                    {' '}and the{' '}
+                      {<LocalizedText value={"Terms of Service"} />}</Link>
+                    {' '}{<LocalizedText value={"and the"} />}{' '}
                     <Link href="/policy" target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline">
-                      Privacy Notice
-                    </Link>.
+                      {<LocalizedText value={"Privacy Notice"} />}</Link>.
                   </span>
                 </label>
 

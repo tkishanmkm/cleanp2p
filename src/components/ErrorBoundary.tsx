@@ -4,6 +4,7 @@ import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle } from 'lucide-react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface Props {
   children: ReactNode;
@@ -34,26 +35,23 @@ export class ErrorBoundary extends Component<Props, State> {
         <Card className="m-auto max-w-2xl border-destructive">
             <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-destructive">
-                    <AlertTriangle /> Something Went Wrong
-                </CardTitle>
+                    <AlertTriangle /> {<LocalizedText value={" Something Went Wrong\r\n                "} />}</CardTitle>
                 <CardDescription>
-                    An unexpected error occurred while rendering this part of the page.
-                </CardDescription>
+                    {<LocalizedText value={"\r\n                    An unexpected error occurred while rendering this part of the page.\r\n                "} />}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
                  <div>
-                    <h3 className="font-semibold">Error Message:</h3>
+                    <h3 className="font-semibold">{<LocalizedText value={"Error Message:"} />}</h3>
                     <p className="text-sm text-destructive">{this.state.error?.message}</p>
                  </div>
                  <div>
-                    <h3 className="font-semibold">Stack Trace:</h3>
+                    <h3 className="font-semibold">{<LocalizedText value={"Stack Trace:"} />}</h3>
                     <pre className="mt-2 w-full whitespace-pre-wrap rounded-md bg-muted p-4 font-mono text-sm text-muted-foreground">
                         {this.state.error?.stack}
                     </pre>
                  </div>
                  <Button onClick={() => this.setState({ hasError: false, error: undefined })}>
-                     Try to render again
-                 </Button>
+                     {<LocalizedText value={"\r\n                     Try to render again\r\n                 "} />}</Button>
             </CardContent>
         </Card>
       );

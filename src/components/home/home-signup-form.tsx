@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/context/i18n-context";
 import { ArrowRight, Mail } from "lucide-react";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function HomeSignupForm() {
   const router = useRouter();
@@ -39,7 +40,7 @@ export function HomeSignupForm() {
         size="lg" 
         className="h-12 text-base font-bold px-7 rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-600/25 transition-all shrink-0 cursor-pointer"
       >
-        <span>Get Started</span>
+        <span>{<LocalizedText value={"Get Started"} />}</span>
         <ArrowRight className="ml-2 h-4 w-4" />
       </Button>
     </form>

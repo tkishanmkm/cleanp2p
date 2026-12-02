@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase/client';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export interface Transaction {
   id: string;
@@ -104,20 +105,20 @@ export function TransactionHistory() {
     switch (s) {
       case 'completed':
       case 'confirmed':
-        return <span className="rounded bg-emerald-900/40 px-2 py-0.5 text-xs text-emerald-300 border border-emerald-700/50">Completed</span>;
+        return <span className="rounded bg-emerald-900/40 px-2 py-0.5 text-xs text-emerald-300 border border-emerald-700/50">{<LocalizedText value={"Completed"} />}</span>;
       case 'pending_approval':
-        return <span className="rounded bg-amber-950/80 px-2 py-0.5 text-xs text-amber-300 border border-amber-600/70 font-medium">Awaiting Admin Approval</span>;
+        return <span className="rounded bg-amber-950/80 px-2 py-0.5 text-xs text-amber-300 border border-amber-600/70 font-medium">{<LocalizedText value={"Awaiting Admin Approval"} />}</span>;
       case 'queued':
-        return <span className="rounded bg-blue-900/40 px-2 py-0.5 text-xs text-blue-300 border border-blue-700/50">Queued</span>;
+        return <span className="rounded bg-blue-900/40 px-2 py-0.5 text-xs text-blue-300 border border-blue-700/50">{<LocalizedText value={"Queued"} />}</span>;
       case 'processing':
       case 'pending':
-        return <span className="rounded bg-amber-900/40 px-2 py-0.5 text-xs text-amber-300 border border-amber-700/50">Processing</span>;
+        return <span className="rounded bg-amber-900/40 px-2 py-0.5 text-xs text-amber-300 border border-amber-700/50">{<LocalizedText value={"Processing"} />}</span>;
       case 'failed':
       case 'declined':
       case 'rejected':
-        return <span className="rounded bg-red-900/40 px-2 py-0.5 text-xs text-red-300 border border-red-700/50">Failed</span>;
+        return <span className="rounded bg-red-900/40 px-2 py-0.5 text-xs text-red-300 border border-red-700/50">{<LocalizedText value={"Failed"} />}</span>;
       case 'cancelled':
-        return <span className="rounded bg-gray-800 px-2 py-0.5 text-xs text-gray-400 border border-gray-700">Cancelled</span>;
+        return <span className="rounded bg-gray-800 px-2 py-0.5 text-xs text-gray-400 border border-gray-700">{<LocalizedText value={"Cancelled"} />}</span>;
       default:
         return <span className="rounded bg-gray-800 px-2 py-0.5 text-xs text-gray-300 border border-gray-700 capitalize">{status}</span>;
     }
@@ -126,30 +127,29 @@ export function TransactionHistory() {
   return (
     <div className="w-full rounded-lg bg-gray-900 p-6 text-white border border-gray-800">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-bold">Transaction History</h3>
+        <h3 className="text-lg font-bold">{<LocalizedText value={"Transaction History"} />}</h3>
         <button
           onClick={fetchTransactions}
           className="text-xs text-gray-400 hover:text-white transition-colors"
         >
-          Refresh
-        </button>
+          {<LocalizedText value={"\r\n          Refresh\r\n        "} />}</button>
       </div>
 
       {loading ? (
-        <div className="py-8 text-center text-sm text-gray-400">Loading transactions...</div>
+        <div className="py-8 text-center text-sm text-gray-400">{<LocalizedText value={"Loading transactions..."} />}</div>
       ) : transactions.length === 0 ? (
-        <div className="py-8 text-center text-sm text-gray-500">No transactions found.</div>
+        <div className="py-8 text-center text-sm text-gray-500">{<LocalizedText value={"No transactions found."} />}</div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm text-gray-300">
             <thead className="border-b border-gray-800 text-xs uppercase text-gray-400">
               <tr>
-                <th className="py-3 px-2">Type</th>
-                <th className="py-3 px-2">Asset</th>
-                <th className="py-3 px-2">Amount</th>
-                <th className="py-3 px-2">Status</th>
-                <th className="py-3 px-2">Date</th>
-                <th className="py-3 px-2">Tx Hash</th>
+                <th className="py-3 px-2">{<LocalizedText value={"Type"} />}</th>
+                <th className="py-3 px-2">{<LocalizedText value={"Asset"} />}</th>
+                <th className="py-3 px-2">{<LocalizedText value={"Amount"} />}</th>
+                <th className="py-3 px-2">{<LocalizedText value={"Status"} />}</th>
+                <th className="py-3 px-2">{<LocalizedText value={"Date"} />}</th>
+                <th className="py-3 px-2">{<LocalizedText value={"Tx Hash"} />}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-800/50">
@@ -197,29 +197,29 @@ export function TransactionHistory() {
 
             <div className="space-y-3 text-sm divide-y divide-gray-800/70">
               <div className="flex justify-between pt-2">
-                <span className="text-gray-400">Receipt Address</span>
+                <span className="text-gray-400">{<LocalizedText value={"Receipt Address"} />}</span>
                 <span className="font-mono text-xs text-right break-all max-w-[240px] text-gray-200">
                   {selectedTx.destination_address || 'N/A'}
                 </span>
               </div>
               <div className="flex justify-between pt-2">
-                <span className="text-gray-400">Time</span>
+                <span className="text-gray-400">{<LocalizedText value={"Time"} />}</span>
                 <span className="text-gray-200 text-xs">
                   {new Date(selectedTx.created_at).toLocaleString()}
                 </span>
               </div>
               <div className="flex justify-between pt-2">
-                <span className="text-gray-400">Amount</span>
+                <span className="text-gray-400">{<LocalizedText value={"Amount"} />}</span>
                 <span className="font-semibold font-mono text-white">
                   {selectedTx.amount} {selectedTx.asset}
                 </span>
               </div>
               <div className="flex justify-between pt-2">
-                <span className="text-gray-400">Coin</span>
+                <span className="text-gray-400">{<LocalizedText value={"Coin"} />}</span>
                 <span className="font-medium text-white">{selectedTx.asset}</span>
               </div>
               <div className="flex justify-between pt-2">
-                <span className="text-gray-400">Gas Fee</span>
+                <span className="text-gray-400">{<LocalizedText value={"Gas Fee"} />}</span>
                 <span className="font-mono text-gray-200">
                   {selectedTx.type === 'withdrawal'
                     ? `${selectedTx.network_fee !== undefined ? selectedTx.network_fee : '0.00'} ${selectedTx.asset}`
@@ -227,20 +227,20 @@ export function TransactionHistory() {
                 </span>
               </div>
               <div className="flex justify-between pt-2">
-                <span className="text-gray-400">Status</span>
+                <span className="text-gray-400">{<LocalizedText value={"Status"} />}</span>
                 <span>{getStatusBadge(selectedTx.status)}</span>
               </div>
               {(selectedTx.status === 'PENDING_APPROVAL' || selectedTx.status === 'pending_approval') && (
                 <div className="pt-3 pb-1">
                   <div className="p-3 rounded-lg bg-amber-950/40 border border-amber-800/60 text-xs text-amber-200/90 leading-relaxed">
-                    <p className="font-semibold text-amber-300 mb-1">Security Review In Progress</p>
-                    <p>This withdrawal is awaiting administrator approval because it exceeded the configured security threshold.</p>
+                    <p className="font-semibold text-amber-300 mb-1">{<LocalizedText value={"Security Review In Progress"} />}</p>
+                    <p>{<LocalizedText value={"This withdrawal is awaiting administrator approval because it exceeded the configured security threshold."} />}</p>
                   </div>
                 </div>
               )}
               {selectedTx.tx_hash && (
                 <div className="flex justify-between pt-2">
-                  <span className="text-gray-400">Tx Hash</span>
+                  <span className="text-gray-400">{<LocalizedText value={"Tx Hash"} />}</span>
                   <span className="font-mono text-xs text-right break-all max-w-[220px] text-gray-400">
                     {selectedTx.tx_hash}
                   </span>
@@ -254,8 +254,7 @@ export function TransactionHistory() {
                 onClick={() => setSelectedTx(null)}
                 className="w-full py-2 bg-gray-800 hover:bg-gray-700 text-white rounded-lg font-medium transition-colors cursor-pointer"
               >
-                Close
-              </button>
+                {<LocalizedText value={"Close"} />}</button>
             </div>
           </div>
         </div>

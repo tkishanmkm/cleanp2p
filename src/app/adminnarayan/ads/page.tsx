@@ -34,6 +34,8 @@ import { Search } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { supabase } from '@/lib/supabase/client';
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { useI18n } from '@/context/i18n-context';
 
 export default function AdminAdsPage() {
   const { isAdmin, isLoading: isAdminLoading } = useAdminStatus();
@@ -41,6 +43,7 @@ export default function AdminAdsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const { toast } = useToast();
+  const { translateText } = useI18n();
 
   const [selectedAd, setSelectedAd] = useState<P2PAd | null>(null);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
@@ -101,14 +104,14 @@ export default function AdminAdsPage() {
         setAds(formattedAds);
       } catch (error: any) {
         console.error('Error fetching ads:', error);
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not fetch ads.' });
+        toast({ variant: 'destructive', title: translateText('Error'), description: translateText('Could not fetch ads.') });
       } finally {
         setIsLoading(false);
       }
     };
 
     fetchAds();
-  }, [isAdmin, isAdminLoading, toast]);
+  }, [isAdmin, isAdminLoading, toast, translateText]);
 
   const filteredAds = useMemo(() => {
     if (!ads) return null;
@@ -145,7 +148,7 @@ export default function AdminAdsPage() {
       setSelectedAdStats(stats);
     } catch (error) {
       console.error('Error fetching ad stats:', error);
-      toast({ variant: 'destructive', title: 'Error', description: 'Could not fetch ad statistics.' });
+      toast({ variant: 'destructive', title: translateText('Error'), description: translateText('Could not fetch ad statistics.') });
     } finally {
       setIsStatsLoading(false);
     }
@@ -160,18 +163,17 @@ export default function AdminAdsPage() {
   return (
     <>
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold md:text-2xl">P2P Ads Management</h1>
+        <h1 className="text-lg font-semibold md:text-2xl">{<LocalizedText value={"P2P Ads Management"} />}</h1>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>All User Ads</CardTitle>
+          <CardTitle>{<LocalizedText value={"All User Ads"} />}</CardTitle>
           <CardDescription>
-            View all ads on the platform. Click a row to see details.
-          </CardDescription>
+            {<LocalizedText value={"\r\n            View all ads on the platform. Click a row to see details.\r\n          "} />}</CardDescription>
           <div className="relative mt-4">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
-              placeholder="Search by Ad ID, User ID, asset, or fiat..."
+              placeholder={translateText("Search by Ad ID, User ID, asset, or fiat...")}
               className="pl-10"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -183,19 +185,18 @@ export default function AdminAdsPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Ad ID</TableHead>
-                  <TableHead>User</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Price</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead>{<LocalizedText value={"Ad ID"} />}</TableHead>
+                  <TableHead>{<LocalizedText value={"User"} />}</TableHead>
+                  <TableHead>{<LocalizedText value={"Type"} />}</TableHead>
+                  <TableHead>{<LocalizedText value={"Price"} />}</TableHead>
+                  <TableHead>{<LocalizedText value={"Status"} />}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading && (
                   <TableRow>
                     <TableCell colSpan={5} className="text-center">
-                      Loading ads...
-                    </TableCell>
+                      {<LocalizedText value={"\r\n                      Loading ads...\r\n                    "} />}</TableCell>
                   </TableRow>
                 )}
                 {!isLoading &&
@@ -213,7 +214,7 @@ export default function AdminAdsPage() {
                       </TableCell>
                       <TableCell>
                         <Badge variant={ad.adType === 'sell' ? 'secondary' : 'outline'} className="capitalize">
-                          {ad.adType}
+                          {translateText(ad.adType)}
                         </Badge>
                       </TableCell>
                       <TableCell>
@@ -230,7 +231,7 @@ export default function AdminAdsPage() {
                               : 'text-gray-600 border-gray-500/50 bg-gray-50'
                           )}
                         >
-                          {ad.active ? 'Active' : 'Inactive'}
+                          {translateText(ad.active ? 'Active' : 'Inactive')}
                         </Badge>
                       </TableCell>
                     </TableRow>
@@ -238,15 +239,14 @@ export default function AdminAdsPage() {
                 {!isLoading && !filteredAds?.length && (
                   <TableRow>
                     <TableCell colSpan={5} className="h-24 text-center">
-                      No ads found.
-                    </TableCell>
+                      {<LocalizedText value={"\r\n                      No ads found.\r\n                    "} />}</TableCell>
                   </TableRow>
                 )}
               </TableBody>
             </Table>
           </div>
           <div className="grid gap-4 md:hidden">
-            {isLoading && <p className="text-center text-sm text-muted-foreground py-4">Loading ads...</p>}
+            {isLoading && <p className="text-center text-sm text-muted-foreground py-4">{<LocalizedText value={"Loading ads..."} />}</p>}
             {!isLoading &&
               filteredAds?.map((ad) => (
                 <Card key={ad.id} onClick={() => handleRowClick(ad)} className="cursor-pointer">
@@ -258,22 +258,22 @@ export default function AdminAdsPage() {
                       <CardDescription className="font-mono text-xs">{ad.publicAdId}</CardDescription>
                     </div>
                     <Badge variant={ad.adType === 'sell' ? 'secondary' : 'outline'} className="capitalize">
-                      {ad.adType}
+                      {translateText(ad.adType)}
                     </Badge>
                   </CardHeader>
                   <CardContent className="text-sm space-y-2">
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">User</span>
+                      <span className="text-muted-foreground">{<LocalizedText value={"User"} />}</span>
                       <span className="font-medium">{ad.user?.username || 'Unknown user'}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Price</span>
+                      <span className="text-muted-foreground">{<LocalizedText value={"Price"} />}</span>
                       <span className="font-medium">
                         {ad.rateType === 'fixed' ? `${ad.fixedRate} ${ad.fiatCurrency}` : `Market ${ad.ratePercent}%`}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Status</span>
+                      <span className="text-muted-foreground">{<LocalizedText value={"Status"} />}</span>
                       <Badge
                         variant="outline"
                         className={cn(
@@ -282,14 +282,14 @@ export default function AdminAdsPage() {
                             : 'text-gray-600 border-gray-500/50 bg-gray-50'
                         )}
                       >
-                        {ad.active ? 'Active' : 'Inactive'}
+                        {translateText(ad.active ? 'Active' : 'Inactive')}
                       </Badge>
                     </div>
                   </CardContent>
                 </Card>
               ))}
             {!isLoading && !filteredAds?.length && (
-              <p className="text-center text-sm text-muted-foreground py-8">No ads found.</p>
+              <p className="text-center text-sm text-muted-foreground py-8">{<LocalizedText value={"No ads found."} />}</p>
             )}
           </div>
         </CardContent>
@@ -297,35 +297,35 @@ export default function AdminAdsPage() {
       <Dialog open={isDetailsOpen} onOpenChange={setIsDetailsOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Ad Details</DialogTitle>
-            <DialogDescription>Public Ad ID: {selectedAd?.publicAdId}</DialogDescription>
+            <DialogTitle>{<LocalizedText value={"Ad Details"} />}</DialogTitle>
+            <DialogDescription>{<LocalizedText value={"Public Ad ID: "} />}{selectedAd?.publicAdId}</DialogDescription>
           </DialogHeader>
           {selectedAd && (
             <div className="space-y-4 py-4 text-sm">
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">User</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"User"} />}</span>
                 <span className="font-medium">{selectedAd.user?.username || 'Unknown user'}</span>
               </div>
               {selectedAd.offerLabel && (
                 <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Offer Label</span>
+                  <span className="text-muted-foreground">{<LocalizedText value={"Offer Label"} />}</span>
                   <Badge>{selectedAd.offerLabel}</Badge>
                 </div>
               )}
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Type</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Type"} />}</span>
                 <Badge variant={selectedAd.adType === 'sell' ? 'secondary' : 'outline'} className="capitalize">
-                  {selectedAd.adType}
+                  {translateText(selectedAd.adType === 'sell' ? 'Sell' : 'Buy')}
                 </Badge>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Asset</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Asset"} />}</span>
                 <span className="font-medium">
                   {selectedAd.crypto} / {selectedAd.fiatCurrency}
                 </span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Price</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Price"} />}</span>
                 <span className="font-medium">
                   {selectedAd.rateType === 'fixed'
                     ? `${selectedAd.fixedRate} ${selectedAd.fiatCurrency}`
@@ -333,13 +333,13 @@ export default function AdminAdsPage() {
                 </span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Limit</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Limit"} />}</span>
                 <span className="font-medium">
                   {selectedAd.minAmount} - {selectedAd.maxAmount} {selectedAd.fiatCurrency}
                 </span>
               </div>
               <div className="flex justify-between items-start gap-4">
-                <span className="text-muted-foreground">Payment Methods</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Payment Methods"} />}</span>
                 <div className="flex flex-wrap gap-1 justify-end">
                   {selectedAd.paymentMethods.map((pm) => (
                     <Badge key={pm} variant="outline">
@@ -350,7 +350,7 @@ export default function AdminAdsPage() {
               </div>
               {selectedAd.tags && selectedAd.tags.length > 0 && (
                 <div className="flex justify-between items-start gap-4">
-                  <span className="text-muted-foreground">Tags</span>
+                  <span className="text-muted-foreground">{<LocalizedText value={"Tags"} />}</span>
                   <div className="flex flex-wrap gap-1 justify-end">
                     {selectedAd.tags.map((tag) => (
                       <Badge key={tag} variant="secondary">
@@ -361,13 +361,13 @@ export default function AdminAdsPage() {
                 </div>
               )}
               <div className="space-y-1">
-                <span className="text-muted-foreground">Terms</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Terms"} />}</span>
                 <p className="p-2 bg-muted rounded-md text-xs">{selectedAd.terms}</p>
               </div>
 
               <Separator />
 
-              <h4 className="font-medium text-base">Ad Statistics</h4>
+              <h4 className="font-medium text-base">{<LocalizedText value={"Ad Statistics"} />}</h4>
               {isStatsLoading && (
                 <div className="space-y-2">
                   <Skeleton className="h-4 w-full" />
@@ -378,29 +378,29 @@ export default function AdminAdsPage() {
               {!isStatsLoading && selectedAdStats && (
                 <div className="space-y-3 p-4 border rounded-md bg-secondary/50">
                   <div className="flex justify-between">
-                    <span>Total Trades Initiated:</span>
+                    <span>{<LocalizedText value={"Total Trades Initiated:"} />}</span>
                     <span className="font-bold">{selectedAdStats.totalTrades}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Completed:</span>
+                    <span>{<LocalizedText value={"Completed:"} />}</span>
                     <span className="font-bold text-green-600">{selectedAdStats.completedTrades}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Cancelled:</span>
+                    <span>{<LocalizedText value={"Cancelled:"} />}</span>
                     <span className="font-bold text-muted-foreground">{selectedAdStats.cancelledTrades}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Expired:</span>
+                    <span>{<LocalizedText value={"Expired:"} />}</span>
                     <span className="font-bold text-amber-600">{selectedAdStats.expiredTrades}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Disputed:</span>
+                    <span>{<LocalizedText value={"Disputed:"} />}</span>
                     <span className="font-bold text-red-600">{selectedAdStats.disputedTrades}</span>
                   </div>
                 </div>
               )}
               {!isStatsLoading && !selectedAdStats && (
-                <p className="text-muted-foreground text-center text-xs py-4">Could not load statistics.</p>
+                <p className="text-muted-foreground text-center text-xs py-4">{<LocalizedText value={"Could not load statistics."} />}</p>
               )}
             </div>
           )}

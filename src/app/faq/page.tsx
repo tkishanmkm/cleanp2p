@@ -2,6 +2,7 @@ import { Header } from "@/components/layout/header";
 import { Footer } from "@/components/layout/footer";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import Link from "next/link";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const faqs = [
   {
@@ -62,8 +63,8 @@ export default function FAQPage() {
       <Header />
       <main className="flex-grow container mx-auto px-4 py-12 md:py-16">
         <div className="prose dark:prose-invert max-w-4xl mx-auto">
-          <h1>Frequently Asked Questions</h1>
-          <p className="lead">Find answers to common questions about using the Wayones platform.</p>
+          <h1>{<LocalizedText value={"Frequently Asked Questions"} />}</h1>
+          <p className="lead">{<LocalizedText value={"Find answers to common questions about using the Wayones platform."} />}</p>
           <Accordion type="single" collapsible className="w-full">
             {faqs.map((faq, index) => (
               <AccordionItem key={index} value={`item-${index}`}>
@@ -74,7 +75,7 @@ export default function FAQPage() {
           </Accordion>
           <div className="not-prose mt-12 border-t pt-8">
             <p className="text-muted-foreground text-center">
-              Still have questions? <Link href="/contact" className="text-primary font-semibold underline">Contact our support team</Link>.
+              {<LocalizedText value={"\r\n              Still have questions? "} />}<Link href="/contact" className="text-primary font-semibold underline">{<LocalizedText value={"Contact our support team"} />}</Link>.
             </p>
           </div>
         </div>

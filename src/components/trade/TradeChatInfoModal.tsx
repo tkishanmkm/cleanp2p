@@ -4,6 +4,7 @@ import React from 'react';
 import { getTradeChatDisplayName, getPublicHandle } from '@/utils/userPrivacy';
 import { X, User, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface TradeChatInfoModalProps {
   user?: {
@@ -30,7 +31,7 @@ export default function TradeChatInfoModal({ user, onClose }: TradeChatInfoModal
         <div className="flex items-center justify-between border-b border-border pb-3">
           <div className="flex items-center gap-2">
             <User className="h-5 w-5 text-[#9273FC]" />
-            <h3 className="text-base font-bold text-foreground">Trading Partner Info</h3>
+            <h3 className="text-base font-bold text-foreground">{<LocalizedText value={"Trading Partner Info"} />}</h3>
           </div>
           <button
             type="button"
@@ -44,8 +45,7 @@ export default function TradeChatInfoModal({ user, onClose }: TradeChatInfoModal
         {/* Full / Partial Name displayed ONLY here based on user privacy */}
         <div className="p-4 rounded-xl bg-muted/40 border border-border/80 space-y-1">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
-            Partner Identity
-          </span>
+            {<LocalizedText value={"\r\n            Partner Identity\r\n          "} />}</span>
           <h2 className="text-lg font-bold text-foreground">{displayName}</h2>
           {handle && displayName !== handle && (
             <span className="text-xs font-mono text-[#9273FC] block">{handle}</span>
@@ -54,8 +54,7 @@ export default function TradeChatInfoModal({ user, onClose }: TradeChatInfoModal
 
         <div className="flex justify-end pt-2">
           <Button onClick={onClose} variant="secondary" className="px-5">
-            Close
-          </Button>
+            {<LocalizedText value={"Close"} />}</Button>
         </div>
       </div>
     </div>

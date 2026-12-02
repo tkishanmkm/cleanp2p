@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface WalletAddresses {
   evm: string | null;
@@ -50,14 +51,14 @@ export default function DepositAddresses({ userId }: { userId: string }) {
   };
 
   if (loading) {
-    return <div className="p-4 rounded-lg bg-gray-900 animate-pulse text-gray-400">Loading wallet addresses...</div>;
+    return <div className="p-4 rounded-lg bg-gray-900 animate-pulse text-gray-400">{<LocalizedText value={"Loading wallet addresses..."} />}</div>;
   }
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       {/* EVM Address */}
       <div className="p-4 rounded-lg bg-gray-900 border border-gray-800">
-        <span className="text-xs text-gray-400 uppercase tracking-wider font-semibold">ETH / BSC (EVM Mainnet)</span>
+        <span className="text-xs text-gray-400 uppercase tracking-wider font-semibold">{<LocalizedText value={"ETH / BSC (EVM Mainnet)"} />}</span>
         <div className="mt-2 flex items-center justify-between bg-black p-2 rounded border border-gray-800">
           <span className="font-mono text-xs truncate text-gray-200">{addresses.evm || 'Provisioning...'}</span>
           {addresses.evm && (
@@ -73,7 +74,7 @@ export default function DepositAddresses({ userId }: { userId: string }) {
 
       {/* TRON Address */}
       <div className="p-4 rounded-lg bg-gray-900 border border-gray-800">
-        <span className="text-xs text-gray-400 uppercase tracking-wider font-semibold">TRON (TRC-20 USDT / TRX)</span>
+        <span className="text-xs text-gray-400 uppercase tracking-wider font-semibold">{<LocalizedText value={"TRON (TRC-20 USDT / TRX)"} />}</span>
         <div className="mt-2 flex items-center justify-between bg-black p-2 rounded border border-gray-800">
           <span className="font-mono text-xs truncate text-gray-200">{addresses.tron || 'Provisioning...'}</span>
           {addresses.tron && (
@@ -90,7 +91,7 @@ export default function DepositAddresses({ userId }: { userId: string }) {
       {/* Bitcoin Address */}
       {addresses.btc && (
         <div className="p-4 rounded-lg bg-gray-900 border border-gray-800">
-          <span className="text-xs text-gray-400 uppercase tracking-wider font-semibold">Bitcoin (BTC Native SegWit)</span>
+          <span className="text-xs text-gray-400 uppercase tracking-wider font-semibold">{<LocalizedText value={"Bitcoin (BTC Native SegWit)"} />}</span>
           <div className="mt-2 flex items-center justify-between bg-black p-2 rounded border border-gray-800">
             <span className="font-mono text-xs truncate text-gray-200">{addresses.btc}</span>
             <button
@@ -106,7 +107,7 @@ export default function DepositAddresses({ userId }: { userId: string }) {
       {/* Litecoin Address */}
       {addresses.ltc && (
         <div className="p-4 rounded-lg bg-gray-900 border border-gray-800">
-          <span className="text-xs text-gray-400 uppercase tracking-wider font-semibold">Litecoin (LTC Native SegWit)</span>
+          <span className="text-xs text-gray-400 uppercase tracking-wider font-semibold">{<LocalizedText value={"Litecoin (LTC Native SegWit)"} />}</span>
           <div className="mt-2 flex items-center justify-between bg-black p-2 rounded border border-gray-800">
             <span className="font-mono text-xs truncate text-gray-200">{addresses.ltc}</span>
             <button

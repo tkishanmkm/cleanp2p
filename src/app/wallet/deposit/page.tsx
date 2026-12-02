@@ -14,6 +14,7 @@ import {
   Layers,
   Info,
 } from 'lucide-react';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface DepositAddressesResponse {
   success: boolean;
@@ -204,11 +205,10 @@ export default function DepositAddressPrecheckPage() {
               <span className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                 <ArrowDownLeft className="w-5 h-5" />
               </span>
-              <h1 className="text-2xl font-bold tracking-tight text-white">Deposit Crypto</h1>
+              <h1 className="text-2xl font-bold tracking-tight text-white">{<LocalizedText value={"Deposit Crypto"} />}</h1>
             </div>
             <p className="text-sm text-neutral-400 mt-1">
-              Select an asset and network to view your deterministic on-chain deposit address.
-            </p>
+              {<LocalizedText value={"\r\n              Select an asset and network to view your deterministic on-chain deposit address.\r\n            "} />}</p>
           </div>
 
           <div className="flex items-center gap-2">
@@ -219,20 +219,17 @@ export default function DepositAddressPrecheckPage() {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition-colors border border-neutral-700"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Refresh
-            </button>
+              {<LocalizedText value={"\r\n              Refresh\r\n            "} />}</button>
             <div className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-950/60 text-emerald-400 border border-emerald-800">
               <ShieldCheck className="w-3.5 h-3.5" />
-              HD BIP-84/44 Verified
-            </div>
+              {<LocalizedText value={"\r\n              HD BIP-84/44 Verified\r\n            "} />}</div>
           </div>
         </div>
 
         {/* Asset & Network Selector Pills */}
         <div className="space-y-2">
           <label className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-            Select Asset & Network
-          </label>
+            {<LocalizedText value={"\r\n            Select Asset & Network\r\n          "} />}</label>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
             {ASSET_OPTIONS.map((asset) => {
               const isSelected = selectedAssetId === asset.id;
@@ -266,7 +263,7 @@ export default function DepositAddressPrecheckPage() {
           <div className="p-4 rounded-xl bg-red-950/40 border border-red-800 text-red-300 text-sm flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
             <div>
-              <p className="font-semibold">Deposit Engine Notice</p>
+              <p className="font-semibold">{<LocalizedText value={"Deposit Engine Notice"} />}</p>
               <p className="text-xs text-red-400 mt-0.5">{error}</p>
             </div>
           </div>
@@ -294,11 +291,9 @@ export default function DepositAddressPrecheckPage() {
             <div className="text-center space-y-1">
               <div className="inline-flex items-center gap-1.5 text-xs text-neutral-400">
                 <QrCode className="w-3.5 h-3.5" />
-                Scan QR Code with your wallet
-              </div>
+                {<LocalizedText value={"\r\n                Scan QR Code with your wallet\r\n              "} />}</div>
               <p className="text-[11px] text-neutral-500">
-                Supports Trust Wallet, MetaMask, Binance, Ledger & Trezor
-              </p>
+                {<LocalizedText value={"\r\n                Supports Trust Wallet, MetaMask, Binance, Ledger & Trezor\r\n              "} />}</p>
             </div>
           </div>
 
@@ -309,8 +304,7 @@ export default function DepositAddressPrecheckPage() {
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-                    Target Network
-                  </span>
+                    {<LocalizedText value={"\r\n                    Target Network\r\n                  "} />}</span>
                   <div className="flex items-center gap-2 mt-0.5">
                     <h2 className="text-lg font-bold text-white">{selectedAsset.name}</h2>
                     <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-300 border border-neutral-700">
@@ -320,7 +314,7 @@ export default function DepositAddressPrecheckPage() {
                 </div>
 
                 <div className="text-right">
-                  <span className="text-[11px] text-neutral-400">Derivation Path</span>
+                  <span className="text-[11px] text-neutral-400">{<LocalizedText value={"Derivation Path"} />}</span>
                   <div className="text-xs font-mono text-neutral-300">
                     {selectedAsset.derivationPathKey}/{depositData?.walletIndex || 1}
                   </div>
@@ -330,8 +324,7 @@ export default function DepositAddressPrecheckPage() {
               {/* Deposit Address Box */}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-                  Your Deposit Address
-                </label>
+                  {<LocalizedText value={"\r\n                  Your Deposit Address\r\n                "} />}</label>
                 <div className="p-3.5 rounded-xl bg-neutral-900 border border-neutral-700/80 flex items-center justify-between gap-3">
                   <div className="font-mono text-xs md:text-sm text-emerald-400 break-all select-all font-medium">
                     {loading ? 'Retrieving deterministic key...' : currentAddress}
@@ -348,12 +341,10 @@ export default function DepositAddressPrecheckPage() {
                   >
                     {copied ? (
                       <>
-                        <Check className="w-3.5 h-3.5" /> Copied
-                      </>
+                        <Check className="w-3.5 h-3.5" /> {<LocalizedText value={"Copied"} />}</>
                     ) : (
                       <>
-                        <Copy className="w-3.5 h-3.5" /> Copy
-                      </>
+                        <Copy className="w-3.5 h-3.5" /> {<LocalizedText value={"Copy"} />}</>
                     )}
                   </button>
                 </div>
@@ -362,11 +353,11 @@ export default function DepositAddressPrecheckPage() {
               {/* Network Parameters Grid */}
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <div className="p-3 rounded-lg bg-neutral-900/80 border border-neutral-800 space-y-0.5">
-                  <div className="text-[11px] text-neutral-400">Minimum Deposit</div>
+                  <div className="text-[11px] text-neutral-400">{<LocalizedText value={"Minimum Deposit"} />}</div>
                   <div className="text-xs font-bold text-neutral-200">{selectedAsset.minDeposit}</div>
                 </div>
                 <div className="p-3 rounded-lg bg-neutral-900/80 border border-neutral-800 space-y-0.5">
-                  <div className="text-[11px] text-neutral-400">Crediting Requirement</div>
+                  <div className="text-[11px] text-neutral-400">{<LocalizedText value={"Crediting Requirement"} />}</div>
                   <div className="text-xs font-bold text-neutral-200">{selectedAsset.confirmations}</div>
                 </div>
               </div>
@@ -385,10 +376,9 @@ export default function DepositAddressPrecheckPage() {
           <div className="p-4 rounded-xl bg-neutral-850 border border-neutral-800 text-xs text-neutral-400 flex items-start gap-3">
             <Layers className="w-4 h-4 text-indigo-400 flex-shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <p className="font-semibold text-neutral-200">Shared EVM Address Architecture</p>
+              <p className="font-semibold text-neutral-200">{<LocalizedText value={"Shared EVM Address Architecture"} />}</p>
               <p>
-                Ethereum (ETH), Tether USD ERC-20, and Tether USD BEP-20 all deterministically map to your single EVM address (m/44&apos;/60&apos;/0&apos;/0/{depositData?.walletIndex || 1}). Deposits on respective chains are automatically detected and credited by the Wayones on-chain engine.
-              </p>
+                {<LocalizedText value={"\r\n                Ethereum (ETH), Tether USD ERC-20, and Tether USD BEP-20 all deterministically map to your single EVM address (m/44&apos;/60&apos;/0&apos;/0/"} />}{depositData?.walletIndex || 1}{<LocalizedText value={"). Deposits on respective chains are automatically detected and credited by the Wayones on-chain engine.\r\n              "} />}</p>
             </div>
           </div>
         )}

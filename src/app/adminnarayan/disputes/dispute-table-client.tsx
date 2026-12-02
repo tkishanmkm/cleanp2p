@@ -26,8 +26,11 @@ import {
   Filter,
 } from "lucide-react";
 import Link from "next/link";
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { useI18n } from "@/context/i18n-context";
 
 export function DisputeTableClient({ initialDisputes, canResolveDisputes = false }: { initialDisputes: any[]; canResolveDisputes?: boolean }) {
+  const { translateText } = useI18n();
   const [disputes, setDisputes] = useState<any[]>(initialDisputes);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | "resolved">("all");
@@ -158,22 +161,21 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
       {privateRecommendations.length > 0 && (
         <section className="rounded-xl border border-purple-900/60 bg-slate-950 p-4 space-y-3">
           <div>
-            <h2 className="text-sm font-bold text-purple-200">Private Support Admin Recommendations</h2>
-            <p className="text-[11px] text-slate-400">Superadmin-only review queue. Recommendations are not shown to buyers or sellers. Approval records the final split but does not move escrow.</p>
+            <h2 className="text-sm font-bold text-purple-200">{<LocalizedText value={"Private Support Admin Recommendations"} />}</h2>
+            <p className="text-[11px] text-slate-400">{<LocalizedText value={"Superadmin-only review queue. Recommendations are not shown to buyers or sellers. Approval records the final split but does not move escrow."} />}</p>
           </div>
           {recommendationQueueError && <p className="text-xs text-rose-300">{recommendationQueueError}</p>}
           <div className="space-y-3">
             {privateRecommendations.map((item) => (
               <div key={item.id} className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs text-slate-200 font-semibold">Trade {item.trade_id}</div>
-                  <Badge variant={item.status === "pending" ? "destructive" : item.status === "approved_pending_settlement" ? "secondary" : "outline"}>{item.status}</Badge>
+                  <div className="text-xs text-slate-200 font-semibold">{<LocalizedText value={"Trade "} />}{item.trade_id}</div>
+                  <Badge variant={item.status === "pending" ? "destructive" : item.status === "approved_pending_settlement" ? "secondary" : "outline"}>{translateText(item.status.replace(/_/g, " ").replace(/\b\w/g, (letter: string) => letter.toUpperCase()))}</Badge>
                 </div>
-                <p className="text-[11px] text-slate-400">Dispute: {item.dispute_id} · Support Admin: {item.support_admin_id}</p>
+                <p className="text-[11px] text-slate-400">{<LocalizedText value={"Dispute: "} />}{item.dispute_id} {<LocalizedText value={" · Support Admin: "} />}{item.support_admin_id}</p>
                 <p className="text-xs text-slate-200 whitespace-pre-wrap">{item.reason}</p>
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="text-[10px] text-slate-400">Final buyer share (%)
-                    <input
+                  <label className="text-[10px] text-slate-400">{<LocalizedText value={"Final buyer share (%)\r\n                    "} />}<input
                       type="number" min="0" max="100" step="0.01"
                       value={recommendationPercentDrafts[item.id] ?? String(item.buyer_percent)}
                       onChange={(event) => setRecommendationPercentDrafts((current) => ({ ...current, [item.id]: event.target.value }))}
@@ -181,8 +183,7 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
                       className="mt-1 w-full rounded-md bg-slate-950 border border-slate-700 px-2 py-1.5 text-xs text-white disabled:opacity-60"
                     />
                   </label>
-                  <div className="text-[10px] text-slate-400">Final seller share (%)
-                    <div className="mt-1 rounded-md bg-slate-950 border border-slate-700 px-2 py-2 text-xs text-white">
+                  <div className="text-[10px] text-slate-400">{<LocalizedText value={"Final seller share (%)\r\n                    "} />}<div className="mt-1 rounded-md bg-slate-950 border border-slate-700 px-2 py-2 text-xs text-white">
                       {Number.isFinite(Number(recommendationPercentDrafts[item.id] ?? item.buyer_percent))
                         ? (100 - Number(recommendationPercentDrafts[item.id] ?? item.buyer_percent)).toFixed(2)
                         : "—"}
@@ -203,13 +204,12 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
                         {reviewingRecommendationId === item.id ? "Saving…" : "Approve Final Split"}
                       </Button>
                       <Button size="sm" variant="destructive" disabled={reviewingRecommendationId === item.id} onClick={() => handleReviewRecommendation(item, "reject")}>
-                        Reject Recommendation
-                      </Button>
+                        {<LocalizedText value={"\r\n                        Reject Recommendation\r\n                      "} />}</Button>
                     </div>
                   </>
                 ) : item.status === "approved_pending_settlement" ? (
                   <>
-                    <p className="text-[10px] text-amber-200">Final split approved. Settlement remains gated until isolated accounting and concurrency tests pass.</p>
+                    <p className="text-[10px] text-amber-200">{<LocalizedText value={"Final split approved. Settlement remains gated until isolated accounting and concurrency tests pass."} />}</p>
                     <textarea
                       rows={2}
                       value={recommendationReviewNotes[item.id] || ""}
@@ -224,10 +224,10 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
                     >
                       {reviewingRecommendationId === item.id ? "Settling…" : "Settle Approved Split"}
                     </Button>
-                    {!settlementEnabled && <p className="text-[10px] text-slate-500">Settlement disabled: verified isolated accounting tests are still required.</p>}
+                    {!settlementEnabled && <p className="text-[10px] text-slate-500">{<LocalizedText value={"Settlement disabled: verified isolated accounting tests are still required."} />}</p>}
                   </>
                 ) : (
-                  <p className="text-[10px] text-slate-400">Reviewed by {item.reviewed_by || "Superadmin"} · {item.review_note || "No review note"}</p>
+                  <p className="text-[10px] text-slate-400">{<LocalizedText value={"Reviewed by "} />}{item.reviewed_by || "Superadmin"} · {item.review_note || "No review note"}</p>
                 )}
               </div>
             ))}
@@ -243,7 +243,7 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
               statusFilter === "all" ? "bg-slate-800 text-white" : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            All Disputes ({disputes.length})
+            {<LocalizedText value={"\r\n            All Disputes ("} />}{disputes.length})
           </button>
           <button
             onClick={() => setStatusFilter("open")}
@@ -253,7 +253,7 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            Open &amp; Active ({disputes.filter((d) => (d.status || "").toLowerCase() === "open").length})
+            {<LocalizedText value={"\r\n            Open &amp; Active ("} />}{disputes.filter((d) => (d.status || "").toLowerCase() === "open").length})
           </button>
           <button
             onClick={() => setStatusFilter("resolved")}
@@ -263,7 +263,7 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            Resolved ({disputes.filter((d) => (d.status || "").toLowerCase() === "resolved").length})
+            {<LocalizedText value={"\r\n            Resolved ("} />}{disputes.filter((d) => (d.status || "").toLowerCase() === "resolved").length})
           </button>
         </div>
 
@@ -273,7 +273,7 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by trade ID, claim, user..."
+            placeholder={translateText("Search by trade ID, claim, user...")}
             className="w-full pl-9 pr-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
           />
         </div>
@@ -284,19 +284,18 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
         <Table>
           <TableHeader className="bg-slate-900/80 border-b border-slate-800">
             <TableRow>
-              <TableHead className="text-slate-400 text-xs">Dispute / Trade ID</TableHead>
-              <TableHead className="text-slate-400 text-xs">Claim / Initiator</TableHead>
-              <TableHead className="text-slate-400 text-xs">Escrow Amount</TableHead>
-              <TableHead className="text-slate-400 text-xs">Dispute Status</TableHead>
-              <TableHead className="text-slate-400 text-xs text-right">Moderator Actions</TableHead>
+              <TableHead className="text-slate-400 text-xs">{<LocalizedText value={"Dispute / Trade ID"} />}</TableHead>
+              <TableHead className="text-slate-400 text-xs">{<LocalizedText value={"Claim / Initiator"} />}</TableHead>
+              <TableHead className="text-slate-400 text-xs">{<LocalizedText value={"Escrow Amount"} />}</TableHead>
+              <TableHead className="text-slate-400 text-xs">{<LocalizedText value={"Dispute Status"} />}</TableHead>
+              <TableHead className="text-slate-400 text-xs text-right">{<LocalizedText value={"Moderator Actions"} />}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody className="divide-y divide-slate-800/60">
             {filteredDisputes.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={5} className="text-center py-10 text-slate-500 text-xs">
-                  No dispute records found matching your filters.
-                </TableCell>
+                  {<LocalizedText value={"\r\n                  No dispute records found matching your filters.\r\n                "} />}</TableCell>
               </TableRow>
             ) : (
               filteredDisputes.map((dispute) => {
@@ -308,13 +307,13 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
                     <TableCell>
                       <div className="font-mono text-xs font-bold text-white">{dispute.id}</div>
                       <div className="text-[11px] text-amber-400 font-mono">
-                        Trade: {dispute.trade_id}
+                        {<LocalizedText value={"\r\n                        Trade: "} />}{dispute.trade_id}
                       </div>
                     </TableCell>
                     <TableCell>
                       <div className="font-medium text-xs text-slate-200">{dispute.reason || "Unspecified claim"}</div>
                       <div className="text-[10px] text-slate-400 font-mono">
-                        By: {dispute.opened_by || "Trader"}
+                        {<LocalizedText value={"\r\n                        By: "} />}{dispute.opened_by || "Trader"}
                       </div>
                     </TableCell>
                     <TableCell className="font-mono text-xs">
@@ -335,7 +334,7 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
                             : "bg-slate-800 text-slate-400 border-slate-700"
                         }`}
                       >
-                        {dispute.status || "open"}
+                        {translateText((dispute.status || "open").replace(/_/g, " ").replace(/\b\w/g, (letter: string) => letter.toUpperCase()))}
                       </span>
                     </TableCell>
                     <TableCell className="text-right">
@@ -346,8 +345,7 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-purple-300 hover:text-white rounded-lg border border-purple-900/60 text-xs font-semibold transition-colors"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
-                            Moderator Room
-                          </Link>
+                            {<LocalizedText value={"\r\n                            Moderator Room\r\n                          "} />}</Link>
                         )}
                         {isDisputeOpen && canResolveDisputes ? (
                           <Button
@@ -355,12 +353,11 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
                             onClick={() => setSelectedDispute(dispute)}
                             className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold h-8"
                           >
-                            Resolve Dispute
-                          </Button>
+                            {<LocalizedText value={"\r\n                            Resolve Dispute\r\n                          "} />}</Button>
                         ) : isDisputeOpen ? (
-                          <span className="text-[11px] text-slate-500 font-mono">Superadmin decision required</span>
+                          <span className="text-[11px] text-slate-500 font-mono">{<LocalizedText value={"Superadmin decision required"} />}</span>
                         ) : (
-                          <span className="text-[11px] text-slate-500 font-mono">Resolved</span>
+                          <span className="text-[11px] text-slate-500 font-mono">{<LocalizedText value={"Resolved"} />}</span>
                         )}
                       </div>
                     </TableCell>
@@ -378,18 +375,17 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
           <DialogContent className="max-w-lg bg-slate-900 border border-slate-700 text-white">
             <DialogHeader>
               <DialogTitle className="text-lg font-bold flex items-center gap-2">
-                <Scale className="w-5 h-5 text-amber-400" /> Resolve Trade Dispute
-              </DialogTitle>
+                <Scale className="w-5 h-5 text-amber-400" /> {<LocalizedText value={" Resolve Trade Dispute\r\n              "} />}</DialogTitle>
               <DialogDescription className="text-slate-400 text-xs">
-                Decide outcome for Trade <span className="font-mono text-amber-300">{selectedDispute.trade_id}</span>.
+                {<LocalizedText value={"\r\n                Decide outcome for Trade "} />}<span className="font-mono text-amber-300">{selectedDispute.trade_id}</span>.
               </DialogDescription>
             </DialogHeader>
 
             <div className="space-y-4 py-2 text-xs">
               <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl font-mono space-y-1 text-slate-300">
-                <p><strong>Buyer ID:</strong> {selectedDispute.trade?.buyer_id}</p>
-                <p><strong>Seller ID:</strong> {selectedDispute.trade?.seller_id}</p>
-                <p><strong>Escrow Amount:</strong> {selectedDispute.trade?.amount} {selectedDispute.trade?.crypto_currency}</p>
+                <p><strong>{<LocalizedText value={"Buyer ID:"} />}</strong> {selectedDispute.trade?.buyer_id}</p>
+                <p><strong>{<LocalizedText value={"Seller ID:"} />}</strong> {selectedDispute.trade?.seller_id}</p>
+                <p><strong>{<LocalizedText value={"Escrow Amount:"} />}</strong> {selectedDispute.trade?.amount} {selectedDispute.trade?.crypto_currency}</p>
               </div>
 
               {errorFeedback && (
@@ -399,9 +395,9 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
               )}
 
               <div className="space-y-1.5">
-                <label className="font-semibold text-slate-300 block">Resolution Reason / Audit Justification:</label>
+                <label className="font-semibold text-slate-300 block">{<LocalizedText value={"Resolution Reason / Audit Justification:"} />}</label>
                 <Textarea
-                  placeholder="Provide detailed justification (e.g. 'Buyer provided validated proof of bank transfer receipt')."
+                  placeholder={translateText("Provide detailed justification (e.g. 'Buyer provided validated proof of bank transfer receipt').")}
                   value={resolutionReason}
                   onChange={(e) => setResolutionReason(e.target.value)}
                   className="bg-slate-950 border-slate-800 text-white text-xs focus:border-amber-500"
@@ -416,16 +412,14 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
                 onClick={() => handleResolve(selectedDispute.trade?.buyer_id)}
                 className="bg-blue-600/90 hover:bg-blue-500 text-white text-xs font-semibold"
               >
-                Award Escrow to Buyer
-              </Button>
+                {<LocalizedText value={"\r\n                Award Escrow to Buyer\r\n              "} />}</Button>
               <Button
                 variant="destructive"
                 disabled={isSubmitting}
                 onClick={() => handleResolve(selectedDispute.trade?.seller_id)}
                 className="bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-semibold"
               >
-                Award Escrow to Seller
-              </Button>
+                {<LocalizedText value={"\r\n                Award Escrow to Seller\r\n              "} />}</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TradeActionButtons } from "./trade-action-buttons";
 import { ArrowLeftRight, ShieldAlert, CheckCircle2, Clock } from "lucide-react";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export const dynamic = "force-dynamic";
 
@@ -22,32 +23,30 @@ export default async function AdminTradesPage() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight text-white flex items-center gap-2">
           <ArrowLeftRight className="w-7 h-7 text-purple-400" />
-          Trades & Escrow Oversight
-        </h1>
+          {<LocalizedText value={"\r\n          Trades & Escrow Oversight\r\n        "} />}</h1>
         <p className="text-slate-400">
-          Monitor marketplace transactions, resolve customer disputes, and manage locked escrows.
-        </p>
+          {<LocalizedText value={"\r\n          Monitor marketplace transactions, resolve customer disputes, and manage locked escrows.\r\n        "} />}</p>
       </div>
 
       <Card className="bg-slate-900 border-slate-800">
         <CardHeader>
-          <CardTitle className="text-white">Active & Historical Trades ({trades?.length || 0})</CardTitle>
+          <CardTitle className="text-white">{<LocalizedText value={"Active & Historical Trades ("} />}{trades?.length || 0})</CardTitle>
         </CardHeader>
         <CardContent>
           {error ? (
-            <p className="text-sm text-red-400">Failed to load trades: {error.message}</p>
+            <p className="text-sm text-red-400">{<LocalizedText value={"Failed to load trades: "} />}{error.message}</p>
           ) : !trades || trades.length === 0 ? (
-            <p className="text-sm text-slate-400 py-4 text-center">No trades recorded yet.</p>
+            <p className="text-sm text-slate-400 py-4 text-center">{<LocalizedText value={"No trades recorded yet."} />}</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm text-slate-300">
                 <thead className="border-b border-slate-800 text-slate-400 uppercase text-xs">
                   <tr>
-                    <th className="pb-3 px-2">Trade ID</th>
-                    <th className="pb-3 px-2">Buyer / Seller</th>
-                    <th className="pb-3 px-2">Amount</th>
-                    <th className="pb-3 px-2">Status</th>
-                    <th className="pb-3 px-2 text-right">Escrow Action</th>
+                    <th className="pb-3 px-2">{<LocalizedText value={"Trade ID"} />}</th>
+                    <th className="pb-3 px-2">{<LocalizedText value={"Buyer / Seller"} />}</th>
+                    <th className="pb-3 px-2">{<LocalizedText value={"Amount"} />}</th>
+                    <th className="pb-3 px-2">{<LocalizedText value={"Status"} />}</th>
+                    <th className="pb-3 px-2 text-right">{<LocalizedText value={"Escrow Action"} />}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
@@ -58,11 +57,11 @@ export default async function AdminTradesPage() {
                       </td>
                       <td className="py-3 px-2">
                         <div className="text-xs">
-                          <span className="text-slate-400">B: </span>
+                          <span className="text-slate-400">{<LocalizedText value={"B: "} />}</span>
                           <span className="text-white font-medium">{trade.buyer?.full_name || "Unknown"}</span>
                         </div>
                         <div className="text-xs">
-                          <span className="text-slate-400">S: </span>
+                          <span className="text-slate-400">{<LocalizedText value={"S: "} />}</span>
                           <span className="text-white font-medium">{trade.seller?.full_name || "Unknown"}</span>
                         </div>
                       </td>

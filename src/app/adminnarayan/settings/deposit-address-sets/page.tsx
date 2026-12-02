@@ -17,6 +17,7 @@ import { Loader2, Trash2, PlusCircle } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Label } from '@/components/ui/label';
 import { supabase } from '@/lib/supabase/client';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const formSchema = z.object({
   btc_chains: z.array(z.object({ chain: z.string().min(1), address: z.string().min(1) })),
@@ -131,18 +132,17 @@ export default function DepositAddressSetsPage() {
   return (
     <div className="grid gap-6">
       <div className="flex items-center">
-        <h1 className="text-lg font-semibold md:text-2xl">Deposit Address Sets</h1>
+        <h1 className="text-lg font-semibold md:text-2xl">{<LocalizedText value={"Deposit Address Sets"} />}</h1>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Manage Address Sets</CardTitle>
+          <CardTitle>{<LocalizedText value={"Manage Address Sets"} />}</CardTitle>
           <CardDescription>
-            Configure the deposit addresses for each of the 20 rotating sets assigned to users.
-          </CardDescription>
+            {<LocalizedText value={"\r\n            Configure the deposit addresses for each of the 20 rotating sets assigned to users.\r\n          "} />}</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="max-w-xs space-y-2">
-            <Label>Select Address Set to Edit</Label>
+            <Label>{<LocalizedText value={"Select Address Set to Edit"} />}</Label>
             <Select value={selectedSetId} onValueChange={setSelectedSetId}>
               <SelectTrigger>
                 <SelectValue />
@@ -150,7 +150,7 @@ export default function DepositAddressSetsPage() {
               <SelectContent>
                 {Array.from({ length: 20 }, (_, i) => String(i + 1)).map((id) => (
                   <SelectItem key={id} value={id}>
-                    Set {id}
+                    {<LocalizedText value={"\r\n                    Set "} />}{id}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -176,7 +176,7 @@ export default function DepositAddressSetsPage() {
                     className="border rounded-lg bg-card text-card-foreground shadow-sm"
                   >
                     <AccordionTrigger className="text-xl font-semibold p-6 hover:no-underline">
-                      <div className="w-full text-left">{crypto.name} Addresses</div>
+                      <div className="w-full text-left">{crypto.name} {<LocalizedText value={" Addresses"} />}</div>
                     </AccordionTrigger>
                     <AccordionContent className="px-6 pb-6">
                       <div className="space-y-4">
@@ -190,7 +190,7 @@ export default function DepositAddressSetsPage() {
                                 name={`${formKey}.${index}.chain`}
                                 render={({ field }) => (
                                   <FormItem className="flex-1">
-                                    <Label>Chain</Label>
+                                    <Label>{<LocalizedText value={"Chain"} />}</Label>
                                     <Select onValueChange={field.onChange} value={field.value}>
                                       <FormControl>
                                         <SelectTrigger>
@@ -214,7 +214,7 @@ export default function DepositAddressSetsPage() {
                                 name={`${formKey}.${index}.address`}
                                 render={({ field }) => (
                                   <FormItem className="flex-1">
-                                    <Label>Deposit Address</Label>
+                                    <Label>{<LocalizedText value={"Deposit Address"} />}</Label>
                                     <FormControl>
                                       <Input placeholder="Enter the full address" {...field} />
                                     </FormControl>
@@ -239,8 +239,7 @@ export default function DepositAddressSetsPage() {
                           size="sm"
                           onClick={() => append({ chain: '', address: '' })}
                         >
-                          <PlusCircle className="mr-2 h-4 w-4" /> Add New {crypto.name} Chain
-                        </Button>
+                          <PlusCircle className="mr-2 h-4 w-4" /> {<LocalizedText value={" Add New "} />}{crypto.name} {<LocalizedText value={" Chain\r\n                        "} />}</Button>
                       </div>
                     </AccordionContent>
                   </AccordionItem>
@@ -250,7 +249,7 @@ export default function DepositAddressSetsPage() {
 
             <Button type="submit" disabled={form.formState.isSubmitting}>
               {form.formState.isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Save Changes for Set {selectedSetId}
+              {<LocalizedText value={"\r\n              Save Changes for Set "} />}{selectedSetId}
             </Button>
           </form>
         </Form>

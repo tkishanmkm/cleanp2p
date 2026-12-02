@@ -89,6 +89,7 @@ import {
 import { BtcLogo, EthLogo, LtcLogo, UsdtLogo } from '@/components/icons';
 import AdminActionDialog, { AdminActionType } from '@/components/admin/admin-action-dialog';
 import { useI18n } from '@/context/i18n-context';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function CoinInsignia({ symbol, className = "h-4 w-4" }: { symbol: string; className?: string }) {
   const s = (symbol || '').toUpperCase();
@@ -97,28 +98,28 @@ export function CoinInsignia({ symbol, className = "h-4 w-4" }: { symbol: string
       return (
         <span className="inline-flex items-center gap-1.5 font-bold font-mono">
           <BtcLogo className={className} />
-          <span>BTC</span>
+          <span>{<LocalizedText value={"BTC"} />}</span>
         </span>
       );
     case 'ETH':
       return (
         <span className="inline-flex items-center gap-1.5 font-bold font-mono">
           <EthLogo className={className} />
-          <span>ETH</span>
+          <span>{<LocalizedText value={"ETH"} />}</span>
         </span>
       );
     case 'USDT':
       return (
         <span className="inline-flex items-center gap-1.5 font-bold font-mono">
           <UsdtLogo className={className} />
-          <span>USDT</span>
+          <span>{<LocalizedText value={"USDT"} />}</span>
         </span>
       );
     case 'LTC':
       return (
         <span className="inline-flex items-center gap-1.5 font-bold font-mono">
           <LtcLogo className={className} />
-          <span>LTC</span>
+          <span>{<LocalizedText value={"LTC"} />}</span>
         </span>
       );
     default:
@@ -1057,8 +1058,7 @@ const ActionButtons = ({
             </p>
             {activeDispute?.explanation && (
               <p className="text-xs text-muted-foreground italic">
-                &ldquo;{activeDispute.explanation}&rdquo;
-              </p>
+                {<LocalizedText value={"\r\n                &ldquo;"} />}{activeDispute.explanation}{<LocalizedText value={"&rdquo;\r\n              "} />}</p>
             )}
           </div>
         )}
@@ -1202,7 +1202,7 @@ function FeedbackForm({
               </span>
             </div>
             {receivedFeedback.comment && (
-              <p className="text-xs italic leading-relaxed pt-1 whitespace-pre-wrap">&quot;{receivedFeedback.comment}&quot;</p>
+              <p className="text-xs italic leading-relaxed pt-1 whitespace-pre-wrap">{<LocalizedText value={"&quot;"} />}{receivedFeedback.comment}{<LocalizedText value={"&quot;"} />}</p>
             )}
           </div>
         </div>
@@ -1238,7 +1238,7 @@ function FeedbackForm({
               </span>
             </div>
             {existingFeedback.comment && (
-              <p className="text-xs italic leading-relaxed pt-1 whitespace-pre-wrap">&quot;{existingFeedback.comment}&quot;</p>
+              <p className="text-xs italic leading-relaxed pt-1 whitespace-pre-wrap">{<LocalizedText value={"&quot;"} />}{existingFeedback.comment}{<LocalizedText value={"&quot;"} />}</p>
             )}
           </div>
         </div>

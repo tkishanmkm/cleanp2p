@@ -44,6 +44,8 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { supabase } from '@/lib/supabase/client';
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { useI18n } from '@/context/i18n-context';
 
 const replySchema = z.object({
   note: z.string().min(10, 'Reply must be at least 10 characters long.'),
@@ -52,6 +54,7 @@ type ReplyFormValues = z.infer<typeof replySchema>;
 
 export default function AdminSupportPage() {
   const { toast } = useToast();
+  const { t } = useI18n();
   const { isAdmin, isLoading: isAdminLoading } = useAdminStatus();
   const [tickets, setTickets] = useState<SupportTicket[] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -93,24 +96,24 @@ export default function AdminSupportPage() {
         setTickets(mapped);
       } catch (error) {
         console.error('Error fetching support tickets:', error);
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not fetch support tickets.' });
+        toast({ variant: 'destructive', title: t('adminNotifications.ticketFetchFailed'), description: t('adminNotifications.ticketFetchFailed') });
       } finally {
         setIsLoading(false);
       }
     };
 
     fetchTickets();
-  }, [isAdmin, isAdminLoading, toast]);
+  }, [isAdmin, isAdminLoading, toast, t]);
 
   const handleStatusChange = async (ticketId: string, status: SupportTicket['status']) => {
     try {
       await updateSupportTicketStatus(null, ticketId, status);
-      toast({ title: 'Ticket Updated', description: `Status set to ${status}` });
+      toast({ title: t('adminNotifications.ticketUpdated'), description: t('adminNotifications.ticketStatusSet') });
       setTickets((currentTickets) =>
         currentTickets?.map((t) => (t.id === ticketId ? { ...t, status } : t)) || null
       );
     } catch (e: any) {
-      toast({ variant: 'destructive', title: 'Update Failed', description: e.message });
+      toast({ variant: 'destructive', title: t('adminNotifications.ticketUpdateFailed'), description: e.message || t('adminNotifications.ticketUpdateFailed') });
     }
   };
 
@@ -123,7 +126,7 @@ export default function AdminSupportPage() {
     if (!selectedTicket) return;
     try {
       await updateSupportTicketStatus(null, selectedTicket.id, 'Closed', values.note);
-      toast({ title: 'Ticket Closed', description: 'Reply sent and ticket closed.' });
+      toast({ title: t('adminNotifications.ticketClosed'), description: t('adminNotifications.ticketReplyClosed') });
       setTickets((currentTickets) =>
         currentTickets?.map((t) =>
           t.id === selectedTicket.id ? { ...t, status: 'Closed', resolutionNote: values.note } : t
@@ -132,7 +135,7 @@ export default function AdminSupportPage() {
       setIsReplyOpen(false);
       replyForm.reset();
     } catch (e: any) {
-      toast({ variant: 'destructive', title: 'Reply Failed', description: e.message });
+      toast({ variant: 'destructive', title: t('adminNotifications.ticketReplyFailed'), description: e.message || t('adminNotifications.ticketReplyFailed') });
     }
   };
 
@@ -144,24 +147,24 @@ export default function AdminSupportPage() {
   return (
     <>
       <div className="flex items-center">
-        <h1 className="text-lg font-semibold md:text-2xl">Support Requests</h1>
+        <h1 className="text-lg font-semibold md:text-2xl">{<LocalizedText value={"Support Requests"} />}</h1>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Manage Support Tickets</CardTitle>
-          <CardDescription>View and respond to user-submitted support requests.</CardDescription>
+          <CardTitle>{<LocalizedText value={"Manage Support Tickets"} />}</CardTitle>
+          <CardDescription>{<LocalizedText value={"View and respond to user-submitted support requests."} />}</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="hidden md:block">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Username / User ID</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Submitted At</TableHead>
+                  <TableHead>{<LocalizedText value={"Email"} />}</TableHead>
+                  <TableHead>{<LocalizedText value={"Username / User ID"} />}</TableHead>
+                  <TableHead>{<LocalizedText value={"Status"} />}</TableHead>
+                  <TableHead>{<LocalizedText value={"Submitted At"} />}</TableHead>
                   <TableHead>
-                    <span className="sr-only">Actions</span>
+                    <span className="sr-only">{<LocalizedText value={"Actions"} />}</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -169,8 +172,7 @@ export default function AdminSupportPage() {
                 {isLoading && (
                   <TableRow>
                     <TableCell colSpan={5} className="text-center">
-                      Loading tickets...
-                    </TableCell>
+                      {<LocalizedText value={"\r\n                      Loading tickets...\r\n                    "} />}</TableCell>
                   </TableRow>
                 )}
                 {!isLoading && tickets && tickets.length > 0 ? (
@@ -207,35 +209,32 @@ export default function AdminSupportPage() {
                               onClick={(e) => e.stopPropagation()}
                             >
                               <MoreHorizontal className="h-4 w-4" />
-                              <span className="sr-only">Toggle menu</span>
+                              <span className="sr-only">{<LocalizedText value={"Toggle menu"} />}</span>
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                            <DropdownMenuLabel>{<LocalizedText value={"Actions"} />}</DropdownMenuLabel>
                             <DropdownMenuItem
                               onClick={(e) => {
                                 e.stopPropagation();
                                 handleViewDetails(ticket);
                               }}
                             >
-                              View Details
-                            </DropdownMenuItem>
+                              {<LocalizedText value={"View Details"} />}</DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={(e) => {
                                 e.stopPropagation();
                                 handleStatusChange(ticket.id, 'In Progress');
                               }}
                             >
-                              Mark as In Progress
-                            </DropdownMenuItem>
+                              {<LocalizedText value={"\r\n                              Mark as In Progress\r\n                            "} />}</DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={(e) => {
                                 e.stopPropagation();
                                 handleOpenReplyDialog(ticket);
                               }}
                             >
-                              Reply & Close
-                            </DropdownMenuItem>
+                              {<LocalizedText value={"\r\n                              Reply & Close\r\n                            "} />}</DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </TableCell>
@@ -244,15 +243,14 @@ export default function AdminSupportPage() {
                 ) : (
                   <TableRow>
                     <TableCell colSpan={5} className="text-center h-24">
-                      No support tickets found.
-                    </TableCell>
+                      {<LocalizedText value={"\r\n                      No support tickets found.\r\n                    "} />}</TableCell>
                   </TableRow>
                 )}
               </TableBody>
             </Table>
           </div>
           <div className="grid gap-4 md:hidden">
-            {isLoading && <p className="text-center text-sm text-muted-foreground py-4">Loading tickets...</p>}
+            {isLoading && <p className="text-center text-sm text-muted-foreground py-4">{<LocalizedText value={"Loading tickets..."} />}</p>}
             {!isLoading &&
               tickets?.map((ticket) => (
                 <Card key={ticket.id} onClick={() => handleViewDetails(ticket)}>
@@ -284,7 +282,7 @@ export default function AdminSupportPage() {
                 </Card>
               ))}
             {!isLoading && !tickets?.length && (
-              <p className="text-center text-sm text-muted-foreground py-8">No tickets found.</p>
+              <p className="text-center text-sm text-muted-foreground py-8">{<LocalizedText value={"No tickets found."} />}</p>
             )}
           </div>
         </CardContent>
@@ -292,10 +290,10 @@ export default function AdminSupportPage() {
       <Dialog open={isDetailsOpen} onOpenChange={setIsDetailsOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Support Ticket Details</DialogTitle>
+            <DialogTitle>{<LocalizedText value={"Support Ticket Details"} />}</DialogTitle>
             {selectedTicket && (
               <DialogDescription>
-                From: {selectedTicket.email} | User: {selectedTicket.userId || 'N/A'} | Submitted:{' '}
+                {<LocalizedText value="From:" after=" " />}{selectedTicket.email} {<LocalizedText value={" | User: "} />}{selectedTicket.userId || 'N/A'} {<LocalizedText value={" | Submitted:"} />}{' '}
                 {toDate(selectedTicket.createdAt)?.toLocaleString('default', {
                   dateStyle: 'short',
                   timeStyle: 'short',
@@ -305,13 +303,13 @@ export default function AdminSupportPage() {
           </DialogHeader>
           {selectedTicket && (
             <div className="space-y-4 py-4">
-              <h4 className="font-medium">Message:</h4>
+              <h4 className="font-medium">{<LocalizedText value={"Message:"} />}</h4>
               <p className="text-sm p-4 bg-muted rounded-md text-muted-foreground whitespace-pre-wrap">
                 {selectedTicket.message}
               </p>
               {selectedTicket.resolutionNote && (
                 <div>
-                  <h4 className="font-medium">Admin Reply:</h4>
+                  <h4 className="font-medium">{<LocalizedText value={"Admin Reply:"} />}</h4>
                   <p className="text-sm p-4 bg-green-100 dark:bg-green-900/30 rounded-md whitespace-pre-wrap">
                     {selectedTicket.resolutionNote}
                   </p>
@@ -324,8 +322,8 @@ export default function AdminSupportPage() {
       <Dialog open={isReplyOpen} onOpenChange={setIsReplyOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Reply & Close Ticket</DialogTitle>
-            <DialogDescription>Your reply will be saved and the ticket will be marked as closed.</DialogDescription>
+            <DialogTitle>{<LocalizedText value={"Reply & Close Ticket"} />}</DialogTitle>
+            <DialogDescription>{<LocalizedText value={"Your reply will be saved and the ticket will be marked as closed."} />}</DialogDescription>
           </DialogHeader>
           <Form {...replyForm}>
             <form onSubmit={replyForm.handleSubmit(handleReplySubmit)} className="space-y-4">
@@ -334,7 +332,7 @@ export default function AdminSupportPage() {
                 name="note"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Your Reply</FormLabel>
+                    <FormLabel>{<LocalizedText value={"Your Reply"} />}</FormLabel>
                     <FormControl>
                       <Textarea
                         placeholder="Explain the resolution to the user..."
@@ -348,8 +346,7 @@ export default function AdminSupportPage() {
               />
               <Button type="submit" disabled={replyForm.formState.isSubmitting} className="w-full">
                 {replyForm.formState.isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Send Reply and Close
-              </Button>
+                {<LocalizedText value={"\r\n                Send Reply and Close\r\n              "} />}</Button>
             </form>
           </Form>
         </DialogContent>

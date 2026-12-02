@@ -32,6 +32,8 @@ import { Button } from '@/components/ui/button';
 import { Search, Copy } from 'lucide-react';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { useI18n } from '@/context/i18n-context';
 
 
 export default function AdminTransfersPage() {
@@ -40,6 +42,7 @@ export default function AdminTransfersPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const { toast } = useToast();
+  const { t } = useI18n();
 
   const [selectedTransfer, setSelectedTransfer] = useState<CoinTransfer | null>(null);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
@@ -80,14 +83,14 @@ export default function AdminTransfersPage() {
         setTransfers(mapped);
       } catch (error) {
         console.error('Error fetching transfers:', error);
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not fetch transfers.' });
+        toast({ variant: 'destructive', title: t('adminNotifications.transfersFetchFailed'), description: t('adminNotifications.transfersFetchFailed') });
       } finally {
         setIsLoading(false);
       }
     };
 
     fetchTransfers();
-  }, [isAdmin, isAdminLoading, toast]);
+  }, [isAdmin, isAdminLoading, toast, t]);
 
   const filteredTransfers = useMemo(() => {
     if (!transfers) return null;
@@ -110,18 +113,18 @@ export default function AdminTransfersPage() {
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
-    toast({ title: 'Copied to clipboard' });
+    toast({ title: t('adminNotifications.copiedToClipboard') });
   };
 
   return (
     <>
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold md:text-2xl">User-to-User Transfers</h1>
+        <h1 className="text-lg font-semibold md:text-2xl">{<LocalizedText value={"User-to-User Transfers"} />}</h1>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>All Transfers</CardTitle>
-          <CardDescription>View a log of all direct coin transfers between users.</CardDescription>
+          <CardTitle>{<LocalizedText value={"All Transfers"} />}</CardTitle>
+          <CardDescription>{<LocalizedText value={"View a log of all direct coin transfers between users."} />}</CardDescription>
           <div className="relative mt-4">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -137,19 +140,18 @@ export default function AdminTransfersPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Transfer ID</TableHead>
-                  <TableHead>Sender</TableHead>
-                  <TableHead>Recipient</TableHead>
-                  <TableHead>Amount</TableHead>
-                  <TableHead>Date</TableHead>
+                  <TableHead>{<LocalizedText value={"Transfer ID"} />}</TableHead>
+                  <TableHead>{<LocalizedText value={"Sender"} />}</TableHead>
+                  <TableHead>{<LocalizedText value={"Recipient"} />}</TableHead>
+                  <TableHead>{<LocalizedText value={"Amount"} />}</TableHead>
+                  <TableHead>{<LocalizedText value={"Date"} />}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading && (
                   <TableRow>
                     <TableCell colSpan={5} className="text-center">
-                      Loading transfers...
-                    </TableCell>
+                      {<LocalizedText value={"\r\n                      Loading transfers...\r\n                    "} />}</TableCell>
                   </TableRow>
                 )}
                 {!isLoading &&
@@ -188,15 +190,14 @@ export default function AdminTransfersPage() {
                 {!isLoading && !filteredTransfers?.length && (
                   <TableRow>
                     <TableCell colSpan={5} className="h-24 text-center">
-                      No transfers found.
-                    </TableCell>
+                      {<LocalizedText value={"\r\n                      No transfers found.\r\n                    "} />}</TableCell>
                   </TableRow>
                 )}
               </TableBody>
             </Table>
           </div>
           <div className="grid gap-4 md:hidden">
-            {isLoading && <p className="text-center text-sm text-muted-foreground py-4">Loading transfers...</p>}
+            {isLoading && <p className="text-center text-sm text-muted-foreground py-4">{<LocalizedText value={"Loading transfers..."} />}</p>}
             {!isLoading &&
               filteredTransfers?.map((transfer) => (
                 <Card key={transfer.id} onClick={() => handleRowClick(transfer)}>
@@ -211,15 +212,15 @@ export default function AdminTransfersPage() {
                   </CardHeader>
                   <CardContent className="text-sm space-y-2">
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">From</span>
+                      <span className="text-muted-foreground">{<LocalizedText value={"From"} />}</span>
                       <span className="font-medium">{transfer.senderUsername}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">To</span>
+                      <span className="text-muted-foreground">{<LocalizedText value={"To"} />}</span>
                       <span className="font-medium">{transfer.recipientUsername}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Amount</span>
+                      <span className="text-muted-foreground">{<LocalizedText value={"Amount"} />}</span>
                       <Badge variant="outline">
                         {transfer.amount.toFixed(8)} {transfer.crypto}
                       </Badge>
@@ -228,7 +229,7 @@ export default function AdminTransfersPage() {
                 </Card>
               ))}
             {!isLoading && !filteredTransfers?.length && (
-              <p className="text-center text-sm text-muted-foreground py-8">No transfers found.</p>
+              <p className="text-center text-sm text-muted-foreground py-8">{<LocalizedText value={"No transfers found."} />}</p>
             )}
           </div>
         </CardContent>
@@ -236,13 +237,13 @@ export default function AdminTransfersPage() {
       <Dialog open={isDetailsOpen} onOpenChange={setIsDetailsOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Transfer Details</DialogTitle>
-            <DialogDescription>Public ID: {selectedTransfer?.publicId}</DialogDescription>
+            <DialogTitle>{<LocalizedText value={"Transfer Details"} />}</DialogTitle>
+            <DialogDescription>{<LocalizedText value={"Public ID: "} />}{selectedTransfer?.publicId}</DialogDescription>
           </DialogHeader>
           {selectedTransfer && (
             <div className="space-y-4 py-4 text-sm">
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">System ID</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"System ID"} />}</span>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs">{selectedTransfer.id}</span>
                   <Button
@@ -256,21 +257,21 @@ export default function AdminTransfersPage() {
                 </div>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Sender</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Sender"} />}</span>
                 <span className="font-medium">{selectedTransfer.senderUsername}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Recipient</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Recipient"} />}</span>
                 <span className="font-medium">{selectedTransfer.recipientUsername}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Amount</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Amount"} />}</span>
                 <Badge variant="outline">
                   {selectedTransfer.amount.toFixed(8)} {selectedTransfer.crypto}
                 </Badge>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Date</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Date"} />}</span>
                 <span className="font-medium">
                   {toDate(selectedTransfer.createdAt)?.toLocaleString('default', {
                     dateStyle: 'short',

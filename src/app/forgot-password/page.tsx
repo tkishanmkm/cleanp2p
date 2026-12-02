@@ -8,6 +8,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default function ForgotPasswordPage() {
   return (
@@ -17,10 +18,9 @@ export default function ForgotPasswordPage() {
           <Link href="/" className="flex justify-center mb-4">
             <Logo />
           </Link>
-          <CardTitle className="text-2xl">Recover Account</CardTitle>
+          <CardTitle className="text-2xl">{<LocalizedText value={"Recover Account"} />}</CardTitle>
           <CardDescription>
-            Follow the instructions below to recover your account.
-          </CardDescription>
+            {<LocalizedText value={"\r\n            Follow the instructions below to recover your account.\r\n          "} />}</CardDescription>
         </CardHeader>
         <CardContent>
           <ForgotPasswordForm />

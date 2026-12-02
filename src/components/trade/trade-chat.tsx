@@ -66,6 +66,7 @@ import {
 import { formatDistanceToNow } from 'date-fns';
 import { usePresenceStatus, resolveUserLastSeen } from '@/lib/presence';
 import { useI18n } from '@/context/i18n-context';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 function CoinInsignia({ symbol, className = 'h-4 w-4' }: { symbol: string; className?: string }) {
   const s = (symbol || '').toUpperCase();
@@ -74,28 +75,28 @@ function CoinInsignia({ symbol, className = 'h-4 w-4' }: { symbol: string; class
       return (
         <span className="inline-flex items-center gap-1 font-bold font-mono">
           <BtcLogo className={className} />
-          <span>BTC</span>
+          <span>{<LocalizedText value={"BTC"} />}</span>
         </span>
       );
     case 'ETH':
       return (
         <span className="inline-flex items-center gap-1 font-bold font-mono">
           <EthLogo className={className} />
-          <span>ETH</span>
+          <span>{<LocalizedText value={"ETH"} />}</span>
         </span>
       );
     case 'USDT':
       return (
         <span className="inline-flex items-center gap-1 font-bold font-mono">
           <UsdtLogo className={className} />
-          <span>USDT</span>
+          <span>{<LocalizedText value={"USDT"} />}</span>
         </span>
       );
     case 'LTC':
       return (
         <span className="inline-flex items-center gap-1 font-bold font-mono">
           <LtcLogo className={className} />
-          <span>LTC</span>
+          <span>{<LocalizedText value={"LTC"} />}</span>
         </span>
       );
     default:
@@ -1571,7 +1572,7 @@ export function TradeChat({
 
           <div className="hidden sm:flex items-center justify-between px-1 text-xs">
             <span className="text-[11px] text-muted-foreground">
-              {t('tradeChat.enterToSend')} <kbd className="px-1 py-0.5 rounded bg-muted font-mono text-[10px]">Enter ↵</kbd>, <kbd className="px-1 py-0.5 rounded bg-muted font-mono text-[10px]">Shift+Enter</kbd> {t('tradeChat.shiftEnterNewLine')}
+              {t('tradeChat.enterToSend')} <kbd className="px-1 py-0.5 rounded bg-muted font-mono text-[10px]">{<LocalizedText value={"Enter ↵"} />}</kbd>, <kbd className="px-1 py-0.5 rounded bg-muted font-mono text-[10px]">{<LocalizedText value={"Shift+Enter"} />}</kbd> {t('tradeChat.shiftEnterNewLine')}
             </span>
             <span className="text-xs text-slate-500 font-mono ml-auto">
               {newMessage.length}/1000

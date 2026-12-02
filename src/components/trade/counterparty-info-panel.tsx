@@ -30,6 +30,7 @@ import { FlagIcon } from '@/components/ui/flag-icon';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
 import { useI18n } from '@/context/i18n-context';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 function DetailItem({
   icon,
@@ -57,7 +58,7 @@ function DetailItem({
 }
 
 function CountryDisplay({ rawCodeOrName }: { rawCodeOrName?: string }) {
-  if (!rawCodeOrName) return <span>N/A</span>;
+  if (!rawCodeOrName) return <span>{<LocalizedText value={"N/A"} />}</span>;
   const match = countries.find(
     (c) =>
       c.code.toLowerCase() === rawCodeOrName.toLowerCase() ||

@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Search, ChevronDown, Check, Building2, Wallet, Smartphone, Banknote, Gift } from 'lucide-react';
 import { usePrices } from '@/context/price-context';
 import type { CryptoCurrency } from '@/lib/types';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 // --- DATA STRUCTURES ---
 export const CRYPTO_OPTIONS = [
@@ -193,7 +194,7 @@ export default function MarketplaceFilterBar({ initialSide, btcPrice = 78932.04,
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-slate-800 pb-5">
         <div>
           <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-            {side === 'BUY' ? 'Buy' : 'Sell'} {selectedCoin === 'ALL' ? 'Crypto' : selectedCoin} - Find Offers from {side === 'BUY' ? 'Sellers' : 'Buyers'}
+            {side === 'BUY' ? 'Buy' : 'Sell'} {selectedCoin === 'ALL' ? 'Crypto' : selectedCoin} {<LocalizedText value={" - Find Offers from "} />}{side === 'BUY' ? 'Sellers' : 'Buyers'}
           </h1>
           <p className="text-sm text-slate-400 mt-1">
             1 {activeCoinSym} ≈ {displayCoinPrice > 0 ? displayCoinPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '...'} {activeFiatCode}
@@ -201,11 +202,9 @@ export default function MarketplaceFilterBar({ initialSide, btcPrice = 78932.04,
         </div>
         <div className="flex items-center gap-3">
           <span className="bg-amber-500/10 text-amber-400 border border-amber-500/20 px-3 py-1.5 rounded-lg text-xs font-semibold">
-            Academy
-          </span>
+            {<LocalizedText value={"Academy"} />}</span>
           <button className="bg-indigo-600 hover:bg-indigo-500 text-xs font-bold px-4 py-2 rounded-lg transition-all shadow-lg shadow-indigo-600/30">
-            Take Tour
-          </button>
+            {<LocalizedText value={"\r\n            Take Tour\r\n          "} />}</button>
         </div>
       </div>
 
@@ -219,16 +218,14 @@ export default function MarketplaceFilterBar({ initialSide, btcPrice = 78932.04,
               side === 'BUY' ? 'bg-emerald-600 text-white shadow-lg' : 'text-slate-400 hover:text-white'
             }`}
           >
-            Buy
-          </button>
+            {<LocalizedText value={"Buy"} />}</button>
           <button
             onClick={() => handleSideChange('SELL')}
             className={`px-6 py-2.5 rounded-lg text-sm font-bold transition-all ${
               side === 'SELL' ? 'bg-rose-600 text-white shadow-lg' : 'text-slate-400 hover:text-white'
             }`}
           >
-            Sell
-          </button>
+            {<LocalizedText value={"Sell"} />}</button>
         </div>
 
         {/* Crypto Logos Tabs */}
@@ -254,7 +251,7 @@ export default function MarketplaceFilterBar({ initialSide, btcPrice = 78932.04,
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* 1. Fiat Dropdown */}
         <div className="relative">
-          <label className="block text-xs font-semibold text-slate-400 mb-1.5">Currency (Fiat)</label>
+          <label className="block text-xs font-semibold text-slate-400 mb-1.5">{<LocalizedText value={"Currency (Fiat)"} />}</label>
           <button
             onClick={() => { setShowFiatDropdown(!showFiatDropdown); setShowPaymentDropdown(false); }}
             className="w-full flex items-center justify-between bg-slate-800 border border-slate-700 hover:border-slate-600 rounded-xl px-4 py-2.5 text-sm font-medium"
@@ -311,7 +308,7 @@ export default function MarketplaceFilterBar({ initialSide, btcPrice = 78932.04,
 
         {/* 2. Categorized Payment Methods Dropdown */}
         <div className="relative">
-          <label className="block text-xs font-semibold text-slate-400 mb-1.5">Payment Method</label>
+          <label className="block text-xs font-semibold text-slate-400 mb-1.5">{<LocalizedText value={"Payment Method"} />}</label>
           <button
             onClick={() => { setShowPaymentDropdown(!showPaymentDropdown); setShowFiatDropdown(false); }}
             className="w-full flex items-center justify-between bg-slate-800 border border-slate-700 hover:border-slate-600 rounded-xl px-4 py-2.5 text-sm font-medium"
@@ -370,7 +367,7 @@ export default function MarketplaceFilterBar({ initialSide, btcPrice = 78932.04,
 
         {/* 3. Offer Keyword Search */}
         <div>
-          <label className="block text-xs font-semibold text-slate-400 mb-1.5">Search Offers</label>
+          <label className="block text-xs font-semibold text-slate-400 mb-1.5">{<LocalizedText value={"Search Offers"} />}</label>
           <div className="relative">
             <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
             <input

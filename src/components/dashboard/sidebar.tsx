@@ -37,6 +37,7 @@ import { useAuth } from '@/components/providers/auth-provider';
 import { useToast } from '@/hooks/use-toast';
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase/client';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const settingsItems = [
   { href: '/adminnarayan/appearance', label: 'Appearance', icon: Brush },
@@ -120,7 +121,7 @@ export function AdminSidebar() {
     <>
       <SidebarHeader>
         <Logo />
-        <Badge variant="destructive">ADMIN</Badge>
+        <Badge variant="destructive">{<LocalizedText value={"ADMIN"} />}</Badge>
       </SidebarHeader>
       <SidebarContent className="p-2">
         <SidebarMenu>
@@ -143,8 +144,7 @@ export function AdminSidebar() {
         <SidebarGroup>
           <SidebarGroupLabel className="flex items-center">
             <Settings className="mr-2" />
-            Settings
-          </SidebarGroupLabel>
+            {<LocalizedText value={"Settings"} />}</SidebarGroupLabel>
           <SidebarMenu>
             {settingsItems.map((item) => (
               <SidebarMenuItem key={item.label}>
@@ -163,18 +163,18 @@ export function AdminSidebar() {
       <SidebarFooter>
         <div className="flex items-center gap-3 p-2">
           <Avatar className="h-10 w-10">
-            <AvatarFallback>AD</AvatarFallback>
+            <AvatarFallback>{<LocalizedText value={"AD"} />}</AvatarFallback>
           </Avatar>
           <div className="overflow-hidden group-data-[collapsible=icon]:hidden">
             <p className="font-semibold truncate">{adminId || 'Admin'}</p>
-            <p className="text-xs text-muted-foreground truncate">Super Administrator</p>
+            <p className="text-xs text-muted-foreground truncate">{<LocalizedText value={"Super Administrator"} />}</p>
           </div>
         </div>
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton tooltip="Logout" onClick={handleLogout}>
               <LogOut />
-              <span>Logout</span>
+              <span>{<LocalizedText value={"Logout"} />}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

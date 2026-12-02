@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useTransition } from "react";
 import { resolveTradeAction } from "./actions";
 import { CheckCircle, RotateCcw, ExternalLink, Shield } from "lucide-react";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface TradeActionButtonsProps {
   tradeId: string;
@@ -35,8 +36,7 @@ export function TradeActionButtons({ tradeId, status }: TradeActionButtonsProps)
         className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded bg-purple-950/60 border border-purple-800 text-purple-300 hover:bg-purple-900/60 hover:text-white transition-colors"
       >
         <Shield className="w-3 h-3 text-purple-400" />
-        Open / Moderate
-      </Link>
+        {<LocalizedText value={"\r\n        Open / Moderate\r\n      "} />}</Link>
 
       {status !== "completed" && status !== "cancelled" ? (
         <>
@@ -59,7 +59,7 @@ export function TradeActionButtons({ tradeId, status }: TradeActionButtonsProps)
           </button>
         </>
       ) : (
-        <span className="text-xs text-slate-500 italic">Resolved</span>
+        <span className="text-xs text-slate-500 italic">{<LocalizedText value={"Resolved"} />}</span>
       )}
     </div>
   );

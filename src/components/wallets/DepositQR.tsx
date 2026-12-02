@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { Copy, CheckCircle2, ShieldCheck } from "lucide-react";
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { useI18n } from '@/context/i18n-context';
 
 interface DepositQRProps {
   address: string;
@@ -25,13 +27,14 @@ export function DepositQR({
   className = '',
 }: DepositQRProps) {
   const { toast } = useToast();
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
     if (!address) return;
     navigator.clipboard.writeText(address);
     setCopied(true);
-    toast({ title: "Address Copied", description: "Deposit address copied to clipboard." });
+    toast({ title: t('walletNotifications.addressCopiedTitle'), description: t('walletNotifications.addressCopiedDescription') });
     setTimeout(() => setCopied(false), 2500);
   };
 
@@ -51,7 +54,7 @@ export function DepositQR({
       {/* Address & Copy Action */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-xs text-muted-foreground">
-          <span>Deposit Address {chain ? `(${chain})` : ''}</span>
+          <span>{<LocalizedText value="Deposit Address" after=" " />}{chain ? `(${chain})` : ''}</span>
           {chain && (
             <Badge variant="outline" className="text-[10px] uppercase font-mono">
               {chain}
@@ -79,14 +82,14 @@ export function DepositQR({
         <div className="grid grid-cols-2 gap-2 text-xs p-3 rounded-lg bg-muted/40 border">
           {minDeposit && (
             <div>
-              <span className="text-muted-foreground block">Minimum Deposit</span>
+              <span className="text-muted-foreground block">{<LocalizedText value={"Minimum Deposit"} />}</span>
               <span className="font-semibold text-foreground">{minDeposit}</span>
             </div>
           )}
           {confirmations && (
             <div>
-              <span className="text-muted-foreground block">Confirmations</span>
-              <span className="font-semibold text-foreground">{confirmations} Blocks</span>
+              <span className="text-muted-foreground block">{<LocalizedText value={"Confirmations"} />}</span>
+              <span className="font-semibold text-foreground">{confirmations} {<LocalizedText value={" Blocks"} />}</span>
             </div>
           )}
         </div>
@@ -96,8 +99,7 @@ export function DepositQR({
       <div className="flex items-start gap-2.5 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-xs">
         <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5" />
         <span>
-          Deposits are detected and credited automatically once the required blockchain confirmations are reached.
-        </span>
+          {<LocalizedText value={"Deposits are detected and credited automatically once the required blockchain confirmations are reached."} />}</span>
       </div>
     </div>
   );

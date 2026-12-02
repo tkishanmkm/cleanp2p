@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Shield, User, Calendar, HelpCircle, Lock, AtSign, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export interface OnboardingProps {
   user: {
@@ -172,12 +173,11 @@ export default function OnboardingForm({ user }: OnboardingProps) {
           <div className="w-8 h-8 rounded-full bg-[#6347ea]/10 flex items-center justify-center">
             <Shield className="w-4 h-4 text-[#6347ea]" />
           </div>
-          <span>Account Setup &amp; Security</span>
+          <span>{<LocalizedText value={"Account Setup &amp; Security"} />}</span>
         </div>
-        <CardTitle className="text-2xl font-bold">Complete Your Profile</CardTitle>
+        <CardTitle className="text-2xl font-bold">{<LocalizedText value={"Complete Your Profile"} />}</CardTitle>
         <CardDescription className="text-sm text-muted-foreground">
-          Welcome to Wayones! Your unique trading handle is ready. Please complete your identity details to activate your account.
-        </CardDescription>
+          {<LocalizedText value={"\r\n          Welcome to Wayones! Your unique trading handle is ready. Please complete your identity details to activate your account.\r\n        "} />}</CardDescription>
       </CardHeader>
 
       <form onSubmit={handleSubmit}>
@@ -192,7 +192,7 @@ export default function OnboardingForm({ user }: OnboardingProps) {
           {success && (
             <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-600 dark:text-emerald-400 text-xs flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>Profile setup completed successfully! Redirecting to wallets...</span>
+              <span>{<LocalizedText value={"Profile setup completed successfully! Redirecting to wallets..."} />}</span>
             </div>
           )}
 
@@ -200,7 +200,7 @@ export default function OnboardingForm({ user }: OnboardingProps) {
           <div className="space-y-1.5">
             <Label htmlFor="systemUsername" className="text-xs font-semibold flex items-center gap-1.5">
               <AtSign className="w-3.5 h-3.5 text-muted-foreground" />
-              <span>Wayones Handle (Auto-Generated Username)</span>
+              <span>{<LocalizedText value={"Wayones Handle (Auto-Generated Username)"} />}</span>
             </Label>
             <div className="relative">
               <Input
@@ -212,15 +212,14 @@ export default function OnboardingForm({ user }: OnboardingProps) {
               />
             </div>
             <p className="text-[11px] text-muted-foreground">
-              Your public handle is fixed to ensure peer-to-peer reputation integrity.
-            </p>
+              {<LocalizedText value={"\r\n              Your public handle is fixed to ensure peer-to-peer reputation integrity.\r\n            "} />}</p>
           </div>
 
           {/* Legal Full Name */}
           <div className="space-y-1.5">
             <Label htmlFor="onboardingFullName" className="text-xs font-semibold flex items-center gap-1.5">
               <User className="w-3.5 h-3.5 text-muted-foreground" />
-              <span>Legal Full Name</span>
+              <span>{<LocalizedText value={"Legal Full Name"} />}</span>
               <span className="text-rose-500">*</span>
             </Label>
             <Input
@@ -232,15 +231,14 @@ export default function OnboardingForm({ user }: OnboardingProps) {
               required
             />
             <p className="text-[11px] text-muted-foreground">
-              Used strictly for KYC identity verification and payment matching. Kept private from public view.
-            </p>
+              {<LocalizedText value={"\r\n              Used strictly for KYC identity verification and payment matching. Kept private from public view.\r\n            "} />}</p>
           </div>
 
           {/* Date of Birth */}
           <div className="space-y-1.5">
             <Label htmlFor="onboardingDob" className="text-xs font-semibold flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
-              <span>Date of Birth</span>
+              <span>{<LocalizedText value={"Date of Birth"} />}</span>
               <span className="text-rose-500">*</span>
             </Label>
             <Input
@@ -257,7 +255,7 @@ export default function OnboardingForm({ user }: OnboardingProps) {
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold flex items-center gap-1.5">
               <HelpCircle className="w-3.5 h-3.5 text-muted-foreground" />
-              <span>Security Question</span>
+              <span>{<LocalizedText value={"Security Question"} />}</span>
               <span className="text-rose-500">*</span>
             </Label>
             <Select value={securityQuestion} onValueChange={setSecurityQuestion}>
@@ -265,13 +263,13 @@ export default function OnboardingForm({ user }: OnboardingProps) {
                 <SelectValue placeholder="Select security question" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="first_pet">What was the name of your first pet?</SelectItem>
-                <SelectItem value="mother_maiden">What is your mother&apos;s maiden name?</SelectItem>
-                <SelectItem value="first_school">What was the name of your first school?</SelectItem>
-                <SelectItem value="birth_city">In what city or town were you born?</SelectItem>
-                <SelectItem value="childhood_nickname">What was your childhood nickname?</SelectItem>
-                <SelectItem value="first_car">What was the make of your first car?</SelectItem>
-                <SelectItem value="favorite_teacher">What was the last name of your favorite teacher?</SelectItem>
+                <SelectItem value="first_pet">{<LocalizedText value={"What was the name of your first pet?"} />}</SelectItem>
+                <SelectItem value="mother_maiden">{<LocalizedText value={"What is your mother&apos;s maiden name?"} />}</SelectItem>
+                <SelectItem value="first_school">{<LocalizedText value={"What was the name of your first school?"} />}</SelectItem>
+                <SelectItem value="birth_city">{<LocalizedText value={"In what city or town were you born?"} />}</SelectItem>
+                <SelectItem value="childhood_nickname">{<LocalizedText value={"What was your childhood nickname?"} />}</SelectItem>
+                <SelectItem value="first_car">{<LocalizedText value={"What was the make of your first car?"} />}</SelectItem>
+                <SelectItem value="favorite_teacher">{<LocalizedText value={"What was the last name of your favorite teacher?"} />}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -280,7 +278,7 @@ export default function OnboardingForm({ user }: OnboardingProps) {
           <div className="space-y-1.5">
             <Label htmlFor="onboardingSecurityAnswer" className="text-xs font-semibold flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5 text-muted-foreground" />
-              <span>Security Answer</span>
+              <span>{<LocalizedText value={"Security Answer"} />}</span>
               <span className="text-rose-500">*</span>
             </Label>
             <Input
@@ -293,8 +291,7 @@ export default function OnboardingForm({ user }: OnboardingProps) {
               required
             />
             <p className="text-[11px] text-muted-foreground">
-              Required for account recovery and sensitive asset authorization.
-            </p>
+              {<LocalizedText value={"\r\n              Required for account recovery and sensitive asset authorization.\r\n            "} />}</p>
           </div>
 
           <label className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/20 p-3 text-xs leading-relaxed cursor-pointer">
@@ -306,14 +303,12 @@ export default function OnboardingForm({ user }: OnboardingProps) {
               required
             />
             <span>
-              I have read, understood, and agree to both the{' '}
+              {<LocalizedText value={"I have read, understood, and agree to both the"} />}{' '}
               <Link href="/terms" target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline">
-                Terms of Service
-              </Link>
-              {' '}and the{' '}
+                {<LocalizedText value={"Terms of Service"} />}</Link>
+              {' '}{<LocalizedText value={"and the"} />}{' '}
               <Link href="/policy" target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline">
-                Privacy Notice
-              </Link>.
+                {<LocalizedText value={"Privacy Notice"} />}</Link>.
             </span>
           </label>
         </CardContent>
@@ -339,14 +334,11 @@ export default function OnboardingForm({ user }: OnboardingProps) {
           </div>
           <div className="space-y-2">
             <h3 className="text-xl font-bold text-slate-900 dark:text-white">
-              Age Requirement Notice (18+ Only)
-            </h3>
+              {<LocalizedText value={"\r\n              Age Requirement Notice (18+ Only)\r\n            "} />}</h3>
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Wayones is a peer-to-peer cryptocurrency financial exchange and is strictly restricted to individuals 18 years of age or older for child safety and regulatory compliance.
-            </p>
+              {<LocalizedText value={"\r\n              Wayones is a peer-to-peer cryptocurrency financial exchange and is strictly restricted to individuals 18 years of age or older for child safety and regulatory compliance.\r\n            "} />}</p>
             <p className="text-xs text-rose-600 dark:text-rose-400 font-semibold pt-1">
-              The date of birth you entered indicates you are under 18 years old.
-            </p>
+              {<LocalizedText value={"\r\n              The date of birth you entered indicates you are under 18 years old.\r\n            "} />}</p>
           </div>
 
           <div className="pt-3 flex flex-col sm:flex-row gap-3">
@@ -355,8 +347,7 @@ export default function OnboardingForm({ user }: OnboardingProps) {
               onClick={() => setShowMinorModal(false)}
               className="w-full sm:flex-1 min-h-[48px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 active:scale-[0.98] text-slate-800 dark:text-slate-200 font-semibold text-sm transition-all touch-manipulation cursor-pointer flex items-center justify-center select-none shadow-xs"
             >
-              Correct Date of Birth
-            </button>
+              {<LocalizedText value={"Correct Date of Birth"} />}</button>
             <button
               type="button"
               disabled={isDeletingAccount}

@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 function normalizeLegacyBrandDisplay(value: unknown): string {
   const legacyBrand = String.fromCharCode(80, 97, 120, 111, 110, 101, 115);
@@ -360,18 +361,15 @@ export default function AdminDisputeModeratorPage({
               href="/adminnarayan/disputes"
               className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white px-2 py-1 rounded bg-slate-900 border border-slate-800 transition-colors"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> Back to Disputes
-            </Link>
+              <ArrowLeft className="w-3.5 h-3.5" /> {<LocalizedText value={" Back to Disputes\r\n            "} />}</Link>
             <span className="text-xs px-2 py-0.5 rounded-full font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-              DISPUTE ROOM
-            </span>
+              {<LocalizedText value={"\r\n              DISPUTE ROOM\r\n            "} />}</span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
             <Scale className="w-6 h-6 text-amber-400" />
-            Trade Moderation &amp; Dispute Chat
-          </h1>
+            {<LocalizedText value={"\r\n            Trade Moderation &amp; Dispute Chat\r\n          "} />}</h1>
           <p className="text-xs text-slate-400 font-mono">
-            Trade Reference: <span className="text-amber-300 font-semibold">{tradeId}</span>
+            {<LocalizedText value={"\r\n            Trade Reference: "} />}<span className="text-amber-300 font-semibold">{tradeId}</span>
           </p>
         </div>
 
@@ -382,16 +380,14 @@ export default function AdminDisputeModeratorPage({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs font-medium rounded-lg border border-slate-800 transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-amber-400" : ""}`} />
-            Sync
-          </button>
+            {<LocalizedText value={"\r\n            Sync\r\n          "} />}</button>
 
           {/* Support Admins may join and guide the trade chat only in an audited emergency session. */}
           {/* JOIN BUTTON OR ACTIVE BADGE - NEVER ANY LEAVE BUTTON */}
           {hasJoined ? (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-950/70 border border-emerald-700/80 text-emerald-300 shadow-sm">
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              Wayones MODERATOR ACTIVE
-            </span>
+              {<LocalizedText value={"\r\n              Wayones MODERATOR ACTIVE\r\n            "} />}</span>
           ) : (
             <button
               onClick={() => setConfirmJoinModal(true)}
@@ -434,8 +430,7 @@ export default function AdminDisputeModeratorPage({
             onClick={() => setFeedback(null)}
             className="text-slate-400 hover:text-white font-mono text-[10px]"
           >
-            Dismiss
-          </button>
+            {<LocalizedText value={"\r\n            Dismiss\r\n          "} />}</button>
         </div>
       )}
 
@@ -443,46 +438,46 @@ export default function AdminDisputeModeratorPage({
       {trade && (
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Dispute Claim</p>
+            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">{<LocalizedText value={"Dispute Claim"} />}</p>
             <p className="text-xs font-bold text-white leading-snug">
               {trade.dispute?.reason || trade.dispute?.explanation || "Disputed by counterparty"}
             </p>
             <p className="text-[10px] text-slate-500 font-mono">
-              Status: <span className="text-amber-400 uppercase font-bold">{trade.dispute?.status || "open"}</span>
+              {<LocalizedText value="Status:" after=" " />}<span className="text-amber-400 uppercase font-bold">{trade.dispute?.status || "open"}</span>
             </p>
           </div>
 
           <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Escrow Locked</p>
+            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">{<LocalizedText value={"Escrow Locked"} />}</p>
             <p className="text-sm font-bold font-mono text-emerald-400">
               {cryptoAmount} {cryptoAsset}
             </p>
             <p className="text-[10px] text-slate-400 font-mono">
-              Fiat: ${Number(fiatAmount).toLocaleString()} {fiatCurrency}
+              {<LocalizedText value={"\r\n              Fiat: $"} />}{Number(fiatAmount).toLocaleString()} {fiatCurrency}
             </p>
           </div>
 
           <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Counterparties</p>
+            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">{<LocalizedText value={"Counterparties"} />}</p>
             <div className="text-xs space-y-0.5">
               <div className="flex items-center justify-between">
-                <span className="text-slate-400">Buyer:</span>
+                <span className="text-slate-400">{<LocalizedText value={"Buyer:"} />}</span>
                 <span className="font-semibold text-blue-400">@{buyerName}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-400">Seller:</span>
+                <span className="text-slate-400">{<LocalizedText value={"Seller:"} />}</span>
                 <span className="font-semibold text-emerald-400">@{sellerName}</span>
               </div>
             </div>
           </div>
 
           <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex flex-col justify-between gap-2">
-            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Moderation Actions</p>
+            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">{<LocalizedText value={"Moderation Actions"} />}</p>
             {isSupportAdmin ? (
               supportEmergencyActive && trade.dispute?.id ? (
                 <div className="space-y-2">
-                  <p className="text-[10px] text-slate-400">Private recommendation only — Superadmin makes the final decision and settlement.</p>
-                  <label className="block text-[10px] text-slate-300">Suggested buyer share (%)</label>
+                  <p className="text-[10px] text-slate-400">{<LocalizedText value={"Private recommendation only — Superadmin makes the final decision and settlement."} />}</p>
+                  <label className="block text-[10px] text-slate-300">{<LocalizedText value={"Suggested buyer share (%)"} />}</label>
                   <input
                     type="number"
                     min="0"
@@ -492,7 +487,7 @@ export default function AdminDisputeModeratorPage({
                     onChange={(event) => setRecommendationBuyerPercent(event.target.value)}
                     className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2 py-1.5 text-xs text-white"
                   />
-                  <p className="text-[10px] text-slate-400">Suggested seller share: {Number.isFinite(Number(recommendationBuyerPercent)) ? (100 - Number(recommendationBuyerPercent)).toFixed(2) : "—"}%</p>
+                  <p className="text-[10px] text-slate-400">{<LocalizedText value={"Suggested seller share: "} />}{Number.isFinite(Number(recommendationBuyerPercent)) ? (100 - Number(recommendationBuyerPercent)).toFixed(2) : "—"}%</p>
                   <textarea
                     rows={3}
                     value={recommendationReason}
@@ -511,12 +506,11 @@ export default function AdminDisputeModeratorPage({
                 </div>
               ) : (
                 <p className="text-[11px] text-slate-400">
-                  View-only mode. Activate an audited Support Admin emergency session with verified 2FA to submit a private recommendation.
-                </p>
+                  {<LocalizedText value={"\r\n                  View-only mode. Activate an audited Support Admin emergency session with verified 2FA to submit a private recommendation.\r\n                "} />}</p>
               )
             ) : trade.status === "completed" || trade.status === "released" || trade.status === "cancelled" ? (
               <span className="text-xs text-slate-400 font-mono font-semibold">
-                Trade Terminal: <strong className="uppercase text-white">{trade.status}</strong>
+                {<LocalizedText value={"\r\n                Trade Terminal: "} />}<strong className="uppercase text-white">{trade.status}</strong>
               </span>
             ) : (
               <div className="grid grid-cols-2 gap-2">
@@ -531,8 +525,7 @@ export default function AdminDisputeModeratorPage({
                   }
                   className="px-2 py-1.5 bg-blue-600/90 hover:bg-blue-500 text-white text-[11px] font-bold rounded-lg transition-colors text-center"
                 >
-                  Award Buyer
-                </button>
+                  {<LocalizedText value={"Award Buyer"} />}</button>
                 <button
                   onClick={() =>
                     setResolveModal({
@@ -544,8 +537,7 @@ export default function AdminDisputeModeratorPage({
                   }
                   className="px-2 py-1.5 bg-rose-600/90 hover:bg-rose-500 text-white text-[11px] font-bold rounded-lg transition-colors text-center"
                 >
-                  Award Seller
-                </button>
+                  {<LocalizedText value={"Award Seller"} />}</button>
               </div>
             )}
           </div>
@@ -559,11 +551,10 @@ export default function AdminDisputeModeratorPage({
           <div className="flex items-center gap-2">
             <MessageSquare className="w-4 h-4 text-amber-400" />
             <span className="text-xs font-bold text-white uppercase tracking-wider">
-              Live Trade Communication Stream
-            </span>
+              {<LocalizedText value={"\r\n              Live Trade Communication Stream\r\n            "} />}</span>
           </div>
           <span className="text-[11px] font-mono text-slate-400">
-            Total Messages: {messages.length}
+            {<LocalizedText value={"\r\n            Total Messages: "} />}{messages.length}
           </span>
         </div>
 
@@ -572,10 +563,9 @@ export default function AdminDisputeModeratorPage({
           {messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-500 text-xs">
               <MessageSquare className="w-8 h-8 text-slate-600 mb-2" />
-              <p>No messages recorded in this trade chat yet.</p>
+              <p>{<LocalizedText value={"No messages recorded in this trade chat yet."} />}</p>
               <p className="text-[11px] text-slate-600">
-                Join the chat or post instructions to communicate with buyer and seller.
-              </p>
+                {<LocalizedText value={"\r\n                Join the chat or post instructions to communicate with buyer and seller.\r\n              "} />}</p>
             </div>
           ) : (
             messages.map((m: any, idx: number) => {
@@ -631,8 +621,7 @@ export default function AdminDisputeModeratorPage({
                       <div className="flex items-center justify-between gap-3 border-b border-amber-700/40 pb-1">
                         <span className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
                           <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
-                          Wayones Moderator
-                        </span>
+                          {<LocalizedText value={"Wayones Moderator"} />}</span>
                         <span className="text-[10px] font-mono text-amber-400/80">
                           {m.created_at ? new Date(m.created_at).toLocaleTimeString() : ""}
                         </span>
@@ -694,12 +683,11 @@ export default function AdminDisputeModeratorPage({
               className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
               {isSending ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-              Send
-            </button>
+              {<LocalizedText value={"\r\n              Send\r\n            "} />}</button>
           </form>
           <div className="flex justify-between items-center px-1 pt-1.5 text-[10px] text-slate-500">
-            <span>Posted as <strong className="text-amber-400">Wayones Moderator</strong></span>
-            <span>Visible to Buyer, Seller &amp; Audit Trail</span>
+            <span>{<LocalizedText value={"Posted as "} />}<strong className="text-amber-400">{<LocalizedText value={"Wayones Moderator"} />}</strong></span>
+            <span>{<LocalizedText value={"Visible to Buyer, Seller &amp; Audit Trail"} />}</span>
           </div>
         </div>
       </div>
@@ -713,21 +701,19 @@ export default function AdminDisputeModeratorPage({
                 <ShieldAlert className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-white">Join P2P Dispute Chat</h3>
-                <p className="text-xs text-slate-400">Trade Ref: {tradeId}</p>
+                <h3 className="text-base font-bold text-white">{<LocalizedText value={"Join P2P Dispute Chat"} />}</h3>
+                <p className="text-xs text-slate-400">{<LocalizedText value={"Trade Ref: "} />}{tradeId}</p>
               </div>
             </div>
 
             <div className="p-3.5 bg-slate-950 rounded-xl border border-slate-800 text-xs text-slate-300 leading-relaxed space-y-2">
               <p>
-                Joining this trade will broadcast an official system message to both buyer (<strong className="text-blue-400">@{buyerName}</strong>) and seller (<strong className="text-emerald-400">@{sellerName}</strong>):
+                {<LocalizedText value={"\r\n                Joining this trade will broadcast an official system message to both buyer ("} />}<strong className="text-blue-400">@{buyerName}</strong>{<LocalizedText value={") and seller ("} />}<strong className="text-emerald-400">@{sellerName}</strong>):
               </p>
               <p className="p-2.5 rounded bg-purple-950/40 border border-purple-800/60 font-semibold text-purple-200 text-center">
-                &ldquo;Wayones Moderator joined the trade chat.&rdquo;
-              </p>
+                {<LocalizedText value={"\r\n                &ldquo;Wayones Moderator joined the trade chat.&rdquo;\r\n              "} />}</p>
               <p className="text-[11px] text-slate-400">
-                Your presence will be logged in the admin audit history.
-              </p>
+                {<LocalizedText value={"\r\n                Your presence will be logged in the admin audit history.\r\n              "} />}</p>
             </div>
 
             <div className="flex items-center justify-end gap-3 pt-2">
@@ -737,8 +723,7 @@ export default function AdminDisputeModeratorPage({
                 disabled={isJoining}
                 className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold"
               >
-                Cancel
-              </button>
+                {<LocalizedText value={"Cancel"} />}</button>
               <button
                 type="button"
                 onClick={executeJoin}
@@ -746,8 +731,7 @@ export default function AdminDisputeModeratorPage({
                 className="px-5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-semibold shadow-lg flex items-center gap-2"
               >
                 {isJoining ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                Confirm &amp; Join
-              </button>
+                {<LocalizedText value={"\r\n                Confirm &amp; Join\r\n              "} />}</button>
             </div>
           </div>
         </div>
@@ -769,7 +753,7 @@ export default function AdminDisputeModeratorPage({
               </div>
               <div>
                 <h3 className="text-base font-bold text-white">{resolveModal.title}</h3>
-                <p className="text-xs text-slate-400">Trade: {tradeId}</p>
+                <p className="text-xs text-slate-400">{<LocalizedText value={"Trade: "} />}{tradeId}</p>
               </div>
             </div>
 
@@ -779,8 +763,7 @@ export default function AdminDisputeModeratorPage({
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-300">
-                Resolution Reason / Audit Justification (Required):
-              </label>
+                {<LocalizedText value={"\r\n                Resolution Reason / Audit Justification (Required):\r\n              "} />}</label>
               <textarea
                 rows={3}
                 value={resolutionReason}
@@ -797,8 +780,7 @@ export default function AdminDisputeModeratorPage({
                 disabled={isResolving}
                 className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold"
               >
-                Cancel
-              </button>
+                {<LocalizedText value={"Cancel"} />}</button>
               <button
                 type="button"
                 onClick={handleResolveDispute}
@@ -811,10 +793,9 @@ export default function AdminDisputeModeratorPage({
               >
                 {isResolving ? (
                   <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Executing Settlement...
-                  </>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" /> {<LocalizedText value={" Executing Settlement...\r\n                  "} />}</>
                 ) : (
-                  <>Execute Resolution</>
+                  <>{<LocalizedText value={"Execute Resolution"} />}</>
                 )}
               </button>
             </div>

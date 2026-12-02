@@ -14,6 +14,7 @@ import {
 } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { TrendingUp, Users } from "lucide-react";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface DashboardChartsProps {
   volumeData: { date: string; volume: number; trades: number }[];
@@ -45,28 +46,25 @@ export function DashboardCharts({ volumeData, userGrowthData }: DashboardChartsP
         <CardHeader className="flex flex-row items-center justify-between pb-2">
           <div>
             <CardTitle className="text-white flex items-center gap-2">
-              <TrendingUp className="w-5 h-5 text-blue-400" /> Gross Trade Volume ($)
-            </CardTitle>
+              <TrendingUp className="w-5 h-5 text-blue-400" /> {<LocalizedText value={" Gross Trade Volume ($)\r\n            "} />}</CardTitle>
             <CardDescription className="text-slate-400">
-              Aggregated transaction volume processed across the platform.
-            </CardDescription>
+              {<LocalizedText value={"\r\n              Aggregated transaction volume processed across the platform.\r\n            "} />}</CardDescription>
           </div>
           <select
             value={timeframe}
             onChange={(e) => setTimeframe(e.target.value as any)}
             className="bg-slate-950 border border-slate-800 text-xs text-slate-300 rounded-md px-2.5 py-1 focus:outline-none focus:border-blue-500"
           >
-            <option value="7d">Last 7 Days</option>
-            <option value="30d">Last 30 Days</option>
-            <option value="all">All Time</option>
+            <option value="7d">{<LocalizedText value={"Last 7 Days"} />}</option>
+            <option value="30d">{<LocalizedText value={"Last 30 Days"} />}</option>
+            <option value="all">{<LocalizedText value={"All Time"} />}</option>
           </select>
         </CardHeader>
         <CardContent className="pt-4">
           <div className="h-64 w-full">
             {displayedVolumeData.length === 0 ? (
               <div className="h-full flex items-center justify-center text-xs text-slate-500">
-                No transaction volume recorded yet.
-              </div>
+                {<LocalizedText value={"\r\n                No transaction volume recorded yet.\r\n              "} />}</div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={displayedVolumeData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
@@ -96,19 +94,16 @@ export function DashboardCharts({ volumeData, userGrowthData }: DashboardChartsP
         <CardHeader className="flex flex-row items-center justify-between pb-2">
           <div>
             <CardTitle className="text-white flex items-center gap-2">
-              <Users className="w-5 h-5 text-emerald-400" /> New User Signups
-            </CardTitle>
+              <Users className="w-5 h-5 text-emerald-400" /> {<LocalizedText value={" New User Signups\r\n            "} />}</CardTitle>
             <CardDescription className="text-slate-400">
-              Daily profile registrations over time.
-            </CardDescription>
+              {<LocalizedText value={"\r\n              Daily profile registrations over time.\r\n            "} />}</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="pt-4">
           <div className="h-64 w-full">
             {displayedUserData.length === 0 ? (
               <div className="h-full flex items-center justify-center text-xs text-slate-500">
-                No registration history recorded yet.
-              </div>
+                {<LocalizedText value={"\r\n                No registration history recorded yet.\r\n              "} />}</div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={displayedUserData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>

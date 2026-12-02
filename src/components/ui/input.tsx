@@ -1,11 +1,14 @@
-import * as React from "react"
+'use client';
 
-import { cn } from "@/lib/utils"
+import * as React from "react";
+import { cn } from "@/lib/utils";
+import { useOptionalI18n } from "@/context/i18n-context";
 
 export type InputProps = React.ComponentProps<"input">;
 
 const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, type, ...props }, ref) => {
+  ({ className, type, placeholder, title, 'aria-label': ariaLabel, ...props }, ref) => {
+    const { translateText } = useOptionalI18n();
     return (
       <input
         type={type}
@@ -14,11 +17,14 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           className
         )}
         ref={ref}
+        placeholder={typeof placeholder === 'string' ? translateText(placeholder) : placeholder}
+        title={typeof title === 'string' ? translateText(title) : title}
+        aria-label={typeof ariaLabel === 'string' ? translateText(ariaLabel) : ariaLabel}
         {...props}
       />
-    )
+    );
   }
-)
-Input.displayName = "Input"
+);
+Input.displayName = "Input";
 
-export { Input }
+export { Input };

@@ -2,6 +2,8 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { useI18n } from '@/context/i18n-context';
 
 export type KYCStatus =
   | 'NOT_STARTED'
@@ -30,6 +32,7 @@ export function KYCVerifyButton({
   className,
   buttonText: customButtonText,
 }: KYCVerifyButtonProps) {
+  const { t } = useI18n();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string>(initialStatus);
@@ -76,9 +79,9 @@ export function KYCVerifyButton({
           (data.code === 'max_attempts_exceeded' || data.error === 'max_attempts_exceeded')
         ) {
           setStatus('SUPPORT_REQUIRED');
-          throw new Error('Maximum verification attempts exceeded. Please contact support.');
+          throw new Error(t('kyc.maxAttemptsError'));
         }
-        throw new Error(data.message || 'Failed to start verification session.');
+        throw new Error(data.message || t('kyc.startSessionFailed'));
       }
 
       // Launch verification session; prefer web SDK or fallback to redirection
@@ -103,10 +106,10 @@ export function KYCVerifyButton({
         // Direct user to the secure verification session
         window.location.href = sessionUrl;
       } else {
-        throw new Error('No session URL returned.');
+        throw new Error(t('kyc.sessionUrlMissing'));
       }
     } catch (err: any) {
-      setError(err.message || 'An unexpected error occurred.');
+      setError(err.message || t('kyc.unexpectedVerificationError'));
     } finally {
       setLoading(false);
     }
@@ -117,17 +120,15 @@ export function KYCVerifyButton({
     return (
       <div className="p-4 border border-red-300 bg-red-50 dark:bg-red-950/30 dark:border-red-800/60 rounded-lg text-center space-y-3">
         <p className="text-red-700 dark:text-red-400 font-medium">
-          You have used all available KYC attempts ({attempts}/3).
+          {<LocalizedText value={"\r\n          You have used all available KYC attempts ("} />}{attempts}/3).
         </p>
         <p className="text-sm text-red-600 dark:text-red-300">
-          Contact Support to request another set of three attempts. Only Support can restore your KYC submission allowance.
-        </p>
+          {<LocalizedText value={"\r\n          Contact Support to request another set of three attempts. Only Support can restore your KYC submission allowance.\r\n        "} />}</p>
         <Link
           href="/support?reason=kyc_limit_exceeded"
           className="inline-block px-4 py-2 bg-red-600 text-white font-semibold rounded hover:bg-red-700 transition text-sm"
         >
-          Contact Support
-        </Link>
+          {<LocalizedText value={"Contact Support"} />}</Link>
       </div>
     );
   }
@@ -139,7 +140,7 @@ export function KYCVerifyButton({
         <svg className="w-5 h-5 fill-current flex-shrink-0" viewBox="0 0 20 20">
           <path d="M10 0C4.48 0 0 4.48 0 10s4.48 10 10 10 10-4.48 10-10S15.52 0 10 0zm-2 15l-5-5 1.41-1.41L8 12.17l7.59-7.59L17 6l-9 9z" />
         </svg>
-        <span>Identity Verified</span>
+        <span>{<LocalizedText value={"Identity Verified"} />}</span>
       </div>
     );
   }
@@ -149,8 +150,8 @@ export function KYCVerifyButton({
   if (normalizedSt === 'pending_review' || normalizedSt === 'in_review' || normalizedSt === 'under_review') {
     return (
       <div className="p-3 bg-yellow-50 dark:bg-yellow-950/30 border border-yellow-200 dark:border-yellow-800/60 text-yellow-800 dark:text-yellow-300 rounded-lg text-center font-medium text-sm space-y-1">
-        <div>Under Review (Active for up to 24 hours)</div>
-        <p className="text-[11px] opacity-80">If verification does not respond within 24 hours, this review status will automatically clear.</p>
+        <div>{<LocalizedText value={"Under Review (Active for up to 24 hours)"} />}</div>
+        <p className="text-[11px] opacity-80">{<LocalizedText value={"If verification does not respond within 24 hours, this review status will automatically clear."} />}</p>
       </div>
     );
   }
@@ -178,7 +179,7 @@ export function KYCVerifyButton({
       </button>
       {attempts > 0 && (
         <p className="text-xs text-gray-500 dark:text-gray-400 text-center">
-          Remaining attempts: {Math.max(0, 3 - attempts)}
+          {<LocalizedText value={"\r\n          Remaining attempts: "} />}{Math.max(0, 3 - attempts)}
         </p>
       )}
     </div>

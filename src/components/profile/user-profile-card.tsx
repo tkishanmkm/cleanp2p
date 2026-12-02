@@ -3,6 +3,7 @@
 import React from "react";
 import { useUserProfile } from "@/lib/hooks/useUserProfile";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function UserProfileCard({ userId }: { userId: string }) {
   const { profile, loading } = useUserProfile(userId);
@@ -26,26 +27,26 @@ export function UserProfileCard({ userId }: { userId: string }) {
     <div className="space-y-4 border border-border p-6 rounded-xl bg-card text-card-foreground">
       <div>
         <h3 className="text-lg font-bold">@{profile?.username || "trader"}</h3>
-        <p className="text-sm text-muted-foreground">Member Since {profile?.created_at ? new Date(profile.created_at).toLocaleDateString() : "N/A"}</p>
+        <p className="text-sm text-muted-foreground">{<LocalizedText value="Member Since" after=" " />}{profile?.created_at ? new Date(profile.created_at).toLocaleDateString() : "N/A"}</p>
       </div>
 
       <div className="grid grid-cols-2 gap-4 pt-4 border-t border-border">
         <div>
-          <span className="text-xs text-muted-foreground">Username</span>
+          <span className="text-xs text-muted-foreground">{<LocalizedText value={"Username"} />}</span>
           <p className="font-medium">@{profile?.username || "trader"}</p>
         </div>
         <div>
-          <span className="text-xs text-muted-foreground">Country</span>
+          <span className="text-xs text-muted-foreground">{<LocalizedText value={"Country"} />}</span>
           <p className="font-medium">{profile?.country || "Global"}</p>
         </div>
         <div>
-          <span className="text-xs text-muted-foreground">Member Since</span>
+          <span className="text-xs text-muted-foreground">{<LocalizedText value={"Member Since"} />}</span>
           <p className="font-medium">
             {profile?.created_at ? new Date(profile.created_at).toLocaleDateString() : "N/A"}
           </p>
         </div>
         <div>
-          <span className="text-xs text-muted-foreground">Preferred Currency</span>
+          <span className="text-xs text-muted-foreground">{<LocalizedText value={"Preferred Currency"} />}</span>
           <p className="font-medium">{profile?.preferred_currency || "USD"}</p>
         </div>
       </div>

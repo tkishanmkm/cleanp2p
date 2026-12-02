@@ -34,6 +34,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { BtcLogo, EthLogo, LtcLogo, UsdtLogo } from '@/components/icons';
 import { useI18n } from '@/context/i18n-context';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function MiniCoinIcon({ symbol, className }: { symbol: string; className?: string }) {
   const s = (symbol || '').toUpperCase();
@@ -48,7 +49,7 @@ export function MiniCoinIcon({ symbol, className }: { symbol: string; className?
     case 'LTC':
       return <LtcLogo className={cls} />;
     case 'USDC':
-      return <span className="font-bold text-[10px] text-blue-500">USDC</span>;
+      return <span className="font-bold text-[10px] text-blue-500">{<LocalizedText value={"USDC"} />}</span>;
     default:
       return <span className="font-bold text-[10px]">{s}</span>;
   }
@@ -438,11 +439,10 @@ export function NotificationBell() {
         <div className="p-4 pb-3 border-b border-slate-100 dark:border-[#1e2640]/80">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <span className="font-bold text-base text-slate-900 dark:text-white">Activity Center</span>
+              <span className="font-bold text-base text-slate-900 dark:text-white">{<LocalizedText value={"Activity Center"} />}</span>
               {unreadCount > 0 && (
                 <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-                  {unreadCount} new
-                </span>
+                  {unreadCount} {<LocalizedText value={" new\r\n                "} />}</span>
               )}
             </div>
 
@@ -454,7 +454,7 @@ export function NotificationBell() {
                 className="h-7 text-xs px-2 text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/50 flex items-center gap-1 font-medium"
               >
                 <CheckCheck className="h-3.5 w-3.5" />
-                <span>Mark all read</span>
+                <span>{<LocalizedText value={"Mark all read"} />}</span>
               </Button>
             )}
           </div>
@@ -471,7 +471,7 @@ export function NotificationBell() {
                   : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
               )}
             >
-              <span>Activity Center</span>
+              <span>{<LocalizedText value={"Activity Center"} />}</span>
               {unreadCount > 0 && (
                 <span className="h-2 w-2 rounded-full bg-blue-600 inline-block" />
               )}
@@ -486,7 +486,7 @@ export function NotificationBell() {
                   : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
               )}
             >
-              <span>Recent Trades</span>
+              <span>{<LocalizedText value={"Recent Trades"} />}</span>
               {recentTrades.length > 0 && (
                 <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                   {recentTrades.length}
@@ -502,10 +502,9 @@ export function NotificationBell() {
             {notifications.length === 0 ? (
               <div className="p-10 text-center text-slate-400 dark:text-slate-500 text-sm">
                 <Bell className="h-8 w-8 mx-auto mb-2 opacity-30 text-slate-400" />
-                <p className="font-medium text-slate-600 dark:text-slate-400">No new notifications</p>
+                <p className="font-medium text-slate-600 dark:text-slate-400">{<LocalizedText value={"No new notifications"} />}</p>
                 <p className="text-xs text-slate-400 dark:text-slate-600 mt-0.5">
-                  You'll see activity about trade milestones, deposits, and releases here.
-                </p>
+                  {<LocalizedText value={"\r\n                  You'll see activity about trade milestones, deposits, and releases here.\r\n                "} />}</p>
               </div>
             ) : (
               notifications.map((n) => {
@@ -588,14 +587,13 @@ export function NotificationBell() {
         {activeTab === 'recent_trades' && (
           <div className="overflow-y-auto max-h-[400px] divide-y divide-slate-100 dark:divide-[#1e2640]/60">
             {loadingTrades ? (
-              <div className="p-8 text-center text-slate-400 text-xs">Loading recent trades...</div>
+              <div className="p-8 text-center text-slate-400 text-xs">{<LocalizedText value={"Loading recent trades..."} />}</div>
             ) : recentTrades.length === 0 ? (
               <div className="p-10 text-center text-slate-400 dark:text-slate-500 text-sm">
                 <Clock className="h-8 w-8 mx-auto mb-2 opacity-30 text-slate-400" />
-                <p className="font-medium text-slate-600 dark:text-slate-400">No recent trades</p>
+                <p className="font-medium text-slate-600 dark:text-slate-400">{<LocalizedText value={"No recent trades"} />}</p>
                 <p className="text-xs text-slate-400 dark:text-slate-600 mt-0.5">
-                  Your active and completed P2P trades will appear here.
-                </p>
+                  {<LocalizedText value={"\r\n                  Your active and completed P2P trades will appear here.\r\n                "} />}</p>
               </div>
             ) : (
               recentTrades.map((trade) => {
@@ -669,8 +667,7 @@ export function NotificationBell() {
                           {trade.payment_method}
                         </span>
                         <span className="text-blue-600 dark:text-blue-400 font-medium hover:underline flex items-center gap-0.5">
-                          Open Trade →
-                        </span>
+                          {<LocalizedText value={"\r\n                          Open Trade →\r\n                        "} />}</span>
                       </div>
                     </div>
                   </Link>

@@ -30,6 +30,8 @@ import {
 import { formatUtcDateTime, formatCompactUtc } from "@/lib/date-utils";
 import { parseStrictDecimalAmount } from "@/lib/financial-amount-validation";
 import { freezeUserAction, unfreezeUserAction } from "@/app/adminnarayan/users/actions";
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { useI18n } from '@/context/i18n-context';
 
 export default function AdminUserDetailsPage({ params }: { params?: Promise<{ userId: string }> }) {
   const routeParams = useParams();
@@ -48,6 +50,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
   const userId = resolvedUserId || (routeParams?.userId as string) || "";
 
   const supabase = createClient();
+  const { t } = useI18n();
   const [profile, setProfile] = useState<any>(null);
   const [wallets, setWallets] = useState<any[]>([]);
   const [deposits, setDeposits] = useState<any[]>([]);
@@ -312,21 +315,21 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
   async function handleEmergencyFreeze() {
     const targetId = profile?.id || userId;
     if (!freezeReasonInput.trim()) {
-      return alert("Please enter an explicit reason for the emergency freeze.");
+      return alert(t("uiText.emergencyFreezeReasonRequired"));
     }
 
     setActionLoading(true);
     try {
       const res = await freezeUserAction(targetId, freezeReasonInput.trim());
       if (!res.success) {
-        throw new Error(res.error || "Failed to apply emergency freeze.");
+        throw new Error(res.error || t("uiText.emergencyFreezeError"));
       }
-      alert("Emergency freeze applied successfully to user.");
+      alert(t("uiText.emergencyFreezeApplied"));
       setShowFreezeModal(false);
       setFreezeReasonInput("");
       fetchUserData();
     } catch (err: any) {
-      alert(`Emergency freeze error: ${err.message}`);
+      alert(t("uiText.emergencyFreezeError").replace("{error}", err.message));
     } finally {
       setActionLoading(false);
     }
@@ -334,7 +337,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
 
   async function handleEmergencyUnfreeze() {
     const targetId = profile?.id || userId;
-    if (!confirm("Are you sure you want to lift the emergency freeze from this user? All previous ban/restriction statuses will remain intact.")) {
+    if (!confirm(t("uiText.emergencyFreezeLiftConfirm"))) {
       return;
     }
 
@@ -342,12 +345,12 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
     try {
       const res = await unfreezeUserAction(targetId, "Admin unfreeze from user detail panel");
       if (!res.success) {
-        throw new Error(res.error || "Failed to lift emergency freeze.");
+        throw new Error(res.error || t("uiText.emergencyUnfreezeError"));
       }
-      alert("Emergency freeze lifted successfully.");
+      alert(t("uiText.emergencyFreezeLifted"));
       fetchUserData();
     } catch (err: any) {
-      alert(`Emergency unfreeze error: ${err.message}`);
+      alert(t("uiText.emergencyUnfreezeError").replace("{error}", err.message));
     } finally {
       setActionLoading(false);
     }
@@ -356,7 +359,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
   if (loading) {
     return (
       <div className="p-8 text-center text-slate-400">
-        <p>Loading full user account records for inspection...</p>
+        <p>{<LocalizedText value={"Loading full user account records for inspection..."} />}</p>
       </div>
     );
   }
@@ -364,10 +367,9 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
   if (!profile) {
     return (
       <div className="p-8 text-center text-rose-500 space-y-4">
-        <p>User profile not found for UUID {userId}.</p>
+        <p>{<LocalizedText value={"User profile not found for UUID "} />}{userId}.</p>
         <Link href="/adminnarayan/users" className="underline text-sm text-slate-400">
-          Return to Users List
-        </Link>
+          {<LocalizedText value={"\r\n          Return to Users List\r\n        "} />}</Link>
       </div>
     );
   }
@@ -395,12 +397,10 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               {isAdmin ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-600/30 text-purple-200 border border-purple-500">
                   <Crown className="w-3.5 h-3.5 text-yellow-400" />
-                  ADMIN
-                </span>
+                  {<LocalizedText value={"\r\n                  ADMIN\r\n                "} />}</span>
               ) : (
                 <span className="px-2 py-0.5 rounded text-xs font-medium bg-slate-800 text-slate-400 border border-slate-700">
-                  User
-                </span>
+                  {<LocalizedText value={"User"} />}</span>
               )}
               <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                 userStatus === "Active" 
@@ -416,12 +416,11 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               {profile.is_emergency_frozen && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-950 text-rose-300 border border-rose-700 animate-pulse">
                   <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
-                  EMERGENCY FROZEN
-                </span>
+                  {<LocalizedText value={"\r\n                  EMERGENCY FROZEN\r\n                "} />}</span>
               )}
             </div>
             <p className="text-xs text-slate-400 font-mono mt-0.5">
-              Email: <span className="text-slate-200">{profile.email}</span> | Username: <span className="text-blue-400 font-semibold">@{profile.username || "None"}</span> | UUID: {profile.id}
+              {<LocalizedText value={"\r\n              Email: "} />}<span className="text-slate-200">{profile.email}</span> {<LocalizedText value={" | Username: "} />}<span className="text-blue-400 font-semibold">@{profile.username || "None"}</span> {<LocalizedText value={" | UUID: "} />}{profile.id}
             </p>
           </div>
         </div>
@@ -435,8 +434,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               className="inline-flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-md transition-colors disabled:opacity-50"
             >
               <UserCheck className="w-3.5 h-3.5" />
-              Lift Emergency Freeze
-            </button>
+              {<LocalizedText value={"\r\n              Lift Emergency Freeze\r\n            "} />}</button>
           ) : (
             <button
               onClick={() => setShowFreezeModal(true)}
@@ -444,23 +442,20 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               className="inline-flex items-center gap-1.5 bg-rose-700 hover:bg-rose-600 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-md transition-colors disabled:opacity-50"
             >
               <UserX className="w-3.5 h-3.5" />
-              Apply Emergency Freeze
-            </button>
+              {<LocalizedText value={"\r\n              Apply Emergency Freeze\r\n            "} />}</button>
           )}
           <button
             onClick={() => setShowAdjustModal(true)}
             className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-md transition-colors"
           >
             <Coins className="w-3.5 h-3.5" />
-            Adjust Balance
-          </button>
+            {<LocalizedText value={"\r\n            Adjust Balance\r\n          "} />}</button>
           <button
             onClick={() => setShowStatusModal(true)}
             className="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold px-3 py-2 rounded-lg border border-slate-700 transition-colors"
           >
             <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
-            Change Status
-          </button>
+            {<LocalizedText value={"\r\n            Change Status\r\n          "} />}</button>
           <button
             onClick={handleToggleRole}
             className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg border transition-colors ${
@@ -481,12 +476,11 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
         <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
           <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
             <User className="w-3.5 h-3.5 text-blue-400" />
-            Identity & Activity
-          </p>
+            {<LocalizedText value={"\r\n            Identity & Activity\r\n          "} />}</p>
           <div className="text-xs space-y-1 text-slate-300">
-            <p><strong>Online Status:</strong> {profile.is_online ? <span className="text-emerald-400 font-semibold">Online</span> : <span className="text-slate-500">Offline</span>}</p>
-            <p><strong>Last Seen:</strong> {profile.last_seen ? formatUtcDateTime(profile.last_seen) : "Recently active"}</p>
-            <p><strong>Registered:</strong> {formatUtcDateTime(profile.created_at)}</p>
+            <p><strong>{<LocalizedText value={"Online Status:"} />}</strong> {profile.is_online ? <span className="text-emerald-400 font-semibold">{<LocalizedText value={"Online"} />}</span> : <span className="text-slate-500">{<LocalizedText value={"Offline"} />}</span>}</p>
+            <p><strong>{<LocalizedText value={"Last Seen:"} />}</strong> {profile.last_seen ? formatUtcDateTime(profile.last_seen) : "Recently active"}</p>
+            <p><strong>{<LocalizedText value={"Registered:"} />}</strong> {formatUtcDateTime(profile.created_at)}</p>
           </div>
         </div>
 
@@ -494,12 +488,11 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
         <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
           <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
             <Activity className="w-3.5 h-3.5 text-emerald-400" />
-            Trading Metrics
-          </p>
+            {<LocalizedText value={"\r\n            Trading Metrics\r\n          "} />}</p>
           <div className="text-xs space-y-1 text-slate-300">
-            <p><strong>Completed Trades:</strong> {profile.completed_trades || trades.filter(t => t.status === "completed").length || 0}</p>
-            <p><strong>Total Trade Volume:</strong> ${Number(profile.trade_volume || 0).toFixed(2)}</p>
-            <p><strong>Feedback Score:</strong> {profile.feedback_score ? `${profile.feedback_score}%` : "100% positive"}</p>
+            <p><strong>{<LocalizedText value={"Completed Trades:"} />}</strong> {profile.completed_trades || trades.filter(t => t.status === "completed").length || 0}</p>
+            <p><strong>{<LocalizedText value={"Total Trade Volume:"} />}</strong> ${Number(profile.trade_volume || 0).toFixed(2)}</p>
+            <p><strong>{<LocalizedText value={"Feedback Score:"} />}</strong> {profile.feedback_score ? `${profile.feedback_score}%` : "100% positive"}</p>
           </div>
         </div>
 
@@ -507,19 +500,18 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
         <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2 col-span-1 md:col-span-2">
           <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
             <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
-            Account Policy & Compliance
-          </p>
+            {<LocalizedText value={"\r\n            Account Policy & Compliance\r\n          "} />}</p>
           <div className="text-xs space-y-1 text-slate-300">
-            <p><strong>Current Status:</strong> <span className="font-semibold text-white">{userStatus}</span></p>
+            <p><strong>{<LocalizedText value={"Current Status:"} />}</strong> <span className="font-semibold text-white">{userStatus}</span></p>
             {profile.ban_reason ? (
               <p className="text-rose-400 font-medium">
-                <strong>Restriction Reason:</strong> {profile.ban_reason}
+                <strong>{<LocalizedText value={"Restriction Reason:"} />}</strong> {profile.ban_reason}
               </p>
             ) : (
-              <p className="text-emerald-400">Account in good standing with zero active restrictions.</p>
+              <p className="text-emerald-400">{<LocalizedText value={"Account in good standing with zero active restrictions."} />}</p>
             )}
             {profile.banned_at && (
-              <p className="text-slate-400 text-[11px]">Banned since: {formatUtcDateTime(profile.banned_at)}</p>
+              <p className="text-slate-400 text-[11px]">{<LocalizedText value={"Banned since: "} />}{formatUtcDateTime(profile.banned_at)}</p>
             )}
           </div>
         </div>
@@ -530,14 +522,12 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
         <div className="flex justify-between items-center">
           <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-2">
             <Wallet className="w-4 h-4 text-blue-400" />
-            Cryptocurrency Balances
-          </p>
+            {<LocalizedText value={"\r\n            Cryptocurrency Balances\r\n          "} />}</p>
           <button
             onClick={() => setShowAdjustModal(true)}
             className="text-xs text-blue-400 hover:text-blue-300 underline font-medium"
           >
-            Adjust Balance
-          </button>
+            {<LocalizedText value={"\r\n            Adjust Balance\r\n          "} />}</button>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -575,7 +565,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               : "border-transparent text-slate-400 hover:text-slate-200"
           }`}
         >
-          Wallets ({wallets.length})
+          {<LocalizedText value={"\r\n          Wallets ("} />}{wallets.length})
         </button>
         <button
           onClick={() => setActiveTab("deposits")}
@@ -585,7 +575,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               : "border-transparent text-slate-400 hover:text-slate-200"
           }`}
         >
-          Deposits ({deposits.length})
+          {<LocalizedText value={"\r\n          Deposits ("} />}{deposits.length})
         </button>
         <button
           onClick={() => setActiveTab("withdrawals")}
@@ -595,7 +585,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               : "border-transparent text-slate-400 hover:text-slate-200"
           }`}
         >
-          Withdrawals ({withdrawals.length})
+          {<LocalizedText value={"\r\n          Withdrawals ("} />}{withdrawals.length})
         </button>
         <button
           onClick={() => setActiveTab("trades")}
@@ -605,7 +595,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               : "border-transparent text-slate-400 hover:text-slate-200"
           }`}
         >
-          Trades ({trades.length})
+          {<LocalizedText value={"\r\n          Trades ("} />}{trades.length})
         </button>
         <button
           onClick={() => setActiveTab("ads")}
@@ -615,7 +605,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               : "border-transparent text-slate-400 hover:text-slate-200"
           }`}
         >
-          P2P Ads ({ads.length})
+          {<LocalizedText value={"\r\n          P2P Ads ("} />}{ads.length})
         </button>
         <button
           onClick={() => setActiveTab("transactions")}
@@ -625,7 +615,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               : "border-transparent text-slate-400 hover:text-slate-200"
           }`}
         >
-          Ledger Transactions ({transactions.length})
+          {<LocalizedText value={"\r\n          Ledger Transactions ("} />}{transactions.length})
         </button>
         <button
           onClick={() => setActiveTab("audit")}
@@ -635,7 +625,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               : "border-transparent text-slate-400 hover:text-slate-200"
           }`}
         >
-          Admin Actions ({auditLogs.length})
+          {<LocalizedText value={"\r\n          Admin Actions ("} />}{auditLogs.length})
         </button>
       </div>
 
@@ -644,25 +634,25 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
         {activeTab === "wallets" && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-200">Wallet Accounts & Balances</h3>
-              <span className="text-xs text-slate-400">Times displayed in UTC</span>
+              <h3 className="text-sm font-semibold text-slate-200">{<LocalizedText value={"Wallet Accounts & Balances"} />}</h3>
+              <span className="text-xs text-slate-400">{<LocalizedText value={"Times displayed in UTC"} />}</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs text-slate-300">
                 <thead className="bg-slate-950 text-slate-400 uppercase border-b border-slate-800">
                   <tr>
-                    <th className="p-3">Asset</th>
-                    <th className="p-3">Available Balance</th>
-                    <th className="p-3">Escrow / Reserved</th>
-                    <th className="p-3">Total Balance</th>
-                    <th className="p-3">Deposit Address & Network</th>
-                    <th className="p-3">Last Activity (UTC)</th>
+                    <th className="p-3">{<LocalizedText value={"Asset"} />}</th>
+                    <th className="p-3">{<LocalizedText value={"Available Balance"} />}</th>
+                    <th className="p-3">{<LocalizedText value={"Escrow / Reserved"} />}</th>
+                    <th className="p-3">{<LocalizedText value={"Total Balance"} />}</th>
+                    <th className="p-3">{<LocalizedText value={"Deposit Address & Network"} />}</th>
+                    <th className="p-3">{<LocalizedText value={"Last Activity (UTC)"} />}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800">
                   {wallets.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="p-6 text-center text-slate-500">No wallet records found for this user.</td>
+                      <td colSpan={6} className="p-6 text-center text-slate-500">{<LocalizedText value={"No wallet records found for this user."} />}</td>
                     </tr>
                   ) : (
                     wallets.map((w) => {
@@ -708,11 +698,11 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                                   <Copy className="w-3 h-3" />
                                 </button>
                                 {copiedText === addr && (
-                                  <span className="text-[10px] text-emerald-400">Copied</span>
+                                  <span className="text-[10px] text-emerald-400">{<LocalizedText value={"Copied"} />}</span>
                                 )}
                               </div>
                             ) : (
-                              <span className="italic text-slate-500">Generated on-demand</span>
+                              <span className="italic text-slate-500">{<LocalizedText value={"Generated on-demand"} />}</span>
                             )}
                           </td>
                           <td className="p-3 text-slate-400">
@@ -733,33 +723,32 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
             {/* Deposit Attempts Summary Banner */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
-                <p className="text-[11px] uppercase tracking-wider text-slate-400">Credited Deposits</p>
+                <p className="text-[11px] uppercase tracking-wider text-slate-400">{<LocalizedText value={"Credited Deposits"} />}</p>
                 <p className="text-xl font-bold text-emerald-400 mt-1">
                   {deposits.filter(d => ['completed', 'credited', 'confirmed'].includes((d.status || '').toLowerCase())).length}
                 </p>
-                <p className="text-[11px] text-slate-500 mt-0.5">Fully confirmed & credited</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{<LocalizedText value={"Fully confirmed & credited"} />}</p>
               </div>
               <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
-                <p className="text-[11px] uppercase tracking-wider text-slate-400">Pending / Awaiting</p>
+                <p className="text-[11px] uppercase tracking-wider text-slate-400">{<LocalizedText value={"Pending / Awaiting"} />}</p>
                 <p className="text-xl font-bold text-amber-400 mt-1">
                   {deposits.filter(d => ['pending', 'awaiting_confirmation', 'detecting'].includes((d.status || '').toLowerCase())).length}
                 </p>
-                <p className="text-[11px] text-slate-500 mt-0.5">Awaiting blockchain blocks</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{<LocalizedText value={"Awaiting blockchain blocks"} />}</p>
               </div>
               <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
-                <p className="text-[11px] uppercase tracking-wider text-slate-400">Failed / Rejected</p>
+                <p className="text-[11px] uppercase tracking-wider text-slate-400">{<LocalizedText value={"Failed / Rejected"} />}</p>
                 <p className="text-xl font-bold text-rose-400 mt-1">
                   {deposits.filter(d => ['failed', 'rejected', 'cancelled', 'expired'].includes((d.status || '').toLowerCase())).length}
                 </p>
-                <p className="text-[11px] text-slate-500 mt-0.5">Unconfirmed / rejected attempts</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{<LocalizedText value={"Unconfirmed / rejected attempts"} />}</p>
               </div>
             </div>
 
             {/* Status Filter Chips */}
             <div className="flex items-center gap-2 pt-1">
               <span className="text-xs text-slate-400 flex items-center gap-1 mr-1">
-                <Filter className="w-3.5 h-3.5" /> Filter:
-              </span>
+                <Filter className="w-3.5 h-3.5" /> {<LocalizedText value={" Filter:\r\n              "} />}</span>
               <button
                 onClick={() => setDepositFilter("all")}
                 className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
@@ -768,7 +757,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                     : "bg-slate-800 text-slate-400 hover:text-white"
                 }`}
               >
-                All Attempts ({deposits.length})
+                {<LocalizedText value={"\r\n                All Attempts ("} />}{deposits.length})
               </button>
               <button
                 onClick={() => setDepositFilter("completed")}
@@ -778,8 +767,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                     : "bg-slate-800 text-slate-400 hover:text-white"
                 }`}
               >
-                Credited / Completed
-              </button>
+                {<LocalizedText value={"\r\n                Credited / Completed\r\n              "} />}</button>
               <button
                 onClick={() => setDepositFilter("pending")}
                 className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
@@ -788,8 +776,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                     : "bg-slate-800 text-slate-400 hover:text-white"
                 }`}
               >
-                Pending
-              </button>
+                {<LocalizedText value={"Pending"} />}</button>
               <button
                 onClick={() => setDepositFilter("failed")}
                 className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
@@ -798,8 +785,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                     : "bg-slate-800 text-slate-400 hover:text-white"
                 }`}
               >
-                Failed / Rejected
-              </button>
+                {<LocalizedText value={"\r\n                Failed / Rejected\r\n              "} />}</button>
             </div>
 
             {/* Deposits Table */}
@@ -807,14 +793,14 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               <table className="w-full text-left text-xs text-slate-300">
                 <thead className="bg-slate-950 text-slate-400 uppercase border-b border-slate-800">
                   <tr>
-                    <th className="p-3">Deposit ID</th>
-                    <th className="p-3">Asset & Network</th>
-                    <th className="p-3">Amount</th>
-                    <th className="p-3">Status</th>
-                    <th className="p-3">Tx Hash / Explorer</th>
-                    <th className="p-3">Receiving Address</th>
-                    <th className="p-3">Confirmations</th>
-                    <th className="p-3">Timestamp (UTC)</th>
+                    <th className="p-3">{<LocalizedText value={"Deposit ID"} />}</th>
+                    <th className="p-3">{<LocalizedText value={"Asset & Network"} />}</th>
+                    <th className="p-3">{<LocalizedText value={"Amount"} />}</th>
+                    <th className="p-3">{<LocalizedText value={"Status"} />}</th>
+                    <th className="p-3">{<LocalizedText value={"Tx Hash / Explorer"} />}</th>
+                    <th className="p-3">{<LocalizedText value={"Receiving Address"} />}</th>
+                    <th className="p-3">{<LocalizedText value={"Confirmations"} />}</th>
+                    <th className="p-3">{<LocalizedText value={"Timestamp (UTC)"} />}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800">
@@ -827,8 +813,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                   }).length === 0 ? (
                     <tr>
                       <td colSpan={8} className="p-6 text-center text-slate-500">
-                        No deposits match the selected filter.
-                      </td>
+                        {<LocalizedText value={"\r\n                        No deposits match the selected filter.\r\n                      "} />}</td>
                     </tr>
                   ) : (
                     deposits
@@ -881,7 +866,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                                   </button>
                                 </div>
                               ) : (
-                                <span className="italic text-slate-500">Pending broadcast</span>
+                                <span className="italic text-slate-500">{<LocalizedText value={"Pending broadcast"} />}</span>
                               )}
                             </td>
                             <td className="p-3 font-mono text-[11px] text-slate-400 truncate max-w-[140px]" title={d.address}>
@@ -912,18 +897,18 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
             <table className="w-full text-left text-xs text-slate-300">
               <thead className="bg-slate-950 text-slate-400 uppercase border-b border-slate-800">
                 <tr>
-                  <th className="p-3">Withdrawal ID</th>
-                  <th className="p-3">Currency</th>
-                  <th className="p-3">Amount</th>
-                  <th className="p-3">Destination Address</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3">Created</th>
+                  <th className="p-3">{<LocalizedText value={"Withdrawal ID"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Currency"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Amount"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Destination Address"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Status"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Created"} />}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
                 {withdrawals.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-6 text-center text-slate-500">No withdrawals recorded for this user.</td>
+                    <td colSpan={6} className="p-6 text-center text-slate-500">{<LocalizedText value={"No withdrawals recorded for this user."} />}</td>
                   </tr>
                 ) : (
                   withdrawals.map((wd) => (
@@ -957,19 +942,19 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
             <table className="w-full text-left text-xs text-slate-300">
               <thead className="bg-slate-950 text-slate-400 uppercase border-b border-slate-800">
                 <tr>
-                  <th className="p-3">Trade ID</th>
-                  <th className="p-3">User Role</th>
-                  <th className="p-3">Amount</th>
-                  <th className="p-3">Fiat Value</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3">Date (UTC)</th>
-                  <th className="p-3 text-right">Inspect</th>
+                  <th className="p-3">{<LocalizedText value={"Trade ID"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"User Role"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Amount"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Fiat Value"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Status"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Date (UTC)"} />}</th>
+                  <th className="p-3 text-right">{<LocalizedText value={"Inspect"} />}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
                 {trades.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="p-6 text-center text-slate-500">No trade activity recorded for this user.</td>
+                    <td colSpan={7} className="p-6 text-center text-slate-500">{<LocalizedText value={"No trade activity recorded for this user."} />}</td>
                   </tr>
                 ) : (
                   trades.map((t) => (
@@ -1001,8 +986,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                           href={`/adminnarayan/trades/${t.id}`}
                           className="bg-slate-800 hover:bg-slate-700 text-white px-2.5 py-1 rounded text-[11px] font-medium border border-slate-700"
                         >
-                          Open Trade
-                        </Link>
+                          {<LocalizedText value={"Open Trade"} />}</Link>
                       </td>
                     </tr>
                   ))
@@ -1017,18 +1001,18 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
             <table className="w-full text-left text-xs text-slate-300">
               <thead className="bg-slate-950 text-slate-400 uppercase border-b border-slate-800">
                 <tr>
-                  <th className="p-3">Ad ID</th>
-                  <th className="p-3">Type</th>
-                  <th className="p-3">Crypto</th>
-                  <th className="p-3">Fiat</th>
-                  <th className="p-3">Limits</th>
-                  <th className="p-3">Status</th>
+                  <th className="p-3">{<LocalizedText value={"Ad ID"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Type"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Crypto"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Fiat"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Limits"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Status"} />}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
                 {ads.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-6 text-center text-slate-500">No active or historical P2P ads for this user.</td>
+                    <td colSpan={6} className="p-6 text-center text-slate-500">{<LocalizedText value={"No active or historical P2P ads for this user."} />}</td>
                   </tr>
                 ) : (
                   ads.map((ad) => (
@@ -1056,17 +1040,17 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
             <table className="w-full text-left text-xs text-slate-300">
               <thead className="bg-slate-950 text-slate-400 uppercase border-b border-slate-800">
                 <tr>
-                  <th className="p-3">Date (UTC)</th>
-                  <th className="p-3">Type</th>
-                  <th className="p-3">Asset</th>
-                  <th className="p-3">Amount</th>
-                  <th className="p-3">Details / Reference</th>
+                  <th className="p-3">{<LocalizedText value={"Date (UTC)"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Type"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Asset"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Amount"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Details / Reference"} />}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
                 {transactions.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="p-6 text-center text-slate-500">No wallet transaction ledger records found.</td>
+                    <td colSpan={5} className="p-6 text-center text-slate-500">{<LocalizedText value={"No wallet transaction ledger records found."} />}</td>
                   </tr>
                 ) : (
                   transactions.map((tx) => (
@@ -1089,16 +1073,16 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
             <table className="w-full text-left text-xs text-slate-300">
               <thead className="bg-slate-950 text-slate-400 uppercase border-b border-slate-800">
                 <tr>
-                  <th className="p-3">Timestamp (UTC)</th>
-                  <th className="p-3">Admin Email</th>
-                  <th className="p-3">Action</th>
-                  <th className="p-3">Details</th>
+                  <th className="p-3">{<LocalizedText value={"Timestamp (UTC)"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Admin Email"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Action"} />}</th>
+                  <th className="p-3">{<LocalizedText value={"Details"} />}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
                 {auditLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="p-6 text-center text-slate-500">No administrative actions logged on this user account.</td>
+                    <td colSpan={4} className="p-6 text-center text-slate-500">{<LocalizedText value={"No administrative actions logged on this user account."} />}</td>
                   </tr>
                 ) : (
                   auditLogs.map((log) => (
@@ -1124,8 +1108,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               <div>
                 <h2 className="text-lg font-bold flex items-center gap-2">
                   <Coins className="w-5 h-5 text-blue-400" />
-                  Adjust Balance for User
-                </h2>
+                  {<LocalizedText value={"\r\n                  Adjust Balance for User\r\n                "} />}</h2>
                 <p className="text-xs text-slate-400 font-mono mt-0.5">{profile.email} ({profile.id.slice(0, 8)}...)</p>
               </div>
               <button onClick={() => setShowAdjustModal(false)} className="text-slate-400 hover:text-white">✕</button>
@@ -1133,21 +1116,21 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
 
             <form onSubmit={handleAdjustBalance} className="space-y-4">
               <div>
-                <label className="text-xs font-semibold text-slate-300">Cryptocurrency</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Cryptocurrency"} />}</label>
                 <select
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value)}
                   className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-lg mt-1 text-sm text-white focus:ring-2 focus:ring-blue-500"
                 >
-                  <option value="BTC">BTC — Bitcoin</option>
-                  <option value="ETH">ETH — Ethereum</option>
-                  <option value="USDT">USDT — Tether</option>
-                  <option value="TRX">TRX — Tron</option>
+                  <option value="BTC">{<LocalizedText value={"BTC — Bitcoin"} />}</option>
+                  <option value="ETH">{<LocalizedText value={"ETH — Ethereum"} />}</option>
+                  <option value="USDT">{<LocalizedText value={"USDT — Tether"} />}</option>
+                  <option value="TRX">{<LocalizedText value={"TRX — Tron"} />}</option>
                 </select>
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-300">Action</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Action"} />}</label>
                 <div className="grid grid-cols-2 gap-2 mt-1">
                   <button
                     type="button"
@@ -1158,8 +1141,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                         : "bg-slate-950 text-slate-400 border-slate-800 hover:text-white"
                     }`}
                   >
-                    + Add Funds
-                  </button>
+                    {<LocalizedText value={"\r\n                    + Add Funds\r\n                  "} />}</button>
                   <button
                     type="button"
                     onClick={() => setAction("subtract")}
@@ -1169,13 +1151,12 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                         : "bg-slate-950 text-slate-400 border-slate-800 hover:text-white"
                     }`}
                   >
-                    - Subtract Funds
-                  </button>
+                    {<LocalizedText value={"\r\n                    - Subtract Funds\r\n                  "} />}</button>
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-300">Crypto Amount</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Crypto Amount"} />}</label>
                 <input
                   type="number"
                   step="any"
@@ -1189,7 +1170,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-300">Reason / Audit Note</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Reason / Audit Note"} />}</label>
                 <input
                   type="text"
                   required
@@ -1206,8 +1187,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                   onClick={() => setShowAdjustModal(false)}
                   className="px-4 py-2 bg-slate-800 text-slate-300 rounded-lg text-xs"
                 >
-                  Cancel
-                </button>
+                  {<LocalizedText value={"Cancel"} />}</button>
                 <button
                   type="submit"
                   disabled={actionLoading}
@@ -1229,8 +1209,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               <div>
                 <h2 className="text-lg font-bold flex items-center gap-2">
                   <ShieldAlert className="w-5 h-5 text-amber-400" />
-                  Update User Status
-                </h2>
+                  {<LocalizedText value={"\r\n                  Update User Status\r\n                "} />}</h2>
                 <p className="text-xs text-slate-400 font-mono mt-0.5">{profile.email}</p>
               </div>
               <button onClick={() => setShowStatusModal(false)} className="text-slate-400 hover:text-white">✕</button>
@@ -1238,22 +1217,22 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
 
             <div className="space-y-4">
               <div>
-                <label className="text-xs font-semibold text-slate-300">New Account Status</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"New Account Status"} />}</label>
                 <select
                   value={targetStatus}
                   onChange={(e) => setTargetStatus(e.target.value as any)}
                   className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-lg mt-1 text-sm text-white font-semibold"
                 >
-                  <option value="Active">Active — Full Access</option>
-                  <option value="Restricted">Restricted — Trade Restrictions</option>
-                  <option value="Suspended">Suspended — Temporary Lock</option>
-                  <option value="Banned">Banned — Permanent Termination</option>
+                  <option value="Active">{<LocalizedText value={"Active — Full Access"} />}</option>
+                  <option value="Restricted">{<LocalizedText value={"Restricted — Trade Restrictions"} />}</option>
+                  <option value="Suspended">{<LocalizedText value={"Suspended — Temporary Lock"} />}</option>
+                  <option value="Banned">{<LocalizedText value={"Banned — Permanent Termination"} />}</option>
                 </select>
               </div>
 
               {targetStatus !== "Active" && (
                 <div>
-                  <label className="text-xs font-semibold text-slate-300">Reason for {targetStatus} <span className="text-rose-400">*</span></label>
+                  <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Reason for "} />}{targetStatus} <span className="text-rose-400">*</span></label>
                   <input
                     type="text"
                     required
@@ -1271,8 +1250,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                   onClick={() => setShowStatusModal(false)}
                   className="px-4 py-2 bg-slate-800 text-slate-300 rounded-lg text-xs"
                 >
-                  Cancel
-                </button>
+                  {<LocalizedText value={"Cancel"} />}</button>
                 <button
                   onClick={() => handleUpdateStatus(targetStatus, statusReason)}
                   disabled={actionLoading || (targetStatus !== "Active" && !statusReason.trim())}
@@ -1294,8 +1272,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               <div>
                 <h2 className="text-lg font-bold flex items-center gap-2 text-rose-300">
                   <ShieldAlert className="w-5 h-5 text-rose-400" />
-                  Apply Emergency Freeze
-                </h2>
+                  {<LocalizedText value={"\r\n                  Apply Emergency Freeze\r\n                "} />}</h2>
                 <p className="text-xs text-slate-400 font-mono mt-0.5">{profile.email}</p>
               </div>
               <button onClick={() => setShowFreezeModal(false)} className="text-slate-400 hover:text-white">✕</button>
@@ -1304,20 +1281,17 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
             <div className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-200 space-y-1">
               <p className="font-bold flex items-center gap-1 text-rose-300">
                 <AlertTriangle className="w-4 h-4 text-amber-400" />
-                Security Warning
-              </p>
+                {<LocalizedText value={"Security Warning"} />}</p>
               <p>
-                An emergency freeze immediately halts new trade creation, withdrawals, internal transfers, and ad creation for this user.
-              </p>
+                {<LocalizedText value={"\r\n                An emergency freeze immediately halts new trade creation, withdrawals, internal transfers, and ad creation for this user.\r\n              "} />}</p>
               <p className="text-slate-300 text-[11px] pt-1">
-                Note: Existing active trades will remain accessible so locked escrow can be settled normally. User funds are NOT wiped or deleted.
-              </p>
+                {<LocalizedText value={"\r\n                Note: Existing active trades will remain accessible so locked escrow can be settled normally. User funds are NOT wiped or deleted.\r\n              "} />}</p>
             </div>
 
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-semibold text-slate-300">
-                  Explicit Freeze Reason <span className="text-rose-400">*</span>
+                  {<LocalizedText value={"\r\n                  Explicit Freeze Reason "} />}<span className="text-rose-400">*</span>
                 </label>
                 <textarea
                   required
@@ -1335,14 +1309,13 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                   onClick={() => setShowFreezeModal(false)}
                   className="px-4 py-2 bg-slate-800 text-slate-300 rounded-lg text-xs"
                 >
-                  Cancel
-                </button>
+                  {<LocalizedText value={"Cancel"} />}</button>
                 <button
                   onClick={handleEmergencyFreeze}
                   disabled={actionLoading || !freezeReasonInput.trim()}
                   className="px-4 py-2 bg-rose-600 text-white rounded-lg text-xs font-semibold hover:bg-rose-500 disabled:opacity-50"
                 >
-                  {actionLoading ? "Freezing..." : "Confirm Emergency Freeze"}
+                  {actionLoading ? t("uiText.freezing") : t("uiText.confirmEmergencyFreeze")}
                 </button>
               </div>
             </div>

@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { logoutSessions } from '@/lib/users';
 import { supabase } from '@/lib/supabase/client';
 import { useAuth } from '@/components/providers/auth-provider';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function SessionManagement() {
   const [currentSessionId, setCurrentSessionId] = useState('');
@@ -122,11 +123,9 @@ export function SessionManagement() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Sessions & Login History</CardTitle>
+        <CardTitle>{<LocalizedText value={"Sessions & Login History"} />}</CardTitle>
         <CardDescription>
-          Manage your active sessions and review recent login activity. Logging out a session will prevent it from
-          being used until the next login.
-        </CardDescription>
+          {<LocalizedText value={"\r\n          Manage your active sessions and review recent login activity. Logging out a session will prevent it from\r\n          being used until the next login.\r\n        "} />}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {isLoading && (
@@ -156,7 +155,7 @@ export function SessionManagement() {
                     </AlertTitle>
                     <AlertDescription className="text-xs break-all">{session.userAgent}</AlertDescription>
                     <div className="text-xs text-muted-foreground mt-1">
-                      <span>IP: {session.ipAddress}</span> |{' '}
+                      <span>{<LocalizedText value={"IP: "} />}{session.ipAddress}</span> |{' '}
                       <span>
                         {toDate(session.lastLogin) ? formatDistanceToNow(toDate(session.lastLogin)!) + ' ago' : 'N/A'}
                       </span>
@@ -177,15 +176,14 @@ export function SessionManagement() {
             );
           })}
         {!isLoading && !sessions.length && (
-          <p className="text-sm text-center text-muted-foreground py-4">No session history found.</p>
+          <p className="text-sm text-center text-muted-foreground py-4">{<LocalizedText value={"No session history found."} />}</p>
         )}
       </CardContent>
       <CardFooter className="border-t px-6 py-4">
         <Button variant="outline" onClick={() => handleLogout('all_other')} disabled={!!isLoggingOut}>
           {isLoggingOut === 'all' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           <LogOut className="mr-2 h-4 w-4" />
-          Log out from all other devices
-        </Button>
+          {<LocalizedText value={"\r\n          Log out from all other devices\r\n        "} />}</Button>
       </CardFooter>
     </Card>
   );

@@ -25,6 +25,7 @@ import { Input } from '@/components/ui/input';
 import { Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase/client';
 import { useAuth } from '@/components/providers/auth-provider';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const passwordSchema = z
   .object({
@@ -100,8 +101,8 @@ export function ChangePasswordForm() {
       <Form {...form}>
         <form onSubmit={form.handleSubmit(handlePasswordChange)}>
           <CardHeader>
-            <CardTitle>Change Password</CardTitle>
-            <CardDescription>Update your account password. Choose a strong, unique password.</CardDescription>
+            <CardTitle>{<LocalizedText value={"Change Password"} />}</CardTitle>
+            <CardDescription>{<LocalizedText value={"Update your account password. Choose a strong, unique password."} />}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <FormField
@@ -109,7 +110,7 @@ export function ChangePasswordForm() {
               name="currentPassword"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Current Password</FormLabel>
+                  <FormLabel>{<LocalizedText value={"Current Password"} />}</FormLabel>
                   <FormControl>
                     <Input type="password" placeholder="••••••••" {...field} />
                   </FormControl>
@@ -122,7 +123,7 @@ export function ChangePasswordForm() {
               name="newPassword"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>New Password</FormLabel>
+                  <FormLabel>{<LocalizedText value={"New Password"} />}</FormLabel>
                   <FormControl>
                     <Input type="password" placeholder="A strong new password" {...field} />
                   </FormControl>
@@ -134,8 +135,7 @@ export function ChangePasswordForm() {
           <CardFooter className="border-t px-6 py-4">
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Update Password
-            </Button>
+              {<LocalizedText value={"\r\n              Update Password\r\n            "} />}</Button>
           </CardFooter>
         </form>
       </Form>

@@ -53,6 +53,7 @@ import { getCurrencyCountryCode } from '@/lib/currencies';
 import { setUserTimezonePreference } from '@/lib/date-utils';
 import { MERCHANT_TIERS, type MerchantTier } from '@/lib/merchant';
 import { LANGUAGES } from '@/lib/constants';
+import { useI18n } from '@/context/i18n-context';
 import { MerchantBadge } from '@/components/merchant/merchant-badge';
 import {
   Dialog,
@@ -62,6 +63,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 // =========================================================================
 // TYPES & LIST DEFINITIONS
@@ -138,6 +140,12 @@ const SECURITY_QUESTIONS = [
 export default function SettingsPage() {
   const supabase = createClient();
   const { refreshProfile } = useAuth();
+  const { language: activeAppLanguage, setLanguage: setAppLanguage, t } = useI18n();
+  const categorySuffix: Record<Exclude<CategoryKey, 'all'>, string> = {
+    profile: 'Profile', preferences: 'Preferences', security: 'Security', identity: 'Identity', merchants: 'Merchants',
+  };
+  const getCategoryText = (key: Exclude<CategoryKey, 'all'>, part: 'title' | 'Description' | 'Badge') =>
+    t(`settings.category${categorySuffix[key]}${part === 'title' ? '' : part}`);
 
   // Navigation State: 'all' = simple list of categories; clicking one opens that category
   const [activeCategory, setActiveCategory] = useState<CategoryKey>('all');
@@ -204,7 +212,8 @@ export default function SettingsPage() {
   const [isCurrencyModalOpen, setIsCurrencyModalOpen] = useState(false);
   const [currencySearchQuery, setCurrencySearchQuery] = useState('');
 
-  const [language, setLanguage] = useState('en');
+  const [language, setSelectedLanguage] = useState(activeAppLanguage);
+
   const [timezone, setTimezone] = useState('UTC±00:00');
   const [isTimezoneModalOpen, setIsTimezoneModalOpen] = useState(false);
   const [timezoneSearchQuery, setTimezoneSearchQuery] = useState('');
@@ -219,6 +228,10 @@ export default function SettingsPage() {
     sound_alerts: true,
     marketing_updates: false,
   });
+
+  useEffect(() => {
+    setSelectedLanguage(activeAppLanguage);
+  }, [activeAppLanguage]);
 
   // ----------------------------------------------------
   // 5. MERCHANT PROGRAM STATE
@@ -492,7 +505,8 @@ export default function SettingsPage() {
             const stored = localStorage.getItem(`p2p_preferences_${u.id}`);
             if (stored) {
               const pref = JSON.parse(stored);
-              if (pref.language) setLanguage(pref.language);
+              // The app-wide provider reconciles browser storage with the signed-in account preference.
+              // Do not re-apply a stale device value here.
               if (pref.timezone) setTimezone(pref.timezone);
               if (pref.autoReplyMessage) setAutoReplyMessage(pref.autoReplyMessage);
               if (pref.notifications) setNotifications((prev) => ({ ...prev, ...pref.notifications }));
@@ -837,7 +851,8 @@ export default function SettingsPage() {
         throw new Error(errorData.error || 'Could not save your language and other preferences.');
       }
 
-      // 3. Timezone helper update for all platform dates
+      // 3. Apply language and timezone preferences after server validation.
+      setAppLanguage(language);
       setUserTimezonePreference(timezone);
 
       // 4. Save local preferences and trigger events
@@ -1280,7 +1295,7 @@ export default function SettingsPage() {
       <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6">
         <Loader2 className="w-8 h-8 text-primary animate-spin mb-4" />
         <p className="text-sm font-medium text-muted-foreground">
-          Loading settings...
+          {t('settingsUi.loading')}
         </p>
       </div>
     );
@@ -1358,7 +1373,7 @@ export default function SettingsPage() {
                   </div>
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/25 shrink-0">
                     <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                    Verified
+                    {t('settingsUi.verified')}
                   </span>
                 </div>
               </div>
@@ -1373,7 +1388,7 @@ export default function SettingsPage() {
                 className="self-start sm:self-center flex items-center justify-center gap-2 text-xs font-bold text-primary bg-primary/10 hover:bg-primary/20 px-3.5 py-2 rounded-xl transition-colors border border-primary/20 w-full sm:w-auto shrink-0 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>All Categories</span>
+                <span>{t('settings.allCategories')}</span>
               </button>
             )}
           </div>
@@ -1386,10 +1401,10 @@ export default function SettingsPage() {
           <div className="space-y-3 sm:space-y-4 animate-fadeIn">
             <div className="flex items-center justify-between px-1">
               <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Settings Categories
+                {t('settings.categoriesHeading')}
               </h2>
               <span className="text-xs text-muted-foreground">
-                Select an option to view
+                {t('settings.selectCategoryHint')}
               </span>
             </div>
 
@@ -1414,16 +1429,16 @@ export default function SettingsPage() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-sm sm:text-base font-bold text-foreground group-hover:text-primary transition-colors">
-                            {item.title}
+                            {getCategoryText(item.key, 'title')}
                           </span>
                           {item.badgeText && (
                             <span className="hidden sm:inline-flex text-[11px] font-semibold px-2 py-0.5 rounded-md bg-secondary text-secondary-foreground border border-border">
-                              {item.badgeText}
+                              {getCategoryText(item.key, 'Badge')}
                             </span>
                           )}
                         </div>
                         <p className="text-xs sm:text-sm text-muted-foreground truncate mt-0.5">
-                          {item.subtitle}
+                          {getCategoryText(item.key, 'Description')}
                         </p>
                       </div>
                     </div>
@@ -1452,7 +1467,7 @@ export default function SettingsPage() {
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground bg-secondary hover:bg-secondary/80 transition-colors whitespace-nowrap cursor-pointer shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Categories</span>
+                <span>{t('settings.allCategories')}</span>
               </button>
 
               <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
@@ -1472,7 +1487,7 @@ export default function SettingsPage() {
                       }`}
                     >
                       <TabIcon className="w-3.5 h-3.5" />
-                      <span>{item.title}</span>
+                      <span>{getCategoryText(item.key, 'title')}</span>
                     </button>
                   );
                 })}
@@ -1488,13 +1503,13 @@ export default function SettingsPage() {
                 <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
                   <div className="flex items-center justify-between pb-3 border-b border-border">
                     <div>
-                      <h2 className="text-base font-bold text-foreground">Profile Picture</h2>
+                      <h2 className="text-base font-bold text-foreground">{t('settingsUi.profilePicture')}</h2>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        Standard silhouette avatar is used by default. Upload a picture or delete your picture to restore default.
+                        {t('settingsUi.profilePictureDescription')}
                       </p>
                     </div>
                     <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/20 shrink-0">
-                      {avatarUrl ? 'Custom Picture Active' : 'Default Avatar'}
+                      {avatarUrl ? t('settingsUi.customPictureActive') : t('settingsUi.defaultAvatar')}
                     </span>
                   </div>
 
@@ -1516,7 +1531,7 @@ export default function SettingsPage() {
                           {profile?.username ? `@${profile.username}` : userEmail}
                         </p>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                          Supported formats: JPG, PNG, WEBP. Maximum file size: 5MB.
+                          {t('settingsUi.supportedFormats')}
                         </p>
                       </div>
 
@@ -1541,7 +1556,7 @@ export default function SettingsPage() {
                           ) : (
                             <Upload className="w-3.5 h-3.5" />
                           )}
-                          <span>Upload Picture</span>
+                          <span>{t('settingsUi.uploadPicture')}</span>
                         </button>
 
                         {avatarUrl && (
@@ -1557,7 +1572,7 @@ export default function SettingsPage() {
                             ) : (
                               <Trash2 className="w-3.5 h-3.5" />
                             )}
-                            <span>Delete Picture</span>
+                            <span>{t('settingsUi.deletePicture')}</span>
                           </button>
                         )}
                       </div>
@@ -1577,35 +1592,32 @@ export default function SettingsPage() {
                     <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
                       <div className="flex items-center justify-between pb-3 border-b border-border">
                         <div>
-                          <h2 className="text-base font-bold text-foreground">Change Username</h2>
+                          <h2 className="text-base font-bold text-foreground">{t('settingsUi.changeUsername')}</h2>
                           <p className="text-xs text-muted-foreground mt-0.5">
                             {isUsernameLocked
-                              ? 'You have already used your 1 allowed username change. Your handle is permanently locked.'
-                              : 'You can change your username one time after your autogenerated username. Choose carefully!'}
+                              ? t('settingsUi.usernameLockedDescription')
+                              : t('settingsUi.usernameChangeDescription')}
                           </p>
                         </div>
                         {isUsernameLocked ? (
                           <span className="flex items-center gap-1 text-[11px] font-bold text-muted-foreground bg-secondary px-2.5 py-1 rounded-full border border-border">
-                            <Lock className="w-3.5 h-3.5" /> Locked (1/1 Used)
-                          </span>
+                            <Lock className="w-3.5 h-3.5" /> {<LocalizedText value={"Locked (1/1 Used)"} />}</span>
                         ) : usernameAvailable === true ? (
                           <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-                            <Check className="w-3.5 h-3.5" /> Available
-                          </span>
+                            <Check className="w-3.5 h-3.5" /> {<LocalizedText value={"Available"} />}</span>
                         ) : usernameAvailable === false ? (
                           <span className="flex items-center gap-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
-                            <X className="w-3.5 h-3.5" /> Taken / Invalid
-                          </span>
+                            <X className="w-3.5 h-3.5" /> {<LocalizedText value={"Taken / Invalid"} />}</span>
                         ) : (
                           <span className="text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full border border-primary/20">
-                            1 Change Available
+                            {t('settingsUi.oneChangeAvailable')}
                           </span>
                         )}
                       </div>
 
                       <div className="space-y-3">
                         <label className="block text-xs font-semibold text-foreground">
-                          Trading Username Handle
+                          {t('settingsUi.usernameHandle')}
                         </label>
                         <div className="relative max-w-md">
                           <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-primary font-bold text-sm">
@@ -1617,7 +1629,7 @@ export default function SettingsPage() {
                             disabled={isUsernameLocked}
                             value={username}
                             onChange={(e) => handleUsernameChange(e.target.value)}
-                            placeholder="your_handle"
+                            placeholder={t('settingsUi.usernamePlaceholder')}
                             className="w-full pl-8 pr-10 py-2.5 rounded-xl border border-input bg-background text-sm font-medium focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none transition-all disabled:opacity-60 disabled:cursor-not-allowed"
                           />
                           {isCheckingUsername && (
@@ -1655,7 +1667,7 @@ export default function SettingsPage() {
                               ) : (
                                 <Check className="w-3.5 h-3.5" />
                               )}
-                              <span>Save Username (1-Time Only)</span>
+                              <span>{t('settingsUi.saveUsername')}</span>
                             </button>
                           </div>
                         )}
@@ -1669,9 +1681,9 @@ export default function SettingsPage() {
                 <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
                   <div className="pb-3 border-b border-border flex items-center justify-between">
                     <div>
-                      <h2 className="text-base font-bold text-foreground">Personal Information</h2>
+                      <h2 className="text-base font-bold text-foreground">{t('settingsUi.personalInformation')}</h2>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        Legal identification details, verified account email, and counterparty privacy controls.
+                        {t('settingsUi.personalInformationDescription')}
                       </p>
                     </div>
                   </div>
@@ -1681,7 +1693,7 @@ export default function SettingsPage() {
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
                         <label className="block text-xs font-semibold text-foreground">
-                          Full Name
+                          {t('settings.fullName')}
                         </label>
                       </div>
                       <input
@@ -1690,7 +1702,7 @@ export default function SettingsPage() {
                         value={fullName}
                         disabled={isKycLocked}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="John Doe"
+                        placeholder={t('settings.fullName')}
                         className={`w-full px-3.5 py-2.5 rounded-xl border text-sm transition-all ${
                           isKycLocked
                             ? 'bg-muted/50 border-border text-muted-foreground cursor-not-allowed'
@@ -1699,7 +1711,7 @@ export default function SettingsPage() {
                       />
                       {isKycLocked && (
                         <p className="text-[10px] text-muted-foreground">
-                          Legal name is permanently locked to your submitted identity document.
+                          {t('settingsUi.legalNameLocked')}
                         </p>
                       )}
                     </div>
@@ -1708,7 +1720,7 @@ export default function SettingsPage() {
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
                         <label className="block text-xs font-semibold text-foreground">
-                          Date of Birth
+                          {t('settings.dob')}
                         </label>
                       </div>
                       <input
@@ -1728,18 +1740,17 @@ export default function SettingsPage() {
                     {/* My Email (Read-only verified box with full mobile responsive wrap) */}
                     <div className="sm:col-span-2 space-y-1.5">
                       <label className="block text-xs font-semibold text-foreground">
-                        My Email Address
+                        {t('settingsUi.myEmailAddress')}
                       </label>
                       <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border border-border bg-secondary/50">
                         <div className="flex items-center gap-2.5 min-w-0 max-w-full">
                           <Mail className="w-4 h-4 text-primary shrink-0" />
                           <span className="text-xs sm:text-sm font-medium text-foreground break-all">
-                            {userEmail || 'No email associated'}
+                            {userEmail || t('settingsUi.noEmailRegistered')}
                           </span>
                         </div>
                         <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 shrink-0">
-                          <CheckCircle2 className="w-3 h-3" /> Verified
-                        </span>
+                          <CheckCircle2 className="w-3 h-3" /> {<LocalizedText value={"Verified"} />}</span>
                       </div>
                     </div>
 
@@ -1747,10 +1758,10 @@ export default function SettingsPage() {
                     <div className="sm:col-span-2 space-y-3 pt-2">
                       <div>
                         <label className="block text-xs font-semibold text-foreground">
-                          Trade Name Display Preference
+                          {t('settingsUi.tradeNameDisplayPreference')}
                         </label>
                         <p className="text-[11px] text-muted-foreground mt-0.5">
-                          Select how your name appears to counterparties in the trade chat info (i) modal.
+                          {t('settingsUi.tradeNameDisplayDescription')}
                         </p>
                       </div>
 
@@ -1766,11 +1777,11 @@ export default function SettingsPage() {
                           }`}
                         >
                           <div className="flex items-center justify-between mb-1">
-                            <span className="text-xs font-bold">Full Name</span>
+                            <span className="text-xs font-bold">{t('settings.fullName')}</span>
                             {nameVisibility === 'FULL' && <Check className="w-3.5 h-3.5 text-primary" />}
                           </div>
                           <p className="text-[11px] text-muted-foreground font-normal">
-                            Display full name in trade chat.
+                            {t('settingsUi.displayFullName')}
                           </p>
                         </button>
 
@@ -1785,11 +1796,11 @@ export default function SettingsPage() {
                           }`}
                         >
                           <div className="flex items-center justify-between mb-1">
-                            <span className="text-xs font-bold">Partial Name</span>
+                            <span className="text-xs font-bold">{t('settingsUi.partialName')}</span>
                             {nameVisibility === 'PARTIAL' && <Check className="w-3.5 h-3.5 text-primary" />}
                           </div>
                           <p className="text-[11px] text-muted-foreground font-normal">
-                            Display initial and last name (e.g. &ldquo;a. dam&rdquo;).
+                            {t('settingsUi.partialNameDescription')}
                           </p>
                         </button>
 
@@ -1804,11 +1815,11 @@ export default function SettingsPage() {
                           }`}
                         >
                           <div className="flex items-center justify-between mb-1">
-                            <span className="text-xs font-bold">Hide Name</span>
+                            <span className="text-xs font-bold">{t('settingsUi.hideName')}</span>
                             {nameVisibility === 'HIDE' && <Check className="w-3.5 h-3.5 text-primary" />}
                           </div>
                           <p className="text-[11px] text-muted-foreground font-normal">
-                            Hide name completely; show only @{profile?.username || username || 'username'}.
+                            {t('settingsUi.hideNameDescription')} @{profile?.username || username || 'username'}.
                           </p>
                         </button>
                       </div>
@@ -1818,7 +1829,7 @@ export default function SettingsPage() {
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="font-semibold text-foreground flex items-center gap-1.5">
                             <Info className="w-3.5 h-3.5 text-primary shrink-0" />
-                            Live Preview in Trade Chat (i) Icon:
+                            {t('settingsUi.livePreview')}
                           </span>
                           <span className="font-mono text-xs font-bold text-primary px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/20">
                             {nameVisibility === 'FULL' && (fullName?.trim() || profile?.full_name || 'Legal Name')}
@@ -1832,17 +1843,16 @@ export default function SettingsPage() {
                         <div className="text-[11px] text-muted-foreground">
                           {nameVisibility === 'FULL' && (
                             <p>
-                              Currently showing your <strong>Full Name</strong> ({fullName?.trim() || profile?.full_name || 'Legal Name'}) inside the trade chat &lsquo;i&rsquo; info detail modal.
+                              {t('settingsUi.currentlyShowing')} <strong>{t('settings.fullName')}</strong> ({fullName?.trim() || profile?.full_name || 'Legal Name'})
                             </p>
                           )}
                           {nameVisibility === 'PARTIAL' && (
                             <p>
-                              Currently showing your <strong>Partial Name</strong> (&ldquo;{formatTradeDisplayName(fullName?.trim() || profile?.full_name || 'Legal Name', 'PARTIAL').formattedName}&rdquo; - initial and last name) inside the trade chat &lsquo;i&rsquo; info detail modal.
-                            </p>
+                              {t('settingsUi.currentlyShowing')} <strong>{t('settingsUi.partialName')}</strong> {<LocalizedText value={" (&ldquo;"} />}{formatTradeDisplayName(fullName?.trim() || profile?.full_name || 'Legal Name', 'PARTIAL').formattedName}{<LocalizedText value={"&rdquo; - initial and last name)\n                            "} />}</p>
                           )}
                           {nameVisibility === 'HIDE' && (
                             <p>
-                              Currently set to <strong>Hide Name</strong>. Trade counterparties will only see your username (@{profile?.username || username || 'username'}).
+                              {t('settingsUi.currentlySetTo')} <strong>{t('settingsUi.hideName')}</strong>. {t('settingsUi.hideName')} (@{profile?.username || username || 'username'}).
                             </p>
                           )}
                         </div>
@@ -1851,7 +1861,7 @@ export default function SettingsPage() {
                         <div className="pt-2 border-t border-border/60 flex items-start gap-2 text-[11px] text-muted-foreground">
                           <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
                           <p>
-                            <strong className="text-foreground">Privacy Note:</strong> In all other pages (Buy/Sell ads, user profile, /users/username, search listings, etc.), <strong>only your @username is displayed</strong>. Full name and partial name are strictly restricted to the Trade Chat &lsquo;i&rsquo; detail modal.
+                            <strong className="text-foreground">{t('settingsUi.privacyNote')}</strong> {<LocalizedText value={" In all other pages (Buy/Sell ads, user profile, /users/username, search listings, etc.), "} />}<strong>{<LocalizedText value={"only your @username is displayed"} />}</strong>. {t('settingsUi.privacyDescription')}
                           </p>
                         </div>
                       </div>
@@ -1871,7 +1881,7 @@ export default function SettingsPage() {
                       ) : (
                         <Check className="w-3.5 h-3.5" />
                       )}
-                      <span>Save Personal Information</span>
+                      <span>{t('settingsUi.savePersonalInformation')}</span>
                     </button>
                   </div>
                 </div>
@@ -1886,9 +1896,9 @@ export default function SettingsPage() {
                 {/* Trading Preferences: Currency, Language, All UTC Timezones, Auto-reply */}
                 <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
                   <div className="pb-3 border-b border-border">
-                    <h2 className="text-base font-bold text-foreground">Trading Preferences</h2>
+                    <h2 className="text-base font-bold text-foreground">{t('settingsUi.tradingPreferences')}</h2>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Configure your default fiat currency with search, platform language, all world UTC timezones, and trade auto-reply.
+                      {t('settingsUi.tradingPreferencesDescription')}
                     </p>
                   </div>
 
@@ -1896,7 +1906,7 @@ export default function SettingsPage() {
                     {/* Default Fiat Currency with searchable modal/dropdown */}
                     <div className="space-y-1.5 relative">
                       <label className="block text-xs font-semibold text-foreground">
-                        Default Fiat Currency
+                        {t('settingsUi.defaultFiatCurrency')}
                       </label>
                       <button
                         type="button"
@@ -1925,7 +1935,7 @@ export default function SettingsPage() {
                             <input
                               type="text"
                               autoFocus
-                              placeholder="Search currency by code or name..."
+                              placeholder={t('settingsUi.searchCurrencyPlaceholder')}
                               value={currencySearchQuery}
                               onChange={(e) => setCurrencySearchQuery(e.target.value)}
                               className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-input bg-background focus:outline-none focus:ring-1 focus:ring-primary"
@@ -1956,39 +1966,43 @@ export default function SettingsPage() {
                             ))}
                             {filteredCurrencies.length === 0 && (
                               <p className="text-xs text-muted-foreground text-center py-4">
-                                No currencies found matching &quot;{currencySearchQuery}&quot;
-                              </p>
+                                {t('settingsUi.noCurrenciesFound')} {<LocalizedText value={" &quot;"} />}{currencySearchQuery}{<LocalizedText value={"&quot;\n                              "} />}</p>
                             )}
                           </div>
                         </div>
                       )}
-                      <p className="text-[11px] text-muted-foreground">Default currency filter when browsing buy/sell offers.</p>
+                      <p className="text-[11px] text-muted-foreground">{t('settingsUi.currencyFilterDescription')}</p>
                     </div>
 
                     {/* Platform Language */}
                     <div className="space-y-1.5">
                       <label className="block text-xs font-semibold text-foreground">
-                        Platform Language
+                        {t('settings.platformLanguage')}
                       </label>
                       <select
                         id="select-language"
+                        aria-label={t('settings.platformLanguage')}
                         value={language}
-                        onChange={(e) => setLanguage(e.target.value)}
+                        onChange={(e) => {
+                          const nextLanguage = e.target.value;
+                          setSelectedLanguage(nextLanguage);
+                          setAppLanguage(nextLanguage);
+                        }}
                         className="w-full px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none cursor-pointer"
                       >
                         {LANGUAGES.map((l) => (
                           <option key={l.code} value={l.code}>
-                            {l.name}
+                            {l.nativeName}
                           </option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-muted-foreground">App interface and prompt language.</p>
+                      <p className="text-[11px] text-muted-foreground">{t('settings.languageDescription')}</p>
                     </div>
 
                     {/* Preferred Time Zone: ALL UTC TIMEZONES WITH SEARCH */}
                     <div className="sm:col-span-2 space-y-1.5 relative">
                       <label className="block text-xs font-semibold text-foreground">
-                        Preferred Time Zone (All UTC Offsets)
+                        {t('settingsUi.preferredTimezone')}
                       </label>
                       <button
                         type="button"
@@ -2021,7 +2035,7 @@ export default function SettingsPage() {
                             <input
                               type="text"
                               autoFocus
-                              placeholder="Search by UTC offset (+5:30, -05:00), city (London, New York, Tokyo), or name..."
+                              placeholder={t('settingsUi.searchTimezonePlaceholder')}
                               value={timezoneSearchQuery}
                               onChange={(e) => setTimezoneSearchQuery(e.target.value)}
                               className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-input bg-background focus:outline-none focus:ring-1 focus:ring-primary"
@@ -2055,26 +2069,25 @@ export default function SettingsPage() {
                             ))}
                             {filteredTimezones.length === 0 && (
                               <p className="text-xs text-muted-foreground text-center py-4">
-                                No UTC timezone found matching &quot;{timezoneSearchQuery}&quot;
-                              </p>
+                                {t('settingsUi.noTimezoneFound')} {<LocalizedText value={" &quot;"} />}{timezoneSearchQuery}{<LocalizedText value={"&quot;\n                              "} />}</p>
                             )}
                           </div>
                         </div>
                       )}
-                      <p className="text-[11px] text-muted-foreground">Trade timestamps and chat history displayed in this UTC reference.</p>
+                      <p className="text-[11px] text-muted-foreground">{t('settingsUi.timezoneDescription')}</p>
                     </div>
 
                     {/* Auto-Reply Message */}
                     <div className="sm:col-span-2 space-y-1.5">
                       <label className="block text-xs font-semibold text-foreground">
-                        Auto-Reply Message for Trade Chat
+                        {t('settingsUi.autoReplyMessage')}
                       </label>
                       <textarea
                         id="input-auto-reply"
                         rows={3}
                         value={autoReplyMessage}
                         onChange={(e) => setAutoReplyMessage(e.target.value)}
-                        placeholder="Hello! I am online and ready to trade. Please transfer using your own registered bank account."
+                        placeholder={t('settingsUi.autoReplyPlaceholder')}
                         className="w-full px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none"
                       />
                     </div>
@@ -2084,9 +2097,9 @@ export default function SettingsPage() {
                 {/* Notification and Alerts */}
                 <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
                   <div className="pb-3 border-b border-border">
-                    <h2 className="text-base font-bold text-foreground">Notifications & Alerts</h2>
+                    <h2 className="text-base font-bold text-foreground">{t('settingsUi.notificationsAlerts')}</h2>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Select which trade events trigger push alerts, emails, and sound cues.
+                      {t('settingsUi.notificationsDescription')}
                     </p>
                   </div>
 
@@ -2094,9 +2107,8 @@ export default function SettingsPage() {
                     <label className="flex items-center justify-between py-3 cursor-pointer">
                       <div>
                         <p className="text-xs font-semibold text-foreground">
-                          Trade Requests & New Orders
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">Receive alerts when someone opens a trade on your ad.</p>
+                          {<LocalizedText value={"Trade Requests & New Orders"} />}</p>
+                        <p className="text-[11px] text-muted-foreground">{t('settingsUi.tradeRequestsDescription')}</p>
                       </div>
                       <input
                         type="checkbox"
@@ -2109,9 +2121,8 @@ export default function SettingsPage() {
                     <label className="flex items-center justify-between py-3 cursor-pointer">
                       <div>
                         <p className="text-xs font-semibold text-foreground">
-                          Escrow Deposit & Payment Sent Alerts
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">Notified as soon as escrow is locked or marked paid.</p>
+                          {<LocalizedText value={"Escrow Deposit & Payment Sent Alerts"} />}</p>
+                        <p className="text-[11px] text-muted-foreground">{t('settingsUi.escrowPaymentDescription')}</p>
                       </div>
                       <input
                         type="checkbox"
@@ -2124,9 +2135,8 @@ export default function SettingsPage() {
                     <label className="flex items-center justify-between py-3 cursor-pointer">
                       <div>
                         <p className="text-xs font-semibold text-foreground">
-                          In-App Chat & Trade Room Messages
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">Alerts for new messages inside active trade rooms.</p>
+                          {<LocalizedText value={"In-App Chat & Trade Room Messages"} />}</p>
+                        <p className="text-[11px] text-muted-foreground">{t('settingsUi.chatMessagesDescription')}</p>
                       </div>
                       <input
                         type="checkbox"
@@ -2139,9 +2149,8 @@ export default function SettingsPage() {
                     <label className="flex items-center justify-between py-3 cursor-pointer">
                       <div>
                         <p className="text-xs font-semibold text-foreground">
-                          Sound Alerts
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">Audible chime when a trade message or status change arrives.</p>
+                          {<LocalizedText value={"Sound Alerts"} />}</p>
+                        <p className="text-[11px] text-muted-foreground">{t('settingsUi.soundDescription')}</p>
                       </div>
                       <input
                         type="checkbox"
@@ -2165,7 +2174,7 @@ export default function SettingsPage() {
                       ) : (
                         <Check className="w-3.5 h-3.5" />
                       )}
-                      <span>Save Preferences</span>
+                      <span>{t('common.save')}</span>
                     </button>
                   </div>
                 </div>
@@ -2181,10 +2190,9 @@ export default function SettingsPage() {
               <div className="space-y-4">
                 <div className="px-1">
                   <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Security Protection Sub-Categories
-                  </h2>
+                    {<LocalizedText value={"Security Protection Sub-Categories"} />}</h2>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Tap any option to view and manage your authentication controls.
+                    {t('settingsUi.securitySubcategoriesDescription')}
                   </p>
                 </div>
 
@@ -2200,10 +2208,9 @@ export default function SettingsPage() {
                         <Key className="w-5 h-5" />
                       </div>
                       <div>
-                        <h3 className="text-sm font-bold text-foreground">Password</h3>
+                        <h3 className="text-sm font-bold text-foreground">{<LocalizedText value={"Password"} />}</h3>
                         <p className="text-xs text-muted-foreground">
-                          Update login credentials (current, new, and confirm new password)
-                        </p>
+                          {<LocalizedText value={"\n                          Update login credentials (current, new, and confirm new password)\n                        "} />}</p>
                       </div>
                     </div>
                     {activeSecSub === 'password' ? (
@@ -2220,7 +2227,7 @@ export default function SettingsPage() {
                         {/* Current Password */}
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-foreground">
-                            Current Password <span className="text-rose-500">*</span>
+                            {<LocalizedText value="Current Password" after=" " />}<span className="text-rose-500">*</span>
                           </label>
                           <input
                             type="password"
@@ -2236,7 +2243,7 @@ export default function SettingsPage() {
                         {/* New Password */}
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-foreground">
-                            New Password <span className="text-rose-500">*</span>
+                            {<LocalizedText value="New Password" after=" " />}<span className="text-rose-500">*</span>
                           </label>
                           <input
                             type="password"
@@ -2253,7 +2260,7 @@ export default function SettingsPage() {
                         {/* Confirm New Password */}
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-foreground">
-                            Confirm New Password <span className="text-rose-500">*</span>
+                            {<LocalizedText value="Confirm New Password" after=" " />}<span className="text-rose-500">*</span>
                           </label>
                           <input
                             type="password"
@@ -2272,7 +2279,7 @@ export default function SettingsPage() {
                           <div className="space-y-1.5 p-3 rounded-xl bg-primary/5 border border-primary/20">
                             <label className="block text-xs font-bold text-foreground flex items-center gap-1.5">
                               <ShieldCheck className="w-3.5 h-3.5 text-primary" />
-                              <span>2FA Authenticator Code <span className="text-rose-500">*</span></span>
+                              <span>{<LocalizedText value={"2FA Authenticator Code "} />}<span className="text-rose-500">*</span></span>
                             </label>
                             <input
                               type="text"
@@ -2285,8 +2292,7 @@ export default function SettingsPage() {
                               required
                             />
                             <p className="text-[11px] text-muted-foreground">
-                              Mandatory security verification required to update your account password.
-                            </p>
+                              {<LocalizedText value={"\n                              Mandatory security verification required to update your account password.\n                            "} />}</p>
                           </div>
                         )}
 
@@ -2302,7 +2308,7 @@ export default function SettingsPage() {
                             ) : (
                               <Lock className="w-3.5 h-3.5" />
                             )}
-                            <span>Update Password</span>
+                            <span>{<LocalizedText value={"Update Password"} />}</span>
                           </button>
 
                           <button
@@ -2310,8 +2316,7 @@ export default function SettingsPage() {
                             onClick={() => setActiveSecSub('none')}
                             className="px-4 py-2.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                           >
-                            Cancel
-                          </button>
+                            {<LocalizedText value={"Cancel"} />}</button>
                         </div>
                       </form>
                     </div>
@@ -2331,7 +2336,7 @@ export default function SettingsPage() {
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <h3 className="text-sm font-bold text-foreground">Two-Factor Authentication (2FA)</h3>
+                          <h3 className="text-sm font-bold text-foreground">{<LocalizedText value={"Two-Factor Authentication (2FA)"} />}</h3>
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                               is2faEnabled
@@ -2343,8 +2348,7 @@ export default function SettingsPage() {
                           </span>
                         </div>
                         <p className="text-xs text-muted-foreground">
-                          Use authenticator for login and security
-                        </p>
+                          {<LocalizedText value={"\n                          Use authenticator for login and security\n                        "} />}</p>
                       </div>
                     </div>
                     {activeSecSub === '2fa' ? (
@@ -2363,21 +2367,18 @@ export default function SettingsPage() {
                             <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                             <div>
                               <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                                Two-Factor Authentication is Active
-                              </p>
+                                {<LocalizedText value={"\n                                Two-Factor Authentication is Active\n                              "} />}</p>
                               <p className="text-[11px] text-muted-foreground mt-0.5">
-                                Your account is protected. A 6-digit authenticator passcode is required for 2FA challenges.
-                              </p>
+                                {<LocalizedText value={"\n                                Your account is protected. A 6-digit authenticator passcode is required for 2FA challenges.\n                              "} />}</p>
                             </div>
                           </div>
 
                           {twoFaRecoveryCodes.length > 0 && (
                             <div className="p-4 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-3">
                               <div>
-                                <p className="text-xs font-bold text-amber-800 dark:text-amber-300">Save your recovery codes now</p>
+                                <p className="text-xs font-bold text-amber-800 dark:text-amber-300">{<LocalizedText value={"Save your recovery codes now"} />}</p>
                                 <p className="text-[11px] text-muted-foreground mt-1">
-                                  Each code can be used once if you lose access to your authenticator. These codes are shown only after enrollment.
-                                </p>
+                                  {<LocalizedText value={"\n                                  Each code can be used once if you lose access to your authenticator. These codes are shown only after enrollment.\n                                "} />}</p>
                               </div>
                               <div className="grid grid-cols-2 gap-2">
                                 {twoFaRecoveryCodes.map((code) => (
@@ -2399,15 +2400,13 @@ export default function SettingsPage() {
                                   }}
                                   className="px-3 py-2 rounded-lg border border-border text-xs font-semibold hover:bg-muted"
                                 >
-                                  Copy recovery codes
-                                </button>
+                                  {<LocalizedText value={"\n                                  Copy recovery codes\n                                "} />}</button>
                                 <button
                                   type="button"
                                   onClick={() => setTwoFaRecoveryCodes([])}
                                   className="px-3 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90"
                                 >
-                                  I saved these codes
-                                </button>
+                                  {<LocalizedText value={"\n                                  I saved these codes\n                                "} />}</button>
                               </div>
                             </div>
                           )}
@@ -2420,7 +2419,7 @@ export default function SettingsPage() {
                             className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors shadow-xs cursor-pointer disabled:opacity-50"
                           >
                             {savingField === '2fa' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                            <span>Disable 2FA Protection</span>
+                            <span>{<LocalizedText value={"Disable 2FA Protection"} />}</span>
                           </button>
                         </div>
                       ) : (
@@ -2432,8 +2431,7 @@ export default function SettingsPage() {
                                 <div className="flex items-center justify-between">
                                   <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
                                     <span className="w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center text-[11px] font-bold">1</span>
-                                    Authenticator Setup Key &amp; QR Code
-                                  </h4>
+                                    {<LocalizedText value={"\n                                    Authenticator Setup Key &amp; QR Code\n                                  "} />}</h4>
                                   <button
                                     type="button"
                                     onClick={() => setupMfaFactor(true)}
@@ -2442,21 +2440,20 @@ export default function SettingsPage() {
                                     title="Regenerate dynamic key"
                                   >
                                     <RefreshCw className={`w-3 h-3 ${mfaLoading ? 'animate-spin' : ''}`} />
-                                    <span>Regenerate Key</span>
+                                    <span>{<LocalizedText value={"Regenerate Key"} />}</span>
                                   </button>
                                 </div>
                                 <p className="text-xs text-muted-foreground">
-                                  Follow the instructions below to link your authenticator app for login and security:
-                                </p>
+                                  {<LocalizedText value={"\n                                  Follow the instructions below to link your authenticator app for login and security:\n                                "} />}</p>
                               </div>
 
                               {/* Instructions for Authenticator */}
                               <div className="p-3.5 rounded-xl border border-border bg-secondary/40 space-y-2 text-xs text-foreground">
-                                <p className="font-semibold text-foreground">Instructions for Authenticator:</p>
+                                <p className="font-semibold text-foreground">{<LocalizedText value={"Instructions for Authenticator:"} />}</p>
                                 <ol className="list-decimal list-inside space-y-1 text-muted-foreground text-[11px]">
-                                  <li>Download and open <strong>Google Authenticator</strong>, <strong>Microsoft Authenticator</strong>, or <strong>Authy</strong> on your mobile device.</li>
-                                  <li>Scan the dynamic QR code below, or manually copy and paste the setup secret key into your authenticator app.</li>
-                                  <li>Once the account is added, click <strong>Continue</strong> to enter your 6-digit OTP code.</li>
+                                  <li>{<LocalizedText value={"Download and open "} />}<strong>{<LocalizedText value={"Google Authenticator"} />}</strong>, <strong>{<LocalizedText value={"Microsoft Authenticator"} />}</strong>{<LocalizedText value={", or "} />}<strong>{<LocalizedText value={"Authy"} />}</strong> {<LocalizedText value={" on your mobile device."} />}</li>
+                                  <li>{<LocalizedText value={"Scan the dynamic QR code below, or manually copy and paste the setup secret key into your authenticator app."} />}</li>
+                                  <li>{<LocalizedText value={"Once the account is added, click "} />}<strong>{<LocalizedText value={"Continue"} />}</strong> {<LocalizedText value={" to enter your 6-digit OTP code."} />}</li>
                                 </ol>
                               </div>
 
@@ -2472,7 +2469,7 @@ export default function SettingsPage() {
                               {mfaLoading ? (
                                 <div className="flex flex-col items-center justify-center p-8 rounded-xl border border-border bg-card text-center space-y-3">
                                   <Loader2 className="w-8 h-8 text-primary animate-spin" />
-                                  <p className="text-xs font-semibold text-muted-foreground">Generating secure authenticator setup...</p>
+                                  <p className="text-xs font-semibold text-muted-foreground">{<LocalizedText value={"Generating secure authenticator setup..."} />}</p>
                                 </div>
                               ) : (
                                 <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 p-4 rounded-xl border border-border bg-card">
@@ -2497,8 +2494,7 @@ export default function SettingsPage() {
                                   </div>
                                   <div className="space-y-2 w-full min-w-0">
                                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                      Manual Setup Secret Key
-                                    </label>
+                                      {<LocalizedText value={"\n                                      Manual Setup Secret Key\n                                    "} />}</label>
                                     <div className="flex items-center gap-2 p-2.5 rounded-xl border border-border bg-secondary/60">
                                       <code className="text-xs font-mono font-bold text-primary flex-1 break-all select-all">
                                         {manualSecret || twoFactorSecret || 'Generating key...'}
@@ -2519,8 +2515,7 @@ export default function SettingsPage() {
                                       </button>
                                     </div>
                                     <p className="text-[10px] text-muted-foreground">
-                                      If you cannot scan the QR code, manually type this secret key into your authenticator app.
-                                    </p>
+                                      {<LocalizedText value={"\n                                      If you cannot scan the QR code, manually type this secret key into your authenticator app.\n                                    "} />}</p>
                                   </div>
                                 </div>
                               )}
@@ -2534,7 +2529,7 @@ export default function SettingsPage() {
                                   onClick={() => setTwoFaStep('otp')}
                                   className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-xs cursor-pointer disabled:opacity-50"
                                 >
-                                  <span>Continue</span>
+                                  <span>{<LocalizedText value={"Continue"} />}</span>
                                   <ArrowRight className="w-4 h-4" />
                                 </button>
                               </div>
@@ -2547,17 +2542,15 @@ export default function SettingsPage() {
                               <div className="space-y-1">
                                 <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
                                   <span className="w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center text-[11px] font-bold">2</span>
-                                  Enter Authenticator OTP Code <span className="text-rose-500">*</span>
+                                  {<LocalizedText value={"\n                                  Enter Authenticator OTP Code "} />}<span className="text-rose-500">*</span>
                                 </h4>
                                 <p className="text-xs text-muted-foreground">
-                                  Enter the 6-digit OTP code generated by your authenticator app. When entered correctly, 2FA will be enabled immediately.
-                                </p>
+                                  {<LocalizedText value={"\n                                  Enter the 6-digit OTP code generated by your authenticator app. When entered correctly, 2FA will be enabled immediately.\n                                "} />}</p>
                               </div>
 
                               <div className="space-y-2 max-w-sm">
                                 <label className="block text-xs font-semibold text-foreground">
-                                  6-Digit OTP Code
-                                </label>
+                                  {<LocalizedText value={"\n                                  6-Digit OTP Code\n                                "} />}</label>
                                 <input
                                   type="text"
                                   inputMode="numeric"
@@ -2572,14 +2565,13 @@ export default function SettingsPage() {
                                   required
                                 />
                                 <div className="flex items-center justify-between text-[11px] text-muted-foreground px-1">
-                                  <span>Digits: {twoFaOtpCode.length} / 6</span>
+                                  <span>{<LocalizedText value={"Digits: "} />}{twoFaOtpCode.length} / 6</span>
                                   <span>{twoFaOtpCode.length === 6 ? '✓ Ready to verify' : 'Enter all 6 digits'}</span>
                                 </div>
                               </div>
 
                               <p className="text-[11px] text-muted-foreground">
-                                Note: Two-Factor Authentication will only be enabled after the correct 6-digit OTP code is verified.
-                              </p>
+                                {<LocalizedText value={"\n                                Note: Two-Factor Authentication will only be enabled after the correct 6-digit OTP code is verified.\n                              "} />}</p>
 
                               <div className="pt-2 flex items-center gap-3">
                                 <button
@@ -2587,8 +2579,7 @@ export default function SettingsPage() {
                                   onClick={() => setTwoFaStep('setup')}
                                   className="px-4 py-2.5 rounded-xl text-xs font-medium border border-border hover:bg-muted/50 text-foreground transition-colors cursor-pointer"
                                 >
-                                  Back to QR &amp; Key
-                                </button>
+                                  {<LocalizedText value={"\n                                  Back to QR &amp; Key\n                                "} />}</button>
 
                                 <button
                                   type="submit"
@@ -2601,7 +2592,7 @@ export default function SettingsPage() {
                                   ) : (
                                     <CheckCircle2 className="w-3.5 h-3.5" />
                                   )}
-                                  <span>Verify &amp; Enable 2FA</span>
+                                  <span>{<LocalizedText value={"Verify &amp; Enable 2FA"} />}</span>
                                 </button>
                               </div>
                             </form>
@@ -2624,10 +2615,9 @@ export default function SettingsPage() {
                         <HelpCircle className="w-5 h-5" />
                       </div>
                       <div>
-                        <h3 className="text-sm font-bold text-foreground">Security Questions</h3>
+                        <h3 className="text-sm font-bold text-foreground">{<LocalizedText value={"Security Questions"} />}</h3>
                         <p className="text-xs text-muted-foreground">
-                          Confidential challenge question for account recovery
-                        </p>
+                          {<LocalizedText value={"\n                          Confidential challenge question for account recovery\n                        "} />}</p>
                       </div>
                     </div>
                     {activeSecSub === 'questions' ? (
@@ -2643,8 +2633,7 @@ export default function SettingsPage() {
                       <div className="space-y-4 max-w-lg">
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-foreground">
-                            Select Security Question
-                          </label>
+                            {<LocalizedText value={"\n                            Select Security Question\n                          "} />}</label>
                           <select
                             id="select-sec-question"
                             value={secQuestion}
@@ -2661,8 +2650,7 @@ export default function SettingsPage() {
 
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-foreground">
-                            Your Secret Answer
-                          </label>
+                            {<LocalizedText value={"\n                            Your Secret Answer\n                          "} />}</label>
                           <input
                             type="text"
                             id="input-sec-answer"
@@ -2678,7 +2666,7 @@ export default function SettingsPage() {
                           <div className="space-y-1.5 p-3 rounded-xl bg-primary/5 border border-primary/20">
                             <label className="block text-xs font-bold text-foreground flex items-center gap-1.5">
                               <ShieldCheck className="w-3.5 h-3.5 text-primary" />
-                              <span>2FA Authenticator Code <span className="text-rose-500">*</span></span>
+                              <span>{<LocalizedText value={"2FA Authenticator Code "} />}<span className="text-rose-500">*</span></span>
                             </label>
                             <input
                               type="text"
@@ -2691,8 +2679,7 @@ export default function SettingsPage() {
                               required
                             />
                             <p className="text-[11px] text-muted-foreground">
-                              Mandatory security verification required to update your secret recovery question.
-                            </p>
+                              {<LocalizedText value={"\n                              Mandatory security verification required to update your secret recovery question.\n                            "} />}</p>
                           </div>
                         )}
 
@@ -2708,7 +2695,7 @@ export default function SettingsPage() {
                           ) : (
                             <Check className="w-3.5 h-3.5" />
                           )}
-                          <span>Save Security Question</span>
+                          <span>{<LocalizedText value={"Save Security Question"} />}</span>
                         </button>
                       </div>
                     </div>
@@ -2728,14 +2715,12 @@ export default function SettingsPage() {
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <h3 className="text-sm font-bold text-foreground">Blocked Users</h3>
+                          <h3 className="text-sm font-bold text-foreground">{<LocalizedText value={"Blocked Users"} />}</h3>
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground border border-border">
-                            {blockedUsers.length} Blocked
-                          </span>
+                            {blockedUsers.length} {<LocalizedText value={" Blocked\n                          "} />}</span>
                         </div>
                         <p className="text-xs text-muted-foreground">
-                          Tap to view full list of counterparties restricted from trading
-                        </p>
+                          {<LocalizedText value={"\n                          Tap to view full list of counterparties restricted from trading\n                        "} />}</p>
                       </div>
                     </div>
                     {activeSecSub === 'blocked' ? (
@@ -2751,10 +2736,9 @@ export default function SettingsPage() {
                       {blockedUsers.length === 0 ? (
                         <div className="p-6 rounded-xl bg-secondary/40 border border-border text-center space-y-1">
                           <Ban className="w-6 h-6 text-muted-foreground mx-auto" />
-                          <p className="text-xs font-semibold text-foreground">No Blocked Users</p>
+                          <p className="text-xs font-semibold text-foreground">{<LocalizedText value={"No Blocked Users"} />}</p>
                           <p className="text-[11px] text-muted-foreground">
-                            You have not restricted any counterparties. Any user you block in trade chats will appear here.
-                          </p>
+                            {<LocalizedText value={"\n                            You have not restricted any counterparties. Any user you block in trade chats will appear here.\n                          "} />}</p>
                         </div>
                       ) : (
                         <div className="divide-y divide-border">
@@ -2762,10 +2746,10 @@ export default function SettingsPage() {
                             <div key={b.id} className="flex items-center justify-between py-3">
                               <div>
                                 <p className="text-xs font-bold text-foreground">
-                                  User ID: {b.blocked_user_id?.slice(0, 12)}...
+                                  {<LocalizedText value={"\n                                  User ID: "} />}{b.blocked_user_id?.slice(0, 12)}...
                                 </p>
                                 <p className="text-[11px] text-muted-foreground">
-                                  Blocked on {new Date(b.created_at).toLocaleDateString()}
+                                  {<LocalizedText value={"\n                                  Blocked on "} />}{new Date(b.created_at).toLocaleDateString()}
                                 </p>
                               </div>
                               <button
@@ -2797,14 +2781,12 @@ export default function SettingsPage() {
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <h3 className="text-sm font-bold text-foreground">Active Sessions & Devices</h3>
+                          <h3 className="text-sm font-bold text-foreground">{<LocalizedText value={"Active Sessions & Devices"} />}</h3>
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground border border-border">
-                            {sessions.length} Active
-                          </span>
+                            {sessions.length} {<LocalizedText value={"Active"} />}</span>
                         </div>
                         <p className="text-xs text-muted-foreground">
-                          Tap to view all authorized logins and device sessions
-                        </p>
+                          {<LocalizedText value={"\n                          Tap to view all authorized logins and device sessions\n                        "} />}</p>
                       </div>
                     </div>
                     {activeSecSub === 'sessions' ? (
@@ -2833,12 +2815,10 @@ export default function SettingsPage() {
                                     <p className="text-xs font-bold text-foreground">{sess.device}</p>
                                     {sess.isCurrent ? (
                                       <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                                        Current Device
-                                      </span>
+                                        {<LocalizedText value={"\n                                        Current Device\n                                      "} />}</span>
                                     ) : (
                                       <span className="text-[10px] font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border">
-                                        Authorized Device
-                                      </span>
+                                        {<LocalizedText value={"\n                                        Authorized Device\n                                      "} />}</span>
                                     )}
                                   </div>
                                   <div className="flex items-center gap-3 text-[11px] text-muted-foreground flex-wrap">
@@ -2865,8 +2845,7 @@ export default function SettingsPage() {
                                   }}
                                   className="px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-600 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 cursor-pointer shrink-0"
                                 >
-                                  Log Out
-                                </button>
+                                  {<LocalizedText value={"\n                                  Log Out\n                                "} />}</button>
                               ) : (
                                 <button
                                   type="button"
@@ -2879,15 +2858,14 @@ export default function SettingsPage() {
                                   }}
                                   className="px-3 py-1.5 rounded-lg text-xs font-semibold text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 border border-border cursor-pointer shrink-0 transition-colors"
                                 >
-                                  Terminate
-                                </button>
+                                  {<LocalizedText value={"\n                                  Terminate\n                                "} />}</button>
                               )}
                             </div>
 
                             {/* User-Agent details */}
                             {sess.userAgent && (
                               <div className="p-2 rounded-lg bg-background/80 border border-border/60">
-                                <span className="text-[10px] font-semibold text-muted-foreground block uppercase tracking-wider mb-0.5">User-Agent</span>
+                                <span className="text-[10px] font-semibold text-muted-foreground block uppercase tracking-wider mb-0.5">{<LocalizedText value={"User-Agent"} />}</span>
                                 <code className="text-[10px] font-mono text-muted-foreground break-all select-all block">
                                   {sess.userAgent}
                                 </code>
@@ -2910,8 +2888,7 @@ export default function SettingsPage() {
                           }}
                           className="px-4 py-2 rounded-xl text-xs font-bold text-foreground bg-secondary hover:bg-secondary/80 transition-colors cursor-pointer"
                         >
-                          Log Out of All Other Devices
-                        </button>
+                          {<LocalizedText value={"\n                          Log Out of All Other Devices\n                        "} />}</button>
                       </div>
                     </div>
                   )}
@@ -2927,28 +2904,25 @@ export default function SettingsPage() {
                 {/* Two Tier System Overview */}
                 <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
                   <div>
-                    <h2 className="text-base font-bold text-foreground">Trading Tiers & Limits</h2>
+                    <h2 className="text-base font-bold text-foreground">{<LocalizedText value={"Trading Tiers & Limits"} />}</h2>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Simple two-tier system: Tier 1 requires no KYC; Tier 2 unlocks unlimited trading after document submission.
-                    </p>
+                      {<LocalizedText value={"\n                      Simple two-tier system: Tier 1 requires no KYC; Tier 2 unlocks unlimited trading after document submission.\n                    "} />}</p>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
                     {/* Tier 1 Card */}
                     <div className="p-5 rounded-2xl border border-border bg-secondary/40 space-y-3">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Tier 1</span>
+                        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{<LocalizedText value={"Tier 1"} />}</span>
                         <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                          <CheckCircle2 className="w-3 h-3" /> Active by Default
-                        </span>
+                          <CheckCircle2 className="w-3 h-3" /> {<LocalizedText value={" Active by Default\n                        "} />}</span>
                       </div>
                       <div>
-                        <div className="text-2xl font-extrabold text-foreground">1,000 USD</div>
-                        <p className="text-xs font-semibold text-muted-foreground mt-0.5">Trading Volume Limit</p>
+                        <div className="text-2xl font-extrabold text-foreground">{<LocalizedText value={"1,000 USD"} />}</div>
+                        <p className="text-xs font-semibold text-muted-foreground mt-0.5">{<LocalizedText value={"Trading Volume Limit"} />}</p>
                       </div>
                       <p className="text-xs text-muted-foreground leading-relaxed">
-                        <strong>No KYC needed.</strong> Trade up to $1,000 USD total without submitting identification documents.
-                      </p>
+                        <strong>{<LocalizedText value={"No KYC needed."} />}</strong> {<LocalizedText value={" Trade up to $1,000 USD total without submitting identification documents.\n                      "} />}</p>
                     </div>
 
                     {/* Tier 2 Card */}
@@ -2958,28 +2932,24 @@ export default function SettingsPage() {
                         : 'border-border bg-card'
                     }`}>
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold uppercase tracking-wider text-primary">Tier 2</span>
+                        <span className="text-xs font-bold uppercase tracking-wider text-primary">{<LocalizedText value={"Tier 2"} />}</span>
                         {kycStatus === 'VERIFIED' ? (
                           <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                            <ShieldCheck className="w-3 h-3" /> Tier 2 Verified
-                          </span>
+                            <ShieldCheck className="w-3 h-3" /> {<LocalizedText value={" Tier 2 Verified\n                          "} />}</span>
                         ) : isKycSubmitted ? (
                           <span className="flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
-                            <Clock className="w-3 h-3" /> Permanent Saved & In Review
-                          </span>
+                            <Clock className="w-3 h-3" /> {<LocalizedText value={" Permanent Saved & In Review\n                          "} />}</span>
                         ) : (
                           <span className="flex items-center gap-1 text-[11px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-full border border-primary/20">
-                            KYC Needed
-                          </span>
+                            {<LocalizedText value={"\n                            KYC Needed\n                          "} />}</span>
                         )}
                       </div>
                       <div>
-                        <div className="text-2xl font-extrabold text-foreground">No Limit</div>
-                        <p className="text-xs font-semibold text-muted-foreground mt-0.5">Unlimited Trading & Withdrawals</p>
+                        <div className="text-2xl font-extrabold text-foreground">{<LocalizedText value={"No Limit"} />}</div>
+                        <p className="text-xs font-semibold text-muted-foreground mt-0.5">{<LocalizedText value={"Unlimited Trading & Withdrawals"} />}</p>
                       </div>
                       <p className="text-xs text-muted-foreground leading-relaxed">
-                        <strong>KYC needed.</strong> Submit regional identification documents below to upgrade to Tier 2 for unlimited trading.
-                      </p>
+                        <strong>{<LocalizedText value={"KYC needed."} />}</strong> {<LocalizedText value={" Submit regional identification documents below to upgrade to Tier 2 for unlimited trading.\n                      "} />}</p>
                     </div>
                   </div>
                 </div>
@@ -2989,16 +2959,13 @@ export default function SettingsPage() {
                   <div className="pb-3 border-b border-border flex items-center justify-between">
                     <div>
                       <h2 className="text-base font-bold text-foreground">
-                        Submit Identification Documents
-                      </h2>
+                        {<LocalizedText value={"\n                        Submit Identification Documents\n                      "} />}</h2>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        Select your regional country with flags, enter document details, and upload scans. Once submitted, records are permanently saved and locked.
-                      </p>
+                        {<LocalizedText value={"\n                        Select your regional country with flags, enter document details, and upload scans. Once submitted, records are permanently saved and locked.\n                      "} />}</p>
                     </div>
                     {isKycSubmitted && (
                       <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 flex items-center gap-1 shrink-0">
-                        <Check className="w-3.5 h-3.5" /> Permanently Saved
-                      </span>
+                        <Check className="w-3.5 h-3.5" /> {<LocalizedText value={" Permanently Saved\n                      "} />}</span>
                     )}
                   </div>
 
@@ -3010,39 +2977,36 @@ export default function SettingsPage() {
                         </div>
                         <div>
                           <p className="text-sm font-bold text-foreground">
-                            Tier 2 Identity Verified &amp; Permanently Locked
-                          </p>
+                            {<LocalizedText value={"\n                            Tier 2 Identity Verified &amp; Permanently Locked\n                          "} />}</p>
                           <p className="text-xs text-muted-foreground mt-0.5">
-                            Your identity verification is approved. You have unlocked unlimited peer-to-peer trading and withdrawals.
-                          </p>
+                            {<LocalizedText value={"\n                            Your identity verification is approved. You have unlocked unlimited peer-to-peer trading and withdrawals.\n                          "} />}</p>
                         </div>
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-border text-xs">
                         <div>
-                          <span className="text-muted-foreground block font-semibold">Issuing Country</span>
+                          <span className="text-muted-foreground block font-semibold">{<LocalizedText value={"Issuing Country"} />}</span>
                           <span className="font-bold text-foreground flex items-center gap-1.5 mt-0.5">
                             <span>{selectedCountryObj.flag}</span>
                             <span>{selectedCountryObj.name}</span>
                           </span>
                         </div>
                         <div>
-                          <span className="text-muted-foreground block font-semibold">Verified Name</span>
+                          <span className="text-muted-foreground block font-semibold">{<LocalizedText value={"Verified Name"} />}</span>
                           <span className="font-bold text-foreground block mt-0.5 truncate">
                             {profile?.full_name || fullName || 'Verified User'}
                           </span>
                         </div>
                         <div>
-                          <span className="text-muted-foreground block font-semibold">Date of Birth</span>
+                          <span className="text-muted-foreground block font-semibold">{t('settings.dob')}</span>
                           <span className="font-bold text-foreground block mt-0.5">
                             {profile?.dob || dob || 'Verified on Record'}
                           </span>
                         </div>
                         <div>
-                          <span className="text-muted-foreground block font-semibold">Trading Limit</span>
+                          <span className="text-muted-foreground block font-semibold">{<LocalizedText value={"Trading Limit"} />}</span>
                           <span className="font-bold text-emerald-600 dark:text-emerald-400 block mt-0.5">
-                            Unlimited (Tier 2)
-                          </span>
+                            {<LocalizedText value={"\n                            Unlimited (Tier 2)\n                          "} />}</span>
                         </div>
                       </div>
                     </div>
@@ -3054,23 +3018,19 @@ export default function SettingsPage() {
                         </div>
                         <div>
                           <p className="text-sm font-bold text-destructive">
-                            Identity Verification Locked (3 Failed Attempts)
-                          </p>
+                            {<LocalizedText value={"Identity Verification Locked (3 Failed Attempts)"} />}</p>
                           <p className="text-xs text-muted-foreground mt-0.5">
-                            You have exceeded the maximum limit of 3 identity verification attempts in 24 hours. For account security, online verification is permanently locked.
-                          </p>
+                            {<LocalizedText value={"\n                            You have exceeded the maximum limit of 3 identity verification attempts in 24 hours. For account security, online verification is permanently locked.\n                          "} />}</p>
                         </div>
                       </div>
                       <div className="pt-3 border-t border-destructive/20 flex items-center justify-between">
                         <p className="text-xs text-muted-foreground">
-                          Please contact our Compliance Support team to request a manual identity review.
-                        </p>
+                          {<LocalizedText value={"\n                          Please contact our Compliance Support team to request a manual identity review.\n                        "} />}</p>
                         <a
                           href="mailto:support@wayones.com?subject=KYC%20Verification%20Appeal"
                           className="px-3.5 py-1.5 rounded-xl bg-destructive text-destructive-foreground text-xs font-bold hover:opacity-90 transition-opacity"
                         >
-                          Contact Support
-                        </a>
+                          {<LocalizedText value={"Contact Support"} />}</a>
                       </div>
                     </div>
                   ) : kycCooldownHours > 0 ? (
@@ -3082,20 +3042,17 @@ export default function SettingsPage() {
                         <div>
                           <div className="flex items-center gap-2">
                             <p className="text-sm font-bold text-amber-600 dark:text-amber-400">
-                              Verification Rejected (Attempt {kycRetryCount} of 3)
-                            </p>
+                              {<LocalizedText value={"\n                              Verification Rejected (Attempt "} />}{kycRetryCount} {<LocalizedText value={" of 3)\n                            "} />}</p>
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">
-                              {kycCooldownHours}h Cooldown Active
-                            </span>
+                              {kycCooldownHours}{<LocalizedText value={"h Cooldown Active\n                            "} />}</span>
                           </div>
                           <p className="text-xs text-muted-foreground mt-0.5">
-                            Your previous verification attempt was rejected. A mandatory 24-hour cool-off period is in effect. You have {3 - kycRetryCount} attempt(s) remaining before automated verification is locked.
-                          </p>
+                            {<LocalizedText value={"\n                            Your previous verification attempt was rejected. A mandatory 24-hour cool-off period is in effect. You have "} />}{3 - kycRetryCount} {<LocalizedText value={" attempt(s) remaining before automated verification is locked.\n                          "} />}</p>
                         </div>
                       </div>
                       <div className="pt-3 border-t border-amber-500/20 flex items-center justify-between">
                         <p className="text-xs text-muted-foreground">
-                          You can retry your submission after {kycCooldownHours} hour{kycCooldownHours > 1 ? 's' : ''}.
+                          {<LocalizedText value={"\n                          You can retry your submission after "} />}{kycCooldownHours} {<LocalizedText value={" hour"} />}{kycCooldownHours > 1 ? 's' : ''}.
                         </p>
                         <button
                           type="button"
@@ -3119,8 +3076,7 @@ export default function SettingsPage() {
                           }}
                           className="text-xs font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer"
                         >
-                          <RefreshCw className="w-3 h-3" /> Check Status
-                        </button>
+                          <RefreshCw className="w-3 h-3" /> {<LocalizedText value={" Check Status\n                        "} />}</button>
                       </div>
                     </div>
                   ) : isKycSubmitted ? (
@@ -3132,34 +3088,31 @@ export default function SettingsPage() {
                         <div>
                           <div className="flex items-center gap-2">
                             <p className="text-sm font-bold text-foreground">
-                              Verification Under Review
-                            </p>
+                              {<LocalizedText value={"\n                              Verification Under Review\n                            "} />}</p>
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                              Active for 24h
-                            </span>
+                              {<LocalizedText value={"\n                              Active for 24h\n                            "} />}</span>
                           </div>
                           <p className="text-xs text-muted-foreground mt-0.5">
-                            Your address and biometric identity session have been submitted and are undergoing automated compliance checks. No further action is required.
-                          </p>
+                            {<LocalizedText value={"\n                            Your address and biometric identity session have been submitted and are undergoing automated compliance checks. No further action is required.\n                          "} />}</p>
                         </div>
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-3 border-t border-border text-xs">
                         <div>
-                          <span className="text-muted-foreground block font-semibold">Submitted Country</span>
+                          <span className="text-muted-foreground block font-semibold">{<LocalizedText value={"Submitted Country"} />}</span>
                           <span className="font-bold text-foreground flex items-center gap-1.5 mt-0.5">
                             <span>{selectedCountryObj.flag}</span>
                             <span>{selectedCountryObj.name} ({selectedCountryObj.code})</span>
                           </span>
                         </div>
                         <div>
-                          <span className="text-muted-foreground block font-semibold">Submitted Address</span>
+                          <span className="text-muted-foreground block font-semibold">{<LocalizedText value={"Submitted Address"} />}</span>
                           <span className="font-bold text-foreground block mt-0.5 truncate">
                             {kycStreet ? `${kycStreet}, ${kycCity}` : 'Address recorded'}
                           </span>
                         </div>
                         <div>
-                          <span className="text-muted-foreground block font-semibold">Status Sync</span>
+                          <span className="text-muted-foreground block font-semibold">{<LocalizedText value={"Status Sync"} />}</span>
                           <button
                             type="button"
                             onClick={async () => {
@@ -3182,13 +3135,11 @@ export default function SettingsPage() {
                             }}
                             className="mt-0.5 text-xs font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer"
                           >
-                            <RefreshCw className="w-3 h-3" /> Check Status Now
-                          </button>
+                            <RefreshCw className="w-3 h-3" /> {<LocalizedText value={"Check Status Now"} />}</button>
                         </div>
                       </div>
                       <p className="text-[11px] text-muted-foreground pt-1">
-                        Note: If your provider result is delayed or no update appears after 24 hours, contact support. Account verification changes only after the signed result is securely confirmed.
-                      </p>
+                        {<LocalizedText value={"\n                        Note: If your provider result is delayed or no update appears after 24 hours, contact support. Account verification changes only after the signed result is securely confirmed.\n                      "} />}</p>
                     </div>
                   ) : (
                     <form onSubmit={handleSubmitKycPermanent} className="space-y-4 sm:space-y-5">
@@ -3196,7 +3147,7 @@ export default function SettingsPage() {
                         {/* Regional Country Selection with Search & Flags */}
                         <div className="space-y-1.5 relative">
                           <label className="block text-xs font-semibold text-foreground">
-                            Regional Country <span className="text-rose-500">*</span>
+                            {<LocalizedText value={"\n                            Regional Country "} />}<span className="text-rose-500">*</span>
                           </label>
                           <button
                             type="button"
@@ -3253,8 +3204,7 @@ export default function SettingsPage() {
                                 ))}
                                 {filteredCountries.length === 0 && (
                                   <p className="text-xs text-muted-foreground text-center py-4">
-                                    No countries found matching &quot;{countrySearchQuery}&quot;
-                                  </p>
+                                    {<LocalizedText value={"\n                                    No countries found matching &quot;"} />}{countrySearchQuery}{<LocalizedText value={"&quot;\n                                  "} />}</p>
                                 )}
                               </div>
                             </div>
@@ -3264,7 +3214,7 @@ export default function SettingsPage() {
                         {/* Document Type */}
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-foreground">
-                            Document Type <span className="text-rose-500">*</span>
+                            {<LocalizedText value={"\n                            Document Type "} />}<span className="text-rose-500">*</span>
                           </label>
                           <select
                             id="select-kyc-doctype"
@@ -3283,7 +3233,7 @@ export default function SettingsPage() {
                         {/* Document ID Number */}
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-foreground">
-                            Document ID Number <span className="text-rose-500">*</span>
+                            {<LocalizedText value={"\n                            Document ID Number "} />}<span className="text-rose-500">*</span>
                           </label>
                           <input
                             type="text"
@@ -3299,7 +3249,7 @@ export default function SettingsPage() {
                         {/* Residential Street Address */}
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-foreground">
-                            Residential Street Address <span className="text-rose-500">*</span>
+                            {<LocalizedText value={"\n                            Residential Street Address "} />}<span className="text-rose-500">*</span>
                           </label>
                           <input
                             type="text"
@@ -3315,7 +3265,7 @@ export default function SettingsPage() {
                         {/* City */}
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-foreground">
-                            City <span className="text-rose-500">*</span>
+                            {<LocalizedText value={"\n                            City "} />}<span className="text-rose-500">*</span>
                           </label>
                           <input
                             type="text"
@@ -3331,8 +3281,7 @@ export default function SettingsPage() {
                         {/* Postal / ZIP Code */}
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-foreground">
-                            Postal / ZIP Code
-                          </label>
+                            {<LocalizedText value={"\n                            Postal / ZIP Code\n                          "} />}</label>
                           <input
                             type="text"
                             id="input-kyc-zip"
@@ -3348,23 +3297,22 @@ export default function SettingsPage() {
                       <div className="p-4 rounded-xl border border-primary/20 bg-primary/5 space-y-3">
                         <div className="flex items-center gap-2 text-xs font-bold text-foreground">
                           <ShieldCheck className="w-4 h-4 text-primary" />
-                          <span>Automated Biometric & ID Verification</span>
+                          <span>{<LocalizedText value={"Automated Biometric & ID Verification"} />}</span>
                         </div>
                         <p className="text-xs text-muted-foreground leading-relaxed">
-                          For bank-grade security and fraud prevention, Wayones does not store or process raw document file uploads on our servers. Your government-issued ID, 3D biometric liveness, and face match are verified live in an encrypted verification session.
-                        </p>
+                          {<LocalizedText value={"\n                          For bank-grade security and fraud prevention, Wayones does not store or process raw document file uploads on our servers. Your government-issued ID, 3D biometric liveness, and face match are verified live in an encrypted verification session.\n                        "} />}</p>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
                           <div className="p-2.5 rounded-lg border border-border bg-background flex items-center gap-2">
                             <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                            <span className="text-[11px] font-medium text-foreground">1. ID Document Scan</span>
+                            <span className="text-[11px] font-medium text-foreground">{<LocalizedText value={"1. ID Document Scan"} />}</span>
                           </div>
                           <div className="p-2.5 rounded-lg border border-border bg-background flex items-center gap-2">
                             <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                            <span className="text-[11px] font-medium text-foreground">2. 3D Liveness Detection</span>
+                            <span className="text-[11px] font-medium text-foreground">{<LocalizedText value={"2. 3D Liveness Detection"} />}</span>
                           </div>
                           <div className="p-2.5 rounded-lg border border-border bg-background flex items-center gap-2">
                             <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                            <span className="text-[11px] font-medium text-foreground">3. Biometric Face Match</span>
+                            <span className="text-[11px] font-medium text-foreground">{<LocalizedText value={"3. Biometric Face Match"} />}</span>
                           </div>
                         </div>
                       </div>
@@ -3373,8 +3321,7 @@ export default function SettingsPage() {
                       <div className="p-3.5 rounded-xl bg-secondary/60 border border-border flex items-start gap-2.5 text-xs text-foreground">
                         <Info className="w-4 h-4 shrink-0 text-primary mt-0.5" />
                         <span>
-                          <strong>Verification Policy:</strong> Submitting your residential address initiates your biometric verification. Once approved, your legal name and date of birth are permanently saved and locked for regulatory compliance.
-                        </span>
+                          <strong>{<LocalizedText value={"Verification Policy:"} />}</strong> {<LocalizedText value={" Submitting your residential address initiates your biometric verification. Once approved, your legal name and date of birth are permanently saved and locked for regulatory compliance.\n                        "} />}</span>
                       </div>
 
                       <div className="pt-2">
@@ -3389,7 +3336,7 @@ export default function SettingsPage() {
                           ) : (
                             <ShieldCheck className="w-4 h-4" />
                           )}
-                          <span>Save Address & Start Verification</span>
+                          <span>{<LocalizedText value={"Save Address & Start Verification"} />}</span>
                         </button>
                       </div>
                     </form>
@@ -3409,19 +3356,17 @@ export default function SettingsPage() {
                     <div className="space-y-1">
                       <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 text-xs font-bold">
                         <Award className="w-3.5 h-3.5" />
-                        <span>Wayones Verified Merchant Program</span>
+                        <span>{<LocalizedText value={"Wayones Verified Merchant Program"} />}</span>
                       </div>
                       <h2 className="text-xl sm:text-2xl font-black text-foreground tracking-tight pt-1">
-                        Accelerate Your P2P Volume with Verified Trust
-                      </h2>
+                        {<LocalizedText value={"Accelerate Your P2P Volume with Verified Trust"} />}</h2>
                       <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
-                        Lock in exclusive verified merchant badges, top marketplace ad placement, enhanced listing limits and merchant profile recognition.
-                      </p>
+                        {<LocalizedText value={"\n                        Lock in exclusive verified merchant badges, top marketplace ad placement, enhanced listing limits and merchant profile recognition.\n                      "} />}</p>
                     </div>
 
                     {profile?.merchant_tier && (
                       <div className="flex items-center gap-2.5 p-3 rounded-xl bg-secondary/60 border border-border shrink-0">
-                        <span className="text-xs font-semibold text-muted-foreground">Your Status:</span>
+                        <span className="text-xs font-semibold text-muted-foreground">{<LocalizedText value={"Your Status:"} />}</span>
                         <MerchantBadge tier={profile.merchant_tier} size="md" />
                       </div>
                     )}
@@ -3431,26 +3376,22 @@ export default function SettingsPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                     <div className="p-4 rounded-xl border border-border bg-secondary/40 space-y-1">
                       <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                        Your 30-Day Completed Trading Volume
-                      </span>
+                        {<LocalizedText value={"\n                        Your 30-Day Completed Trading Volume\n                      "} />}</span>
                       <p className="text-xl font-bold font-mono text-primary">
-                        ${Number(profile?.total_volume_usd || 0).toLocaleString()} <span className="text-xs text-muted-foreground font-sans">USD</span>
+                        ${Number(profile?.total_volume_usd || 0).toLocaleString()} <span className="text-xs text-muted-foreground font-sans">{<LocalizedText value={"USD"} />}</span>
                       </p>
                       <p className="text-[11px] text-muted-foreground">
-                        Volume is calculated automatically from all completed buy and sell trades.
-                      </p>
+                        {<LocalizedText value={"\n                        Volume is calculated automatically from all completed buy and sell trades.\n                      "} />}</p>
                     </div>
 
                     <div className="p-4 rounded-xl border border-border bg-secondary/40 space-y-1">
                       <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                        Locked Security Deposit Bond
-                      </span>
+                        {<LocalizedText value={"\n                        Locked Security Deposit Bond\n                      "} />}</span>
                       <p className="text-xl font-bold font-mono text-amber-500">
-                        {Number(profile?.merchant_deposit_usdt || 0).toLocaleString()} <span className="text-xs text-muted-foreground font-sans">USDT</span>
+                        {Number(profile?.merchant_deposit_usdt || 0).toLocaleString()} <span className="text-xs text-muted-foreground font-sans">{<LocalizedText value={"USDT"} />}</span>
                       </p>
                       <p className="text-[11px] text-muted-foreground">
-                        Held securely in segregated cold escrow to maintain marketplace trust.
-                      </p>
+                        {<LocalizedText value={"\n                        Held securely in segregated cold escrow to maintain marketplace trust.\n                      "} />}</p>
                     </div>
                   </div>
                 </div>
@@ -3476,8 +3417,7 @@ export default function SettingsPage() {
                         >
                           {key === 'DIAMOND' && (
                             <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-primary text-primary-foreground font-black text-[10px] uppercase tracking-wider shadow-xs">
-                              Most Popular
-                            </div>
+                              {<LocalizedText value={"Most Popular"} />}</div>
                           )}
 
                           <div className="space-y-4">
@@ -3493,14 +3433,14 @@ export default function SettingsPage() {
                                 {info.label}
                               </h3>
                               <p className="text-xs text-muted-foreground mt-0.5">
-                                Ideal for {key === 'GOLD' ? 'growing volume traders' : key === 'DIAMOND' ? 'active liquidity desks' : 'institutional market makers'}.
+                                {<LocalizedText value={"\n                                Ideal for "} />}{key === 'GOLD' ? 'growing volume traders' : key === 'DIAMOND' ? 'active liquidity desks' : 'institutional market makers'}.
                               </p>
                             </div>
 
                             <div className="pt-3 border-t border-border">
-                              <span className="text-[11px] font-semibold text-muted-foreground">Security Deposit Bond:</span>
+                              <span className="text-[11px] font-semibold text-muted-foreground">{<LocalizedText value={"Security Deposit Bond:"} />}</span>
                               <p className="text-2xl font-black text-primary font-mono mt-0.5">
-                                {(info.requiredDepositUsdt || 0).toLocaleString()} <span className="text-sm text-muted-foreground font-sans">USDT</span>
+                                {(info.requiredDepositUsdt || 0).toLocaleString()} <span className="text-sm text-muted-foreground font-sans">{<LocalizedText value={"USDT"} />}</span>
                               </p>
                             </div>
 
@@ -3508,8 +3448,7 @@ export default function SettingsPage() {
                               <div className="flex items-center gap-2 text-foreground">
                                 <CheckCircle2 className={`w-4 h-4 shrink-0 ${isVolumeEligible ? 'text-emerald-500' : 'text-muted-foreground'}`} />
                                 <span className={isVolumeEligible ? 'font-semibold text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}>
-                                  <strong>${(info.requiredVolumeUsd || 0).toLocaleString()}</strong> 30-day volume target
-                                </span>
+                                  <strong>${(info.requiredVolumeUsd || 0).toLocaleString()}</strong> {<LocalizedText value={"30-day volume target"} />}</span>
                               </div>
 
                               {info.perks?.map((perk, idx) => (
@@ -3528,7 +3467,7 @@ export default function SettingsPage() {
                                 className="w-full py-2.5 px-4 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold text-xs border border-emerald-500/30 flex items-center justify-center gap-2 cursor-default"
                               >
                                 <CheckCircle2 className="w-4 h-4" />
-                                <span>Active Tier</span>
+                                <span>{<LocalizedText value={"Active Tier"} />}</span>
                               </button>
                             ) : isPending ? (
                               <button
@@ -3536,7 +3475,7 @@ export default function SettingsPage() {
                                 className="w-full py-2.5 px-4 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold text-xs border border-amber-500/30 flex items-center justify-center gap-2 cursor-default"
                               >
                                 <Loader2 className="w-4 h-4 animate-spin" />
-                                <span>Application Under Review</span>
+                                <span>{<LocalizedText value={"Application Under Review"} />}</span>
                               </button>
                             ) : (
                               <button
@@ -3549,11 +3488,11 @@ export default function SettingsPage() {
                                 {applyingMerchantTier === key ? (
                                   <>
                                     <Loader2 className="w-4 h-4 animate-spin" />
-                                    <span>Locking Deposit & Applying...</span>
+                                    <span>{<LocalizedText value={"Locking Deposit & Applying..."} />}</span>
                                   </>
                                 ) : (
                                   <>
-                                    <span>Lock {info.requiredDepositUsdt} USDT & Activate</span>
+                                    <span>{<LocalizedText value={"Lock "} />}{info.requiredDepositUsdt} {<LocalizedText value={" USDT & Activate"} />}</span>
                                     <ArrowRight className="w-3.5 h-3.5" />
                                   </>
                                 )}
@@ -3569,28 +3508,26 @@ export default function SettingsPage() {
                 <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
                   <div className="flex items-center gap-2 text-foreground">
                     <ShieldCheck className="w-5 h-5 text-primary" />
-                    <h3 className="text-sm font-bold">Merchant Security Deposit & Escrow Custody Terms</h3>
+                    <h3 className="text-sm font-bold">{<LocalizedText value={"Merchant Security Deposit & Escrow Custody Terms"} />}</h3>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs text-muted-foreground">
                     <div className="p-3.5 rounded-xl bg-secondary/40 border border-border space-y-1.5">
                       <div className="flex items-center gap-1.5 font-bold text-foreground">
                         <Lock className="w-3.5 h-3.5 text-primary" />
-                        <span>Deposit Custody & Full Refundability</span>
+                        <span>{<LocalizedText value={"Deposit Custody & Full Refundability"} />}</span>
                       </div>
                       <p className="leading-relaxed text-[11px]">
-                        Security deposit bonds are held safely in segregated cold escrow. Merchants may withdraw their deposit after a 14-day cooling period following the closure of active marketplace ads and open trade disputes.
-                      </p>
+                        {<LocalizedText value={"\n                        Security deposit bonds are held safely in segregated cold escrow. Merchants may withdraw their deposit after a 14-day cooling period following the closure of active marketplace ads and open trade disputes.\n                      "} />}</p>
                     </div>
 
                     <div className="p-3.5 rounded-xl bg-secondary/40 border border-border space-y-1.5">
                       <div className="flex items-center gap-1.5 font-bold text-foreground">
                         <Scale className="w-3.5 h-3.5 text-blue-500" />
-                        <span>Dispute Integrity & Anti-Fraud Standards</span>
+                        <span>{<LocalizedText value={"Dispute Integrity & Anti-Fraud Standards"} />}</span>
                       </div>
                       <p className="leading-relaxed text-[11px]">
-                        Coin locking, payment chargebacks, or off-platform communication violations result in immediate badge revocation and potential deposit forfeiture to protect counterparties.
-                      </p>
+                        {<LocalizedText value={"\n                        Coin locking, payment chargebacks, or off-platform communication violations result in immediate badge revocation and potential deposit forfeiture to protect counterparties.\n                      "} />}</p>
                     </div>
                   </div>
                 </div>
@@ -3608,20 +3545,17 @@ export default function SettingsPage() {
               <AlertTriangle className="w-6 h-6" />
             </div>
             <DialogTitle className="text-base font-bold text-foreground">
-              Age Restriction: 18+ Required
-            </DialogTitle>
+              {<LocalizedText value={"\n              Age Restriction: 18+ Required\n            "} />}</DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground leading-relaxed pt-1">
-              Wayones strictly prohibits minors under 18 years of age from creating accounts, holding balances, or trading digital assets. The date of birth you selected indicates you are {calculatedAge > 0 ? `${calculatedAge} years old` : 'under 18'}.
+              {<LocalizedText value={"\n              Wayones strictly prohibits minors under 18 years of age from creating accounts, holding balances, or trading digital assets. The date of birth you selected indicates you are "} />}{calculatedAge > 0 ? `${calculatedAge} years old` : 'under 18'}.
             </DialogDescription>
           </DialogHeader>
 
           <div className="p-3.5 rounded-xl bg-secondary/50 border border-border text-xs text-foreground space-y-1 my-2">
             <p className="font-semibold text-rose-600 dark:text-rose-400">
-              Action Required:
-            </p>
+              {<LocalizedText value={"\n              Action Required:\n            "} />}</p>
             <p className="text-[11px] text-muted-foreground">
-              If this was a typo, please choose <strong>Change Date of Birth</strong> to correct it. Otherwise, you must <strong>Delete Account</strong> as no minors are permitted on this platform.
-            </p>
+              {<LocalizedText value={"\n              If this was a typo, please choose "} />}<strong>{<LocalizedText value={"Change Date of Birth"} />}</strong> {<LocalizedText value={" to correct it. Otherwise, you must "} />}<strong>{<LocalizedText value={"Delete Account"} />}</strong> {<LocalizedText value={" as no minors are permitted on this platform.\n            "} />}</p>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
@@ -3631,8 +3565,7 @@ export default function SettingsPage() {
               onClick={() => setIsMinorModalOpen(false)}
               className="flex-1 text-xs font-bold"
             >
-              Change Date of Birth
-            </Button>
+              {<LocalizedText value={"\n              Change Date of Birth\n            "} />}</Button>
             <Button
               type="button"
               variant="destructive"
@@ -3643,10 +3576,10 @@ export default function SettingsPage() {
               {isDeletingAccount ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                  <span>Deleting...</span>
+                  <span>{<LocalizedText value={"Deleting..."} />}</span>
                 </>
               ) : (
-                <span>Delete Account</span>
+                <span>{<LocalizedText value={"Delete Account"} />}</span>
               )}
             </Button>
           </div>
@@ -3661,17 +3594,15 @@ export default function SettingsPage() {
               <ShieldCheck className="w-6 h-6" />
             </div>
             <DialogTitle className="text-base font-bold text-foreground">
-              Security Verification Required
-            </DialogTitle>
+              {<LocalizedText value={"\n              Security Verification Required\n            "} />}</DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground leading-relaxed pt-1">
-              To disable Two-Factor Authentication, enter the current 6-digit verification code from your authenticator app to verify ownership.
-            </DialogDescription>
+              {<LocalizedText value={"\n              To disable Two-Factor Authentication, enter the current 6-digit verification code from your authenticator app to verify ownership.\n            "} />}</DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3 my-2">
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-foreground">
-                Authenticator OTP Code <span className="text-rose-500">*</span>
+                {<LocalizedText value={"\n                Authenticator OTP Code "} />}<span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
@@ -3685,8 +3616,7 @@ export default function SettingsPage() {
               />
             </div>
             <p className="text-[11px] text-muted-foreground">
-              Disabling 2FA will remove mandatory OTP safeguards from your logins, coin transfers, and security updates.
-            </p>
+              {<LocalizedText value={"\n              Disabling 2FA will remove mandatory OTP safeguards from your logins, coin transfers, and security updates.\n            "} />}</p>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
@@ -3699,8 +3629,7 @@ export default function SettingsPage() {
               }}
               className="flex-1 text-xs font-semibold"
             >
-              Cancel
-            </Button>
+              {<LocalizedText value={"Cancel"} />}</Button>
             <Button
               type="button"
               variant="destructive"
@@ -3711,10 +3640,10 @@ export default function SettingsPage() {
               {savingField === '2fa' ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                  <span>Verifying...</span>
+                  <span>{<LocalizedText value={"Verifying..."} />}</span>
                 </>
               ) : (
-                <span>Confirm &amp; Disable 2FA</span>
+                <span>{<LocalizedText value={"Confirm &amp; Disable 2FA"} />}</span>
               )}
             </Button>
           </div>

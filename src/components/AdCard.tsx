@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { checkIsOnline, formatJoinedDate, getDisplayUsername } from '@/lib/utils/timeFormatter';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export interface Profile {
   id?: string;
@@ -122,11 +123,11 @@ export function AdCard({ ad, onSelectAd }: AdCardProps) {
       {/* Pricing & Limits */}
       <div className="flex items-center justify-between pt-3 mt-3 border-t border-slate-100 text-sm">
         <div>
-          <span className="text-slate-500 block text-xs">Price</span>
+          <span className="text-slate-500 block text-xs">{<LocalizedText value={"Price"} />}</span>
           <span className="font-bold text-slate-900">{Number(ad.price).toLocaleString()} {fiat}</span>
         </div>
         <div className="text-right">
-          <span className="text-slate-500 block text-xs">Limits</span>
+          <span className="text-slate-500 block text-xs">{<LocalizedText value={"Limits"} />}</span>
           <span className="text-slate-700">{minLimit.toLocaleString()} - {effectiveMaxLimit.toLocaleString()} {fiat}</span>
         </div>
       </div>

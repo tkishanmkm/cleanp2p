@@ -37,6 +37,22 @@ export function AuthForm({ mode }: AuthFormProps) {
 
   const captchaRef = useRef<ResponsiveHCaptchaRef>(null);
 
+  const localizeAuthError = (message: unknown) => {
+    const raw = typeof message === 'string' ? message.trim() : '';
+    const normalized = raw.toLowerCase();
+    if (!normalized) return t('authPage.authRequestFailed');
+    if (normalized.includes('invalid login credentials') || normalized.includes('invalid email or password')) {
+      return t('authPage.authRequestFailed');
+    }
+    if (normalized.includes('database error saving new user')) {
+      return t('authPage.accountSecurityFailed');
+    }
+    if (normalized.includes('email not confirmed')) {
+      return t('authPage.sessionNotEstablished');
+    }
+    return raw;
+  };
+
   useEffect(() => {
     if (mode !== 'login') return;
     const errorCode = new URLSearchParams(window.location.search).get('error');
@@ -86,13 +102,13 @@ export function AuthForm({ mode }: AuthFormProps) {
         window.location.href = data.url;
         return;
       }
-      throw new Error('Unable to start social authentication. Please try again.');
+      throw new Error(t('authPage.oauthStartFailed').replace('{provider}', provider));
     } catch (err: any) {
       console.error(provider + ' OAuth error:', err instanceof Error ? err.name : 'UnknownError');
       const oauthErrorMessage = String(err?.message || '');
       setErrorMsg(/banned|user is disabled/i.test(oauthErrorMessage)
         ? t('accountStatus.loginBlocked')
-        : oauthErrorMessage || ('Failed to initiate ' + provider + ' login. Please try again.'));
+        : (localizeAuthError(oauthErrorMessage) || t('authPage.oauthStartFailed').replace('{provider}', provider)));
       setLoadingOAuth(null);
     }
   };
@@ -107,27 +123,27 @@ export function AuthForm({ mode }: AuthFormProps) {
 
     const cleanEmail = email.trim();
     if (!cleanEmail) {
-      setErrorMsg('Please enter your email address');
+      setErrorMsg(t('authPage.emailRequired'));
       return;
     }
 
     if (!password) {
-      setErrorMsg('Please enter your password');
+      setErrorMsg(t('authPage.passwordRequired'));
       return;
     }
 
     if (!captchaToken) {
-      setErrorMsg('Please complete the hCaptcha security verification box.');
+      setErrorMsg(t('authPage.captchaRequired'));
       return;
     }
 
     if (mode === 'signup') {
       if (!name.trim()) {
-        setErrorMsg('Please enter your legal full name');
+        setErrorMsg(t('authPage.nameRequired'));
         return;
       }
       if (!dob) {
-        setErrorMsg('Please enter your date of birth');
+        setErrorMsg(t('authPage.dobRequired'));
         return;
       }
 
@@ -147,15 +163,15 @@ export function AuthForm({ mode }: AuthFormProps) {
       }
 
       if (password.length < 8 || password.length > 128) {
-        setErrorMsg('Password must contain between 8 and 128 characters.');
+        setErrorMsg(t('authPage.passwordLength'));
         return;
       }
       if (password !== confirmPassword) {
-        setErrorMsg('Passwords do not match');
+        setErrorMsg(t('authPage.passwordMismatch'));
         return;
       }
       if (!acceptTerms) {
-        setErrorMsg('You must agree to the Terms of Service and Privacy Notice to proceed');
+        setErrorMsg(t('authPage.termsRequired'));
         return;
       }
     }
@@ -185,7 +201,7 @@ export function AuthForm({ mode }: AuthFormProps) {
             setIsSuspendedAlert(true);
             setSuspensionDetails(validateData.error);
           } else {
-            setErrorMsg(validateData.error || 'Identity verification check failed.');
+            setErrorMsg(validateData.error || t('authPage.identityCheckFailed'));
           }
           setLoading(false);
           setCaptchaToken('');
@@ -197,7 +213,7 @@ export function AuthForm({ mode }: AuthFormProps) {
           ? validateData.registrationProof.trim()
           : '';
         if (!/^[0-9a-f]{64}$/.test(registrationProof)) {
-          setErrorMsg('Registration verification expired or is incomplete. Please retry the verification step.');
+          setErrorMsg(t('authPage.registrationExpired'));
           setCaptchaToken('');
           captchaRef.current?.resetCaptcha();
           return;
@@ -226,7 +242,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 
         if (error) {
           console.error('Sign-up error:', error.message);
-          setErrorMsg(error.message);
+          setErrorMsg(localizeAuthError(error.message));
           setCaptchaToken('');
           captchaRef.current?.resetCaptcha();
           return;
@@ -256,7 +272,7 @@ export function AuthForm({ mode }: AuthFormProps) {
           console.error('Login error:', error.message);
           setErrorMsg(/banned|user is disabled/i.test(error.message)
             ? t('accountStatus.loginBlocked')
-            : error.message);
+            : localizeAuthError(error.message));
           setCaptchaToken('');
           captchaRef.current?.resetCaptcha();
           return;
@@ -272,7 +288,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 
           if (profileError || !profile) {
             await supabase.auth.signOut();
-            setErrorMsg('Account security information could not be verified. Please try again.');
+            setErrorMsg(t('authPage.accountSecurityFailed'));
             return;
           }
 
@@ -312,7 +328,7 @@ export function AuthForm({ mode }: AuthFormProps) {
             ['RESTRICTED', 'ON_HOLD', 'HOLD', 'DELETED', 'DELETION_PENDING'].includes(accountStatus)
           ) {
             await supabase.auth.signOut();
-            setErrorMsg('This account is currently restricted and cannot sign in.');
+            setErrorMsg(t('authPage.accountRestricted'));
             return;
           }
 
@@ -330,11 +346,11 @@ export function AuthForm({ mode }: AuthFormProps) {
         }
 
         await supabase.auth.signOut();
-        setErrorMsg('A verified sign-in session was not established. Confirm your email and try again.');
+        setErrorMsg(t('authPage.sessionNotEstablished'));
       }
     } catch (err: any) {
       console.error('Auth exception:', err);
-      setErrorMsg(err.message || 'Authentication request failed. Please check your credentials.');
+      setErrorMsg(localizeAuthError(err?.message));
       setCaptchaToken('');
       captchaRef.current?.resetCaptcha();
     } finally {
@@ -346,7 +362,7 @@ export function AuthForm({ mode }: AuthFormProps) {
     e.preventDefault();
     const cleanCode = twoFaCode.trim();
     if (!cleanCode || cleanCode.length < 4) {
-      setErrorMsg('Please enter a valid 6-digit authenticator code or recovery code.');
+      setErrorMsg(t('authPage.invalidTwoFactorCode'));
       return;
     }
 
@@ -369,7 +385,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 
       window.location.href = data.redirect || '/buy';
     } catch (err: any) {
-      setErrorMsg(err.message || '2FA verification failed. Please try again.');
+      setErrorMsg(localizeAuthError(err?.message));
     } finally {
       setVerifying2FA(false);
     }
@@ -382,16 +398,16 @@ export function AuthForm({ mode }: AuthFormProps) {
         <div className="mx-auto w-14 h-14 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center">
           <Mail className="w-7 h-7" />
         </div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Verify Your Email</h2>
+        <h2 className="text-xl font-bold text-slate-900 dark:text-white">{t('authPage.verifyEmailTitle')}</h2>
         <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-          We&apos;ve dispatched a confirmation link to <span className="font-semibold text-blue-600 dark:text-blue-400">{email}</span>. Click the link inside to activate your Wayones account and begin peer-to-peer trading.
+          {t('authPage.verifyEmailBody').replace('{email}', email)}
         </p>
         <div className="pt-2">
           <Link
             href="/login"
             className="inline-flex items-center justify-center gap-2 w-full min-h-[46px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition-all"
           >
-            Return to Sign In
+            {t('authPage.returnToSignIn')}
           </Link>
         </div>
       </div>
@@ -406,9 +422,9 @@ export function AuthForm({ mode }: AuthFormProps) {
           <div className="mx-auto w-12 h-12 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center">
             <Shield className="w-6 h-6" />
           </div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white">Two-Factor Authentication</h2>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">{t('authPage.twoFactorTitle')}</h2>
           <p className="text-xs text-slate-600 dark:text-slate-400">
-            Enter the 6-digit security code generated by your Google Authenticator or 2FA app.
+            {t('authPage.twoFactorDescription')}
           </p>
         </div>
 
@@ -422,7 +438,7 @@ export function AuthForm({ mode }: AuthFormProps) {
         <form onSubmit={handleVerifyLogin2FA} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              Authenticator or Recovery Code
+              {t('authPage.authenticatorCode')}
             </label>
             <input
               type="text"
@@ -432,7 +448,7 @@ export function AuthForm({ mode }: AuthFormProps) {
               autoCapitalize="characters"
               value={twoFaCode}
               onChange={(e) => setTwoFaCode(e.target.value)}
-              placeholder="000 000 or XXXX-XXXX-XXXX"
+              placeholder={t('authPage.authenticatorPlaceholder')}
               className="w-full bg-slate-50 dark:bg-[#07090e] border border-slate-200 dark:border-[#1e2640] rounded-xl px-4 py-3 text-center text-lg font-mono tracking-widest text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition"
             />
           </div>
@@ -445,10 +461,10 @@ export function AuthForm({ mode }: AuthFormProps) {
             {verifying2FA ? (
               <span className="flex items-center gap-2">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Verifying Security Code...</span>
+                <span>{t('authPage.verifyingCode')}</span>
               </span>
             ) : (
-              'Verify & Continue to Account'
+              t('authPage.verifyContinue')
             )}
           </button>
         </form>
@@ -463,7 +479,7 @@ export function AuthForm({ mode }: AuthFormProps) {
             }}
             className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
           >
-            Back to Email Sign In
+            {t('authPage.backToEmail')}
           </button>
         </div>
       </div>
@@ -476,12 +492,12 @@ export function AuthForm({ mode }: AuthFormProps) {
       <div className="flex flex-col items-center mb-6">
         <Logo variant="auth" />
         <h1 className="text-xl font-bold text-slate-900 dark:text-white mt-1">
-          {mode === 'login' ? 'Welcome Back' : 'Create Free Account'}
+          {mode === 'login' ? t('authPage.welcomeBack') : t('authPage.createFreeAccount')}
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-1">
           {mode === 'login'
-            ? 'Access your secure P2P cryptocurrency wallet and trades'
-            : 'Join thousands of traders globally on Wayones P2P'}
+            ? t('authPage.loginSubtitle')
+            : t('authPage.signupSubtitle')}
         </p>
       </div>
 
@@ -515,7 +531,7 @@ export function AuthForm({ mode }: AuthFormProps) {
               />
             </svg>
           )}
-          <span>Continue with Google</span>
+          <span>{t('authPage.continueGoogle')}</span>
         </button>
 
         <button
@@ -531,7 +547,7 @@ export function AuthForm({ mode }: AuthFormProps) {
               <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.929 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
             </svg>
           )}
-          <span>Continue with Discord</span>
+          <span>{t('authPage.continueDiscord')}</span>
         </button>
         </div>
 
@@ -541,7 +557,7 @@ export function AuthForm({ mode }: AuthFormProps) {
         </div>
         <div className="relative flex justify-center text-xs">
           <span className="px-3 bg-white dark:bg-[#0b0e17] text-slate-400 font-medium">
-            or continue with email
+            {t('authPage.orEmail')}
           </span>
         </div>
       </div>
@@ -551,17 +567,17 @@ export function AuthForm({ mode }: AuthFormProps) {
         <div className="mb-4 p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs space-y-1">
           <div className="flex items-center gap-2 font-bold text-sm">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>Account Suspension Notice</span>
+            <span>{t('authPage.suspensionNotice')}</span>
           </div>
           <p className="leading-relaxed">
-            {suspensionDetails || 'This account has been suspended due to duplicate identity or terms violation.'}
+            {suspensionDetails || t('authPage.suspendedDefault')}
           </p>
           <div className="pt-2 flex items-center gap-2">
             <Link
               href="/support"
               className="text-xs font-semibold underline hover:text-rose-700 dark:hover:text-rose-300"
             >
-              Contact Support for Appeal
+              {t('authPage.contactAppeal')}
             </Link>
           </div>
         </div>
@@ -584,7 +600,7 @@ export function AuthForm({ mode }: AuthFormProps) {
                 htmlFor="auth-fullname"
                 className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
               >
-                Full Legal Name
+                {t('authPage.fullLegalName')}
               </label>
               <div className="relative">
                 <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -595,7 +611,7 @@ export function AuthForm({ mode }: AuthFormProps) {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Legal Name as per ID"
+                  placeholder={t('authPage.legalNamePlaceholder')}
                   className="w-full bg-slate-50 dark:bg-[#07090e] border border-slate-200 dark:border-[#1e2640] rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
                 />
               </div>
@@ -606,7 +622,7 @@ export function AuthForm({ mode }: AuthFormProps) {
                 htmlFor="auth-dob"
                 className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
               >
-                Date of Birth (Must be 18+)
+                {t('authPage.dateOfBirth18')}
               </label>
               <div className="relative">
                 <Calendar className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -629,7 +645,7 @@ export function AuthForm({ mode }: AuthFormProps) {
             htmlFor="auth-email"
             className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
           >
-            Email Address
+            {t('authPage.emailAddress')}
           </label>
           <div className="relative">
             <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -641,7 +657,7 @@ export function AuthForm({ mode }: AuthFormProps) {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
+              placeholder={t('authPage.emailPlaceholder')}
               className="w-full bg-slate-50 dark:bg-[#07090e] border border-slate-200 dark:border-[#1e2640] rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
             />
           </div>
@@ -653,14 +669,14 @@ export function AuthForm({ mode }: AuthFormProps) {
               htmlFor="auth-password"
               className="block text-xs font-medium text-slate-700 dark:text-slate-300"
             >
-              Password
+              {t('authPage.password')}
             </label>
             {mode === 'login' && (
               <Link
                 href="/forgot-password"
                 className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
               >
-                Forgot password?
+                {t('authPage.forgotPassword')}
               </Link>
             )}
           </div>
@@ -686,7 +702,7 @@ export function AuthForm({ mode }: AuthFormProps) {
               htmlFor="auth-confirm-password"
               className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
             >
-              Confirm Password
+              {t('authPage.confirmPassword')}
             </label>
             <div className="relative">
               <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -708,7 +724,7 @@ export function AuthForm({ mode }: AuthFormProps) {
         {/* Responsive hCaptcha Verification Box */}
         <div className="pt-1">
           <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5 text-center sm:text-left">
-            Security Verification
+            {t('authPage.securityVerification')}
           </label>
           <div className="w-full max-w-[304px] mx-auto flex items-center justify-center">
             <ResponsiveHCaptcha
@@ -720,7 +736,7 @@ export function AuthForm({ mode }: AuthFormProps) {
               onExpire={() => setCaptchaToken('')}
               onError={() => {
                 setCaptchaToken('');
-                setErrorMsg('Failed to load security challenge. Please try again.');
+                setErrorMsg(t('authPage.captchaLoadFailed'));
               }}
             />
           </div>
@@ -736,21 +752,21 @@ export function AuthForm({ mode }: AuthFormProps) {
                 className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
               />
               <span>
-                I have read, understood, and agree to both the{' '}
+                {t('authPage.termsConsent')}{' '}
                 <Link
                   href="/terms"
                   target="_blank"
                   className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
                 >
-                  Terms of Service
+                  {t('authPage.termsOfService')}
                 </Link>{' '}
-                and{' '}
+                {t('authPage.and')}{' '}
                 <Link
                   href="/policy"
                   target="_blank"
                   className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
                 >
-                  Privacy Notice
+                  {t('authPage.privacyNotice')}
                 </Link>
               </span>
             </label>
@@ -763,11 +779,11 @@ export function AuthForm({ mode }: AuthFormProps) {
           className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl shadow-md transition-colors duration-200 mt-2 disabled:opacity-50 cursor-pointer text-sm flex items-center justify-center gap-2"
         >
           {loading ? (
-            <span>Verifying &amp; Processing...</span>
+            <span>{t('authPage.verifyProcessing')}</span>
           ) : (
             <>
               <ShieldCheck className="w-4 h-4" />
-              <span>{mode === 'login' ? 'Sign In with Email' : 'Create Account'}</span>
+              <span>{mode === 'login' ? t('authPage.signInEmail') : t('authPage.createAccount')}</span>
             </>
           )}
         </button>
@@ -777,22 +793,22 @@ export function AuthForm({ mode }: AuthFormProps) {
       <div className="text-center mt-6 text-xs text-slate-500 dark:text-slate-400">
         {mode === 'login' ? (
           <p>
-            Don&apos;t have an account?{' '}
+            {t('authPage.noAccount')}{' ' }
             <Link
               href="/signup"
               className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
             >
-              Sign up
+              {t('authPage.signUp')}
             </Link>
           </p>
         ) : (
           <p>
-            Already have an account?{' '}
+            {t('authPage.alreadyHaveAccount')}{' ' }
             <Link
               href="/login"
               className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
             >
-              Sign in
+              {t('authPage.signIn')}
             </Link>
           </p>
         )}
@@ -807,13 +823,13 @@ export function AuthForm({ mode }: AuthFormProps) {
             </div>
             <div className="space-y-2">
               <h3 className="text-xl font-bold text-slate-900 dark:text-white">
-                Age Requirement Notice (18+ Only)
+                {t('authPage.ageTitle')}
               </h3>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Wayones is a peer-to-peer cryptocurrency financial exchange and is strictly restricted to individuals 18 years of age or older for child safety and regulatory compliance.
+                {t('authPage.ageDescription')}
               </p>
               <p className="text-xs text-rose-600 dark:text-rose-400 font-semibold pt-1">
-                The date of birth you entered indicates you are under 18 years old.
+                {t('authPage.under18Message')}
               </p>
             </div>
 
@@ -823,7 +839,7 @@ export function AuthForm({ mode }: AuthFormProps) {
                 onClick={() => setShowMinorModal(false)}
                 className="w-full sm:flex-1 min-h-[48px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 active:scale-[0.98] text-slate-800 dark:text-slate-200 font-semibold text-sm transition-all touch-manipulation cursor-pointer flex items-center justify-center select-none shadow-xs"
               >
-                Correct Date of Birth
+                {t('authPage.correctBirthDate')}
               </button>
               <button
                 type="button"
@@ -845,7 +861,7 @@ export function AuthForm({ mode }: AuthFormProps) {
                 }}
                 className="w-full sm:flex-1 min-h-[48px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-[0.98] text-white font-semibold text-sm transition-all touch-manipulation cursor-pointer flex items-center justify-center select-none disabled:opacity-50 shadow-md shadow-rose-600/20"
               >
-                {isDeletingAccount ? 'Deleting...' : 'Delete Account / Cancel'}
+                {isDeletingAccount ? t('authPage.deleting') : t('authPage.deleteAccountCancel')}
               </button>
             </div>
           </div>

@@ -3,6 +3,7 @@
 import { useTransition } from "react";
 import { updateUserRoleAction } from "./actions";
 import { Shield, User } from "lucide-react";
+import { useI18n } from "@/context/i18n-context";
 
 interface UserRoleToggleProps {
   userId: string;
@@ -11,11 +12,12 @@ interface UserRoleToggleProps {
 
 export function UserRoleToggle({ userId, currentRole }: UserRoleToggleProps) {
   const [isPending, startTransition] = useTransition();
+  const { t } = useI18n();
 
   const handleToggle = () => {
     const nextRole = currentRole === "admin" ? "user" : "admin";
     
-    if (confirm(`Are you sure you want to change this user's role to '${nextRole}'?`)) {
+    if (confirm(t("adminNotifications.confirmRoleChange"))) {
       startTransition(async () => {
         const res = await updateUserRoleAction(userId, nextRole);
         if (res?.error) {
@@ -38,12 +40,12 @@ export function UserRoleToggle({ userId, currentRole }: UserRoleToggleProps) {
       {currentRole === "admin" ? (
         <>
           <Shield className="w-3 h-3 text-purple-400" />
-          {isPending ? "Demoting..." : "Make User"}
+          {isPending ? t("adminNotifications.makeUser") : t("adminNotifications.makeUser")}
         </>
       ) : (
         <>
           <User className="w-3 h-3 text-slate-400" />
-          {isPending ? "Promoting..." : "Make Admin"}
+          {isPending ? t("adminNotifications.makeAdmin") : t("adminNotifications.makeAdmin")}
         </>
       )}
     </button>

@@ -12,6 +12,7 @@ import type { UserWallet, CryptoCurrency } from '@/lib/types';
 import { BtcLogo, EthLogo, LtcLogo, UsdtLogo } from '@/components/icons';
 import { DepositDialog } from './deposit-dialog';
 import { WithdrawDialog } from './withdraw-dialog';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const CryptoLogo = ({ crypto, className }: { crypto: CryptoCurrency, className?: string }) => {
     switch (crypto) {
@@ -77,26 +78,24 @@ export function WalletDisplayCard({ coin, wallets }: WalletDisplayCardProps) {
                     )}
                     <div>
                         <div className="text-3xl font-bold">{((selectedWallet?.balance || 0) + (selectedWallet?.lockedBalance || 0)).toFixed(6)}</div>
-                        <p className="text-xs text-muted-foreground">Total Balance</p>
+                        <p className="text-xs text-muted-foreground">{<LocalizedText value={"Total Balance"} />}</p>
                     </div>
                      <div className="text-sm space-y-1">
                         <div className="flex justify-between">
-                            <span className="text-muted-foreground">Available:</span>
+                            <span className="text-muted-foreground">{<LocalizedText value={"Available:"} />}</span>
                             <span>{(selectedWallet?.balance || 0).toFixed(6)}</span>
                         </div>
                          <div className="flex justify-between">
-                            <span className="text-muted-foreground">Locked:</span>
+                            <span className="text-muted-foreground">{<LocalizedText value={"Locked:"} />}</span>
                             <span>{(selectedWallet?.lockedBalance || 0).toFixed(6)}</span>
                         </div>
                     </div>
                 </CardContent>
                 <CardFooter className="flex gap-2">
                     <Button size="sm" className="w-full" onClick={handleDepositClick}>
-                        <ArrowDown className="mr-2 h-4 w-4" />Deposit
-                    </Button>
+                        <ArrowDown className="mr-2 h-4 w-4" />{<LocalizedText value={"Deposit\r\n                    "} />}</Button>
                     <Button size="sm" variant="outline" className="w-full" onClick={handleWithdrawClick}>
-                        <ArrowUp className="mr-2 h-4 w-4" />Withdraw
-                    </Button>
+                        <ArrowUp className="mr-2 h-4 w-4" />{<LocalizedText value={"Withdraw\r\n                    "} />}</Button>
                 </CardFooter>
             </Card>
         </>

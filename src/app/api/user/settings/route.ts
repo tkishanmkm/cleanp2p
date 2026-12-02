@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/utils/supabase/server';
+import { SUPPORTED_LANGUAGE_CODES } from '@/lib/constants';
 import { verify2FAOTP } from '@/lib/2fa';
 import { ensureUserTOTPSecretEncrypted } from '@/lib/user-2fa-crypto';
 
@@ -8,7 +9,7 @@ import { hashSecurityAnswer } from '@/lib/security-answer';
 import { checkUser2FARateLimit, resetUser2FAFailures, type UserTwoFactorRateLimit } from '@/lib/user-2fa-rate-limit';
 
 const SETTINGS_PROFILE_COLUMNS = 'id, username, display_name, name, full_name, email, avatar_url, photo_url, country, preferred_currency, name_visibility, dob, date_of_birth, is_country_locked, is_address_locked, address, address_street, address_city, address_postal_code, security_question, onboarding_completed, username_changed, username_changes_remaining, username_changed_count, is_verified, id_verified, kyc_status, is_kyc_locked, kyc_retry_count, kyc_attempts, kyc_last_attempt_at, kyc_submitted_at, kyc_approved_at, kyc_retry_after, is_2fa_enabled, is_mfa_enabled, two_factor_enabled, is_online, last_seen_at, created_at, updated_at, avg_payment_time_mins, avg_payment_minutes, avg_pay_time, avg_release_time_mins, avg_release_minutes, avg_release_time, total_completed_trades, completed_trades, total_volume_usd, positive_feedback, negative_feedback, feedback_score, merchant_tier, merchant_applied_tier, merchant_status, merchant_deposit_usdt';
-const SUPPORTED_LANGUAGES = new Set(['en', 'ar', 'es', 'fr', 'hi', 'ko', 'pt-BR', 'ru', 'vi', 'zh-CN', 'zh-TW']);
+const SUPPORTED_LANGUAGES = new Set(SUPPORTED_LANGUAGE_CODES);
 const RESERVED_USERNAMES = ['admin', 'support', 'help', 'system', 'official', 'security', 'p2p', 'moderator'];
 
 const MAX_SETTINGS_BODY_BYTES = 16 * 1024;

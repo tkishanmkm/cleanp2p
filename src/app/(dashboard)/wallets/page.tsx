@@ -29,6 +29,7 @@ import { statusColors } from '@/lib/status-colors';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { TransferHistoryList } from '@/components/wallets/transfer-history-table';
 import { getTxExplorerUrl, getAddressExplorerUrl } from '@/lib/explorer';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 type WalletRecordKind = 'deposit' | 'withdrawal';
 
@@ -409,22 +410,19 @@ function DepositsHistory({ userId, onRowClick }: { userId: string; onRowClick: (
       {depositHistoryError && <p className="text-center text-sm text-amber-600 dark:text-amber-400">{depositHistoryError}</p>}
       {depositHistoryTruncated && (
         <p className="text-center text-xs text-muted-foreground">
-          Showing the latest available records within the 5,000-row per-source history cap.
-        </p>
+          {<LocalizedText value={"\r\n          Showing the latest available records within the 5,000-row per-source history cap.\r\n        "} />}</p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
         <span className="text-xs text-muted-foreground">
-          {depositTotalCount.toLocaleString(language)} record(s) ? Page {depositPage} of {depositTotalPages}
+          {t('walletPage.historyPagination', { count: depositTotalCount.toLocaleString(language), page: depositPage, total: depositTotalPages })}
         </span>
         <div className="flex items-center gap-2">
           <Button type="button" size="sm" variant="outline" disabled={isLoading || depositPage <= 1}
             onClick={() => setDepositPage((current) => Math.max(1, current - 1))}>
-            Previous
-          </Button>
+            {<LocalizedText value={"Previous"} />}</Button>
           <Button type="button" size="sm" variant="outline" disabled={isLoading || depositPage >= depositTotalPages}
             onClick={() => setDepositPage((current) => Math.min(depositTotalPages, current + 1))}>
-            Next
-          </Button>
+            {<LocalizedText value={"Next"} />}</Button>
         </div>
       </div>
     </div>
@@ -887,7 +885,7 @@ export default function WalletPage() {
                   {'walletAddress' in (selectedTx || {}) ? t('walletPage.depositDetails') : t('walletPage.withdrawalDetails')}
                 </DialogTitle>
                 <DialogDescription className="text-xs text-muted-foreground">
-                  {selectedTx && (selectedTx.crypto || (selectedTx as any).asset || 'Coin')} on {selectedTx?.chain || 'Mainnet'}
+                  {selectedTx && (selectedTx.crypto || (selectedTx as any).asset || 'Coin')} {<LocalizedText value={" on "} />}{selectedTx?.chain || 'Mainnet'}
                 </DialogDescription>
               </div>
             </div>

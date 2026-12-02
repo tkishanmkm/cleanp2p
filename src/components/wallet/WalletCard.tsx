@@ -1,5 +1,6 @@
 
+import { LocalizedText } from '@/components/i18n/localized-text';
 // coming soon
 export default function WalletCard() {
-  return <div>Coming Soon</div>;
+  return <div>{<LocalizedText value={"Coming Soon"} />}</div>;
 }

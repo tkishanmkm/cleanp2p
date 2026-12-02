@@ -9,6 +9,7 @@ import { AlertCircle, ShieldCheck, KeyRound, ArrowLeft, Loader2, LogOut } from "
 import { Logo } from "@/components/logo";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 function User2FAChallengeForm() {
   const router = useRouter();
@@ -87,7 +88,7 @@ function User2FAChallengeForm() {
             </div>
           </div>
           <div>
-            <CardTitle className="text-2xl font-bold text-slate-900 dark:text-white">Two-Factor Authentication</CardTitle>
+            <CardTitle className="text-2xl font-bold text-slate-900 dark:text-white">{<LocalizedText value={"Two-Factor Authentication"} />}</CardTitle>
             <CardDescription className="text-slate-600 dark:text-slate-400">
               {useRecovery
                 ? "Enter one of your 8-character recovery backup codes to access your account."
@@ -100,7 +101,7 @@ function User2FAChallengeForm() {
             <div className="p-3 bg-red-50 dark:bg-red-950/80 border border-red-200 dark:border-red-500/50 text-red-700 dark:text-red-200 rounded-lg text-sm flex items-start gap-2 break-words">
               <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="font-semibold text-red-800 dark:text-red-300">Verification Failed</p>
+                <p className="font-semibold text-red-800 dark:text-red-300">{<LocalizedText value={"Verification Failed"} />}</p>
                 <p>{errorMsg}</p>
               </div>
             </div>
@@ -109,7 +110,7 @@ function User2FAChallengeForm() {
           <form onSubmit={handleSubmit} className="space-y-4">
             {!useRecovery ? (
               <div className="space-y-2">
-                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">6-Digit Authenticator Code</label>
+                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">{<LocalizedText value={"6-Digit Authenticator Code"} />}</label>
                 <Input
                   id="user-2fa-code-input"
                   name="code"
@@ -128,7 +129,7 @@ function User2FAChallengeForm() {
               </div>
             ) : (
               <div className="space-y-2">
-                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">One-Time Recovery Code</label>
+                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">{<LocalizedText value={"One-Time Recovery Code"} />}</label>
                 <Input
                   id="user-2fa-recovery-input"
                   name="recoveryCode"
@@ -152,8 +153,7 @@ function User2FAChallengeForm() {
               {loading ? (
                 <span className="flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Verifying Code...
-                </span>
+                  {<LocalizedText value={"\r\n                  Verifying Code...\r\n                "} />}</span>
               ) : (
                 "Verify & Continue"
               )}
@@ -175,12 +175,10 @@ function User2FAChallengeForm() {
             >
               {useRecovery ? (
                 <span className="flex items-center gap-1.5">
-                  <ArrowLeft className="w-3.5 h-3.5" /> Use 6-Digit Authenticator Code
-                </span>
+                  <ArrowLeft className="w-3.5 h-3.5" /> {<LocalizedText value={" Use 6-Digit Authenticator Code\r\n                "} />}</span>
               ) : (
                 <span className="flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5" /> Lost access? Use Recovery Backup Code
-                </span>
+                  <KeyRound className="w-3.5 h-3.5" /> {<LocalizedText value={" Lost access? Use Recovery Backup Code\r\n                "} />}</span>
               )}
             </Button>
 

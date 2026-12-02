@@ -168,6 +168,7 @@ function getActivityIcon(message: string) {
 }
 
 function RecentTradeNotificationRow({ trade, currentUserId }: { trade: any; currentUserId?: string }) {
+  const { t } = useI18n();
   const isBuyer = (trade.buyerId || trade.buyer_id) === currentUserId;
   const partner = isBuyer ? trade.seller : trade.buyer;
   const partnerUsername = partner?.username || (isBuyer ? trade.seller_username : trade.buyer_username) || 'Trader';
@@ -229,10 +230,10 @@ function RecentTradeNotificationRow({ trade, currentUserId }: { trade: any; curr
               </span>
               <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground font-medium">
                 <span className={cn('font-bold', isBuyer ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400')}>
-                  You: {isBuyer ? 'Buyer' : 'Seller'}
+                  {t('navigation.partnerLabel')} {isBuyer ? t('navigation.partnerBuyer') : t('navigation.partnerSeller')}
                 </span>
                 <span>•</span>
-                <span>Partner: {isBuyer ? 'Seller' : 'Buyer'}</span>
+                <span>{t('navigation.partnerLabel')} {isBuyer ? t('navigation.partnerSeller') : t('navigation.partnerBuyer')}</span>
               </div>
             </div>
           </div>
@@ -245,7 +246,7 @@ function RecentTradeNotificationRow({ trade, currentUserId }: { trade: any; curr
                 statusColors[effectiveStatus as keyof typeof statusColors] || 'border-border'
               )}
             >
-              {effectiveStatus === 'paid' ? 'Mark Paid' : effectiveStatus === 'disputed' ? 'Disputed' : effectiveStatus}
+              {effectiveStatus === 'paid' ? t('trades.status.markPaid') : effectiveStatus === 'disputed' ? t('trades.status.disputed') : effectiveStatus === 'completed' ? t('trades.status.completed') : effectiveStatus === 'cancelled' ? t('trades.status.cancelled') : effectiveStatus === 'expired' ? t('trades.status.expired') : t('trades.status.pending')}
             </Badge>
             {isActive && remainingSeconds > 0 && (
               <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 font-bold flex items-center gap-0.5">
@@ -288,7 +289,7 @@ export function DashboardHeader() {
   const router = useRouter();
   const { toast } = useToast();
   const { prices, fiatRates } = usePrices();
-  const { language, setLanguage } = useI18n();
+  const { language, setLanguage, t } = useI18n();
   const selectedLanguage = LANGUAGES.flatMap((l) => l.dialects || l).find((l) => l.code === language) || LANGUAGES[0];
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifTab, setNotifTab] = useState<'activity' | 'trades'>('activity');
@@ -405,7 +406,7 @@ export function DashboardHeader() {
       toast({ title: 'Logged Out', description: 'You have been successfully logged out.' });
       router.push('/login');
     } catch (error) {
-      toast({ variant: 'destructive', title: 'Logout Failed', description: 'An error occurred during logout.' });
+      toast({ variant: 'destructive', title: t('navigation.logoutFailed'), description: t('navigation.logoutFailedDescription') });
     }
   };
 
@@ -437,7 +438,7 @@ export function DashboardHeader() {
             <Logo />
           </Link>
           <Button asChild>
-            <Link href="/login">Log In</Link>
+            <Link href="/login">{t('navigation.login')}</Link>
           </Button>
         </div>
       </header>
@@ -454,7 +455,7 @@ export function DashboardHeader() {
             <SheetTrigger asChild>
               <Button variant="ghost" size="icon" className="-ml-1 h-9 w-9 rounded-lg shrink-0 hover:bg-slate-100 dark:hover:bg-slate-800">
                 <Menu className="h-5 w-5 text-foreground" />
-                <span className="sr-only">Toggle navigation menu</span>
+                <span className="sr-only">{t('navigation.toggleNavigation')}</span>
               </Button>
             </SheetTrigger>
             <SheetContent side="left" className="flex flex-col p-0 w-[310px] sm:w-[350px] bg-background">
@@ -466,7 +467,7 @@ export function DashboardHeader() {
                 </div>
                 {/* User Quick Balance Summary in Drawer */}
                 <div className="mt-4 p-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                  <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Estimated Available Balance</span>
+                  <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">{t('navigation.estimatedAvailableBalance')}</span>
                   <div className="text-xl font-extrabold text-foreground mt-0.5 tracking-tight">
                     {totalWalletValueConverted.toLocaleString('en-US', {
                       style: 'currency',
@@ -510,10 +511,10 @@ export function DashboardHeader() {
                         </div>
                         <div className="flex-1 min-w-0 flex flex-col">
                           <span className={cn('text-sm font-bold tracking-tight leading-tight', isActive ? 'text-white' : 'text-slate-900 dark:text-slate-100')}>
-                            {item.label}
+                            {t(item.href === '/dashboard' ? 'navigation.dashboard' : item.href === '/wallets' ? 'navigation.wallets' : item.href === '/buy' ? 'navigation.buyCoin' : item.href === '/sell' ? 'navigation.sellCoin' : item.href === '/transfer' ? 'navigation.transfer' : item.href === '/ads/create' ? 'navigation.createAd' : item.href === '/my-ads' ? 'navigation.myAds' : item.href === '/trades' ? 'navigation.myTrades' : 'navigation.support')}
                           </span>
                           <span className={cn('text-[11px] leading-tight mt-0.5', isActive ? 'text-indigo-100' : 'text-muted-foreground')}>
-                            {item.shortDesc}
+                            {t(item.href === '/dashboard' ? 'navigation.overviewMetrics' : item.href === '/wallets' ? 'navigation.balancesDeposits' : item.href === '/buy' ? 'navigation.instantPurchase' : item.href === '/sell' ? 'navigation.sellCoins' : item.href === '/transfer' ? 'navigation.internalSend' : item.href === '/ads/create' ? 'navigation.post' : item.href === '/my-ads' ? 'navigation.manageListings' : item.href === '/trades' ? 'navigation.activeEscrowTrades' : 'navigation.helpTickets')}
                           </span>
                         </div>
                         {item.badge && (
@@ -534,7 +535,7 @@ export function DashboardHeader() {
 
               <div className="p-4 border-t border-border bg-slate-50/50 dark:bg-slate-900/50 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-muted-foreground font-semibold">Theme Mode</span>
+                  <span className="text-xs text-muted-foreground font-semibold">{t('navigation.themeMode')}</span>
                   <ModeToggle />
                 </div>
                 <DropdownMenu>
@@ -612,7 +613,7 @@ export function DashboardHeader() {
                       isActive ? 'text-white' : 'text-slate-500 dark:text-slate-400 group-hover:text-[#9273FC]'
                     )}
                   />
-                  <span className="leading-none">{item.label}</span>
+                  <span className="leading-none">{t(item.href === '/dashboard' ? 'navigation.dashboard' : item.href === '/wallets' ? 'navigation.wallets' : item.href === '/buy' ? 'navigation.buyCoin' : item.href === '/sell' ? 'navigation.sellCoin' : item.href === '/transfer' ? 'navigation.transfer' : item.href === '/ads/create' ? 'navigation.createAd' : item.href === '/my-ads' ? 'navigation.myAds' : item.href === '/trades' ? 'navigation.myTrades' : 'navigation.support')}</span>
                   {item.badge && (
                     <span
                       className={cn(
@@ -760,49 +761,49 @@ export function DashboardHeader() {
               <DropdownMenuItem asChild className="rounded-lg py-2 cursor-pointer">
                 <Link href="/dashboard" className="flex items-center gap-2.5 text-xs font-medium">
                   <HdDashboardIcon className="h-4 w-4 text-[#9273FC]" />
-                  <span>Dashboard</span>
+                  <span>{t('navigation.dashboard')}</span>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild className="rounded-lg py-2 cursor-pointer">
                 <Link href="/profile" className="flex items-center gap-2.5 text-xs font-medium">
                   <HdProfileIcon className="h-4 w-4 text-[#9273FC]" />
-                  <span>Profile</span>
+                  <span>{t('navigation.profile')}</span>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild className="rounded-lg py-2 cursor-pointer">
                 <Link href="/wallets" className="flex items-center gap-2.5 text-xs font-medium">
                   <HdWalletsIcon className="h-4 w-4 text-[#9273FC]" />
-                  <span>Wallets</span>
+                  <span>{t('navigation.wallets')}</span>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild className="rounded-lg py-2 cursor-pointer">
                 <Link href="/my-ads" className="flex items-center gap-2.5 text-xs font-medium">
                   <HdMyAdsIcon className="h-4 w-4 text-[#9273FC]" />
-                  <span>My Ads</span>
+                  <span>{t('navigation.myAds')}</span>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild className="rounded-lg py-2 cursor-pointer">
                 <Link href="/trades" className="flex items-center gap-2.5 text-xs font-medium">
                   <HdMyTradesIcon className="h-4 w-4 text-[#9273FC]" />
-                  <span>My Trades</span>
+                  <span>{t('navigation.myTrades')}</span>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild className="rounded-lg py-2 cursor-pointer">
                 <Link href="/my-tickets" className="flex items-center gap-2.5 text-xs font-medium">
                   <HdTicketsIcon className="h-4 w-4 text-[#9273FC]" />
-                  <span>My Tickets</span>
+                  <span>{t('navigation.myTickets')}</span>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild className="rounded-lg py-2 cursor-pointer">
                 <Link href="/settings" className="flex items-center gap-2.5 text-xs font-medium">
                   <HdSettingsIcon className="h-4 w-4 text-[#9273FC]" />
-                  <span>Settings</span>
+                  <span>{t('navigation.settings')}</span>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuSeparator className="my-1" />
               <DropdownMenuItem onClick={handleLogout} className="rounded-lg py-2 cursor-pointer text-destructive focus:text-destructive focus:bg-destructive/10">
                 <LogOut className="mr-2 h-4 w-4 stroke-[2]" />
-                <span className="font-semibold text-xs">Logout</span>
+                <span className="font-semibold text-xs">{t('navigation.logout')}</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

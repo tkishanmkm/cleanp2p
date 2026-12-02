@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Logo } from '@/components/logo';
 import { useI18n } from '@/context/i18n-context';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function Footer() {
   const { t } = useI18n();
@@ -16,8 +17,7 @@ export function Footer() {
             <Logo variant="desktop" className="h-12 md:h-14" />
           </Link>
           <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-            Secure, peer-to-peer cryptocurrency trading platform with automated escrow protection.
-          </p>
+            {<LocalizedText value={"\r\n            Secure, peer-to-peer cryptocurrency trading platform with automated escrow protection.\r\n          "} />}</p>
           <div className="pt-2">
             <span className="block text-slate-500 dark:text-slate-500 font-medium mb-1">{t('footer.contact')}:</span>
             <a 
@@ -28,25 +28,24 @@ export function Footer() {
                 <path d="M12 2.5L20.5 7.5V16.5L12 21.5L3.5 16.5V7.5L12 2.5Z" />
                 <circle cx="12" cy="12" r="2" fill="currentColor" />
               </svg>
-              support@wayones.com
-            </a>
+              {<LocalizedText value={"\r\n              support@wayones.com\r\n            "} />}</a>
           </div>
         </div>
 
         {/* Quick Links */}
         <div>
-          <h4 className="text-slate-900 dark:text-white font-semibold mb-3">Trading</h4>
+          <h4 className="text-slate-900 dark:text-white font-semibold mb-3">{<LocalizedText value={"Trading"} />}</h4>
           <ul className="space-y-2">
-            <li><Link href="/buy" className="hover:text-slate-900 dark:hover:text-white transition-colors">Buy coin</Link></li>
-            <li><Link href="/sell" className="hover:text-slate-900 dark:hover:text-white transition-colors">Sell coin</Link></li>
-            <li><Link href="/ads/create" className="hover:text-slate-900 dark:hover:text-white transition-colors">Post an Ad</Link></li>
-            <li><Link href="/transfer" className="hover:text-slate-900 dark:hover:text-white transition-colors">Internal Transfer (1.5% Fee)</Link></li>
+            <li><Link href="/buy" className="hover:text-slate-900 dark:hover:text-white transition-colors">{<LocalizedText value={"Buy coin"} />}</Link></li>
+            <li><Link href="/sell" className="hover:text-slate-900 dark:hover:text-white transition-colors">{<LocalizedText value={"Sell coin"} />}</Link></li>
+            <li><Link href="/ads/create" className="hover:text-slate-900 dark:hover:text-white transition-colors">{<LocalizedText value={"Post an Ad"} />}</Link></li>
+            <li><Link href="/transfer" className="hover:text-slate-900 dark:hover:text-white transition-colors">{<LocalizedText value={"Internal Transfer (1.5% Fee)"} />}</Link></li>
           </ul>
         </div>
 
         {/* Support & Help */}
         <div>
-          <h4 className="text-slate-900 dark:text-white font-semibold mb-3">Support & Help</h4>
+          <h4 className="text-slate-900 dark:text-white font-semibold mb-3">{<LocalizedText value={"Support & Help"} />}</h4>
           <ul className="space-y-2">
             <li>
               <a href="mailto:support@wayones.com" className="hover:text-slate-900 dark:hover:text-white transition-colors flex items-center gap-1.5">
@@ -55,11 +54,10 @@ export function Footer() {
                   <path d="M8 12C8 9.79 9.79 8 12 8C14.21 8 16 9.79 16 12C16 14.21 14.21 16 12 16" />
                   <circle cx="12" cy="12" r="1.5" fill="currentColor" />
                 </svg>
-                Help Desk (support@wayones.com)
-              </a>
+                {<LocalizedText value={"\r\n                Help Desk (support@wayones.com)\r\n              "} />}</a>
             </li>
-            <li><Link href="/faq" className="hover:text-slate-900 dark:hover:text-white transition-colors">FAQ & User Guides</Link></li>
-            <li><Link href="/support" className="hover:text-slate-900 dark:hover:text-white transition-colors">Submit Support Ticket</Link></li>
+            <li><Link href="/faq" className="hover:text-slate-900 dark:hover:text-white transition-colors">{<LocalizedText value={"FAQ & User Guides"} />}</Link></li>
+            <li><Link href="/support" className="hover:text-slate-900 dark:hover:text-white transition-colors">{<LocalizedText value={"Submit Support Ticket"} />}</Link></li>
           </ul>
         </div>
 
@@ -74,17 +72,15 @@ export function Footer() {
       </div>
 
       <p className="max-w-7xl mx-auto mb-5 text-[10px] leading-relaxed text-slate-500 dark:text-slate-500">
-        Market data attribution: Cryptocurrency reference quotes from <a href="https://www.binance.com/en/markets" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">Binance</a> and <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">CoinGecko</a>; daily foreign-exchange references from <a href="https://www.exchangerate-api.com/" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">ExchangeRate-API</a>, with <a href="https://www.frankfurter.app/" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">Frankfurter</a> as fallback. Rates are indicative, not guaranteed execution prices.
-      </p>
+        {<LocalizedText value={"\r\n        Market data attribution: Cryptocurrency reference quotes from "} />}<a href="https://www.binance.com/en/markets" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">{<LocalizedText value={"Binance"} />}</a> {<LocalizedText value="and" after=" " />}<a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">{<LocalizedText value={"CoinGecko"} />}</a>{<LocalizedText value={"; daily foreign-exchange references from "} />}<a href="https://www.exchangerate-api.com/" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">{<LocalizedText value={"ExchangeRate-API"} />}</a>{<LocalizedText value={", with "} />}<a href="https://www.frankfurter.app/" target="_blank" rel="noreferrer" className="underline hover:text-slate-800 dark:hover:text-slate-300">{<LocalizedText value={"Frankfurter"} />}</a> {<LocalizedText value={" as fallback. Rates are indicative, not guaranteed execution prices.\r\n      "} />}</p>
 
       {/* Footer Bottom Bar */}
       <div className="max-w-7xl mx-auto pt-6 border-t border-slate-200 dark:border-[#1e2640]/50 flex flex-col md:flex-row justify-between items-center gap-4 text-[11px] text-slate-500 dark:text-slate-500">
-        <p>© 2026 Wayones™ {t('footer.copyright')}</p>
+        <p>{<LocalizedText value={"© 2026 Wayones™ "} />}{t('footer.copyright')}</p>
         <p className="flex items-center gap-1.5">
-          <span>Direct Channel:</span>
+          <span>{<LocalizedText value={"Direct Channel:"} />}</span>
           <a href="mailto:support@wayones.com" className="text-slate-700 dark:text-slate-400 hover:text-[#9273FC] hover:underline flex items-center gap-1 font-mono">
-            support@wayones.com
-          </a>
+            {<LocalizedText value={"\r\n            support@wayones.com\r\n          "} />}</a>
         </p>
       </div>
     </footer>

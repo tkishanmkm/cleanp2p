@@ -19,6 +19,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface TradeRoomProps {
   tradeId: string;
@@ -317,7 +318,7 @@ export default function TradeRoom({
         {/* Status Card */}
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm">
           <div className="flex items-center justify-between mb-4">
-            <span className="text-xs uppercase font-medium text-slate-400">Trade Status</span>
+            <span className="text-xs uppercase font-medium text-slate-400">{<LocalizedText value={"Trade Status"} />}</span>
             <span
               className={`px-2.5 py-1 text-xs font-semibold rounded-full uppercase tracking-wider ${
                 status === 'completed'
@@ -338,14 +339,14 @@ export default function TradeRoom({
           <div className="flex items-center gap-3 p-3 bg-slate-950/60 rounded-lg border border-slate-800/80 mb-4">
             <Lock className="w-5 h-5 text-emerald-400 shrink-0" />
             <div className="text-xs">
-              <span className="font-semibold text-slate-200 block">Escrow Protected</span>
-              <span className="text-slate-400">Crypto is secured in platform escrow</span>
+              <span className="font-semibold text-slate-200 block">{<LocalizedText value={"Escrow Protected"} />}</span>
+              <span className="text-slate-400">{<LocalizedText value={"Crypto is secured in platform escrow"} />}</span>
             </div>
           </div>
 
           {/* Role badge */}
           <div className="text-xs text-slate-400 mb-6">
-            Your Role:{' '}
+            {<LocalizedText value={"\r\n            Your Role:"} />}{' '}
             <span className="font-semibold text-slate-200 uppercase">
               {isBuyer ? 'Buyer (Sending Fiat)' : isSeller ? 'Seller (Receiving Fiat)' : 'Participant'}
             </span>
@@ -360,8 +361,7 @@ export default function TradeRoom({
                 className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2.5 rounded-lg shadow-sm"
               >
                 {isActionLoading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <CheckCircle2 className="w-4 h-4 mr-2" />}
-                I Have Paid the Seller
-              </Button>
+                {<LocalizedText value={"\r\n                I Have Paid the Seller\r\n              "} />}</Button>
             )}
 
             {status === 'payment_sent' && isSeller && (
@@ -371,14 +371,13 @@ export default function TradeRoom({
                 className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2.5 rounded-lg shadow-sm"
               >
                 {isActionLoading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <ShieldCheck className="w-4 h-4 mr-2" />}
-                Release Crypto Escrow
-              </Button>
+                {<LocalizedText value={"\r\n                Release Crypto Escrow\r\n              "} />}</Button>
             )}
 
             {status === 'payment_sent' && isBuyer && (
               <div className="p-3 rounded-lg bg-amber-950/30 border border-amber-800/50 text-amber-300 text-xs flex items-start gap-2">
                 <Clock className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>Payment recorded. Awaiting seller confirmation and escrow release.</span>
+                <span>{<LocalizedText value={"Payment recorded. Awaiting seller confirmation and escrow release."} />}</span>
               </div>
             )}
 
@@ -389,14 +388,13 @@ export default function TradeRoom({
                 disabled={isActionLoading}
                 className="w-full border-slate-700 hover:bg-slate-800 text-slate-300 text-xs"
               >
-                <XCircle className="w-3.5 h-3.5 mr-1.5 text-slate-400" /> Cancel Trade
-              </Button>
+                <XCircle className="w-3.5 h-3.5 mr-1.5 text-slate-400" /> {<LocalizedText value={"Cancel Trade"} />}</Button>
             )}
 
             {status === 'completed' && (
               <div className="p-4 rounded-lg bg-emerald-950/30 border border-emerald-800/50 text-emerald-300 text-sm font-medium text-center flex items-center justify-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                <span>Trade Successfully Completed</span>
+                <span>{<LocalizedText value={"Trade Successfully Completed"} />}</span>
               </div>
             )}
           </div>
@@ -406,12 +404,12 @@ export default function TradeRoom({
         <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-4 text-xs text-slate-400 space-y-2">
           <div className="flex items-center gap-2 text-slate-200 font-semibold">
             <AlertTriangle className="w-4 h-4 text-amber-400" />
-            <span>Trading Safety Rules</span>
+            <span>{<LocalizedText value={"Trading Safety Rules"} />}</span>
           </div>
           <ul className="list-disc list-inside space-y-1 text-slate-400">
-            <li>Never release crypto before checking your bank account balance directly.</li>
-            <li>Do not accept payment receipts alone as proof of deposit.</li>
-            <li>All communications must stay within this encrypted room.</li>
+            <li>{<LocalizedText value={"Never release crypto before checking your bank account balance directly."} />}</li>
+            <li>{<LocalizedText value={"Do not accept payment receipts alone as proof of deposit."} />}</li>
+            <li>{<LocalizedText value={"All communications must stay within this encrypted room."} />}</li>
           </ul>
         </div>
       </div>
@@ -422,7 +420,7 @@ export default function TradeRoom({
         <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
           <div className="flex items-center gap-2.5">
             <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-sm font-semibold text-slate-200">Encrypted Trade Chat</span>
+            <span className="text-sm font-semibold text-slate-200">{<LocalizedText value={"Encrypted Trade Chat"} />}</span>
           </div>
           <button
             onClick={copyTradeId}
@@ -437,8 +435,7 @@ export default function TradeRoom({
         <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-950/40">
           <div className="text-center my-2">
             <span className="text-[11px] bg-slate-800/80 text-slate-400 px-3 py-1 rounded-full">
-              Escrow locked. Start communication with your counterparty.
-            </span>
+              {<LocalizedText value={"\r\n              Escrow locked. Start communication with your counterparty.\r\n            "} />}</span>
           </div>
 
           {messages.map((msg) => {

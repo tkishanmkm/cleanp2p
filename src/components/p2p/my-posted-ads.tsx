@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase/client";
 import { AdCard } from "@/components/p2p/ad-card";
 import { Loader2 } from "lucide-react";
 import type { P2PAd, CryptoCurrency } from "@/lib/types";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 function normalizeUserAd(raw: any): P2PAd {
   const profile = Array.isArray(raw.user) ? raw.user[0] : raw.user || {};
@@ -118,8 +119,7 @@ export function MyPostedAdsSection({ userId }: { userId: string }) {
   if (ads.length === 0) {
     return (
       <div className="text-center p-8 border rounded-lg border-dashed text-muted-foreground">
-        No active buy or sell ads posted yet.
-      </div>
+        {<LocalizedText value={"\r\n        No active buy or sell ads posted yet.\r\n      "} />}</div>
     );
   }
 

@@ -4,16 +4,19 @@ import { useState } from "react";
 import { exportAuditLogsAction } from "./actions";
 import { Button } from "@/components/ui/button";
 import { FileSpreadsheet, FileCode, Loader2 } from "lucide-react";
+import { LocalizedText } from '@/components/i18n/localized-text';
+import { useI18n } from '@/context/i18n-context';
 
 export function ExportLogsButton() {
   const [isExporting, setIsExporting] = useState(false);
+  const { translateText } = useI18n();
 
   const handleExport = async (format: "csv" | "json") => {
     setIsExporting(true);
     try {
       const res = await exportAuditLogsAction(format);
       if (!res.success || !res.data) {
-        alert(`Export failed: ${res.error}`);
+        alert(translateText(`Export failed: ${res.error}`));
         return;
       }
 
@@ -28,7 +31,7 @@ export function ExportLogsButton() {
       document.body.removeChild(link);
       window.URL.revokeObjectURL(url);
     } catch (err: any) {
-      alert(`Error exporting logs: ${err.message}`);
+      alert(translateText(`Error exporting logs: ${err.message}`));
     } finally {
       setIsExporting(false);
     }
@@ -48,8 +51,7 @@ export function ExportLogsButton() {
         ) : (
           <FileSpreadsheet className="w-4 h-4 text-emerald-400 mr-1.5" />
         )}
-        Export CSV
-      </Button>
+        {<LocalizedText value={"\r\n        Export CSV\r\n      "} />}</Button>
 
       <Button
         variant="outline"
@@ -63,8 +65,7 @@ export function ExportLogsButton() {
         ) : (
           <FileCode className="w-4 h-4 text-indigo-400 mr-1.5" />
         )}
-        Export JSON
-      </Button>
+        {<LocalizedText value={"\r\n        Export JSON\r\n      "} />}</Button>
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { DashboardCharts } from "./dashboard-charts";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default async function AdminDashboardPage() {
   const adminSupabase = createAdminClient();
@@ -73,58 +74,55 @@ export default async function AdminDashboardPage() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight text-white flex items-center gap-2">
           <Activity className="w-8 h-8 text-blue-500" />
-          System Overview & Real-Time Analytics
-        </h1>
+          {<LocalizedText value={"\r\n          System Overview & Real-Time Analytics\r\n        "} />}</h1>
         <p className="text-slate-400">
-          Platform-wide health metrics, escrow balances, user growth, and active disputes.
-        </p>
+          {<LocalizedText value={"\r\n          Platform-wide health metrics, escrow balances, user growth, and active disputes.\r\n        "} />}</p>
       </div>
 
       {/* Metric Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="bg-slate-900 border-slate-800">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-slate-400">Total Registered Users</CardTitle>
+            <CardTitle className="text-sm font-medium text-slate-400">{<LocalizedText value={"Total Registered Users"} />}</CardTitle>
             <Users className="w-4 h-4 text-emerald-400" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-white">{totalUsers || 0}</div>
             <p className="text-xs text-slate-500 mt-1">
-              <span className="text-red-400">{suspendedUsers || 0}</span> accounts suspended
-            </p>
+              <span className="text-red-400">{suspendedUsers || 0}</span> {<LocalizedText value={" accounts suspended\r\n            "} />}</p>
           </CardContent>
         </Card>
 
         <Card className="bg-slate-900 border-slate-800">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-slate-400">Gross Trade Volume</CardTitle>
+            <CardTitle className="text-sm font-medium text-slate-400">{<LocalizedText value={"Gross Trade Volume"} />}</CardTitle>
             <DollarSign className="w-4 h-4 text-blue-400" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-white">${totalVolume.toLocaleString("en-US", { minimumFractionDigits: 2 })}</div>
-            <p className="text-xs text-slate-500 mt-1">Across {tradeData?.length || 0} total trades</p>
+            <p className="text-xs text-slate-500 mt-1">{<LocalizedText value={"Across "} />}{tradeData?.length || 0} {<LocalizedText value={" total trades"} />}</p>
           </CardContent>
         </Card>
 
         <Card className="bg-slate-900 border-slate-800">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-slate-400">Capital in Escrow</CardTitle>
+            <CardTitle className="text-sm font-medium text-slate-400">{<LocalizedText value={"Capital in Escrow"} />}</CardTitle>
             <TrendingUp className="w-4 h-4 text-purple-400" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-white">${lockedEscrow.toLocaleString("en-US", { minimumFractionDigits: 2 })}</div>
-            <p className="text-xs text-slate-500 mt-1">{activeTradesCount} active trade{activeTradesCount === 1 ? "" : "s"}</p>
+            <p className="text-xs text-slate-500 mt-1">{activeTradesCount} {<LocalizedText value={" active trade"} />}{activeTradesCount === 1 ? "" : "s"}</p>
           </CardContent>
         </Card>
 
         <Card className="bg-slate-900 border-slate-800">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-slate-400">Action Required</CardTitle>
+            <CardTitle className="text-sm font-medium text-slate-400">{<LocalizedText value={"Action Required"} />}</CardTitle>
             <ShieldAlert className="w-4 h-4 text-amber-400" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-white">{openDisputesCount}</div>
-            <p className="text-xs text-slate-500 mt-1">Open disputes awaiting intervention</p>
+            <p className="text-xs text-slate-500 mt-1">{<LocalizedText value={"Open disputes awaiting intervention"} />}</p>
           </CardContent>
         </Card>
       </div>
@@ -138,13 +136,11 @@ export default async function AdminDashboardPage() {
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
               <CardTitle className="text-white flex items-center gap-2">
-                <UserCheck className="w-5 h-5 text-emerald-400" /> Recent User Registrations
-              </CardTitle>
-              <CardDescription className="text-slate-400">Latest profiles created across the platform.</CardDescription>
+                <UserCheck className="w-5 h-5 text-emerald-400" /> {<LocalizedText value={" Recent User Registrations\r\n              "} />}</CardTitle>
+              <CardDescription className="text-slate-400">{<LocalizedText value={"Latest profiles created across the platform."} />}</CardDescription>
             </div>
             <Link href="/adminnarayan/users" className="text-xs font-semibold text-blue-400 hover:text-blue-300 transition-colors">
-              View All Users →
-            </Link>
+              {<LocalizedText value={"\r\n              View All Users →\r\n            "} />}</Link>
           </CardHeader>
           <CardContent>
             <div className="space-y-3">
@@ -168,21 +164,21 @@ export default async function AdminDashboardPage() {
 
         <Card className="bg-slate-900 border-slate-800">
           <CardHeader>
-            <CardTitle className="text-white">Admin Quick Actions</CardTitle>
-            <CardDescription className="text-slate-400">Fast path to critical system tasks.</CardDescription>
+            <CardTitle className="text-white">{<LocalizedText value={"Admin Quick Actions"} />}</CardTitle>
+            <CardDescription className="text-slate-400">{<LocalizedText value={"Fast path to critical system tasks."} />}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <Link href="/adminnarayan/trades" className="block p-3 rounded-lg bg-purple-950/30 border border-purple-800/50 hover:bg-purple-900/40 transition-colors">
-              <p className="text-sm font-semibold text-purple-200">Resolve Disputes & Escrow</p>
-              <p className="text-xs text-purple-400/80">Manage locked funds or perform manual refunds</p>
+              <p className="text-sm font-semibold text-purple-200">{<LocalizedText value={"Resolve Disputes & Escrow"} />}</p>
+              <p className="text-xs text-purple-400/80">{<LocalizedText value={"Manage locked funds or perform manual refunds"} />}</p>
             </Link>
             <Link href="/adminnarayan/settings" className="block p-3 rounded-lg bg-amber-950/30 border border-amber-800/50 hover:bg-amber-900/40 transition-colors">
-              <p className="text-sm font-semibold text-amber-200">Toggle Maintenance Mode</p>
-              <p className="text-xs text-amber-400/80">Lock application or update global fees</p>
+              <p className="text-sm font-semibold text-amber-200">{<LocalizedText value={"Toggle Maintenance Mode"} />}</p>
+              <p className="text-xs text-amber-400/80">{<LocalizedText value={"Lock application or update global fees"} />}</p>
             </Link>
             <Link href="/adminnarayan/users" className="block p-3 rounded-lg bg-emerald-950/30 border border-emerald-800/50 hover:bg-emerald-900/40 transition-colors">
-              <p className="text-sm font-semibold text-emerald-200">Manage Suspensions</p>
-              <p className="text-xs text-emerald-400/80">Reactivate or block user accounts</p>
+              <p className="text-sm font-semibold text-emerald-200">{<LocalizedText value={"Manage Suspensions"} />}</p>
+              <p className="text-xs text-emerald-400/80">{<LocalizedText value={"Reactivate or block user accounts"} />}</p>
             </Link>
           </CardContent>
         </Card>

@@ -281,3 +281,8 @@ export function useUser() {
   const { user, isUserLoading, userError } = useAuth();
   return { user, isUserLoading, userError };
 }
+
+/** Optional auth access for root-level providers that render inside AuthProvider. */
+export function useOptionalAuth(): AuthContextState | undefined {
+  return useContext(AuthContext);
+}

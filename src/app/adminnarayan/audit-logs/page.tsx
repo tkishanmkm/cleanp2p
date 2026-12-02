@@ -4,6 +4,7 @@ import { ClipboardList, User } from "lucide-react";
 import { ExportLogsButton } from "./ExportLogsButton";
 import { AuditLogFilters } from "./AuditLogFilters";
 import { formatUtcDateTime } from "@/lib/date-utils";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export const dynamic = "force-dynamic";
 
@@ -59,11 +60,9 @@ export default async function AdminAuditLogsPage({ searchParams }: PageProps) {
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-white flex items-center gap-2">
             <ClipboardList className="w-8 h-8 text-indigo-400" />
-            Administrative Audit Logs
-          </h1>
+            {<LocalizedText value={"\r\n            Administrative Audit Logs\r\n          "} />}</h1>
           <p className="text-slate-400">
-            Immutable history of sensitive admin actions, escrow interventions, and configuration changes.
-          </p>
+            {<LocalizedText value={"\r\n            Immutable history of sensitive admin actions, escrow interventions, and configuration changes.\r\n          "} />}</p>
         </div>
         <ExportLogsButton />
       </div>
@@ -73,28 +72,28 @@ export default async function AdminAuditLogsPage({ searchParams }: PageProps) {
 
       <Card className="bg-slate-900 border-slate-800">
         <CardHeader>
-          <CardTitle className="text-white">System Events ({logs?.length || 0})</CardTitle>
+          <CardTitle className="text-white">{<LocalizedText value={"System Events ("} />}{logs?.length || 0})</CardTitle>
           <CardDescription className="text-slate-400">
             {search || action || startDate || endDate
-              ? "Filtered view of administrative events"
-              : "Showing the latest 100 logged events"}
+              ? <LocalizedText value={"Filtered view of administrative events"} />
+              : <LocalizedText value={"Showing the latest 100 logged events"} />}
           </CardDescription>
         </CardHeader>
         <CardContent>
           {error ? (
-            <p className="text-sm text-red-400">Failed to load audit logs: {error.message}</p>
+            <p className="text-sm text-red-400">{<LocalizedText value={"Failed to load audit logs: "} />}{error.message}</p>
           ) : !logs || logs.length === 0 ? (
-            <p className="text-sm text-slate-400 py-8 text-center">No administrative actions matching your criteria.</p>
+            <p className="text-sm text-slate-400 py-8 text-center">{<LocalizedText value={"No administrative actions matching your criteria."} />}</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm text-slate-300">
                 <thead className="border-b border-slate-800 text-slate-400 uppercase text-xs">
                   <tr>
-                    <th className="pb-3 px-2">Timestamp (UTC)</th>
-                    <th className="pb-3 px-2">Admin User</th>
-                    <th className="pb-3 px-2">Action</th>
-                    <th className="pb-3 px-2">Target ID</th>
-                    <th className="pb-3 px-2">Details</th>
+                    <th className="pb-3 px-2">{<LocalizedText value={"Timestamp (UTC)"} />}</th>
+                    <th className="pb-3 px-2">{<LocalizedText value={"Admin User"} />}</th>
+                    <th className="pb-3 px-2">{<LocalizedText value={"Action"} />}</th>
+                    <th className="pb-3 px-2">{<LocalizedText value={"Target ID"} />}</th>
+                    <th className="pb-3 px-2">{<LocalizedText value={"Details"} />}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
@@ -115,7 +114,7 @@ export default async function AdminAuditLogsPage({ searchParams }: PageProps) {
                         </span>
                       </td>
                       <td className="py-3 px-2 font-mono text-xs text-slate-400">
-                        {log.target_id ? log.target_id.slice(0, 12) : "N/A"}
+                        {log.target_id ? log.target_id.slice(0, 12) : <LocalizedText value={"N/A"} />}
                       </td>
                       <td className="py-3 px-2 text-xs font-mono text-slate-400 max-w-xs truncate">
                         {JSON.stringify(log.details)}

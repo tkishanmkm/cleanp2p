@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState, forwardRef, useImperativeHandle } from 'react';
 import HCaptcha from '@hcaptcha/react-hcaptcha';
 import { useTheme } from 'next-themes';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 interface ResponsiveHCaptchaProps {
   onVerify: (token: string) => void;
@@ -81,8 +82,7 @@ export const ResponsiveHCaptcha = forwardRef<ResponsiveHCaptchaRef, ResponsiveHC
           aria-live="polite"
           className={'w-full max-w-[304px] min-h-[78px] flex items-center justify-center text-center text-xs text-rose-600 dark:text-rose-400 ' + className}
         >
-          Security verification is temporarily unavailable. Please try again later.
-        </div>
+          {<LocalizedText value={"\r\n          Security verification is temporarily unavailable. Please try again later.\r\n        "} />}</div>
       );
     }
 
@@ -92,7 +92,7 @@ export const ResponsiveHCaptcha = forwardRef<ResponsiveHCaptchaRef, ResponsiveHC
           ref={containerRef}
           className={`w-full max-w-[304px] min-h-[78px] flex items-center justify-center ${className}`}
         >
-          <span className="text-xs text-slate-400">Loading security verification...</span>
+          <span className="text-xs text-slate-400">{<LocalizedText value={"Loading security verification..."} />}</span>
         </div>
       );
     }

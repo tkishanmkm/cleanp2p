@@ -8,6 +8,7 @@ import { NotificationsProvider } from '@/components/notifications-provider';
 import { PriceProvider } from '@/context/price-context';
 import { BrandingProvider } from '@/context/branding-context';
 import { I18nProvider } from '@/context/i18n-context';
+import { FloatingLanguageSwitcher } from '@/components/i18n/floating-language-switcher';
 import { WalletProvider } from '@/context/wallet-context';
 import UserPresenceProvider from '@/components/providers/UserPresenceProvider';
 import { OnboardingModal } from '@/components/OnboardingModal';

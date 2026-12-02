@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function UserTableClient({ initialProfiles }: { initialProfiles: any[] }) {
   const [search, setSearch] = useState("");
@@ -32,10 +33,10 @@ export function UserTableClient({ initialProfiles }: { initialProfiles: any[] })
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>User ID / Name</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead>{<LocalizedText value={"User ID / Name"} />}</TableHead>
+              <TableHead>{<LocalizedText value={"Role"} />}</TableHead>
+              <TableHead>{<LocalizedText value={"Status"} />}</TableHead>
+              <TableHead className="text-right">{<LocalizedText value={"Actions"} />}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -56,9 +57,9 @@ export function UserTableClient({ initialProfiles }: { initialProfiles: any[] })
                 <TableCell>
                   <div className="flex items-center gap-2">
                     {user.is_banned ? (
-                      <Badge variant="destructive">Suspended</Badge>
+                      <Badge variant="destructive">{<LocalizedText value={"Suspended"} />}</Badge>
                     ) : (
-                      <Badge variant="secondary">Active</Badge>
+                      <Badge variant="secondary">{<LocalizedText value={"Active"} />}</Badge>
                     )}
                     <UserSuspendToggle userId={user.id} isSuspended={!!user.is_banned} />
                   </div>
@@ -66,8 +67,7 @@ export function UserTableClient({ initialProfiles }: { initialProfiles: any[] })
                 <TableCell className="text-right space-x-2">
                   <Link href={`/adminnarayan/users/${user.id}`}>
                     <Button size="sm" variant="outline">
-                      View Details
-                    </Button>
+                      {<LocalizedText value={"View Details"} />}</Button>
                   </Link>
                 </TableCell>
               </TableRow>

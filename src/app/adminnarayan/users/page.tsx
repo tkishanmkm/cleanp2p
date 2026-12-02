@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Clock
 } from "lucide-react";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default function AdminUsersPage() {
   const supabase = createClient();
@@ -243,11 +244,9 @@ export default function AdminUsersPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
             <User className="w-6 h-6 text-blue-500" />
-            User & Admin Management
-          </h1>
+            {<LocalizedText value={"\r\n            User & Admin Management\r\n          "} />}</h1>
           <p className="text-xs text-slate-400 mt-1">
-            Supervise user credentials, enforce account status restrictions, adjust cryptocurrency balances, and inspect complete activity.
-          </p>
+            {<LocalizedText value={"\r\n            Supervise user credentials, enforce account status restrictions, adjust cryptocurrency balances, and inspect complete activity.\r\n          "} />}</p>
         </div>
 
         <div className="flex items-center gap-3 w-full md:w-auto">
@@ -276,11 +275,11 @@ export default function AdminUsersPage() {
         <table className="w-full text-left text-sm text-slate-300">
           <thead className="bg-slate-950 text-slate-400 uppercase text-xs border-b border-slate-800 font-semibold">
             <tr>
-              <th className="p-3.5">User ID / Name</th>
-              <th className="p-3.5">Role</th>
-              <th className="p-3.5">Status</th>
-              <th className="p-3.5">Wallet Balances</th>
-              <th className="p-3.5 text-right">Actions</th>
+              <th className="p-3.5">{<LocalizedText value={"User ID / Name"} />}</th>
+              <th className="p-3.5">{<LocalizedText value={"Role"} />}</th>
+              <th className="p-3.5">{<LocalizedText value={"Status"} />}</th>
+              <th className="p-3.5">{<LocalizedText value={"Wallet Balances"} />}</th>
+              <th className="p-3.5 text-right">{<LocalizedText value={"Actions"} />}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/80">
@@ -289,14 +288,13 @@ export default function AdminUsersPage() {
                 <td colSpan={5} className="p-8 text-center text-slate-400">
                   <div className="flex justify-center items-center gap-2">
                     <RefreshCw className="w-4 h-4 animate-spin text-blue-500" />
-                    Loading platform user records...
-                  </div>
+                    {<LocalizedText value={"\r\n                    Loading platform user records...\r\n                  "} />}</div>
                 </td>
               </tr>
             ) : filteredUsers.length === 0 ? (
               <tr>
                 <td colSpan={5} className="p-8 text-center text-slate-500">
-                  No users matching query "{searchQuery}".
+                  {<LocalizedText value={"\r\n                  No users matching query \""} />}{searchQuery}".
                 </td>
               </tr>
             ) : (
@@ -331,7 +329,7 @@ export default function AdminUsersPage() {
                           </Link>
                           <p className="text-xs text-slate-400 font-mono">{u.email || "No email"}</p>
                           <p className="text-[11px] text-slate-500 font-mono">
-                            @{u.username || "user"} | UUID: {u.id.slice(0, 8)}...
+                            @{u.username || "user"} {<LocalizedText value={" | UUID: "} />}{u.id.slice(0, 8)}...
                           </p>
                         </div>
                       </div>
@@ -342,13 +340,11 @@ export default function AdminUsersPage() {
                       {isAdmin ? (
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-purple-600/30 text-purple-200 border border-purple-500 shadow-sm">
                           <Crown className="w-3.5 h-3.5 text-yellow-400" />
-                          ADMIN
-                        </span>
+                          {<LocalizedText value={"\r\n                          ADMIN\r\n                        "} />}</span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
                           <User className="w-3 h-3 text-slate-400" />
-                          User
-                        </span>
+                          {<LocalizedText value={"User"} />}</span>
                       )}
                     </td>
 
@@ -357,26 +353,22 @@ export default function AdminUsersPage() {
                       {userStatus === "Active" && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-950 text-emerald-300 border border-emerald-800">
                           <UserCheck className="w-3 h-3 text-emerald-400" />
-                          Active
-                        </span>
+                          {<LocalizedText value={"Active"} />}</span>
                       )}
                       {userStatus === "Restricted" && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-950 text-amber-300 border border-amber-800" title={u.ban_reason}>
                           <AlertTriangle className="w-3 h-3 text-amber-400" />
-                          Restricted
-                        </span>
+                          {<LocalizedText value={"\r\n                          Restricted\r\n                        "} />}</span>
                       )}
                       {userStatus === "Suspended" && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-orange-950 text-orange-300 border border-orange-800" title={u.ban_reason}>
                           <Clock className="w-3 h-3 text-orange-400" />
-                          Suspended
-                        </span>
+                          {<LocalizedText value={"\r\n                          Suspended\r\n                        "} />}</span>
                       )}
                       {userStatus === "Banned" && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-950 text-rose-300 border border-rose-800" title={u.ban_reason}>
                           <UserX className="w-3 h-3 text-rose-400" />
-                          Banned
-                        </span>
+                          {<LocalizedText value={"\r\n                          Banned\r\n                        "} />}</span>
                       )}
                       {u.ban_reason && (
                         <p className="text-[10px] text-slate-400 italic mt-0.5 truncate max-w-xs">
@@ -413,8 +405,7 @@ export default function AdminUsersPage() {
                         className="inline-flex items-center gap-1 bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs px-3 py-1.5 rounded-lg shadow-sm transition-colors"
                       >
                         <Coins className="w-3.5 h-3.5" />
-                        Adjust Balance
-                      </button>
+                        {<LocalizedText value={"\r\n                        Adjust Balance\r\n                      "} />}</button>
 
                       <button
                         onClick={() => {
@@ -426,15 +417,13 @@ export default function AdminUsersPage() {
                         className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs px-3 py-1.5 rounded-lg border border-slate-700 shadow-sm transition-colors"
                       >
                         <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
-                        Status / Role
-                      </button>
+                        {<LocalizedText value={"\r\n                        Status / Role\r\n                      "} />}</button>
 
                       <Link
                         href={`/adminnarayan/users/${u.id}`}
                         className="inline-flex items-center gap-1 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white text-xs px-2.5 py-1.5 rounded-lg border border-slate-800 transition-colors"
                       >
-                        Details
-                      </Link>
+                        {<LocalizedText value={"Details"} />}</Link>
                     </td>
                   </tr>
                 );
@@ -452,10 +441,9 @@ export default function AdminUsersPage() {
               <div>
                 <h2 className="text-lg font-bold flex items-center gap-2">
                   <Coins className="w-5 h-5 text-blue-400" />
-                  Adjust Wallet Balance
-                </h2>
+                  {<LocalizedText value={"\r\n                  Adjust Wallet Balance\r\n                "} />}</h2>
                 <p className="text-xs text-slate-400 font-mono mt-0.5">
-                  Target: {selectedUser.email || selectedUser.full_name} (@{selectedUser.username || selectedUser.id.slice(0, 8)})
+                  {<LocalizedText value={"\r\n                  Target: "} />}{selectedUser.email || selectedUser.full_name} (@{selectedUser.username || selectedUser.id.slice(0, 8)})
                 </p>
               </div>
               <button onClick={closeModal} className="text-slate-400 hover:text-white text-sm">
@@ -465,21 +453,21 @@ export default function AdminUsersPage() {
 
             <form onSubmit={handleAdjustBalance} className="space-y-4">
               <div>
-                <label className="text-xs font-semibold text-slate-300">Select Cryptocurrency</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Select Cryptocurrency"} />}</label>
                 <select
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value)}
                   className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-lg mt-1 text-sm text-white focus:ring-2 focus:ring-blue-500"
                 >
-                  <option value="BTC">BTC — Bitcoin</option>
-                  <option value="ETH">ETH — Ethereum</option>
-                  <option value="USDT">USDT — Tether</option>
-                  <option value="TRX">TRX — Tron</option>
+                  <option value="BTC">{<LocalizedText value={"BTC — Bitcoin"} />}</option>
+                  <option value="ETH">{<LocalizedText value={"ETH — Ethereum"} />}</option>
+                  <option value="USDT">{<LocalizedText value={"USDT — Tether"} />}</option>
+                  <option value="TRX">{<LocalizedText value={"TRX — Tron"} />}</option>
                 </select>
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-300">Adjustment Action</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Adjustment Action"} />}</label>
                 <div className="grid grid-cols-2 gap-2 mt-1">
                   <button
                     type="button"
@@ -490,8 +478,7 @@ export default function AdminUsersPage() {
                         : "bg-slate-950 text-slate-400 border-slate-800 hover:text-white"
                     }`}
                   >
-                    + Add Funds (Credit)
-                  </button>
+                    {<LocalizedText value={"\r\n                    + Add Funds (Credit)\r\n                  "} />}</button>
                   <button
                     type="button"
                     onClick={() => setAction("subtract")}
@@ -501,13 +488,12 @@ export default function AdminUsersPage() {
                         : "bg-slate-950 text-slate-400 border-slate-800 hover:text-white"
                     }`}
                   >
-                    - Subtract Funds (Debit)
-                  </button>
+                    {<LocalizedText value={"\r\n                    - Subtract Funds (Debit)\r\n                  "} />}</button>
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-300">Crypto Amount</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Crypto Amount"} />}</label>
                 <input
                   type="number"
                   step="any"
@@ -521,7 +507,7 @@ export default function AdminUsersPage() {
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-300">Audit Reason / Note</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Audit Reason / Note"} />}</label>
                 <input
                   type="text"
                   required
@@ -533,8 +519,8 @@ export default function AdminUsersPage() {
               </div>
 
               <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-400 space-y-1">
-                <p>• Admin Performing: <span className="text-white font-mono">{adminEmail || "Current Admin"}</span></p>
-                <p>• Action will immediately update the user's live balance and record a ledger transaction.</p>
+                <p>{<LocalizedText value={"• Admin Performing: "} />}<span className="text-white font-mono">{adminEmail || "Current Admin"}</span></p>
+                <p>{<LocalizedText value={"• Action will immediately update the user's live balance and record a ledger transaction."} />}</p>
               </div>
 
               <div className="flex justify-end space-x-2 pt-2 border-t border-slate-800">
@@ -543,8 +529,7 @@ export default function AdminUsersPage() {
                   onClick={closeModal}
                   className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium"
                 >
-                  Cancel
-                </button>
+                  {<LocalizedText value={"Cancel"} />}</button>
                 <button
                   type="submit"
                   disabled={actionLoading}
@@ -566,8 +551,7 @@ export default function AdminUsersPage() {
               <div>
                 <h2 className="text-lg font-bold flex items-center gap-2">
                   <SlidersHorizontal className="w-5 h-5 text-blue-400" />
-                  Manage User Status & Role
-                </h2>
+                  {<LocalizedText value={"\r\n                  Manage User Status & Role\r\n                "} />}</h2>
                 <p className="text-xs text-slate-400 font-mono mt-0.5">
                   {selectedUser.email || selectedUser.full_name} (@{selectedUser.username || selectedUser.id.slice(0, 8)})
                 </p>
@@ -580,16 +564,16 @@ export default function AdminUsersPage() {
             <div className="space-y-4">
               {/* Status Select */}
               <div>
-                <label className="text-xs font-semibold text-slate-300">Account Status</label>
+                <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Account Status"} />}</label>
                 <select
                   value={targetStatus}
                   onChange={(e) => setTargetStatus(e.target.value as any)}
                   className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-lg mt-1 text-sm text-white focus:ring-2 focus:ring-blue-500 font-semibold"
                 >
-                  <option value="Active">Active — Normal Account Privileges</option>
-                  <option value="Restricted">Restricted — Trade and Ads Restrictions</option>
-                  <option value="Suspended">Suspended — Temporary Account Hold</option>
-                  <option value="Banned">Banned — Account Terminated / Final Withdrawal</option>
+                  <option value="Active">{<LocalizedText value={"Active — Normal Account Privileges"} />}</option>
+                  <option value="Restricted">{<LocalizedText value={"Restricted — Trade and Ads Restrictions"} />}</option>
+                  <option value="Suspended">{<LocalizedText value={"Suspended — Temporary Account Hold"} />}</option>
+                  <option value="Banned">{<LocalizedText value={"Banned — Account Terminated / Final Withdrawal"} />}</option>
                 </select>
               </div>
 
@@ -597,7 +581,7 @@ export default function AdminUsersPage() {
               {targetStatus !== "Active" && (
                 <div>
                   <label className="text-xs font-semibold text-slate-300">
-                    Reason for {targetStatus} Status <span className="text-rose-400">*</span>
+                    {<LocalizedText value={"\r\n                    Reason for "} />}{targetStatus} {<LocalizedText value="Status" after=" " />}<span className="text-rose-400">*</span>
                   </label>
                   <input
                     type="text"
@@ -621,8 +605,7 @@ export default function AdminUsersPage() {
               {/* Quick Actions / Role Toggle */}
               <div className="pt-4 border-t border-slate-800 space-y-2">
                 <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                  Administrative Privilege
-                </p>
+                  {<LocalizedText value={"\r\n                  Administrative Privilege\r\n                "} />}</p>
                 <button
                   onClick={handleToggleRole}
                   disabled={actionLoading}
@@ -645,8 +628,7 @@ export default function AdminUsersPage() {
                   onClick={closeModal}
                   className="px-4 py-1.5 text-xs text-slate-400 hover:text-white"
                 >
-                  Close
-                </button>
+                  {<LocalizedText value={"Close"} />}</button>
               </div>
             </div>
           </div>

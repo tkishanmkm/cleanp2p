@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { User, KeyRound, ShieldAlert, CheckCircle2, Loader2, ArrowLeft } from 'lucide-react';
 
 import { ResponsiveHCaptcha, ResponsiveHCaptchaRef } from '@/components/auth/responsive-hcaptcha';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function ForgotPasswordForm() {
   const [identifier, setIdentifier] = useState('');
@@ -74,7 +75,7 @@ export function ForgotPasswordForm() {
         <div className="w-14 h-14 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-full flex items-center justify-center mx-auto border border-emerald-500/20">
           <CheckCircle2 className="w-7 h-7" />
         </div>
-        <h3 className="text-lg font-bold text-slate-900 dark:text-white">Reset Link Dispatched</h3>
+        <h3 className="text-lg font-bold text-slate-900 dark:text-white">{<LocalizedText value={"Reset Link Dispatched"} />}</h3>
         <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
           {successInfo.message}
         </p>
@@ -83,8 +84,7 @@ export function ForgotPasswordForm() {
             href="/login"
             className="inline-flex items-center justify-center gap-2 w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-xl text-sm transition shadow-md duration-200"
           >
-            Return to Login
-          </Link>
+            {<LocalizedText value={"\r\n            Return to Login\r\n          "} />}</Link>
         </div>
       </div>
     );
@@ -102,8 +102,7 @@ export function ForgotPasswordForm() {
       {/* Email or Username Identifier */}
       <div>
         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-          Email Address or Username
-        </label>
+          {<LocalizedText value={"\r\n          Email Address or Username\r\n        "} />}</label>
         <div className="relative">
           <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <input
@@ -118,14 +117,12 @@ export function ForgotPasswordForm() {
       </div>
 
       <p className="text-[11px] text-slate-500 dark:text-slate-400 -mt-1">
-        Enter the answer to the security question already saved on your account.
-      </p>
+        {<LocalizedText value={"\r\n        Enter the answer to the security question already saved on your account.\r\n      "} />}</p>
 
       {/* Security Answer */}
       <div>
         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-          Security Answer
-        </label>
+          {<LocalizedText value={"\r\n          Security Answer\r\n        "} />}</label>
         <div className="relative">
           <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <input
@@ -139,15 +136,13 @@ export function ForgotPasswordForm() {
           />
         </div>
         <p className="text-[10px] text-slate-400 mt-1">
-          Answer must match the security verification answer linked to your account.
-        </p>
+          {<LocalizedText value={"\r\n          Answer must match the security verification answer linked to your account.\r\n        "} />}</p>
       </div>
 
       {/* Responsive hCaptcha widget */}
       <div className="pt-1">
         <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5 text-center sm:text-left">
-          Security Verification
-        </label>
+          {<LocalizedText value={"Security Verification"} />}</label>
         <div className="w-full max-w-[304px] mx-auto flex items-center justify-center">
           <ResponsiveHCaptcha
             ref={captchaRef}
@@ -172,7 +167,7 @@ export function ForgotPasswordForm() {
         {loading ? (
           <span className="flex items-center justify-center gap-2">
             <Loader2 className="h-4 w-4 animate-spin" />
-            <span>Verifying Security Details...</span>
+            <span>{<LocalizedText value={"Verifying Security Details..."} />}</span>
           </span>
         ) : (
           'Send Password Reset Link'
@@ -185,7 +180,7 @@ export function ForgotPasswordForm() {
           className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white transition"
         >
           <ArrowLeft className="h-3 w-3" />
-          <span>Back to Sign In</span>
+          <span>{<LocalizedText value={"Back to Sign In"} />}</span>
         </Link>
       </div>
     </form>

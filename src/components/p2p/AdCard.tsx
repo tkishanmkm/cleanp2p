@@ -6,6 +6,7 @@ import { ThumbsUp, ThumbsDown, User } from 'lucide-react';
 import { getPublicHandle } from '@/utils/userPrivacy';
 import { getPresenceStatus, formatJoinedDate } from '@/lib/presence';
 import { MerchantBadge } from '@/components/merchant/merchant-badge';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export interface SellerStatsProps {
   avgReleaseTime?: number | string | null;
@@ -24,14 +25,11 @@ export function SellerTradeMetrics({ stats }: { stats?: SellerStatsProps }) {
         <span className="font-semibold text-gray-900 dark:text-gray-100">
           {safeCompletionRate.toFixed(1)}%
         </span>{' '}
-        Completion
-      </div>
+        {<LocalizedText value={"\r\n        Completion\r\n      "} />}</div>
       <div>
         <span className="font-semibold text-gray-900 dark:text-gray-100">
-          {safeReleaseTime.toFixed(2)} min
-        </span>{' '}
-        Avg. Release
-      </div>
+          {safeReleaseTime.toFixed(2)} {<LocalizedText value={" min\r\n        "} />}</span>{' '}
+        {<LocalizedText value={"\r\n        Avg. Release\r\n      "} />}</div>
     </div>
   );
 }
@@ -196,7 +194,7 @@ export default function AdCard({ ad }: AdCardProps) {
             <span>{joinedText}</span>
           </div>
           <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400 mt-1">
-            <span>{completedTrades} Trades</span>
+            <span>{completedTrades} {<LocalizedText value={" Trades"} />}</span>
             <span className="flex items-center gap-1 text-green-600 dark:text-green-400 font-medium">
               <ThumbsUp className="w-3.5 h-3.5" /> {positiveFeedback}
             </span>
@@ -220,13 +218,13 @@ export default function AdCard({ ad }: AdCardProps) {
       {/* Pricing & Limits */}
       <div className="flex flex-row md:flex-col justify-between md:items-end border-t md:border-t-0 pt-3 md:pt-0 border-gray-100 dark:border-gray-700">
         <div>
-          <span className="text-xs text-gray-400 uppercase font-semibold block md:text-right">Price</span>
+          <span className="text-xs text-gray-400 uppercase font-semibold block md:text-right">{<LocalizedText value={"Price"} />}</span>
           <div className="text-lg font-extrabold text-gray-900 dark:text-gray-100">
             {priceVal.toLocaleString()} <span className="text-xs font-normal text-gray-500">{fiatSymbol}</span>
           </div>
         </div>
         <div className="text-right">
-          <span className="text-xs text-gray-400 block">Limits</span>
+          <span className="text-xs text-gray-400 block">{<LocalizedText value={"Limits"} />}</span>
           <span className="text-xs font-medium text-gray-700 dark:text-gray-300">
             {minLimitVal.toLocaleString()} - {effectiveMaxLimit.toLocaleString(undefined, { maximumFractionDigits: 2 })} {fiatSymbol}
           </span>

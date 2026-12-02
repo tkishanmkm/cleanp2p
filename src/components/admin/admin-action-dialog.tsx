@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import type { User } from "@/lib/types";
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 const actionSchema = z.object({
   reason: z.string().min(10, "A reason of at least 10 characters is required."),
@@ -90,7 +91,7 @@ export function AdminActionDialog({ open, onOpenChange, user, action, onConfirm 
               name="reason"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Reason for this action</FormLabel>
+                  <FormLabel>{<LocalizedText value={"Reason for this action"} />}</FormLabel>
                   <FormControl>
                     <Textarea placeholder="Provide a clear reason for this administrative action..." {...field} />
                   </FormControl>
@@ -100,8 +101,7 @@ export function AdminActionDialog({ open, onOpenChange, user, action, onConfirm 
             />
             <Button type="submit" disabled={isLoading} className="w-full">
               {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Confirm Action
-            </Button>
+              {<LocalizedText value={"\r\n              Confirm Action\r\n            "} />}</Button>
           </form>
         </Form>
       </DialogContent>
