@@ -56,6 +56,12 @@ for (const locale of ['en', 'ar', 'es', 'fr', 'hi', 'ko', 'pt-BR', 'ru', 'vi', '
   const dictionary = JSON.parse(read('src/locales/' + locale + '.json'));
   assert.ok(dictionary.wallet.deposit && !/\bcoin\b/i.test(dictionary.wallet.deposit), locale + ' deposit label must not say coin');
   assert.ok(dictionary.wallet.withdraw && !/\bcoin\b/i.test(dictionary.wallet.withdraw), locale + ' withdrawal label must not say coin');
+  const englishWallet = JSON.parse(read('src/locales/en.json')).wallet;
+  if (locale !== 'en') {
+    for (const key of ['inEscrow', 'transfer', 'depositAddress', 'network', 'destinationAddress', 'networkFee', 'withdrawHistory', 'depositHistory', 'txHash', 'confirmations', 'insufficientBalance', 'addressRequired']) {
+      assert.notEqual(dictionary.wallet[key], englishWallet[key], locale + ' wallet.' + key + ' must not silently fall back to English');
+    }
+  }
 }
 const footer = read('src/components/layout/footer.tsx');
 assert.doesNotMatch(footer, /Market data attribution|Cryptocurrency reference quotes|ExchangeRate-API|coingecko\.com\/en\/api/);
