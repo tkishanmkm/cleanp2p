@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,8 +26,14 @@ test('translation quality guard catches damaged question marks and UTF-8 replace
   assert.equal(isLikelyCorruptedTranslation('????????'), true);
   assert.equal(isLikelyCorruptedTranslation('Bad character �'), true);
   assert.equal(isLikelyCorruptedTranslation('Don?t have an account?'), true);
-  assert.equal(isLikelyCorruptedTranslation('Are you sure?'), false);
+  assert.equal(isLikelyCorruptedTranslation('Qu? bueno verte de nuevo'), true);
+  assert.equal(isLikelyCorruptedTranslation('Authentification ? deux facteurs'), true);
+  assert.equal(isLikelyCorruptedTranslation('?nete a traders de todo el mundo'), true);
+  assert.equal(isLikelyCorruptedTranslation('liquidit? ?tablis'), true);
+  assert.equal(isLikelyCorruptedTranslation('Are you sure? Please proceed.'), false);
   assert.equal(isLikelyCorruptedTranslation('¿Está seguro?'), false);
+  assert.equal(isLikelyCorruptedTranslation('¿Quieres operar con tus propias condiciones? Publica aquí.'), false);
+  assert.equal(isLikelyCorruptedTranslation('Vous êtes sûr ? Oui, continuez.'), false);
 });
 
 test('every locale dictionary is free of known encoding-corruption patterns', () => {

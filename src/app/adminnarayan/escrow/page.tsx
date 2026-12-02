@@ -24,7 +24,7 @@ import { toDate } from '@/lib/utils';
 import { BtcLogo, EthLogo, LtcLogo, UsdtLogo } from '@/components/icons';
 import { supabase } from '@/lib/supabase/client';
 import { LocalizedText } from '@/components/i18n/localized-text';
-import { useI18n } from '@/context/i18n-context';
+import { useI18n, useAppLanguage } from '@/context/i18n-context';
 
 const CryptoLogo = ({ crypto, className }: { crypto: CryptoCurrency; className?: string }) => {
   switch (crypto) {
@@ -42,6 +42,7 @@ const CryptoLogo = ({ crypto, className }: { crypto: CryptoCurrency; className?:
 };
 
 export default function AdminEscrowPage() {
+  const appLocaleForFormatting = useAppLanguage();
   const { isAdmin, isLoading: isAdminLoading } = useAdminStatus();
   const { toast } = useToast();
   const { t } = useI18n();
@@ -147,7 +148,7 @@ export default function AdminEscrowPage() {
                 ledgerEntries &&
                 ledgerEntries.map((entry) => (
                   <TableRow key={entry.id}>
-                    <TableCell>{toDate(entry.createdAt)?.toLocaleDateString()}</TableCell>
+                    <TableCell>{toDate(entry.createdAt)?.toLocaleDateString(appLocaleForFormatting)}</TableCell>
                     <TableCell className="font-mono text-xs">{entry.tradeId}</TableCell>
                     <TableCell className="font-medium">{entry.feeAmount.toFixed(8)}</TableCell>
                     <TableCell>{entry.crypto}</TableCell>

@@ -7,7 +7,7 @@ const read = (path) => readFileSync(path, 'utf8');
 const userMigration = read('supabase/migrations/20261108031000_restore_atomic_user_2fa_contracts.sql');
 const adminMigration = read('supabase/migrations/20261108032000_restore_atomic_admin_2fa_contracts.sql');
 const rateLimitMigration = read('supabase/migrations/20261128175449_restore_2fa_rate_limit_contracts.sql');
-const aliasMigration = read('supabase/migrations/20261129170000_user_2fa_recovery_alias_consumption.sql');
+const aliasMigration = read('supabase/migrations/20261129113848_user_2fa_recovery_alias_consumption.sql');
 const userCrypto = read('src/lib/user-2fa-crypto.ts');
 const adminCrypto = read('src/lib/admin-2fa-crypto.ts');
 const adminSession = read('src/lib/admin-2fa-session.ts');
@@ -90,9 +90,9 @@ test('administrator TOTP enable/disable/recover/rotate RPCs bind active admin, l
 });
 
 test('administrator routes require a verified active administrator and call canonical lifecycle RPCs', () => {
-  assert.match(adminEnroll, /verifyServerAdmin\(req\)/);
+  assert.match(adminEnroll, /verifyServerAdmin\(req, \{ allowSupportReadOnly: true, allowUnenrolled2FA: true \}\)/);
   assert.match(adminEnroll, /encryptAdminTOTPSecret/);
-  assert.match(adminEnable, /verifyServerAdmin\(req\)/);
+  assert.match(adminEnable, /verifyServerAdmin\(req, \{ allowSupportReadOnly: true, allowUnenrolled2FA: true \}\)/);
   assert.match(adminEnable, /checkAdmin2FARateLimit\(adminId\)/);
   assert.match(adminEnable, /enable_admin_2fa_atomic/);
   assert.match(adminDisable, /disable_admin_2fa_atomic/);

@@ -1,4 +1,5 @@
 'use client';
+import { useAppLanguage } from '@/context/i18n-context';
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { LocalizedText } from '@/components/i18n/localized-text';
@@ -13,6 +14,7 @@ interface SystemAlert {
 }
 
 export default function AlertsBanner({ authToken }: { authToken: string }) {
+  const appLocaleForFormatting = useAppLanguage();
   const [alerts, setAlerts] = useState<SystemAlert[]>([]);
 
   const fetchAlerts = useCallback(async () => {
@@ -87,7 +89,7 @@ export default function AlertsBanner({ authToken }: { authToken: string }) {
             </div>
             <p className="text-xs mt-1 text-slate-300 font-sans">{alert.message}</p>
             <span className="text-[10px] text-slate-400 font-mono mt-1 block">
-              {<LocalizedText value={"\r\n              Logged at: "} />}{new Date(alert.created_at).toLocaleString()}
+              {<LocalizedText value={"\r\n              Logged at: "} />}{new Date(alert.created_at).toLocaleString(appLocaleForFormatting)}
             </span>
           </div>
 

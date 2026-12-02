@@ -137,9 +137,10 @@ export function AdCard({ ad, marketPriceUsd: propMarketPriceUsd, fiatExchangeRat
     : 'bg-red-600 hover:bg-red-700 text-white';
 
   // 3. Online Status / Last Seen formatting from Supabase
-  const userLastSeen = resolveUserLastSeen(adCreator);
+  const userLastSeen = resolveUserLastSeen(adCreator) || resolveUserLastSeen(ad);
+  const presenceUser = { ...adCreator, id: adCreator?.id || ad?.user_id, is_online: adCreator?.is_online ?? ad?.is_online, last_seen: userLastSeen };
   const userCreatedAt = adCreator?.created_at || adCreator?.createdAt;
-  const presence = usePresenceStatus(userLastSeen, 15000);
+  const presence = usePresenceStatus(presenceUser, 30000);
   const getJoinedLabel = () => {
     if (!userCreatedAt) return t('p2pAdCard.joinedRecently');
     const createdAt = new Date(userCreatedAt);

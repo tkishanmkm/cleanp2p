@@ -11,38 +11,39 @@ async function updateCurrentUserPresence(
     const { data: { session }, error: sessionError } = await supabase.auth.getSession();
     if (sessionError || !session?.user?.id) return;
 
-    const { error } = await supabase.rpc('set_my_presence', {
-      p_is_online: isOnline,
-    });
+    const { error } = await supabase.rpc('set_my_presence', { p_is_online: isOnline });
     if (error && process.env.NODE_ENV !== 'production') {
       console.warn('Presence update was not accepted:', error.code);
     }
   } catch {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn('Presence update failed.');
-    }
+    if (process.env.NODE_ENV !== 'production') console.warn('Presence update failed.');
   }
 }
 
+/** Optional heartbeat hook for feature areas that need a local presence lease. */
 export function useUserPresence(userId?: string | null) {
   useEffect(() => {
     if (!userId) return;
     const supabase = createClient();
+    let active = true;
 
-    void updateCurrentUserPresence(supabase, true);
-    const interval = window.setInterval(() => {
-      void updateCurrentUserPresence(supabase, true);
-    }, 60_000);
-
-    const handlePageHide = () => {
-      void updateCurrentUserPresence(supabase, false);
+    const heartbeat = () => {
+      if (active) void updateCurrentUserPresence(supabase, true);
     };
-    window.addEventListener('pagehide', handlePageHide);
+    heartbeat();
+
+    const interval = window.setInterval(heartbeat, 30_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') heartbeat();
+    };
+    document.addEventListener('visibilitychange', onVisible);
 
     return () => {
+      active = false;
       window.clearInterval(interval);
-      window.removeEventListener('pagehide', handlePageHide);
-      void updateCurrentUserPresence(supabase, false);
+      document.removeEventListener('visibilitychange', onVisible);
+      // A tab unmount is not proof that every tab for the account is offline.
+      // The database expiry job owns stale-session cleanup.
     };
   }, [userId]);
 }
@@ -51,39 +52,45 @@ export default function UserPresenceProvider({ children }: { children: React.Rea
   useEffect(() => {
     const supabase = createClient();
     let isSyncing = false;
+    let active = true;
 
     const syncPresence = async () => {
-      if (isSyncing) return;
+      if (!active || isSyncing || document.visibilityState === 'hidden') return;
       isSyncing = true;
       try {
         const { data: { session }, error } = await supabase.auth.getSession();
-        if (error || !session?.user?.id) return;
-        const { error: presenceError } = await supabase.rpc('set_my_presence', {
-          p_is_online: true,
-        });
+        if (error || !session?.user?.id || !active) return;
+        const { error: presenceError } = await supabase.rpc('set_my_presence', { p_is_online: true });
         if (presenceError && process.env.NODE_ENV !== 'production') {
           console.warn('Presence update was not accepted:', presenceError.code);
         }
       } catch {
-        if (process.env.NODE_ENV !== 'production') {
-          console.warn('Presence update failed.');
-        }
+        if (process.env.NODE_ENV !== 'production') console.warn('Presence update failed.');
       } finally {
         isSyncing = false;
       }
     };
 
     void syncPresence();
-    const interval = window.setInterval(() => void syncPresence(), 60_000);
-    const handlePageHide = () => {
-      void updateCurrentUserPresence(supabase, false);
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (['SIGNED_IN', 'INITIAL_SESSION', 'TOKEN_REFRESHED'].includes(event) && session?.user?.id) {
+        window.setTimeout(() => void syncPresence(), 0);
+      }
+    });
+
+    const interval = window.setInterval(() => void syncPresence(), 30_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void syncPresence();
     };
-    window.addEventListener('pagehide', handlePageHide);
+    document.addEventListener('visibilitychange', onVisible);
 
     return () => {
+      active = false;
       window.clearInterval(interval);
-      window.removeEventListener('pagehide', handlePageHide);
-      void updateCurrentUserPresence(supabase, false);
+      document.removeEventListener('visibilitychange', onVisible);
+      subscription.unsubscribe();
+      // Do not mark offline here; Strict Mode and parallel browser tabs may remount.
     };
   }, []);
 

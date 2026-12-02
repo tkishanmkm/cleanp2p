@@ -1,4 +1,6 @@
 'use client';
+import { useAppLanguage } from '@/context/i18n-context';
+import { LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import React, { useState } from 'react';
 import { Search, ChevronDown, Check, Building2, Wallet, Smartphone, Banknote, Gift } from 'lucide-react';
@@ -133,6 +135,7 @@ interface FilterBarProps {
 }
 
 export default function MarketplaceFilterBar({ initialSide, btcPrice = 78932.04, onFilterChange }: FilterBarProps) {
+  const appLocaleForFormatting = useAppLanguage();
   const { prices, fiatRates } = usePrices();
   const [side, setSide] = useState<'BUY' | 'SELL'>(initialSide);
   const [selectedCoin, setSelectedCoin] = useState('BTC');
@@ -197,7 +200,7 @@ export default function MarketplaceFilterBar({ initialSide, btcPrice = 78932.04,
             {side === 'BUY' ? 'Buy' : 'Sell'} {selectedCoin === 'ALL' ? 'Crypto' : selectedCoin} {<LocalizedText value={" - Find Offers from "} />}{side === 'BUY' ? 'Sellers' : 'Buyers'}
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            1 {activeCoinSym} ≈ {displayCoinPrice > 0 ? displayCoinPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '...'} {activeFiatCode}
+            1 {activeCoinSym} ≈ {displayCoinPrice > 0 ? displayCoinPrice.toLocaleString(appLocaleForFormatting, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '...'} {activeFiatCode}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -273,7 +276,7 @@ export default function MarketplaceFilterBar({ initialSide, btcPrice = 78932.04,
             <div className="absolute z-50 mt-2 w-full bg-slate-800 border border-slate-700 rounded-xl shadow-2xl p-3 space-y-2">
               <div className="relative">
                 <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-                <input
+                <LocalizedInput
                   type="text"
                   placeholder="Search Fiat Currency..."
                   value={fiatSearch}
@@ -321,7 +324,7 @@ export default function MarketplaceFilterBar({ initialSide, btcPrice = 78932.04,
             <div className="absolute z-50 mt-2 w-full md:w-96 bg-slate-800 border border-slate-700 rounded-xl shadow-2xl p-3 space-y-3">
               <div className="relative">
                 <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-                <input
+                <LocalizedInput
                   type="text"
                   placeholder="Search Payment Method..."
                   value={paymentSearch}
@@ -370,7 +373,7 @@ export default function MarketplaceFilterBar({ initialSide, btcPrice = 78932.04,
           <label className="block text-xs font-semibold text-slate-400 mb-1.5">{<LocalizedText value={"Search Offers"} />}</label>
           <div className="relative">
             <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
-            <input
+            <LocalizedInput
               type="text"
               placeholder="Search by payment or user..."
               value={searchQuery}

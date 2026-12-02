@@ -1,4 +1,5 @@
 "use client";
+import { LocalizedButton, LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
@@ -227,7 +228,7 @@ export default function AdminDepositsPage() {
           {/* Powerful Search Bar */}
           <div className="relative flex-1 md:w-96">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
+            <LocalizedInput
               type="text"
               placeholder="Search by name, email, custom ID, UUID, deposit ID, amount..."
               value={searchQuery}
@@ -248,13 +249,13 @@ export default function AdminDepositsPage() {
             <Coins className="w-4 h-4" />
             {<LocalizedText value={"\r\n            Adjust Balance\r\n          "} />}</button>
 
-          <button
+          <LocalizedButton
             onClick={() => fetchDeposits()}
             className="p-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
             title="Refresh"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-          </button>
+          </LocalizedButton>
         </div>
       </div>
 
@@ -351,13 +352,13 @@ export default function AdminDepositsPage() {
 
                   {/* Actions */}
                   <td className="p-3.5 text-right whitespace-nowrap space-x-2">
-                    <button
+                    <LocalizedButton
                       onClick={() => openAdjustModalForDeposit(d)}
                       className="inline-flex items-center gap-1 bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs px-2.5 py-1.5 rounded-lg shadow-sm transition-colors"
                       title="Adjust this user's balance"
                     >
                       <Coins className="w-3 h-3" />
-                      {<LocalizedText value={"\r\n                      Adjust Balance\r\n                    "} />}</button>
+                      {<LocalizedText value={"\r\n                      Adjust Balance\r\n                    "} />}</LocalizedButton>
                     <Link
                       href={`/adminnarayan/users/${d.user_id}`}
                       className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1.5 rounded-lg border border-slate-700 transition-colors"
@@ -432,7 +433,7 @@ export default function AdminDepositsPage() {
                   <div className="space-y-2 mt-1">
                     <div className="relative">
                       <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input
+                      <LocalizedInput
                         type="text"
                         value={userSearchQuery}
                         onChange={(e) => setUserSearchQuery(e.target.value)}
@@ -466,7 +467,7 @@ export default function AdminDepositsPage() {
 
                     <div>
                       <p className="text-[11px] text-slate-500">{<LocalizedText value={"Or enter UUID directly:"} />}</p>
-                      <input
+                      <LocalizedInput
                         type="text"
                         value={targetUserId}
                         onChange={(e) => setTargetUserId(e.target.value)}
@@ -521,7 +522,7 @@ export default function AdminDepositsPage() {
 
               <div>
                 <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Crypto Amount"} />}</label>
-                <input
+                <LocalizedInput
                   type="number"
                   step="any"
                   min="0.00000001"
@@ -535,7 +536,7 @@ export default function AdminDepositsPage() {
 
               <div>
                 <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Audit Reason / Reconciliation Note"} />}</label>
-                <input
+                <LocalizedInput
                   type="text"
                   required
                   value={reason}

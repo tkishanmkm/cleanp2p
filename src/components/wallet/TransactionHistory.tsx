@@ -1,4 +1,5 @@
 'use client';
+import { useAppLanguage } from '@/context/i18n-context';
 
 import React, { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase/client';
@@ -18,6 +19,7 @@ export interface Transaction {
 }
 
 export function TransactionHistory() {
+  const appLocaleForFormatting = useAppLanguage();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
@@ -170,7 +172,7 @@ export function TransactionHistory() {
                   </td>
                   <td className="py-3 px-2">{getStatusBadge(tx.status)}</td>
                   <td className="py-3 px-2 text-xs text-gray-400">
-                    {new Date(tx.created_at).toLocaleString()}
+                    {new Date(tx.created_at).toLocaleString(appLocaleForFormatting)}
                   </td>
                   <td className="py-3 px-2 text-xs font-mono text-gray-500">
                     {tx.tx_hash ? `${tx.tx_hash.substring(0, 8)}...` : '-'}
@@ -205,7 +207,7 @@ export function TransactionHistory() {
               <div className="flex justify-between pt-2">
                 <span className="text-gray-400">{<LocalizedText value={"Time"} />}</span>
                 <span className="text-gray-200 text-xs">
-                  {new Date(selectedTx.created_at).toLocaleString()}
+                  {new Date(selectedTx.created_at).toLocaleString(appLocaleForFormatting)}
                 </span>
               </div>
               <div className="flex justify-between pt-2">

@@ -1,4 +1,5 @@
 'use client';
+import { useAppLanguage } from '@/context/i18n-context';
 
 import React, { useState } from 'react';
 import { LocalizedText } from '@/components/i18n/localized-text';
@@ -14,6 +15,7 @@ export interface WithdrawalRecord {
 }
 
 export function WithdrawalHistoryItem({ item }: { item: WithdrawalRecord }) {
+  const appLocaleForFormatting = useAppLanguage();
   const [showDetail, setShowDetail] = useState(false);
 
   // Normalize user-facing status label (hides internal admin/queue mechanics)
@@ -62,7 +64,7 @@ export function WithdrawalHistoryItem({ item }: { item: WithdrawalRecord }) {
               </div>
               <div className="flex justify-between border-b pb-2">
                 <span className="text-slate-500">{<LocalizedText value={"Time"} />}</span>
-                <span className="text-slate-900 text-xs">{new Date(item.created_at).toLocaleString()}</span>
+                <span className="text-slate-900 text-xs">{new Date(item.created_at).toLocaleString(appLocaleForFormatting)}</span>
               </div>
               <div className="flex justify-between border-b pb-2">
                 <span className="text-slate-500">{<LocalizedText value={"Amount"} />}</span>

@@ -1,4 +1,5 @@
 'use client';
+import { useAppLanguage } from '@/context/i18n-context';
 
 import React from 'react';
 import { checkIsOnline, formatJoinedDate, getDisplayUsername } from '@/lib/utils/timeFormatter';
@@ -36,6 +37,7 @@ export interface AdCardProps {
 }
 
 export function AdCard({ ad, onSelectAd }: AdCardProps) {
+  const appLocaleForFormatting = useAppLanguage();
   // 1. Unnest profile record safely
   const profile: Profile | null = Array.isArray(ad.profiles)
     ? ad.profiles[0]
@@ -124,11 +126,11 @@ export function AdCard({ ad, onSelectAd }: AdCardProps) {
       <div className="flex items-center justify-between pt-3 mt-3 border-t border-slate-100 text-sm">
         <div>
           <span className="text-slate-500 block text-xs">{<LocalizedText value={"Price"} />}</span>
-          <span className="font-bold text-slate-900">{Number(ad.price).toLocaleString()} {fiat}</span>
+          <span className="font-bold text-slate-900">{Number(ad.price).toLocaleString(appLocaleForFormatting)} {fiat}</span>
         </div>
         <div className="text-right">
           <span className="text-slate-500 block text-xs">{<LocalizedText value={"Limits"} />}</span>
-          <span className="text-slate-700">{minLimit.toLocaleString()} - {effectiveMaxLimit.toLocaleString()} {fiat}</span>
+          <span className="text-slate-700">{minLimit.toLocaleString(appLocaleForFormatting)} - {effectiveMaxLimit.toLocaleString(appLocaleForFormatting)} {fiat}</span>
         </div>
       </div>
     </div>

@@ -4,7 +4,7 @@ import React from 'react';
 import { ShieldCheck, Sparkles, Gem, Crown } from 'lucide-react';
 import { MERCHANT_TIERS, type MerchantTier } from '@/lib/merchant';
 import { cn } from '@/lib/utils';
-import { useI18n } from '@/context/i18n-context';
+import { useI18n, useAppLanguage } from '@/context/i18n-context';
 import {
   Tooltip,
   TooltipContent,
@@ -25,6 +25,7 @@ export function MerchantBadge({
   size = 'md',
   className,
 }: MerchantBadgeProps) {
+  const appLocaleForFormatting = useAppLanguage();
   const { t } = useI18n();
   const normTier = (tier || '').toUpperCase() as MerchantTier;
   if (!normTier || normTier === 'NONE' || !MERCHANT_TIERS[normTier]) {
@@ -75,7 +76,7 @@ export function MerchantBadge({
               {getIcon()} {translatedTierLabel}
             </p>
             <p className="text-[11px] text-slate-400">
-              {t('merchantPage.verifiedSecurityDeposit').replace('{amount}', config.requiredDepositUsdt.toLocaleString())}
+              {t('merchantPage.verifiedSecurityDeposit').replace('{amount}', config.requiredDepositUsdt.toLocaleString(appLocaleForFormatting))}
             </p>
           </div>
         </TooltipContent>

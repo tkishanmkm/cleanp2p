@@ -174,3 +174,186 @@ test('native alert and confirm dialogs translate exact and interpolated messages
     }
   }
 });
+
+
+test('every literal t() key used by the source exists in the English dictionary', () => {
+  const sourceFiles = [];
+  const walk = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(tsx|ts)$/.test(entry.name)) sourceFiles.push(full);
+    }
+  };
+  walk('src/app');
+  walk('src/components');
+  const missing = [];
+  for (const file of sourceFiles) {
+    const source = read(file);
+    const parsed = typescript.createSourceFile(file, source, typescript.ScriptTarget.Latest, true, typescript.ScriptKind.TSX);
+    const visit = (node) => {
+      if (typescript.isCallExpression(node)) {
+        const isT = (typescript.isIdentifier(node.expression) && node.expression.text === 't') ||
+          (typescript.isPropertyAccessExpression(node.expression) && node.expression.name.text === 't');
+        const argument = node.arguments[0];
+        if (isT && argument && (typescript.isStringLiteral(argument) || typescript.isNoSubstitutionTemplateLiteral(argument))) {
+          if (!english.has(argument.text)) missing.push(file + ': ' + argument.text);
+        }
+      }
+      typescript.forEachChild(node, visit);
+    };
+    visit(parsed);
+  }
+  assert.deepEqual(missing, [], 'All literal translation keys must resolve to an English dictionary entry.');
+});
+
+test('every static user-facing JSX attribute has a dictionary translation entry', () => {
+  const sourceFiles = [];
+  const walk = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (full.endsWith('.tsx')) sourceFiles.push(full);
+    }
+  };
+  walk('src/app');
+  walk('src/components');
+  const attributeNames = new Set(['placeholder', 'title', 'aria-label', 'aria-description']);
+  const nonCopyValues = new Set(['you@example.com', 'your_handle', 'pax-rec-XXXX-XXXX-XXXX', 'XXXX-XXXX']);
+  const normalized = (value) => String(value)
+    .replace(/&amp;/g, '&').replace(/&quot;|&ldquo;|&rdquo;/g, '"')
+    .replace(/&apos;|&#39;|&lsquo;|&rsquo;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+  const dictionaryText = new Set([...english.values()].filter((value) => typeof value === 'string').map(normalized));
+  const missing = [];
+  for (const file of sourceFiles) {
+    const source = read(file);
+    const parsed = typescript.createSourceFile(file, source, typescript.ScriptTarget.Latest, true, typescript.ScriptKind.TSX);
+    const visit = (node) => {
+      if (typescript.isJsxElement(node) || typescript.isJsxSelfClosingElement(node)) {
+        const opening = typescript.isJsxElement(node) ? node.openingElement : node;
+        const tag = opening.tagName.getText(parsed);
+        for (const attribute of opening.attributes.properties) {
+          if (!typescript.isJsxAttribute(attribute) || !attribute.initializer || !typescript.isStringLiteral(attribute.initializer)) continue;
+          const name = attribute.name.getText(parsed);
+          const isPaymentSheetCopy = tag === 'PaymentMethodSheet' && ['title', 'description'].includes(name);
+          const isLocalizedTextCopy = tag === 'LocalizedText' && name === 'value';
+          if (!attributeNames.has(name) && !isPaymentSheetCopy && !isLocalizedTextCopy) continue;
+          const value = normalized(attribute.initializer.text);
+          if (!/[A-Za-z]{2,}/.test(value) || nonCopyValues.has(value) || /^https?:\/\//i.test(value) || /^[A-Z0-9_-]{5,}$/.test(value)) continue;
+          if (!dictionaryText.has(value)) missing.push(file + ': ' + name + ' = ' + value);
+        }
+      }
+      typescript.forEachChild(node, visit);
+    };
+    visit(parsed);
+  }
+  assert.deepEqual(missing, [], 'Static placeholders, titles, accessibility labels and LocalizedText values must exist in the dictionary.');
+});
+
+test('native fields, links, buttons, div labels and select placeholders use translation-aware wrappers', () => {
+  const wrappers = read('src/components/i18n/localized-native-elements.tsx');
+  const select = read('src/components/ui/select.tsx');
+  const paymentSheet = read('src/components/p2p/create-ad-form.tsx');
+  for (const name of ['LocalizedInput', 'LocalizedTextarea', 'LocalizedButton', 'LocalizedDiv', 'LocalizedLink']) {
+    assert.ok(wrappers.includes(name), name + ' wrapper must exist');
+  }
+  assert.match(wrappers, /translateText/);
+  assert.match(select, /placeholder=\{typeof placeholder === 'string' \? translateText\(placeholder\) : placeholder\}/);
+  assert.match(paymentSheet, /LocalizedText value=\{String\(title\)\}/);
+  assert.match(paymentSheet, /LocalizedText value=\{String\(description\)\}/);
+});
+
+
+
+test('selected language is mirrored to a validated cookie for server-rendered pages', () => {
+  const provider = read('src/context/i18n-context.tsx');
+  const adminDashboard = read('src/app/adminnarayan/dashboard/page.tsx');
+  assert.match(provider, /persistLanguageCookie/);
+  assert.match(provider, /document\.cookie\.split\(';'\)/);
+  assert.match(provider, /SUPPORTED_LANGUAGE_CODES\.includes\(cookieLanguage\)/);
+  assert.match(provider, /persistLanguageCookie\(lang\)/);
+  assert.match(adminDashboard, /await cookies\(\)/);
+  assert.match(adminDashboard, /SUPPORTED_LANGUAGE_CODES\.includes\(cookieLanguage\)/);
+  assert.match(adminDashboard, /toLocaleString\(appLocale/);
+});
+
+test('client-side number and date formatting always receives the active UI locale', () => {
+  const sourceFiles = [];
+  const walk = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(tsx|ts)$/.test(entry.name)) sourceFiles.push(full);
+    }
+  };
+  walk('src/app');
+  walk('src/components');
+  const missingLocale = [];
+  for (const file of sourceFiles) {
+    const source = read(file);
+    if (!/^\uFEFF?\s*['"]use client['"];?/.test(source)) continue;
+    const parsed = typescript.createSourceFile(file, source, typescript.ScriptTarget.Latest, true,
+      file.endsWith('.tsx') ? typescript.ScriptKind.TSX : typescript.ScriptKind.TS);
+    const visit = (node) => {
+      if (typescript.isCallExpression(node) && typescript.isPropertyAccessExpression(node.expression) &&
+        ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'].includes(node.expression.name.text)) {
+        const locale = node.arguments[0];
+        if (!locale || (typescript.isIdentifier(locale) && locale.text === 'undefined') ||
+          (typescript.isStringLiteral(locale) && ['en-US', 'default'].includes(locale.text))) {
+          missingLocale.push(file + ':' + (parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1));
+        }
+      }
+      typescript.forEachChild(node, visit);
+    };
+    visit(parsed);
+  }
+  assert.deepEqual(missingLocale, [], 'Client-rendered dates and numbers must use the active application language.');
+});
+
+test('Arabic RTL stylesheet mirrors legacy physical layout utilities', () => {
+  const stylesheet = read('src/app/globals.css');
+  assert.match(stylesheet, /Arabic RTL mirroring for physical-direction/);
+  for (const rule of [
+    /\.ml-2\s*\{[^}]*margin-inline-start/s,
+    /\.pl-3\s*\{[^}]*padding-inline-start/s,
+    /\.left-3\s*\{[^}]*inset-inline-start/s,
+    /\.text-left\s*\{[^}]*text-align:start/s,
+    /\.rounded-l-xl\s*\{[^}]*border-start-start-radius/s,
+    /\.space-x-2\s*\{[^}]*tw-space-x-reverse/s,
+  ]) assert.match(stylesheet, rule);
+});
+
+
+test('native language selector changes are handled by the root language provider', () => {
+  const provider = read('src/context/i18n-context.tsx');
+  const selector = read('src/components/i18n/language-switcher.tsx');
+  assert.ok(provider.includes('handleNativeLanguageChange'));
+  assert.ok(provider.includes("document.addEventListener('change', handleNativeLanguageChange, true)"));
+  assert.ok(provider.includes("dataset.languageSelectionReady = 'true'"));
+  assert.ok(provider.includes('SUPPORTED_LANGUAGE_CODES.includes(target.value)'));
+  assert.ok(selector.includes('data-language-select="true"'));
+  assert.ok(selector.includes('defaultValue={language}'));
+  assert.ok(selector.includes('aria-label={visibleName}'));
+});
+
+
+test('client component directives remain first in every source module', () => {
+  const sourceFiles = [];
+  const walk = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (['.tsx', '.ts', '.jsx', '.js'].some((suffix) => full.endsWith(suffix))) sourceFiles.push(full);
+    }
+  };
+  walk('src');
+  const invalid = [];
+  for (const file of sourceFiles) {
+    const source = read(file);
+    const parsed = typescript.createSourceFile(file, source, typescript.ScriptTarget.Latest, true, file.endsWith('.tsx') ? typescript.ScriptKind.TSX : typescript.ScriptKind.TS);
+    const directiveIndex = parsed.statements.findIndex((node) => typescript.isExpressionStatement(node) && typescript.isStringLiteral(node.expression) && node.expression.text === 'use client');
+    if (directiveIndex > 0) invalid.push(file);
+  }
+  assert.deepEqual(invalid, [], 'The use client directive must precede all imports and expressions.');
+});

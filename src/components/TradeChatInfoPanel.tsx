@@ -1,4 +1,5 @@
 "use client";
+import { LocalizedButton } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useEffect } from 'react';
 import { 
@@ -126,7 +127,7 @@ export default function TradeChatInfoPanel({ trade, currentUserId, counterparty 
 
   return (
     <div>
-      <button
+      <LocalizedButton
         type="button"
         onClick={() => setIsOpen(true)}
         className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white hover:border-amber-500/50 transition-all flex items-center gap-2 text-xs font-semibold cursor-pointer"
@@ -134,7 +135,7 @@ export default function TradeChatInfoPanel({ trade, currentUserId, counterparty 
       >
         <Info className="h-4 w-4 text-amber-400" />
         <span>{<LocalizedText value={"Trade Info"} />}</span>
-      </button>
+      </LocalizedButton>
 
       {isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 animate-in fade-in duration-200">

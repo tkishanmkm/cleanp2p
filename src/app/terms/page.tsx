@@ -13,7 +13,7 @@ export default function TermsPage() {
     <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-[#07090e] text-slate-900 dark:text-slate-100 transition-colors">
       <Header />
       <main className="flex-grow container mx-auto px-4 py-12 md:py-16 max-w-4xl">
-        <div className="bg-white dark:bg-[#0f1423] border border-slate-200 dark:border-[#1e2640] rounded-2xl p-6 sm:p-10 md:p-12 shadow-sm">
+        <div className="legal-document-content min-w-0 w-full bg-white dark:bg-[#0f1423] border border-slate-200 dark:border-[#1e2640] rounded-2xl p-6 sm:p-10 md:p-12 shadow-sm">
           
           <LegalDocumentBanner
             document="terms"

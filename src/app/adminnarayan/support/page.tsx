@@ -45,7 +45,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { supabase } from '@/lib/supabase/client';
 import { LocalizedText } from '@/components/i18n/localized-text';
-import { useI18n } from '@/context/i18n-context';
+import { useI18n, useAppLanguage } from '@/context/i18n-context';
 
 const replySchema = z.object({
   note: z.string().min(10, 'Reply must be at least 10 characters long.'),
@@ -53,6 +53,7 @@ const replySchema = z.object({
 type ReplyFormValues = z.infer<typeof replySchema>;
 
 export default function AdminSupportPage() {
+  const appLocaleForFormatting = useAppLanguage();
   const { toast } = useToast();
   const { t } = useI18n();
   const { isAdmin, isLoading: isAdminLoading } = useAdminStatus();
@@ -194,7 +195,7 @@ export default function AdminSupportPage() {
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        {toDate(ticket.createdAt)?.toLocaleString('default', {
+                        {toDate(ticket.createdAt)?.toLocaleString(appLocaleForFormatting, {
                           dateStyle: 'short',
                           timeStyle: 'short',
                         }) ?? 'N/A'}
@@ -270,7 +271,7 @@ export default function AdminSupportPage() {
                       </Badge>
                     </div>
                     <CardDescription>
-                      {toDate(ticket.createdAt)?.toLocaleString('default', {
+                      {toDate(ticket.createdAt)?.toLocaleString(appLocaleForFormatting, {
                         dateStyle: 'short',
                         timeStyle: 'short',
                       }) ?? 'N/A'}
@@ -294,7 +295,7 @@ export default function AdminSupportPage() {
             {selectedTicket && (
               <DialogDescription>
                 {<LocalizedText value="From:" after=" " />}{selectedTicket.email} {<LocalizedText value={" | User: "} />}{selectedTicket.userId || 'N/A'} {<LocalizedText value={" | Submitted:"} />}{' '}
-                {toDate(selectedTicket.createdAt)?.toLocaleString('default', {
+                {toDate(selectedTicket.createdAt)?.toLocaleString(appLocaleForFormatting, {
                   dateStyle: 'short',
                   timeStyle: 'short',
                 })}

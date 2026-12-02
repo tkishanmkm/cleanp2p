@@ -1,4 +1,5 @@
 "use client";
+import { LocalizedLink } from '@/components/i18n/localized-native-elements';
 
 import { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -116,9 +117,9 @@ function Admin2FAChallengeForm() {
       <Card className="w-full max-w-md bg-slate-800 border-slate-700 shadow-2xl">
         <CardHeader className="space-y-3">
           <div className="flex items-center justify-between">
-            <Link href="/" title="Back to Marketplace">
+            <LocalizedLink href="/" title="Back to Marketplace">
               <Logo variant="desktop" priority />
-            </Link>
+            </LocalizedLink>
             <div className="w-9 h-9 rounded-lg bg-blue-600/20 border border-blue-500/30 flex items-center justify-center shrink-0">
               <ShieldCheck className="w-5 h-5 text-blue-400" />
             </div>

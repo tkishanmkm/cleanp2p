@@ -43,6 +43,19 @@ interface I18nContextType {
 }
 
 
+
+const persistLanguageCookie = (lang: string) => {
+  if (typeof document === 'undefined') return;
+  document.cookie = 'paxones-language=' + encodeURIComponent(lang) + '; path=/; max-age=31536000; samesite=lax';
+};
+
+const readLanguageCookie = (): string | null => {
+  if (typeof document === 'undefined') return null;
+  const cookie = document.cookie.split(';').map((part) => part.trim()).find((part) => part.startsWith('paxones-language='));
+  if (!cookie) return null;
+  try { return decodeURIComponent(cookie.slice('paxones-language='.length)); } catch { return null; }
+};
+
 const decodeUiText = (value: string) => value
   .replace(/&amp;/g, '&')
   .replace(/&quot;/g, '"')
@@ -93,8 +106,10 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     try {
       const savedLang = ['paxones-language', 'tradeflow-lang']
         .map((key) => localStorage.getItem(key))
-        .find((value): value is string => Boolean(value && SUPPORTED_LANGUAGE_CODES.includes(value)));
+        .find((value): value is string => Boolean(value && SUPPORTED_LANGUAGE_CODES.includes(value)))
+        || (() => { const cookieLanguage = readLanguageCookie(); return cookieLanguage && SUPPORTED_LANGUAGE_CODES.includes(cookieLanguage) ? cookieLanguage : null; })();
       if (savedLang) {
+        persistLanguageCookie(savedLang);
         setLanguageState(savedLang);
         return;
       }
@@ -108,6 +123,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
           .map((value) => LANGUAGES.find((item) => item.code.split('-')[0].toLowerCase() === value.split('-')[0].toLowerCase()))
           .find(Boolean);
         if (baseLanguage) {
+          persistLanguageCookie(baseLanguage.code);
           setLanguageState(baseLanguage.code);
           return;
         }
@@ -136,6 +152,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
         ? remoteLanguage : localLanguage || remoteLanguage;
       if (!selected) return;
       setLanguageState(selected);
+      persistLanguageCookie(selected);
       localStorage.setItem('tradeflow-lang', selected);
       localStorage.setItem('paxones-language', selected);
       localStorage.setItem('p2p_preferences_' + authenticatedUserId, JSON.stringify({ ...preferences, language: selected }));
@@ -182,6 +199,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     try {
       localStorage.setItem('tradeflow-lang', lang);
       localStorage.setItem('paxones-language', lang);
+      persistLanguageCookie(lang);
       if (authenticatedUserId) {
         const preferenceKey = 'p2p_preferences_' + authenticatedUserId;
         const current = JSON.parse(localStorage.getItem(preferenceKey) || '{}') as Record<string, unknown>;
@@ -198,6 +216,22 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     }
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('language-changed', { detail: lang }));
   }, [authenticatedUserId, authenticatedSupabaseUserId]);
+
+  // Delegate native language-select changes from the root provider so selection
+  // stays reliable across public, authentication and admin routes.
+  useEffect(() => {
+    const handleNativeLanguageChange = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLSelectElement) || target.dataset.languageSelect !== 'true') return;
+      if (SUPPORTED_LANGUAGE_CODES.includes(target.value)) setLanguage(target.value);
+    };
+    document.documentElement.dataset.languageSelectionReady = 'true';
+    document.addEventListener('change', handleNativeLanguageChange, true);
+    return () => {
+      document.removeEventListener('change', handleNativeLanguageChange, true);
+      delete document.documentElement.dataset.languageSelectionReady;
+    };
+  }, [setLanguage]);
 
   const t = useCallback((key: string, values?: Record<string, string | number>): string => {
     const candidate = getNestedValue(messages, key);
@@ -267,4 +301,10 @@ export function useOptionalI18n() {
     setLanguage: (_language: string) => undefined,
     language: 'en',
   };
+}
+
+
+/** Selected UI locale for formatting numbers and dates in client components. */
+export function useAppLanguage(): string {
+  return useOptionalI18n().language || 'en';
 }

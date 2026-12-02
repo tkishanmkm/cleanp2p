@@ -1,4 +1,6 @@
 "use client";
+import { useAppLanguage } from '@/context/i18n-context';
+import { LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase/client';
@@ -9,6 +11,7 @@ import { ArrowLeftRight, ShieldCheck, Tag, FileText, AlertCircle, Loader2 } from
 import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default function TradeInitiationPage() {
+  const appLocaleForFormatting = useAppLanguage();
   const params = useParams();
   const rawAdId = Array.isArray(params?.adId) ? params.adId[0] : params?.adId;
   const adId = rawAdId || '';
@@ -181,7 +184,7 @@ export default function TradeInitiationPage() {
           </div>
           <div className="text-right">
             <p className="text-[10px] text-slate-400">{<LocalizedText value={"Unit Price"} />}</p>
-            <p className="text-base font-mono font-extrabold text-white">{Number(ad.price || 0).toLocaleString()} {ad.fiat_currency}/{ad.asset}</p>
+            <p className="text-base font-mono font-extrabold text-white">{Number(ad.price || 0).toLocaleString(appLocaleForFormatting)} {ad.fiat_currency}/{ad.asset}</p>
           </div>
         </div>
 
@@ -234,7 +237,7 @@ export default function TradeInitiationPage() {
               <span className="absolute right-4 top-3.5 text-xs font-bold text-slate-400">{ad.fiat_currency}</span>
             </div>
             <p className="text-[11px] text-slate-500 mt-1 font-mono">
-              {<LocalizedText value={"\r\n              Limit: "} />}{Number(ad.min_limit || 0).toLocaleString()} - {Number(ad.max_limit || 0).toLocaleString()} {ad.fiat_currency}
+              {<LocalizedText value={"\r\n              Limit: "} />}{Number(ad.min_limit || 0).toLocaleString(appLocaleForFormatting)} - {Number(ad.max_limit || 0).toLocaleString(appLocaleForFormatting)} {ad.fiat_currency}
             </p>
           </div>
 
@@ -243,7 +246,7 @@ export default function TradeInitiationPage() {
               {isBuy ? 'I will receive' : 'I will give'}
             </label>
             <div className="mt-1 relative">
-              <input
+              <LocalizedInput
                 type="number"
                 value={cryptoAmount}
                 onChange={(e) => handleCryptoChange(e.target.value)}

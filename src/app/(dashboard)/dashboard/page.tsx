@@ -279,8 +279,8 @@ export default function DashboardPage() {
         <p className="text-muted-foreground">{t('dashboardPage.dashboardOverview')}</p>
       </div>
 
-      <div className="grid min-w-0 gap-4 md:gap-8 lg:grid-cols-3">
-        <div className="min-w-0 space-y-8 lg:col-span-2">
+      <div className="mx-auto grid w-full max-w-[1800px] min-w-0 grid-cols-1 items-start gap-4 md:gap-6 xl:grid-cols-12 xl:gap-8 2xl:gap-10">
+        <div className="min-w-0 w-full space-y-6 md:space-y-8 xl:col-span-9">
           <Card>
             <CardHeader className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
               <div className="grid min-w-0 gap-2">
@@ -312,10 +312,10 @@ export default function DashboardPage() {
                 <Skeleton className="h-40 w-full" />
               ) : (
                 <>
-                  <Table className="hidden md:table">
+                  <div className="hidden w-full max-w-full overflow-x-auto xl:block"><Table className="min-w-[560px] w-full">
                     <TableHeader>
                       <TableRow>
-                        <TableHead>{t('dashboardPage.asset')}</TableHead>
+                        <TableHead>{t('walletPage.asset')}</TableHead>
                         <TableHead>{t('wallet.availableBalance')}</TableHead>
                         <TableHead className="text-right">{preferredCurrency} {t('dashboardPage.value')}</TableHead>
                       </TableRow>
@@ -351,8 +351,8 @@ export default function DashboardPage() {
                         </TableRow>
                       )}
                     </TableBody>
-                  </Table>
-                  <div className="min-w-0 space-y-4 md:hidden">
+                  </Table></div>
+                  <div className="min-w-0 space-y-4 xl:hidden">
                     {walletsToShow.map((wallet) => {
                       const valueUSD = (wallet.balance || 0) * (prices[wallet.crypto] || 0);
                       const valueConverted = valueUSD * exchangeRate;
@@ -418,7 +418,7 @@ export default function DashboardPage() {
               {!isLoadingActiveTrades && activeTrades.length > 0 && (
                 <>
                   {/* Desktop Table View */}
-                  <Table className="hidden md:table">
+                  <div className="hidden w-full max-w-full overflow-x-auto xl:block"><Table className="min-w-[920px] w-full">
                     <TableHeader className="bg-muted/20">
                       <TableRow>
                         <TableHead className="text-xs font-semibold">{t('dashboardPage.tradeAndPartner')}</TableHead>
@@ -506,10 +506,10 @@ export default function DashboardPage() {
                         );
                       })}
                     </TableBody>
-                  </Table>
+                  </Table></div>
 
-                  {/* Mobile Card View */}
-                  <div className="grid min-w-0 gap-3 p-3 md:hidden">
+                  {/* Responsive card view for phone and tablet; full table on desktop */}
+                  <div className="grid min-w-0 gap-3 p-3 xl:hidden">
                     {activeTrades.map((trade: any) => {
                       return (
                         <div key={trade.id} className="min-w-0 space-y-3 rounded-xl border border-border/70 bg-card/60 p-3.5">
@@ -592,7 +592,7 @@ export default function DashboardPage() {
           </Card>
         </div>
 
-        <div className="lg:col-span-1">
+        <div className="min-w-0 w-full xl:col-span-3">
           <Card>
             <CardHeader>
               <CardTitle>{t('dashboardPage.platformResources')}</CardTitle>

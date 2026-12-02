@@ -1,4 +1,5 @@
 'use client';
+import { LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
@@ -360,7 +361,7 @@ function ResetPasswordContent() {
                   <KeyRound className="w-3.5 h-3.5 text-blue-500" />
                   <span>{<LocalizedText value={"Security Answer"} />}</span>
                 </label>
-                <input
+                <LocalizedInput
                   type="text"
                   required
                   value={securityAnswer}
@@ -377,7 +378,7 @@ function ResetPasswordContent() {
                   <span>{<LocalizedText value={"New Password"} />}</span>
                 </label>
                 <div className="relative">
-                  <input
+                  <LocalizedInput
                     type={showNewPassword ? 'text' : 'password'}
                     required
                     minLength={8}
@@ -404,7 +405,7 @@ function ResetPasswordContent() {
                   <span>{<LocalizedText value={"Confirm New Password"} />}</span>
                 </label>
                 <div className="relative">
-                  <input
+                  <LocalizedInput
                     type={showConfirmPassword ? 'text' : 'password'}
                     required
                     minLength={8}

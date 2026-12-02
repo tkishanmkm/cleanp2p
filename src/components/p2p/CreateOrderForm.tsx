@@ -1,4 +1,5 @@
 'use client';
+import { LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
@@ -112,7 +113,7 @@ export default function CreateOrderForm({ onOrderCreated }: { onOrderCreated?: (
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Price per Unit ("} />}{fiatCurrency})</label>
-            <input
+            <LocalizedInput
               type="number"
               step="0.01"
               value={pricePerUnit}
@@ -124,7 +125,7 @@ export default function CreateOrderForm({ onOrderCreated }: { onOrderCreated?: (
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Total Amount ("} />}{assetSymbol})</label>
-            <input
+            <LocalizedInput
               type="number"
               step="0.01"
               value={totalAmount}
@@ -139,7 +140,7 @@ export default function CreateOrderForm({ onOrderCreated }: { onOrderCreated?: (
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Min Limit ("} />}{fiatCurrency})</label>
-            <input
+            <LocalizedInput
               type="number"
               step="1"
               value={minLimit}
@@ -151,7 +152,7 @@ export default function CreateOrderForm({ onOrderCreated }: { onOrderCreated?: (
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Max Limit ("} />}{fiatCurrency})</label>
-            <input
+            <LocalizedInput
               type="number"
               step="1"
               value={maxLimit}
@@ -165,7 +166,7 @@ export default function CreateOrderForm({ onOrderCreated }: { onOrderCreated?: (
 
         <div>
           <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Payment Methods (comma separated)"} />}</label>
-          <input
+          <LocalizedInput
             type="text"
             value={paymentMethods}
             onChange={(e) => setPaymentMethods(e.target.value)}

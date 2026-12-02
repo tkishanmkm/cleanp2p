@@ -1,6 +1,7 @@
 
 
 'use client';
+import { useAppLanguage } from '@/context/i18n-context';
 
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -136,8 +137,8 @@ const PaymentMethodSheet = ({ open, onOpenChange, title, description, methods, f
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex flex-col">
         <SheetHeader>
-          <SheetTitle>{title}</SheetTitle>
-          <SheetDescription>{description}</SheetDescription>
+          <SheetTitle><LocalizedText value={String(title)} /></SheetTitle>
+          <SheetDescription><LocalizedText value={String(description)} /></SheetDescription>
         </SheetHeader>
         <div className="py-2 space-y-2">
           <Input
@@ -174,6 +175,7 @@ const PaymentMethodSheet = ({ open, onOpenChange, title, description, methods, f
 };
 
 export function CreateAdForm({ ad }: CreateAdFormProps) {
+  const appLocaleForFormatting = useAppLanguage();
   const { toast } = useToast();
   const router = useRouter();
   const { user, profile } = useAuth();
@@ -655,7 +657,7 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                       <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">%</span>
                     </div>
                     <FormDescription>
-                      {<LocalizedText value={"\r\n                      Your price will float with the market. "} />}{arePricesLoading ? 'Loading market price...' : `Current price is approx. ${currentMarketPriceInFiat.toLocaleString(undefined, { style: 'currency', currency: form.getValues('fiatCurrency'), minimumFractionDigits: 2 })}.`} <br />
+                      {<LocalizedText value={"\r\n                      Your price will float with the market. "} />}{arePricesLoading ? 'Loading market price...' : `Current price is approx. ${currentMarketPriceInFiat.toLocaleString(appLocaleForFormatting, { style: 'currency', currency: form.getValues('fiatCurrency'), minimumFractionDigits: 2 })}.`} <br />
                       {<LocalizedText value={"\r\n                      Set your adjustment percentage (from -50% to 50%). E.g., '1.5' for 1.5% above market.\r\n                    "} />}</FormDescription>
                     <FormMessage />
                   </FormItem>
@@ -671,12 +673,12 @@ export function CreateAdForm({ ad }: CreateAdFormProps) {
                     <Input
                       type="number"
                       step="any"
-                      placeholder={arePricesLoading ? "Loading..." : `${currentMarketPriceInFiat.toLocaleString()}`}
+                      placeholder={arePricesLoading ? "Loading..." : `${currentMarketPriceInFiat.toLocaleString(appLocaleForFormatting)}`}
                       {...field}
                       onChange={(e) => field.onChange(parseFloat(e.target.value))}
                       value={field.value ?? ''}
                     />
-                    <FormDescription>{<LocalizedText value={"The fixed price in "} />}{form.getValues('fiatCurrency')}{<LocalizedText value={". Current market price is approx. "} />}{currentMarketPriceInFiat.toLocaleString(undefined, { style: 'currency', currency: form.getValues('fiatCurrency'), minimumFractionDigits: 2 })}.</FormDescription>
+                    <FormDescription>{<LocalizedText value={"The fixed price in "} />}{form.getValues('fiatCurrency')}{<LocalizedText value={". Current market price is approx. "} />}{currentMarketPriceInFiat.toLocaleString(appLocaleForFormatting, { style: 'currency', currency: form.getValues('fiatCurrency'), minimumFractionDigits: 2 })}.</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}

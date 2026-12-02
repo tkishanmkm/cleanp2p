@@ -1,4 +1,5 @@
 'use client';
+import { LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase/client';
@@ -156,7 +157,7 @@ export default function WalletDashboard() {
         <form onSubmit={handleWithdraw} className="space-y-4">
           <div>
             <label className="text-xs text-muted-foreground block mb-1">{<LocalizedText value={"Destination EVM Address"} />}</label>
-            <input
+            <LocalizedInput
               type="text"
               required
               placeholder="0x..."
@@ -167,7 +168,7 @@ export default function WalletDashboard() {
           </div>
           <div>
             <label className="text-xs text-muted-foreground block mb-1">{<LocalizedText value={"Amount (ETH)"} />}</label>
-            <input
+            <LocalizedInput
               type="number"
               step="0.0001"
               required
@@ -180,7 +181,7 @@ export default function WalletDashboard() {
           </div>
           <div>
             <label className="text-xs text-muted-foreground block mb-1">{<LocalizedText value={"2FA code (if enabled)"} />}</label>
-            <input
+            <LocalizedInput
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"

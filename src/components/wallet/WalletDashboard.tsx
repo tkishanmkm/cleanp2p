@@ -1,4 +1,5 @@
 'use client';
+import { LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import { useState, useEffect } from 'react';
 import { LocalizedText } from '@/components/i18n/localized-text';
@@ -161,7 +162,7 @@ export default function WalletDashboard({ userId }: { userId?: string }) {
 
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Amount"} />}</label>
-            <input
+            <LocalizedInput
               type="number"
               step="0.01"
               value={amount}

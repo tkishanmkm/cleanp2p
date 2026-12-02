@@ -33,10 +33,11 @@ import { Search, Copy } from 'lucide-react';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { LocalizedText } from '@/components/i18n/localized-text';
-import { useI18n } from '@/context/i18n-context';
+import { useI18n, useAppLanguage } from '@/context/i18n-context';
 
 
 export default function AdminTransfersPage() {
+  const appLocaleForFormatting = useAppLanguage();
   const { isAdmin, isLoading: isAdminLoading } = useAdminStatus();
   const [transfers, setTransfers] = useState<CoinTransfer[] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -180,7 +181,7 @@ export default function AdminTransfersPage() {
                         {transfer.amount.toFixed(8)} {transfer.crypto}
                       </TableCell>
                       <TableCell>
-                        {toDate(transfer.createdAt)?.toLocaleString('default', {
+                        {toDate(transfer.createdAt)?.toLocaleString(appLocaleForFormatting, {
                           dateStyle: 'short',
                           timeStyle: 'short',
                         })}
@@ -204,7 +205,7 @@ export default function AdminTransfersPage() {
                   <CardHeader>
                     <CardTitle className="text-base font-mono">{transfer.publicId}</CardTitle>
                     <CardDescription>
-                      {toDate(transfer.createdAt)?.toLocaleString('default', {
+                      {toDate(transfer.createdAt)?.toLocaleString(appLocaleForFormatting, {
                         dateStyle: 'short',
                         timeStyle: 'short',
                       })}
@@ -273,7 +274,7 @@ export default function AdminTransfersPage() {
               <div className="flex justify-between items-center">
                 <span className="text-muted-foreground">{<LocalizedText value={"Date"} />}</span>
                 <span className="font-medium">
-                  {toDate(selectedTransfer.createdAt)?.toLocaleString('default', {
+                  {toDate(selectedTransfer.createdAt)?.toLocaleString(appLocaleForFormatting, {
                     dateStyle: 'short',
                     timeStyle: 'short',
                   })}

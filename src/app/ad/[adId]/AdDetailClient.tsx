@@ -1,4 +1,5 @@
 'use client'
+import { LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useEffect } from 'react'
 import Link from 'next/link'
@@ -338,7 +339,7 @@ export default function AdDetailClient({ ad, advertiser, stats }: AdDetailClient
                   {isAdvertiserBuyer ? t('adDetailPage.sellAmount').replace('{asset}', asset) : t('adDetailPage.payAmount').replace('{fiat}', fiatCurrency)}
                 </label>
                 <div className="relative flex items-center">
-                  <input
+                  <LocalizedInput
                     type="number"
                     value={isAdvertiserBuyer ? cryptoInput : fiatInput}
                     onChange={(e) => isAdvertiserBuyer ? handleCryptoChange(e.target.value) : handleFiatChange(e.target.value)}
@@ -371,7 +372,7 @@ export default function AdDetailClient({ ad, advertiser, stats }: AdDetailClient
                   {t('adDetailPage.receiveAmount').replace('{currency}', isAdvertiserBuyer ? fiatCurrency : asset)}
                 </label>
                 <div className="relative flex items-center">
-                  <input
+                  <LocalizedInput
                     type="number"
                     value={isAdvertiserBuyer ? fiatInput : cryptoInput}
                     onChange={(e) => isAdvertiserBuyer ? handleFiatChange(e.target.value) : handleCryptoChange(e.target.value)}

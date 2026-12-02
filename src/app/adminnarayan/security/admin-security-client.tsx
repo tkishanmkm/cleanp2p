@@ -1,4 +1,5 @@
 'use client';
+import { useAppLanguage } from '@/context/i18n-context';
 
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -31,6 +32,7 @@ import type { AdminSecurityState } from '@/lib/admin-security';
 import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function AdminSecurityClient() {
+  const appLocaleForFormatting = useAppLanguage();
   const { toast } = useToast();
 
   const [loading, setLoading] = useState(true);
@@ -616,7 +618,7 @@ export function AdminSecurityClient() {
                   {auditLogs.map((log) => (
                     <tr key={log.id} className="hover:bg-slate-800/30">
                       <td className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
-                        {new Date(log.created_at).toLocaleString()}
+                        {new Date(log.created_at).toLocaleString(appLocaleForFormatting)}
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
                         <Badge

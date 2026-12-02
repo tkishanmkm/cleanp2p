@@ -1,4 +1,5 @@
 "use client";
+import { LocalizedTextarea } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useMemo, useEffect } from "react";
 import { resolveDispute } from "./actions";
@@ -27,9 +28,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { LocalizedText } from '@/components/i18n/localized-text';
-import { useI18n } from "@/context/i18n-context";
+import { useI18n, useAppLanguage } from "@/context/i18n-context";
 
 export function DisputeTableClient({ initialDisputes, canResolveDisputes = false }: { initialDisputes: any[]; canResolveDisputes?: boolean }) {
+  const appLocaleForFormatting = useAppLanguage();
   const { translateText } = useI18n();
   const [disputes, setDisputes] = useState<any[]>(initialDisputes);
   const [searchQuery, setSearchQuery] = useState("");
@@ -192,7 +194,7 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
                 </div>
                 {item.status === "pending" ? (
                   <>
-                    <textarea
+                    <LocalizedTextarea
                       rows={2}
                       value={recommendationReviewNotes[item.id] || ""}
                       onChange={(event) => setRecommendationReviewNotes((current) => ({ ...current, [item.id]: event.target.value }))}
@@ -210,7 +212,7 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
                 ) : item.status === "approved_pending_settlement" ? (
                   <>
                     <p className="text-[10px] text-amber-200">{<LocalizedText value={"Final split approved. Settlement remains gated until isolated accounting and concurrency tests pass."} />}</p>
-                    <textarea
+                    <LocalizedTextarea
                       rows={2}
                       value={recommendationReviewNotes[item.id] || ""}
                       onChange={(event) => setRecommendationReviewNotes((current) => ({ ...current, [item.id]: event.target.value }))}
@@ -322,7 +324,7 @@ export function DisputeTableClient({ initialDisputes, canResolveDisputes = false
                       </span>
                       {dispute.trade?.fiat_amount && (
                         <div className="text-[10px] text-slate-400">
-                          (${Number(dispute.trade?.fiat_amount).toLocaleString()} {dispute.trade?.fiat_currency || "USD"})
+                          (${Number(dispute.trade?.fiat_amount).toLocaleString(appLocaleForFormatting)} {dispute.trade?.fiat_currency || "USD"})
                         </div>
                       )}
                     </TableCell>

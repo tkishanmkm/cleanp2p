@@ -5,7 +5,7 @@ import Link from 'next/link'
 
 export function AdCard({ ad }: { ad: any }) {
   const user = ad?.profiles || ad?.user || ad || {}
-  const presence = getPresenceStatus(user?.last_seen || user?.last_seen_at || user?.lastActive || ad?.last_seen)
+  const presence = getPresenceStatus({ ...user, is_online: user?.is_online ?? ad?.is_online, last_seen: user?.last_seen || user?.last_seen_at || user?.lastActive || ad?.last_seen })
   const joinedText = formatJoinedDate(user?.created_at || user?.createdAt || ad?.created_at)
   const username = user?.username || ad?.username || 'trader'
   const avatarUrl = user?.avatar_url || user?.photoURL || ad?.avatar_url

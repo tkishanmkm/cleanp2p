@@ -1,4 +1,6 @@
 "use client";
+import { useAppLanguage } from '@/context/i18n-context';
+import { LocalizedInput, LocalizedTextarea } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useEffect, use, useRef, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -44,6 +46,7 @@ export default function AdminDisputeModeratorPage({
 }: {
   params?: Promise<{ tradeId: string }>;
 }) {
+  const appLocaleForFormatting = useAppLanguage();
   const router = useRouter();
   const routeParams = useParams();
   let resolvedTradeId = "";
@@ -453,7 +456,7 @@ export default function AdminDisputeModeratorPage({
               {cryptoAmount} {cryptoAsset}
             </p>
             <p className="text-[10px] text-slate-400 font-mono">
-              {<LocalizedText value={"\r\n              Fiat: $"} />}{Number(fiatAmount).toLocaleString()} {fiatCurrency}
+              {<LocalizedText value={"\r\n              Fiat: $"} />}{Number(fiatAmount).toLocaleString(appLocaleForFormatting)} {fiatCurrency}
             </p>
           </div>
 
@@ -488,7 +491,7 @@ export default function AdminDisputeModeratorPage({
                     className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2 py-1.5 text-xs text-white"
                   />
                   <p className="text-[10px] text-slate-400">{<LocalizedText value={"Suggested seller share: "} />}{Number.isFinite(Number(recommendationBuyerPercent)) ? (100 - Number(recommendationBuyerPercent)).toFixed(2) : "—"}%</p>
-                  <textarea
+                  <LocalizedTextarea
                     rows={3}
                     value={recommendationReason}
                     onChange={(event) => setRecommendationReason(event.target.value)}
@@ -607,7 +610,7 @@ export default function AdminDisputeModeratorPage({
                     </div>
                     <p className="font-semibold text-white whitespace-pre-wrap">{text}</p>
                     <p className="text-[10px] text-slate-400 font-mono pt-1">
-                      {m.created_at ? new Date(m.created_at).toLocaleTimeString() : ""}
+                      {m.created_at ? new Date(m.created_at).toLocaleTimeString(appLocaleForFormatting) : ""}
                     </p>
                   </div>
                 );
@@ -623,7 +626,7 @@ export default function AdminDisputeModeratorPage({
                           <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
                           {<LocalizedText value={"Wayones Moderator"} />}</span>
                         <span className="text-[10px] font-mono text-amber-400/80">
-                          {m.created_at ? new Date(m.created_at).toLocaleTimeString() : ""}
+                          {m.created_at ? new Date(m.created_at).toLocaleTimeString(appLocaleForFormatting) : ""}
                         </span>
                       </div>
                       <p className="text-xs whitespace-pre-wrap leading-relaxed text-white pt-1">
@@ -652,7 +655,7 @@ export default function AdminDisputeModeratorPage({
                         {isBuyer ? `Buyer (@${buyerName})` : isSeller ? `Seller (@${sellerName})` : `User (@${m.sender_username || "Trader"})`}
                       </span>
                       <span className="text-[10px] font-mono text-slate-500">
-                        {m.created_at ? new Date(m.created_at).toLocaleTimeString() : ""}
+                        {m.created_at ? new Date(m.created_at).toLocaleTimeString(appLocaleForFormatting) : ""}
                       </span>
                     </div>
                     <p className="text-xs whitespace-pre-wrap leading-relaxed text-slate-100 pt-1">
@@ -668,7 +671,7 @@ export default function AdminDisputeModeratorPage({
         {/* Support Admin chat is writable only during an audited emergency session. */}
         <div className="p-3 bg-slate-900/90 border-t border-slate-800">
           <form onSubmit={handleSendMessage} className="flex gap-2 items-center">
-            <input
+            <LocalizedInput
               type="text"
               value={newMessage}
               maxLength={1000}
@@ -764,7 +767,7 @@ export default function AdminDisputeModeratorPage({
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-300">
                 {<LocalizedText value={"\r\n                Resolution Reason / Audit Justification (Required):\r\n              "} />}</label>
-              <textarea
+              <LocalizedTextarea
                 rows={3}
                 value={resolutionReason}
                 onChange={(e) => setResolutionReason(e.target.value)}

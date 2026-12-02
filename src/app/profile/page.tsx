@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/components/providers/auth-provider';
-import { useI18n } from '@/context/i18n-context';
+import { useI18n, useAppLanguage } from '@/context/i18n-context';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { formatCurrencyValue, getIdentityVerificationState } from '@/utils/userPrivacy';
@@ -51,6 +51,7 @@ interface AccountData {
 }
 
 export default function ProfilePage() {
+  const appLocaleForFormatting = useAppLanguage();
   const { user, isLoading: authLoading } = useAuth();
   const { t, language } = useI18n();
   const [account, setAccount] = useState<AccountData | null>(null);
@@ -684,7 +685,7 @@ export default function ProfilePage() {
                           @{counterparty?.username || 'Trader'}
                         </Link>
                         <span className="text-[10px] text-muted-foreground font-mono">
-                          {fb.created_at ? new Date(fb.created_at).toLocaleDateString() : ''}
+                          {fb.created_at ? new Date(fb.created_at).toLocaleDateString(appLocaleForFormatting) : ''}
                         </span>
                       </div>
 

@@ -1,4 +1,6 @@
 "use client";
+import { useAppLanguage } from '@/context/i18n-context';
+import { LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useEffect, useCallback } from "react";
 import {
@@ -168,6 +170,7 @@ export default function PlatformSettingsSwitchboard({
     withdrawal_fee_multiplier: 2.0,
   },
 }: Props) {
+  const appLocaleForFormatting = useAppLanguage();
   const [settings, setSettings] = useState<PlatformSettingsState>(initialSettings);
   const [loading, setLoading] = useState(false);
   const [isSavingAppSettings, setIsSavingAppSettings] = useState(false);
@@ -476,7 +479,7 @@ export default function PlatformSettingsSwitchboard({
             <span className="flex items-center gap-2">
               <Power className="w-5 h-5 text-amber-400" /> {<LocalizedText value={" Canonical Global Platform Controls (8)\r\n            "} />}</span>
             <span className="text-xs font-normal text-slate-400 font-mono">
-              {<LocalizedText value={"\r\n              Last synced: "} />}{new Date(settings.updated_at).toLocaleTimeString()}
+              {<LocalizedText value={"\r\n              Last synced: "} />}{new Date(settings.updated_at).toLocaleTimeString(appLocaleForFormatting)}
             </span>
           </CardTitle>
           <CardDescription className="text-slate-400 text-xs">
@@ -716,7 +719,7 @@ export default function PlatformSettingsSwitchboard({
                         <div className="text-[11px] text-slate-400 font-mono">{block.blockedEmail}</div>
                       </td>
                       <td className="px-4 py-3 text-slate-400">
-                        {new Date(block.createdAt).toLocaleString()}
+                        {new Date(block.createdAt).toLocaleString(appLocaleForFormatting)}
                       </td>
                       <td className="px-4 py-3">
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
@@ -960,7 +963,7 @@ export default function PlatformSettingsSwitchboard({
             <div className="space-y-2">
               <label className="text-xs font-semibold text-slate-300">
                 {<LocalizedText value={"\r\n                Audit Reason / Note (Optional):\r\n              "} />}</label>
-              <input
+              <LocalizedInput
                 type="text"
                 value={toggleReason}
                 onChange={(e) => setToggleReason(e.target.value)}

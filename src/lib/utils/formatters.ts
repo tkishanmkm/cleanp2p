@@ -18,9 +18,10 @@ export function formatMemberDuration(createdAt: string | Date): string {
   return `Joined ${diffYears} years ago`;
 }
 
-export function isUserOnline(lastSeenAt?: string | null, thresholdMinutes = 5): boolean {
+export function isUserOnline(lastSeenAt?: string | null, thresholdMinutes = 2): boolean {
   if (!lastSeenAt) return false;
   const lastSeen = new Date(lastSeenAt).getTime();
   const now = new Date().getTime();
-  return now - lastSeen < thresholdMinutes * 60 * 1000;
+  const age = now - lastSeen;
+  return Number.isFinite(lastSeen) && age >= 0 && age < Math.min(thresholdMinutes, 2) * 60 * 1000;
 }

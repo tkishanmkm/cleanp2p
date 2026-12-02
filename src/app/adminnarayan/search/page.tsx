@@ -1,4 +1,5 @@
 "use client";
+import { LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
@@ -135,7 +136,7 @@ export default function AdminGlobalSearchPage() {
         {/* Input */}
         <div className="relative max-w-3xl">
           <Search className="w-5 h-5 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
+          <LocalizedInput
             type="text"
             placeholder="Type search query (Name, Email, Custom ID, UUID, Currency, Trade ID, Address)..."
             value={searchTerm}

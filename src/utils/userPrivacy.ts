@@ -71,9 +71,8 @@ export function getTradeChatDisplayName(user?: UserDataInput | null): string {
 export function isUserOnline(isOnline?: boolean | null, lastSeen?: string | null): boolean {
   if (lastSeen) {
     const diffMs = Date.now() - new Date(lastSeen).getTime();
-    if (!isNaN(diffMs) && diffMs >= 0) {
-      return Math.floor(diffMs / (1000 * 60)) <= 2;
-    }
+    if (!Number.isFinite(diffMs) || diffMs < 0) return false;
+    return diffMs < 120_000;
   }
   return Boolean(isOnline);
 }
@@ -89,15 +88,13 @@ export function getUserStatusText(isOnline?: boolean | null, lastSeen?: string |
   }
 
   const diffMs = Date.now() - new Date(lastSeen).getTime();
-  if (isNaN(diffMs) || diffMs < 0) {
-    return isOnline ? 'Online' : 'Offline';
-  }
+  if (!Number.isFinite(diffMs) || diffMs < 0) return 'Offline';
 
   const diffMins = Math.floor(diffMs / (1000 * 60));
   const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
 
-  if (diffMins <= 2) return 'Online';
+  if (diffMs >= 0 && diffMs < 120_000) return 'Online';
   if (diffMins < 60) return `Last seen ${diffMins}m ago`;
   if (diffHours < 24) return `Last seen ${diffHours}h ago`;
   return `Last seen ${diffDays}d ago`;

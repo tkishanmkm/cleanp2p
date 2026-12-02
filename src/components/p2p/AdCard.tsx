@@ -1,10 +1,11 @@
 'use client';
+import { useAppLanguage } from '@/context/i18n-context';
 
 import React from 'react';
 import Link from 'next/link';
 import { ThumbsUp, ThumbsDown, User } from 'lucide-react';
 import { getPublicHandle } from '@/utils/userPrivacy';
-import { getPresenceStatus, formatJoinedDate } from '@/lib/presence';
+import { usePresenceStatus, formatJoinedDate } from '@/lib/presence';
 import { MerchantBadge } from '@/components/merchant/merchant-badge';
 import { LocalizedText } from '@/components/i18n/localized-text';
 
@@ -48,6 +49,7 @@ export interface AdCardProps {
     seller_last_seen?: string | null;
     last_seen?: string | null;
     user?: {
+      id?: string;
       username?: string | null;
       avatar_url?: string | null;
       photo_url?: string | null;
@@ -83,6 +85,7 @@ export interface AdCardProps {
 }
 
 export default function AdCard({ ad }: AdCardProps) {
+  const appLocaleForFormatting = useAppLanguage();
   // Always use standard @username handle over full name or random numbers
   const traderProfile = ad.user || ad.profiles;
   const displayUsername = getPublicHandle(traderProfile || ad);
@@ -90,7 +93,7 @@ export default function AdCard({ ad }: AdCardProps) {
   // Presence calculation using seller_last_seen with 120-second online threshold
   const lastSeen = ad.seller_last_seen || ad.last_seen || ad.user?.seller_last_seen || ad.user?.last_seen || ad.profiles?.seller_last_seen || ad.profiles?.last_seen || null;
   const createdAt = ad.user?.created_at || ad.user?.createdAt || ad.profiles?.created_at || ad.profiles?.createdAt || ad.created_at;
-  const presence = getPresenceStatus(lastSeen);
+  const presence = usePresenceStatus({ ...(traderProfile || {}), id: traderProfile?.id || ad.user_id, is_online: traderProfile?.is_online ?? (ad as any).is_online, last_seen: lastSeen }, 30000);
   const joinedText = formatJoinedDate(createdAt);
 
   // Asset and fiat defaults: BTC and USD
@@ -220,13 +223,13 @@ export default function AdCard({ ad }: AdCardProps) {
         <div>
           <span className="text-xs text-gray-400 uppercase font-semibold block md:text-right">{<LocalizedText value={"Price"} />}</span>
           <div className="text-lg font-extrabold text-gray-900 dark:text-gray-100">
-            {priceVal.toLocaleString()} <span className="text-xs font-normal text-gray-500">{fiatSymbol}</span>
+            {priceVal.toLocaleString(appLocaleForFormatting)} <span className="text-xs font-normal text-gray-500">{fiatSymbol}</span>
           </div>
         </div>
         <div className="text-right">
           <span className="text-xs text-gray-400 block">{<LocalizedText value={"Limits"} />}</span>
           <span className="text-xs font-medium text-gray-700 dark:text-gray-300">
-            {minLimitVal.toLocaleString()} - {effectiveMaxLimit.toLocaleString(undefined, { maximumFractionDigits: 2 })} {fiatSymbol}
+            {minLimitVal.toLocaleString(appLocaleForFormatting)} - {effectiveMaxLimit.toLocaleString(appLocaleForFormatting, { maximumFractionDigits: 2 })} {fiatSymbol}
           </span>
         </div>
       </div>

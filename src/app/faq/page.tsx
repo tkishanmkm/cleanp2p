@@ -62,14 +62,14 @@ export default function FAQPage() {
     <div className="flex flex-col min-h-screen">
       <Header />
       <main className="flex-grow container mx-auto px-4 py-12 md:py-16">
-        <div className="prose dark:prose-invert max-w-4xl mx-auto">
+        <div className="legal-document-content prose dark:prose-invert min-w-0 w-full max-w-4xl mx-auto">
           <h1>{<LocalizedText value={"Frequently Asked Questions"} />}</h1>
           <p className="lead">{<LocalizedText value={"Find answers to common questions about using the Wayones platform."} />}</p>
           <Accordion type="single" collapsible className="w-full">
             {faqs.map((faq, index) => (
               <AccordionItem key={index} value={`item-${index}`}>
-                <AccordionTrigger>{faq.question}</AccordionTrigger>
-                <AccordionContent>{faq.answer}</AccordionContent>
+                <AccordionTrigger><LocalizedText value={faq.question} /></AccordionTrigger>
+                <AccordionContent><LocalizedText value={faq.answer} /></AccordionContent>
               </AccordionItem>
             ))}
           </Accordion>

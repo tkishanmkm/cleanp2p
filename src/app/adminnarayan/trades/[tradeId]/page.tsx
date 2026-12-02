@@ -1,4 +1,6 @@
 "use client";
+import { useAppLanguage } from '@/context/i18n-context';
+import { LocalizedInput, LocalizedTextarea } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useEffect, use, useCallback } from "react";
 import Link from "next/link";
@@ -38,6 +40,7 @@ function normalizeLegacyBrandMessage(message: any): any {
 }
 
 export default function AdminTradeModeratorPage({ params }: { params?: Promise<{ tradeId: string }> }) {
+  const appLocaleForFormatting = useAppLanguage();
   const routeParams = useParams();
   let resolvedTradeId = "";
 
@@ -420,7 +423,7 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
                   >
                     {displayMessage}
                     <p className="text-[10px] text-amber-400/70 font-mono mt-0.5">
-                      {new Date(m.created_at).toLocaleTimeString()}
+                      {new Date(m.created_at).toLocaleTimeString(appLocaleForFormatting)}
                     </p>
                   </div>
                 );
@@ -440,7 +443,7 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
                       {isModerator ? "Wayones Moderator" : (m.sender_email || "User")}
                     </span>
                     <span className="text-[10px] text-slate-500 font-mono">
-                      {new Date(m.created_at).toLocaleTimeString()}
+                      {new Date(m.created_at).toLocaleTimeString(appLocaleForFormatting)}
                     </span>
                   </div>
                   <p className="text-sm break-words whitespace-pre-wrap">{displayMessage}</p>
@@ -464,7 +467,7 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
             </div>
           ) : (
             <form onSubmit={handleSendMessage} className="flex gap-2">
-              <input
+              <LocalizedInput
                 type="text"
                 value={newMessage}
                 onChange={(e) => setNewMessage(e.target.value)}
@@ -534,7 +537,7 @@ export default function AdminTradeModeratorPage({ params }: { params?: Promise<{
                 <label className="text-xs font-semibold text-slate-300">
                   {<LocalizedText value={"\r\n                  Mandatory Audit Reason / Scam Prevention Note "} />}<span className="text-rose-400">*</span>
                 </label>
-                <textarea
+                <LocalizedTextarea
                   required
                   rows={3}
                   value={interveneReason}

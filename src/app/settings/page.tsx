@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 'use client';
 
+import { LocalizedButton, LocalizedInput } from '@/components/i18n/localized-native-elements';
 import React, { useState, useEffect, useRef, ChangeEvent, FormEvent, useMemo } from 'react';
 import { createClient } from '@/utils/supabase/client';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -1757,7 +1758,7 @@ export default function SettingsPage() {
                     {/* My Email (Read-only verified box with full mobile responsive wrap) */}
                     <div className="sm:col-span-2 space-y-1.5">
                       <label className="block text-xs font-semibold text-foreground">
-                        {t('settingsUi.myEmailAddress')}
+                        {t('settings.email')}
                       </label>
                       <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border border-border bg-secondary/50">
                         <div className="flex items-center gap-2.5 min-w-0 max-w-full">
@@ -2246,7 +2247,7 @@ export default function SettingsPage() {
                           <label className="block text-xs font-semibold text-foreground">
                             {<LocalizedText value="Current Password" after=" " />}<span className="text-rose-500">*</span>
                           </label>
-                          <input
+                          <LocalizedInput
                             type="password"
                             id="input-current-password"
                             value={currentPassword}
@@ -2262,7 +2263,7 @@ export default function SettingsPage() {
                           <label className="block text-xs font-semibold text-foreground">
                             {<LocalizedText value="New Password" after=" " />}<span className="text-rose-500">*</span>
                           </label>
-                          <input
+                          <LocalizedInput
                             type="password"
                             id="input-new-password"
                             value={newPassword}
@@ -2279,7 +2280,7 @@ export default function SettingsPage() {
                           <label className="block text-xs font-semibold text-foreground">
                             {<LocalizedText value="Confirm New Password" after=" " />}<span className="text-rose-500">*</span>
                           </label>
-                          <input
+                          <LocalizedInput
                             type="password"
                             id="input-confirm-password"
                             value={confirmPassword}
@@ -2298,7 +2299,7 @@ export default function SettingsPage() {
                               <ShieldCheck className="w-3.5 h-3.5 text-primary" />
                               <span>{<LocalizedText value={"2FA Authenticator Code "} />}<span className="text-rose-500">*</span></span>
                             </label>
-                            <input
+                            <LocalizedInput
                               type="text"
                               id="input-password-2fa-otp"
                               value={password2faOtp}
@@ -2449,7 +2450,7 @@ export default function SettingsPage() {
                                   <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
                                     <span className="w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center text-[11px] font-bold">1</span>
                                     {<LocalizedText value={"\n                                    Authenticator Setup Key &amp; QR Code\n                                  "} />}</h4>
-                                  <button
+                                  <LocalizedButton
                                     type="button"
                                     onClick={() => setupMfaFactor(true)}
                                     disabled={mfaLoading}
@@ -2458,7 +2459,7 @@ export default function SettingsPage() {
                                   >
                                     <RefreshCw className={`w-3 h-3 ${mfaLoading ? 'animate-spin' : ''}`} />
                                     <span>{<LocalizedText value={"Regenerate Key"} />}</span>
-                                  </button>
+                                  </LocalizedButton>
                                 </div>
                                 <p className="text-xs text-muted-foreground">
                                   {<LocalizedText value={"\n                                  Follow the instructions below to link your authenticator app for login and security:\n                                "} />}</p>
@@ -2516,7 +2517,7 @@ export default function SettingsPage() {
                                       <code className="text-xs font-mono font-bold text-primary flex-1 break-all select-all">
                                         {manualSecret || twoFactorSecret || 'Generating key...'}
                                       </code>
-                                      <button
+                                      <LocalizedButton
                                         type="button"
                                         onClick={() => {
                                           const keyToCopy = manualSecret || twoFactorSecret;
@@ -2529,7 +2530,7 @@ export default function SettingsPage() {
                                         title="Copy Setup Key"
                                       >
                                         <Copy className="w-4 h-4" />
-                                      </button>
+                                      </LocalizedButton>
                                     </div>
                                     <p className="text-[10px] text-muted-foreground">
                                       {<LocalizedText value={"\n                                      If you cannot scan the QR code, manually type this secret key into your authenticator app.\n                                    "} />}</p>
@@ -2568,7 +2569,7 @@ export default function SettingsPage() {
                               <div className="space-y-2 max-w-sm">
                                 <label className="block text-xs font-semibold text-foreground">
                                   {<LocalizedText value={"\n                                  6-Digit OTP Code\n                                "} />}</label>
-                                <input
+                                <LocalizedInput
                                   type="text"
                                   inputMode="numeric"
                                   pattern="[0-9]*"
@@ -2668,7 +2669,7 @@ export default function SettingsPage() {
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-foreground">
                             {<LocalizedText value={"\n                            Your Secret Answer\n                          "} />}</label>
-                          <input
+                          <LocalizedInput
                             type="text"
                             id="input-sec-answer"
                             value={secAnswer}
@@ -2685,7 +2686,7 @@ export default function SettingsPage() {
                               <ShieldCheck className="w-3.5 h-3.5 text-primary" />
                               <span>{<LocalizedText value={"2FA Authenticator Code "} />}<span className="text-rose-500">*</span></span>
                             </label>
-                            <input
+                            <LocalizedInput
                               type="text"
                               id="input-sec-question-2fa-otp"
                               value={secQuestionOtp}
@@ -3197,7 +3198,7 @@ export default function SettingsPage() {
                             <div className="absolute z-40 left-0 right-0 top-full mt-1.5 bg-card border border-border rounded-2xl shadow-xl p-3 space-y-2 max-h-72 flex flex-col">
                               <div className="relative">
                                 <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                                <input
+                                <LocalizedInput
                                   type="text"
                                   autoFocus
                                   placeholder="Search country by name or code..."
@@ -3261,7 +3262,7 @@ export default function SettingsPage() {
                           <label className="block text-xs font-semibold text-foreground">
                             {<LocalizedText value={"\n                            Document ID Number "} />}<span className="text-rose-500">*</span>
                           </label>
-                          <input
+                          <LocalizedInput
                             type="text"
                             id="input-kyc-docnum"
                             value={kycDocNumber}
@@ -3277,7 +3278,7 @@ export default function SettingsPage() {
                           <label className="block text-xs font-semibold text-foreground">
                             {<LocalizedText value={"\n                            Residential Street Address "} />}<span className="text-rose-500">*</span>
                           </label>
-                          <input
+                          <LocalizedInput
                             type="text"
                             id="input-kyc-street"
                             value={kycStreet}
@@ -3293,7 +3294,7 @@ export default function SettingsPage() {
                           <label className="block text-xs font-semibold text-foreground">
                             {<LocalizedText value={"\n                            City "} />}<span className="text-rose-500">*</span>
                           </label>
-                          <input
+                          <LocalizedInput
                             type="text"
                             id="input-kyc-city"
                             value={kycCity}
@@ -3308,7 +3309,7 @@ export default function SettingsPage() {
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-foreground">
                             {<LocalizedText value={"\n                            Postal / ZIP Code\n                          "} />}</label>
-                          <input
+                          <LocalizedInput
                             type="text"
                             id="input-kyc-zip"
                             value={kycPostalCode}
@@ -3630,7 +3631,7 @@ export default function SettingsPage() {
               <label className="block text-xs font-bold text-foreground">
                 {<LocalizedText value={"\n                Authenticator OTP Code "} />}<span className="text-rose-500">*</span>
               </label>
-              <input
+              <LocalizedInput
                 type="text"
                 id="input-modal-disable-2fa-otp"
                 value={disable2faOtp}

@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { cookies } from 'next/headers';
+import { SUPPORTED_LANGUAGE_CODES } from '@/lib/constants';
 import { createAdminClient } from "@/lib/supabase/admin";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { 
@@ -15,6 +17,9 @@ import { DashboardCharts } from "./dashboard-charts";
 import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default async function AdminDashboardPage() {
+  const cookieStore = await cookies();
+  const cookieLanguage = cookieStore.get('paxones-language')?.value;
+  const appLocale = cookieLanguage && SUPPORTED_LANGUAGE_CODES.includes(cookieLanguage) ? cookieLanguage : 'en';
   const adminSupabase = createAdminClient();
 
   // Parallel data fetching
@@ -45,7 +50,7 @@ export default async function AdminDashboardPage() {
   // Process time-series data for Trade Volume Chart
   const volumeByDate: Record<string, { volume: number; trades: number }> = {};
   rawTrades?.forEach((t) => {
-    const dateStr = new Date(t.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const dateStr = new Date(t.created_at).toLocaleDateString(appLocale, { month: "short", day: "numeric" });
     if (!volumeByDate[dateStr]) {
       volumeByDate[dateStr] = { volume: 0, trades: 0 };
     }
@@ -61,7 +66,7 @@ export default async function AdminDashboardPage() {
   // Process time-series data for User Registration Growth Chart
   const usersByDate: Record<string, number> = {};
   rawProfiles?.forEach((p) => {
-    const dateStr = new Date(p.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const dateStr = new Date(p.created_at).toLocaleDateString(appLocale, { month: "short", day: "numeric" });
     usersByDate[dateStr] = (usersByDate[dateStr] || 0) + 1;
   });
   const userGrowthChartData = Object.entries(usersByDate).map(([date, users]) => ({
@@ -99,7 +104,7 @@ export default async function AdminDashboardPage() {
             <DollarSign className="w-4 h-4 text-blue-400" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-white">${totalVolume.toLocaleString("en-US", { minimumFractionDigits: 2 })}</div>
+            <div className="text-2xl font-bold text-white">${totalVolume.toLocaleString(appLocale, { minimumFractionDigits: 2 })}</div>
             <p className="text-xs text-slate-500 mt-1">{<LocalizedText value={"Across "} />}{tradeData?.length || 0} {<LocalizedText value={" total trades"} />}</p>
           </CardContent>
         </Card>
@@ -110,7 +115,7 @@ export default async function AdminDashboardPage() {
             <TrendingUp className="w-4 h-4 text-purple-400" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-white">${lockedEscrow.toLocaleString("en-US", { minimumFractionDigits: 2 })}</div>
+            <div className="text-2xl font-bold text-white">${lockedEscrow.toLocaleString(appLocale, { minimumFractionDigits: 2 })}</div>
             <p className="text-xs text-slate-500 mt-1">{activeTradesCount} {<LocalizedText value={" active trade"} />}{activeTradesCount === 1 ? "" : "s"}</p>
           </CardContent>
         </Card>
@@ -154,7 +159,7 @@ export default async function AdminDashboardPage() {
                     <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-slate-800 text-slate-300">
                       {u.role || "user"}
                     </span>
-                    <p className="text-[10px] text-slate-500 mt-1">{new Date(u.created_at).toLocaleDateString()}</p>
+                    <p className="text-[10px] text-slate-500 mt-1">{new Date(u.created_at).toLocaleDateString(appLocale)}</p>
                   </div>
                 </div>
               ))}

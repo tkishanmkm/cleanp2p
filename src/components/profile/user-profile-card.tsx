@@ -1,4 +1,5 @@
 "use client";
+import { useAppLanguage } from '@/context/i18n-context';
 
 import React from "react";
 import { useUserProfile } from "@/lib/hooks/useUserProfile";
@@ -6,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function UserProfileCard({ userId }: { userId: string }) {
+  const appLocaleForFormatting = useAppLanguage();
   const { profile, loading } = useUserProfile(userId);
 
   if (loading) {
@@ -27,7 +29,7 @@ export function UserProfileCard({ userId }: { userId: string }) {
     <div className="space-y-4 border border-border p-6 rounded-xl bg-card text-card-foreground">
       <div>
         <h3 className="text-lg font-bold">@{profile?.username || "trader"}</h3>
-        <p className="text-sm text-muted-foreground">{<LocalizedText value="Member Since" after=" " />}{profile?.created_at ? new Date(profile.created_at).toLocaleDateString() : "N/A"}</p>
+        <p className="text-sm text-muted-foreground">{<LocalizedText value="Member Since" after=" " />}{profile?.created_at ? new Date(profile.created_at).toLocaleDateString(appLocaleForFormatting) : "N/A"}</p>
       </div>
 
       <div className="grid grid-cols-2 gap-4 pt-4 border-t border-border">
@@ -42,7 +44,7 @@ export function UserProfileCard({ userId }: { userId: string }) {
         <div>
           <span className="text-xs text-muted-foreground">{<LocalizedText value={"Member Since"} />}</span>
           <p className="font-medium">
-            {profile?.created_at ? new Date(profile.created_at).toLocaleDateString() : "N/A"}
+            {profile?.created_at ? new Date(profile.created_at).toLocaleDateString(appLocaleForFormatting) : "N/A"}
           </p>
         </div>
         <div>

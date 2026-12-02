@@ -1,4 +1,6 @@
 "use client";
+import { useAppLanguage } from '@/context/i18n-context';
+import { LocalizedInput, LocalizedLink } from '@/components/i18n/localized-native-elements';
 
 import { ReactNode, useState, useEffect, useTransition } from "react";
 import Link from "next/link";
@@ -52,6 +54,7 @@ export function AdminShell({
   adminName,
   counts = {},
 }: AdminShellProps) {
+  const appLocaleForFormatting = useAppLanguage();
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isLoggingOut, startLogout] = useTransition();
@@ -498,9 +501,9 @@ export function AdminShell({
         {/* Sidebar Header */}
         <div className="p-4 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Link href="/" title="Back to Marketplace" className="shrink-0">
+            <LocalizedLink href="/" title="Back to Marketplace" className="shrink-0">
               <Logo variant="desktop" priority />
-            </Link>
+            </LocalizedLink>
             <Badge variant="destructive" className="text-[9px] px-1.5 py-0.5 h-4 uppercase font-semibold">
               {<LocalizedText value={"\n              Admin\n            "} />}</Badge>
           </div>
@@ -619,22 +622,22 @@ export function AdminShell({
             {supportMode === "emergency" && (
               <section className="mb-5 rounded-xl border border-amber-600/70 bg-amber-950/50 p-4 text-amber-100" role="status">
                 <h2 className="font-semibold">{<LocalizedText value={"Emergency mode active"} />}</h2>
-                <p className="mt-1 text-sm">{<LocalizedText value={"Privileged actions are enabled temporarily and audited. Session expiry: "} />}{emergencyExpiresAt ? new Date(emergencyExpiresAt).toLocaleString() : "within three hours of activation"}.</p>
+                <p className="mt-1 text-sm">{<LocalizedText value={"Privileged actions are enabled temporarily and audited. Session expiry: "} />}{emergencyExpiresAt ? new Date(emergencyExpiresAt).toLocaleString(appLocaleForFormatting) : "within three hours of activation"}.</p>
                 <div className="mt-4 grid grid-cols-1 gap-4 border-t border-amber-700/60 pt-4 lg:grid-cols-2">
                   <form onSubmit={handleSupportRestriction} className="space-y-3">
                     <h3 className="text-sm font-semibold">{<LocalizedText value={"Restrict a user account"} />}</h3>
-                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Target user UUID\n                      "} />}<input required value={supportTargetUserId} onChange={(event) => setSupportTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
+                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Target user UUID\n                      "} />}<LocalizedInput required value={supportTargetUserId} onChange={(event) => setSupportTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
                     </label>
-                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Reason (10–2000 characters)\n                      "} />}<input required minLength={10} maxLength={2000} value={supportRestrictionReason} onChange={(event) => setSupportRestrictionReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Reason for restricting this account" />
+                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Reason (10–2000 characters)\n                      "} />}<LocalizedInput required minLength={10} maxLength={2000} value={supportRestrictionReason} onChange={(event) => setSupportRestrictionReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Reason for restricting this account" />
                     </label>
                     <Button type="submit" disabled={isRestrictingUser || !supportTargetUserId.trim() || supportRestrictionReason.trim().length < 10} variant="outline" className="w-full border-amber-700 text-amber-100 hover:bg-amber-900">{isRestrictingUser ? "Restricting…" : "Restrict User"}</Button>
                     {supportRestrictionMessage && <p className="text-sm text-amber-100" role="status">{supportRestrictionMessage}</p>}
                   </form>
                   <form onSubmit={handleSupportKycRetryGrant} className="space-y-3">
                     <h3 className="text-sm font-semibold">{<LocalizedText value={"Grant three KYC attempts"} />}</h3>
-                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Target user UUID\n                      "} />}<input required value={supportKycTargetUserId} onChange={(event) => setSupportKycTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
+                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Target user UUID\n                      "} />}<LocalizedInput required value={supportKycTargetUserId} onChange={(event) => setSupportKycTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
                     </label>
-                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Reason (10–2000 characters)\n                      "} />}<input required minLength={10} maxLength={2000} value={supportKycReason} onChange={(event) => setSupportKycReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Why another KYC allowance is needed" />
+                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Reason (10–2000 characters)\n                      "} />}<LocalizedInput required minLength={10} maxLength={2000} value={supportKycReason} onChange={(event) => setSupportKycReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Why another KYC allowance is needed" />
                     </label>
                     <Button type="submit" disabled={isGrantingKycRetries || !supportKycTargetUserId.trim() || supportKycReason.trim().length < 10} variant="outline" className="w-full border-amber-700 text-amber-100 hover:bg-amber-900">{isGrantingKycRetries ? "Granting…" : "Grant 3 KYC Attempts"}</Button>
                     {supportKycGrantMessage && <p className="text-sm text-amber-100" role="status">{supportKycGrantMessage}</p>}
@@ -642,7 +645,7 @@ export function AdminShell({
                   <form onSubmit={handleSupportGlobalWithdrawals} className="space-y-3">
                     <h3 className="text-sm font-semibold">{<LocalizedText value={"Global withdrawals control"} />}</h3>
                     <p className="text-xs text-amber-100">{<LocalizedText value={"Current status: "} />}{supportWithdrawalsLoading ? "Checking…" : supportWithdrawalsState ? (supportWithdrawalsState.withdrawalsEnabled ? "Enabled" : "Disabled") : "Unavailable"}{supportWithdrawalsState?.globalKillSwitchActive ? " — global kill switch active" : ""}{supportWithdrawalsState?.emergencyModeActive ? " — emergency mode active" : ""}</p>
-                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Reason (10–2000 characters)\n                      "} />}<input required minLength={10} maxLength={2000} value={supportWithdrawalsReason} onChange={(event) => setSupportWithdrawalsReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Reason for pausing or resuming withdrawals" />
+                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Reason (10–2000 characters)\n                      "} />}<LocalizedInput required minLength={10} maxLength={2000} value={supportWithdrawalsReason} onChange={(event) => setSupportWithdrawalsReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Reason for pausing or resuming withdrawals" />
                     </label>
                     <Button type="submit" disabled={isUpdatingSupportWithdrawals || supportWithdrawalsLoading || !supportWithdrawalsState || supportWithdrawalsReason.trim().length < 10 || (!supportWithdrawalsState.configuredEnabled && !supportWithdrawalsState.canEnable)} variant="outline" className="w-full border-amber-700 text-amber-100 hover:bg-amber-900">{isUpdatingSupportWithdrawals ? "Updating…" : supportWithdrawalsState?.configuredEnabled ? "Turn Global Withdrawals Off" : "Turn Global Withdrawals On"}</Button>
                     {supportWithdrawalsMessage && <p className="text-sm text-amber-100" role="status">{supportWithdrawalsMessage}</p>}

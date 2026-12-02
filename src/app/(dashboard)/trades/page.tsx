@@ -1,4 +1,5 @@
 'use client';
+import { LocalizedDiv } from '@/components/i18n/localized-native-elements';
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -414,7 +415,7 @@ export default function MyTradesPage() {
           <CardDescription>{t('tradeHistoryPage.historyDescription')}</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter trade history">
+          <LocalizedDiv className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter trade history">
             {([
               ['all', 'All'], ['active', 'Active'], ['completed', 'Completed'], ['cancelled', 'Cancelled'], ['disputed', 'Disputed'],
             ] as const).map(([value, label]) => (
@@ -422,7 +423,7 @@ export default function MyTradesPage() {
                 {label}
               </Button>
             ))}
-          </div>
+          </LocalizedDiv>
           <Table>
             <TableHeader>
               <TableRow>

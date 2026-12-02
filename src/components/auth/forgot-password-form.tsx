@@ -1,4 +1,5 @@
 'use client';
+import { LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useRef } from 'react';
 import Link from 'next/link';
@@ -105,7 +106,7 @@ export function ForgotPasswordForm() {
           {<LocalizedText value={"\r\n          Email Address or Username\r\n        "} />}</label>
         <div className="relative">
           <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input
+          <LocalizedInput
             type="text"
             required
             value={identifier}
@@ -125,7 +126,7 @@ export function ForgotPasswordForm() {
           {<LocalizedText value={"\r\n          Security Answer\r\n        "} />}</label>
         <div className="relative">
           <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input
+          <LocalizedInput
             type="password"
             required
             autoComplete="off"

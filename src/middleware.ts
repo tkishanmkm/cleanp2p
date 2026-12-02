@@ -30,7 +30,7 @@ export async function middleware(request: NextRequest) {
       pathname === '/' ||
       pathname.startsWith('/login') ||
       pathname.startsWith('/signup') ||
-      pathname.startsWith('/auth');
+      pathname.startsWith('/auth') || pathname === '/faq' || pathname === '/terms' || pathname === '/policy' || pathname === '/privacy';
 
     if (isStaticAsset || isPublicEntry) {
       return supabaseResponse;
@@ -87,7 +87,7 @@ export async function middleware(request: NextRequest) {
       url.pathname.startsWith('/users/') ||
       url.pathname.startsWith('/user/') ||
       url.pathname.startsWith('/support') ||
-      url.pathname.startsWith('/contact') ||
+      url.pathname.startsWith('/contact') || url.pathname === '/faq' || url.pathname === '/terms' || url.pathname === '/policy' || url.pathname === '/privacy' ||
       url.pathname.startsWith('/_next/') ||
       url.pathname.startsWith('/static/') ||
       url.pathname === '/robots.txt' ||
@@ -199,7 +199,7 @@ export async function middleware(request: NextRequest) {
         const isAllowedFirstLoginPage =
           pathname === '/onboarding' ||
           pathname === '/terms' ||
-          pathname === '/policy' ||
+          pathname === '/policy' || pathname === '/privacy' || pathname === '/faq' ||
           pathname === '/login' ||
           pathname.startsWith('/login/') ||
           pathname === '/signup' ||
@@ -243,7 +243,7 @@ export async function middleware(request: NextRequest) {
       !url.pathname.startsWith('/static') &&
       !url.pathname.startsWith('/login') &&
       !url.pathname.startsWith('/auth') &&
-      !url.pathname.startsWith('/api/auth');
+      !url.pathname.startsWith('/api/auth') && !['/faq', '/terms', '/policy', '/privacy'].includes(url.pathname);
 
     if (isMaintenanceOrLoginCheckPath) {
       try {
@@ -498,7 +498,7 @@ export async function middleware(request: NextRequest) {
     } else if (user) {
       // 5. User 2FA Enforcement Gate for authenticated regular users
       const isUser2FAExemptRoute =
-        url.pathname.startsWith('/login') ||
+        ['/faq', '/terms', '/policy', '/privacy'].includes(url.pathname) || url.pathname.startsWith('/login') ||
         url.pathname.startsWith('/auth') ||
         url.pathname.startsWith('/api/auth') ||
         url.pathname.startsWith('/api/webhooks') ||
@@ -559,7 +559,7 @@ export async function middleware(request: NextRequest) {
       pathname === '/support' ||
       pathname.startsWith('/support/') ||
       pathname === '/contact' ||
-      pathname.startsWith('/contact/') ||
+      pathname.startsWith('/contact/') || pathname === '/faq' || pathname === '/terms' || pathname === '/policy' || pathname === '/privacy' ||
       pathname.startsWith('/users/') ||
       pathname.startsWith('/user/') ||
       pathname === '/adminnarayan/login' ||

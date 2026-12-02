@@ -1,4 +1,5 @@
 "use client";
+import { LocalizedButton, LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
@@ -252,7 +253,7 @@ export default function AdminUsersPage() {
         <div className="flex items-center gap-3 w-full md:w-auto">
           <div className="relative flex-1 md:w-80">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
+            <LocalizedInput
               type="text"
               placeholder="Search by name, email, custom ID, or UUID..."
               value={searchQuery}
@@ -260,13 +261,13 @@ export default function AdminUsersPage() {
               className="w-full pl-9 pr-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
-          <button
+          <LocalizedButton
             onClick={() => fetchUsers()}
             title="Refresh Users"
             className="p-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-          </button>
+          </LocalizedButton>
         </div>
       </div>
 
@@ -494,7 +495,7 @@ export default function AdminUsersPage() {
 
               <div>
                 <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Crypto Amount"} />}</label>
-                <input
+                <LocalizedInput
                   type="number"
                   step="any"
                   min="0.00000001"
@@ -508,7 +509,7 @@ export default function AdminUsersPage() {
 
               <div>
                 <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Audit Reason / Note"} />}</label>
-                <input
+                <LocalizedInput
                   type="text"
                   required
                   value={balanceReason}

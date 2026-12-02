@@ -16,6 +16,7 @@ test('login page has no automated WCAG 2 A/AA accessibility violations', async (
       impact,
       description,
       affectedElements: nodes.length,
+      nodes: nodes.map(({ target, html, failureSummary }) => ({ target, html, failureSummary })),
     })),
     'Fix automated accessibility violations reported by axe-core',
   ).toEqual([]);

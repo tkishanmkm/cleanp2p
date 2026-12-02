@@ -38,7 +38,7 @@ import {
 import { LANGUAGES } from "@/lib/constants";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetTrigger } from "@/components/ui/sheet";
 import { ModeToggle } from "../mode-toggle";
-import { useI18n } from "@/context/i18n-context";
+import { useI18n, useAppLanguage } from "@/context/i18n-context";
 import type { Language } from "@/lib/types";
 import { useAuth } from '@/components/providers/auth-provider';
 import { useWallet } from '@/context/wallet-context';
@@ -60,6 +60,7 @@ const mobileNavLinks = [
 ];
 
 export function Header() {
+  const appLocaleForFormatting = useAppLanguage();
   const { language, setLanguage, t } = useI18n();
   const { user, isUserLoading, signOut } = useAuth();
   const { totalConvertedValue, preferredCurrency } = useWallet();
@@ -313,7 +314,7 @@ export function Header() {
                         <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 font-mono leading-none mt-0.5">
                           <Wallet className="h-2.5 w-2.5 text-emerald-500 shrink-0" />
                           <span className="truncate">
-                            {totalConvertedValue.toLocaleString(undefined, {
+                            {totalConvertedValue.toLocaleString(appLocaleForFormatting, {
                               style: 'currency',
                               currency: preferredCurrency,
                               minimumFractionDigits: 2,
@@ -330,7 +331,7 @@ export function Header() {
                     <div className="flex items-center gap-1.5 mt-1 text-xs">
                       <Wallet className="w-3 h-3 text-emerald-500 shrink-0" />
                       <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs">
-                        {totalConvertedValue.toLocaleString(undefined, {
+                        {totalConvertedValue.toLocaleString(appLocaleForFormatting, {
                           style: 'currency',
                           currency: preferredCurrency,
                           minimumFractionDigits: 2,

@@ -1,4 +1,5 @@
 'use client';
+import { LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Loader2, Copy, RefreshCw, CheckCircle2, AlertTriangle, ShieldCheck } from 'lucide-react';
@@ -217,7 +218,7 @@ export default function AuthenticatorSetup({
             <div className="space-y-1.5">
               <label htmlFor="auth-setup-totp-input" className="text-xs font-bold text-slate-700 dark:text-slate-300">
                 {<LocalizedText value={"\r\n                Enter 6-Digit Authenticator Code\r\n              "} />}</label>
-              <input
+              <LocalizedInput
                 id="auth-setup-totp-input"
                 type="text"
                 inputMode="numeric"

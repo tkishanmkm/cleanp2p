@@ -1,4 +1,5 @@
 'use client';
+import { LocalizedButton } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
@@ -909,7 +910,7 @@ export default function CreateP2PAdPage() {
               >
                 {t('adForm.buyAction')}
               </button>
-                            <button
+                            <LocalizedButton
                 type="button"
                 disabled
                 aria-disabled="true"
@@ -917,7 +918,7 @@ export default function CreateP2PAdPage() {
                 className="py-3 px-4 rounded-lg font-medium text-sm transition-all border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-[#202026] text-gray-400 dark:text-gray-500 opacity-70 cursor-not-allowed"
               >
                 {t('adForm.sellAction')}
-              </button>
+              </LocalizedButton>
             </div>
             <p id="sell-ad-unavailable" role="status" className="text-xs text-amber-700 dark:text-amber-300">
               {<LocalizedText value={"\r\n              SELL advertisements are temporarily unavailable while secure per-ad crypto reservation and cancellation/refund handling are being completed. Your wallet will not be reserved by an unavailable listing.\r\n            "} />}</p>

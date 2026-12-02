@@ -29,67 +29,54 @@ export default function AdsListPage() {
     return t('p2pAdCard.' + key).replace('{count}', match[1]);
   };
   const [loading, setLoading] = useState(true);
+  // Refresh allowlisted public online flags while the listing stays open.
+  const publicUserIdKey = Array.from(new Set(ads.map((ad) => ad.user_id).filter((id): id is string => typeof id === 'string' && id.length > 0))).sort().join(',');
+  useEffect(() => {
+    if (!publicUserIdKey) return;
+    const userIds = publicUserIdKey.split(',');
+    const refreshPresence = async () => {
+      try {
+        const { data, error } = await createClient().from('public_profiles').select('id, is_online').in('id', userIds);
+        if (error || !data) return;
+        const onlineById = new Map(data.map((profile) => [profile.id, profile.is_online]));
+        setAds((current) => {
+          let changed = false;
+          const next = current.map((ad) => {
+            const isOnline = onlineById.get(ad.user_id);
+            if (typeof isOnline !== 'boolean' || ad.profiles?.is_online === isOnline) return ad;
+            changed = true;
+            return { ...ad, profiles: { ...ad.profiles, id: ad.user_id, is_online: isOnline } };
+          });
+          return changed ? next : current;
+        });
+      } catch {
+        // Preserve the last known public status; the TTL expires it server-side.
+      }
+    };
+    void refreshPresence();
+    const interval = window.setInterval(() => void refreshPresence(), 30_000);
+    return () => window.clearInterval(interval);
+  }, [publicUserIdKey]);
 
   useEffect(() => {
     async function loadAds() {
       setLoading(true);
       const supabase = createClient();
-
-      const { data, error } = await supabase
-        .from('ads')
-        .select(`
-          id,
-          user_id,
-          type,
-          asset_symbol,
-          fiat_symbol,
-          price,
-          min_limit,
-          max_limit,
-          total_amount,
-          payment_methods,
-          is_active,
-          created_at,
-          profiles:user_id (
-            id,
-            username,
-            is_online,
-            last_seen
-          )
-        `)
-        .eq('is_active', true)
-        .order('created_at', { ascending: false });
-
+      const attachPublicPresence = async (rows: any[]) => {
+        const userIds = Array.from(new Set(rows.map((row) => row.user_id).filter((id): id is string => typeof id === 'string' && id.length > 0)));
+        if (userIds.length === 0) return rows.map((row) => ({ ...row, profiles: null }));
+        const { data: publicProfiles, error: presenceError } = await supabase.from('public_profiles').select('id, username, is_online').in('id', userIds);
+        if (presenceError && process.env.NODE_ENV !== 'production') console.warn('Public trader presence is temporarily unavailable.');
+        const profilesById = new Map((publicProfiles || []).map((profile) => [profile.id, profile]));
+        return rows.map((row) => ({ ...row, profiles: profilesById.get(row.user_id) || null }));
+      };
+      const columns = 'id, user_id, type, asset_symbol, fiat_symbol, price, min_limit, max_limit, total_amount, payment_methods, is_active, created_at';
+      const { data, error } = await supabase.from('ads').select(columns).eq('is_active', true).order('created_at', { ascending: false });
       if (data && !error) {
-        setAds(data);
+        setAds(await attachPublicPresence(data));
       } else {
-        // Fallback to p2p_ads if standard ads table is not populated
-        const { data: p2pData } = await supabase
-          .from('p2p_ads')
-          .select(`
-            id,
-            user_id,
-            type,
-            asset_symbol,
-            fiat_symbol,
-            price,
-            min_limit,
-            max_limit,
-            total_amount,
-            payment_methods,
-            is_active,
-            created_at,
-            profiles:user_id (
-              id,
-              username,
-              is_online,
-              last_seen
-            )
-          `)
-          .eq('is_active', true)
-          .order('created_at', { ascending: false });
-
-        if (p2pData) setAds(p2pData);
+        const { data: p2pData } = await supabase.from('p2p_ads').select(columns).eq('is_active', true).order('created_at', { ascending: false });
+        if (p2pData) setAds(await attachPublicPresence(p2pData));
       }
       setLoading(false);
     }
@@ -123,7 +110,7 @@ export default function AdsListPage() {
           {ads.map((ad) => {
             const displayUsername = ad.profiles?.username ? getPublicHandle(ad.profiles) : '@' + t('counterpartyPanel.fallbackTrader');
             const methods = parsePaymentMethods(ad.payment_methods);
-            const status = localizePresence(getUserStatusText(ad.profiles?.is_online, ad.profiles?.last_seen));
+            const status = localizePresence(getUserStatusText(ad.profiles?.is_online, null));
 
             return (
               <div

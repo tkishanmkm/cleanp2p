@@ -1,4 +1,5 @@
 'use client';
+import { LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import { useState, useEffect } from 'react';
 import { LocalizedText } from '@/components/i18n/localized-text';
@@ -185,7 +186,7 @@ export default function P2PMarketplace() {
             <form onSubmit={handleInitiateTrade} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1">{<LocalizedText value={"Amount to Buy"} />}</label>
-                <input
+                <LocalizedInput
                   type="number"
                   step="0.01"
                   max={selectedOrder.available_amount}

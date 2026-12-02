@@ -1,10 +1,11 @@
 "use client";
+import { LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { RefreshCw, ShieldCheck, ShieldAlert, Users, Clock3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LocalizedText } from '@/components/i18n/localized-text';
-import { useI18n } from '@/context/i18n-context';
+import { useI18n, useAppLanguage } from '@/context/i18n-context';
 
 type SupportGrant = {
   user_id: string;
@@ -30,6 +31,7 @@ type SupportActivity = {
 };
 
 export default function SupportAdminsPage() {
+  const appLocaleForFormatting = useAppLanguage();
   const { t } = useI18n();
   const [grants, setGrants] = useState<SupportGrant[]>([]);
   const [activity, setActivity] = useState<SupportActivity[]>([]);
@@ -105,7 +107,7 @@ export default function SupportAdminsPage() {
         </div>
         <form onSubmit={submit} className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
           <label className="block text-sm text-slate-300 xl:col-span-2">
-            {<LocalizedText value={"\r\n            User UUID\r\n            "} />}<input required value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="UUID from the user's profile" className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
+            {<LocalizedText value={"\r\n            User UUID\r\n            "} />}<LocalizedInput required value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="UUID from the user's profile" className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
           </label>
           <label className="block text-sm text-slate-300">
             {<LocalizedText value={"\r\n            Additional emergency uses\r\n            "} />}<input required type="number" min={0} max={1000} step={1} value={addEmergencyUses} onChange={(e) => setAddEmergencyUses(Number(e.target.value))} className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
@@ -138,7 +140,7 @@ export default function SupportAdminsPage() {
                 <tr key={grant.user_id} className="text-slate-200">
                   <td className="break-all p-3 font-mono text-xs">{grant.user_id}</td>
                   <td className="p-3"><span className={grant.is_enabled ? "rounded-full bg-emerald-950 px-2 py-1 text-xs text-emerald-300" : "rounded-full bg-slate-800 px-2 py-1 text-xs text-slate-400"}>{grant.is_enabled ? "Enabled" : "Disabled"}</span></td>
-                  <td className="p-3">{grant.emergency_uses_granted}</td><td className="p-3">{grant.emergency_uses_consumed}</td><td className="p-3 font-semibold">{grant.emergency_uses_remaining}</td><td className="p-3 text-xs text-slate-400">{new Date(grant.updated_at).toLocaleString()}</td>
+                  <td className="p-3">{grant.emergency_uses_granted}</td><td className="p-3">{grant.emergency_uses_consumed}</td><td className="p-3 font-semibold">{grant.emergency_uses_remaining}</td><td className="p-3 text-xs text-slate-400">{new Date(grant.updated_at).toLocaleString(appLocaleForFormatting)}</td>
                 </tr>
               ))}
               {!loading && grants.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-slate-500">{<LocalizedText value={"No support admins configured."} />}</td></tr>}
@@ -161,7 +163,7 @@ export default function SupportAdminsPage() {
             <tbody className="divide-y divide-slate-800">
               {activity.map((item) => (
                 <tr key={item.id} className="text-slate-200">
-                  <td className="whitespace-nowrap p-3 text-xs text-slate-400">{new Date(item.created_at).toLocaleString()}</td>
+                  <td className="whitespace-nowrap p-3 text-xs text-slate-400">{new Date(item.created_at).toLocaleString(appLocaleForFormatting)}</td>
                   <td className="break-all p-3 font-mono text-xs">{item.support_admin_id}</td>
                   <td className="p-3">{item.action}</td>
                   <td className="break-all p-3 text-xs">{item.target_id || "—"}</td>

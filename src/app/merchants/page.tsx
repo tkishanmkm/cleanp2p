@@ -26,10 +26,11 @@ import { useAuth } from '@/components/providers/auth-provider';
 import { MERCHANT_TIERS, type MerchantTier } from '@/lib/merchant';
 import { MerchantBadge } from '@/components/merchant/merchant-badge';
 import { createClient } from '@/lib/supabase/client';
-import { useI18n } from '@/context/i18n-context';
+import { useI18n, useAppLanguage } from '@/context/i18n-context';
 import { LocalizedText } from '@/components/i18n/localized-text';
 
 export default function MerchantsProgramPage() {
+  const appLocaleForFormatting = useAppLanguage();
   const { user } = useAuth();
   const { t } = useI18n();
   const { toast } = useToast();
@@ -167,7 +168,7 @@ export default function MerchantsProgramPage() {
                   <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                     <p className="text-xs font-medium text-slate-400">{t('merchantPage.securityDepositBond')}</p>
                     <p className="text-3xl font-black text-amber-500 mt-0.5 font-mono">
-                      {(info.requiredDepositUsdt || 0).toLocaleString()} <span className="text-base text-slate-400 font-sans">{<LocalizedText value={"USDT"} />}</span>
+                      {(info.requiredDepositUsdt || 0).toLocaleString(appLocaleForFormatting)} <span className="text-base text-slate-400 font-sans">{<LocalizedText value={"USDT"} />}</span>
                     </p>
                   </div>
                 </CardHeader>
@@ -176,7 +177,7 @@ export default function MerchantsProgramPage() {
                   <div className="space-y-2.5 pt-2">
                     <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
                       <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-                      <span><strong>${(info.requiredVolumeUsd || 0).toLocaleString()}</strong> {t('merchantPage.volumeTarget')}</span>
+                      <span><strong>${(info.requiredVolumeUsd || 0).toLocaleString(appLocaleForFormatting)}</strong> {t('merchantPage.volumeTarget')}</span>
                     </div>
                     {info.perks?.map((perk, idx) => (
                       <div key={idx} className="flex items-center gap-2 text-slate-700 dark:text-slate-300">

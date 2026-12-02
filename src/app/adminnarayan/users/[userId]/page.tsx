@@ -1,4 +1,5 @@
 "use client";
+import { LocalizedButton, LocalizedInput, LocalizedLink, LocalizedTextarea } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useEffect, use, useCallback } from "react";
 import Link from "next/link";
@@ -382,13 +383,13 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
       {/* Top Breadcrumb & Actions */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-slate-800 pb-4">
         <div className="flex items-center gap-3">
-          <Link
+          <LocalizedLink
             href="/adminnarayan/users"
             className="p-2 rounded-lg bg-slate-900 border border-slate-800 hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
             title="Back to Users"
           >
             <ArrowLeft className="w-4 h-4" />
-          </Link>
+          </LocalizedLink>
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold text-white">
@@ -690,13 +691,13 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                             {addr !== "On-demand" ? (
                               <div className="flex items-center gap-1.5">
                                 <span className="truncate max-w-[200px]" title={addr}>{addr}</span>
-                                <button
+                                <LocalizedButton
                                   onClick={() => copyToClipboard(addr)}
                                   className="text-slate-400 hover:text-white p-1"
                                   title="Copy address"
                                 >
                                   <Copy className="w-3 h-3" />
-                                </button>
+                                </LocalizedButton>
                                 {copiedText === addr && (
                                   <span className="text-[10px] text-emerald-400">{<LocalizedText value={"Copied"} />}</span>
                                 )}
@@ -857,13 +858,13 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                               {txHash ? (
                                 <div className="flex items-center gap-1.5">
                                   <span className="truncate max-w-[140px]" title={txHash}>{txHash}</span>
-                                  <button
+                                  <LocalizedButton
                                     onClick={() => copyToClipboard(txHash)}
                                     className="text-slate-400 hover:text-white p-0.5"
                                     title="Copy transaction hash"
                                   >
                                     <Copy className="w-3 h-3" />
-                                  </button>
+                                  </LocalizedButton>
                                 </div>
                               ) : (
                                 <span className="italic text-slate-500">{<LocalizedText value={"Pending broadcast"} />}</span>
@@ -1157,7 +1158,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
 
               <div>
                 <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Crypto Amount"} />}</label>
-                <input
+                <LocalizedInput
                   type="number"
                   step="any"
                   min="0.00000001"
@@ -1171,7 +1172,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
 
               <div>
                 <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Reason / Audit Note"} />}</label>
-                <input
+                <LocalizedInput
                   type="text"
                   required
                   value={balanceReason}
@@ -1233,7 +1234,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
               {targetStatus !== "Active" && (
                 <div>
                   <label className="text-xs font-semibold text-slate-300">{<LocalizedText value={"Reason for "} />}{targetStatus} <span className="text-rose-400">*</span></label>
-                  <input
+                  <LocalizedInput
                     type="text"
                     required
                     value={statusReason}
@@ -1293,7 +1294,7 @@ export default function AdminUserDetailsPage({ params }: { params?: Promise<{ us
                 <label className="text-xs font-semibold text-slate-300">
                   {<LocalizedText value={"\r\n                  Explicit Freeze Reason "} />}<span className="text-rose-400">*</span>
                 </label>
-                <textarea
+                <LocalizedTextarea
                   required
                   rows={3}
                   value={freezeReasonInput}

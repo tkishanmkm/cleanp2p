@@ -1,4 +1,6 @@
 'use client';
+import { useAppLanguage } from '@/context/i18n-context';
+import { LocalizedLink } from '@/components/i18n/localized-native-elements';
 
 import React from 'react';
 import { useWallet } from '@/context/wallet-context';
@@ -25,6 +27,7 @@ export function NavbarWallet({
   className = '',
   showIcon = true,
 }: NavbarWalletProps) {
+  const appLocaleForFormatting = useAppLanguage();
   const walletContext = useWallet();
 
   const loading = propLoading !== undefined ? propLoading : walletContext.isLoading;
@@ -48,7 +51,7 @@ export function NavbarWallet({
   }
 
   return (
-    <Link
+    <LocalizedLink
       href="/wallets"
       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700/80 border border-slate-200/80 dark:border-slate-800 transition-colors shadow-xs group cursor-pointer ${className}`}
       title="Available Balance"
@@ -57,14 +60,14 @@ export function NavbarWallet({
         <Wallet className="h-3.5 w-3.5 text-emerald-500 shrink-0 group-hover:scale-105 transition-transform" />
       )}
       <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">
-        {displayBalance.toLocaleString('en-US', {
+        {displayBalance.toLocaleString(appLocaleForFormatting, {
           style: 'currency',
           currency: currentCurrency,
           minimumFractionDigits: 2,
           maximumFractionDigits: 2,
         })}
       </span>
-    </Link>
+    </LocalizedLink>
   );
 }
 

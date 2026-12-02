@@ -1,4 +1,5 @@
 "use client"
+import { LocalizedButton } from '@/components/i18n/localized-native-elements';
 
 import * as React from "react"
 import { Slot } from "@radix-ui/react-slot"
@@ -293,7 +294,7 @@ const SidebarRail = React.forwardRef<
   const { toggleSidebar } = useSidebar()
 
   return (
-    <button
+    <LocalizedButton
       ref={ref}
       data-sidebar="rail"
       aria-label="Toggle Sidebar"

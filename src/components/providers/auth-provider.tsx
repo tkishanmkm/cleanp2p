@@ -220,6 +220,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const handleSignOut = React.useCallback(async () => {
+    try {
+      await supabase.rpc('set_my_presence', { p_is_online: false });
+    } catch {
+      // Sign-out must continue if the optional presence update fails.
+    }
     await authSignOut();
     setSession(null);
     setSupabaseUser(null);

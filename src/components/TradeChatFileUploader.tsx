@@ -1,4 +1,5 @@
 "use client";
+import { LocalizedButton, LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import React, { useState } from 'react';
 import { Paperclip, Send, X, AlertTriangle } from 'lucide-react';
@@ -120,7 +121,7 @@ export default function TradeChatFileUploader({
 
       {showLinkInput ? (
         <div className="flex items-center gap-2">
-          <input
+          <LocalizedInput
             type="url"
             value={cloudLink}
             onChange={(e) => setCloudLink(e.target.value)}
@@ -135,7 +136,7 @@ export default function TradeChatFileUploader({
             <Send className="w-3 h-3" />
             {uploading ? 'Sending...' : 'Send Link'}
           </button>
-          <button
+          <LocalizedButton
             onClick={() => {
               setShowLinkInput(false);
               setErrorMessage(null);
@@ -144,7 +145,7 @@ export default function TradeChatFileUploader({
             title="Cancel"
           >
             <X className="w-4 h-4" />
-          </button>
+          </LocalizedButton>
         </div>
       ) : (
         <div className="flex items-center justify-between gap-3">

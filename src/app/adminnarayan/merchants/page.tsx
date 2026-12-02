@@ -30,9 +30,10 @@ import { createClient } from '@/lib/supabase/client';
 import { MERCHANT_TIERS, type MerchantTier } from '@/lib/merchant';
 import { MerchantBadge } from '@/components/merchant/merchant-badge';
 import { LocalizedText } from '@/components/i18n/localized-text';
-import { useI18n } from '@/context/i18n-context';
+import { useI18n, useAppLanguage } from '@/context/i18n-context';
 
 export default function AdminMerchantsPage() {
+  const appLocaleForFormatting = useAppLanguage();
   const { toast } = useToast();
   const { translateText } = useI18n();
   const supabase = createClient();
@@ -156,13 +157,13 @@ export default function AdminMerchantsPage() {
                   <span>{info.label}</span>
                 </CardTitle>
                 <Badge variant="outline" className="border-amber-500/30 text-amber-400 font-mono text-xs">
-                  {(info.requiredDepositUsdt || 0).toLocaleString()} {<LocalizedText value={" USDT Bond\r\n                "} />}</Badge>
+                  {(info.requiredDepositUsdt || 0).toLocaleString(appLocaleForFormatting)} {<LocalizedText value={" USDT Bond\r\n                "} />}</Badge>
               </div>
             </CardHeader>
             <CardContent className="space-y-2 text-xs text-slate-400">
               <div className="flex justify-between py-1 border-b border-slate-800">
                 <span>{<LocalizedText value={"Min Trading Volume:"} />}</span>
-                <span className="font-semibold text-slate-200">${(info.requiredVolumeUsd || 0).toLocaleString()}</span>
+                <span className="font-semibold text-slate-200">${(info.requiredVolumeUsd || 0).toLocaleString(appLocaleForFormatting)}</span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-800">
                 <span>{<LocalizedText value={"Tier Level:"} />}</span>
@@ -260,11 +261,11 @@ export default function AdminMerchantsPage() {
                         </td>
 
                         <td className="p-3.5 font-mono font-semibold text-amber-400">
-                          {m.merchant_deposit_usdt ? `${Number(m.merchant_deposit_usdt).toLocaleString()} USDT` : '0 USDT'}
+                          {m.merchant_deposit_usdt ? `${Number(m.merchant_deposit_usdt).toLocaleString(appLocaleForFormatting)} USDT` : '0 USDT'}
                         </td>
 
                         <td className="p-3.5 font-mono text-slate-200">
-                          ${Number(m.total_volume_usd || 0).toLocaleString()}
+                          ${Number(m.total_volume_usd || 0).toLocaleString(appLocaleForFormatting)}
                         </td>
 
                         <td className="p-3.5">
@@ -326,7 +327,7 @@ export default function AdminMerchantsPage() {
               <div className="p-3 bg-slate-950 rounded-xl space-y-1">
                 <p className="text-slate-400">{<LocalizedText value={"Current Status: "} />}<span className="font-bold text-white">{selectedUser.merchant_tier || 'Standard'}</span></p>
                 <p className="text-slate-400">{<LocalizedText value={"Current Deposit: "} />}<span className="font-bold text-amber-400">{selectedUser.merchant_deposit_usdt || 0} {<LocalizedText value={" USDT"} />}</span></p>
-                <p className="text-slate-400">{<LocalizedText value={"Trade Volume: "} />}<span className="font-bold text-slate-200">${Number(selectedUser.total_volume_usd || 0).toLocaleString()}</span></p>
+                <p className="text-slate-400">{<LocalizedText value={"Trade Volume: "} />}<span className="font-bold text-slate-200">${Number(selectedUser.total_volume_usd || 0).toLocaleString(appLocaleForFormatting)}</span></p>
               </div>
 
               <div className="space-y-2">

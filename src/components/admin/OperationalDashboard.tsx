@@ -1,4 +1,5 @@
 'use client';
+import { useAppLanguage } from '@/context/i18n-context';
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { supabase } from '@/lib/supabase/client';
@@ -31,6 +32,7 @@ interface PendingWithdrawal {
 }
 
 export default function OperationalDashboard({ authToken }: { authToken?: string }) {
+  const appLocaleForFormatting = useAppLanguage();
   const [loading, setLoading] = useState(true);
   const [reconciliation, setReconciliation] = useState<ReconciliationData | null>(null);
   const [approvals, setApprovals] = useState<PendingWithdrawal[]>([]);
@@ -262,7 +264,7 @@ export default function OperationalDashboard({ authToken }: { authToken?: string
                     <td className="p-3 font-bold">{Number(item.amount).toFixed(2)} {<LocalizedText value={" USDT"} />}</td>
                     <td className="p-3 text-slate-400">{Number(item.fee).toFixed(2)} {<LocalizedText value={" USDT"} />}</td>
                     <td className="p-3 text-slate-400 text-xs font-sans">
-                      {new Date(item.created_at).toLocaleString()}
+                      {new Date(item.created_at).toLocaleString(appLocaleForFormatting)}
                     </td>
                     <td className="p-3 text-right space-x-2">
                       <button

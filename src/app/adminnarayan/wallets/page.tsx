@@ -28,7 +28,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { BtcLogo, EthLogo, LtcLogo, UsdtLogo } from '@/components/icons';
 import { LocalizedText } from '@/components/i18n/localized-text';
-import { useI18n } from '@/context/i18n-context';
+import { useI18n, useAppLanguage } from '@/context/i18n-context';
 
 function CryptoIconBadge({ name, className = 'h-5 w-5' }: { name: string; className?: string }) {
   switch (name?.toUpperCase()) {
@@ -46,6 +46,7 @@ function CryptoIconBadge({ name, className = 'h-5 w-5' }: { name: string; classN
 }
 
 export default function AdminWalletsPage() {
+  const appLocaleForFormatting = useAppLanguage();
   const { isAdmin, isLoading: isAdminLoading } = useAdminStatus();
   const { toast } = useToast();
   const { t } = useI18n();
@@ -468,13 +469,13 @@ export default function AdminWalletsPage() {
                             </div>
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {Number(pw.balance || 0).toLocaleString(undefined, { maximumFractionDigits: 8 })}
+                            {Number(pw.balance || 0).toLocaleString(appLocaleForFormatting, { maximumFractionDigits: 8 })}
                           </TableCell>
                           <TableCell>
                             <Badge variant="outline">{pw.type}</Badge>
                           </TableCell>
                           <TableCell className="text-muted-foreground text-xs">
-                            {pw.updated_at ? new Date(pw.updated_at).toLocaleString() : 'Not recorded'}
+                            {pw.updated_at ? new Date(pw.updated_at).toLocaleString(appLocaleForFormatting) : 'Not recorded'}
                           </TableCell>
                         </TableRow>
                       ))

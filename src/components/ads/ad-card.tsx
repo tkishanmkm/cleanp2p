@@ -1,13 +1,16 @@
 'use client';
+import { useAppLanguage } from '@/context/i18n-context';
 
 import React from 'react';
 import Link from 'next/link';
 import UserAvatar from '@/components/common/UserAvatar';
-import { getPresenceStatus, formatJoinedDate, usePresenceStatus, resolveUserLastSeen } from '@/lib/presence';
+import { formatJoinedDate, usePresenceStatus, resolveUserLastSeen } from '@/lib/presence';
 import { LocalizedText } from '@/components/i18n/localized-text';
 
 export interface AdData {
   id?: string;
+  user_id?: string;
+  is_online?: boolean | null;
   min_limit?: number;
   max_limit?: number;
   minLimit?: number;
@@ -34,10 +37,12 @@ export interface AdData {
 }
 
 export function AdCard({ ad }: { ad: AdData }) {
+  const appLocaleForFormatting = useAppLanguage();
   // 1. User & Presence Data Extraction
   const user = ad?.profiles || ad?.user || ad || {};
   const userLastSeen = resolveUserLastSeen(user) || ad?.last_seen;
-  const presence = usePresenceStatus(userLastSeen, 15000);
+  const presenceUser = { ...user, id: user?.id || ad?.user_id, is_online: user?.is_online ?? ad?.is_online, last_seen: userLastSeen };
+  const presence = usePresenceStatus(presenceUser, 30000);
   const joinedText = formatJoinedDate(user?.created_at || user?.createdAt || ad?.created_at);
   const username = user?.username || ad?.user?.username || 'trader';
   const avatarUrl = user?.avatar_url || user?.photoURL || ad?.user?.avatar_url;
@@ -102,7 +107,7 @@ export function AdCard({ ad }: { ad: AdData }) {
         <div className="space-y-1">
           <div className="text-xs text-neutral-500 dark:text-neutral-400 uppercase font-semibold">{<LocalizedText value={"Unit Price"} />}</div>
           <div className="text-lg font-extrabold font-mono text-neutral-900 dark:text-neutral-100">
-            {unitPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
+            {unitPrice.toLocaleString(appLocaleForFormatting, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
             <span className="text-xs font-normal text-neutral-500">{fiatCurrency} / {cryptoSymbol}</span>
           </div>
         </div>
@@ -112,7 +117,7 @@ export function AdCard({ ad }: { ad: AdData }) {
           <div className="text-xs text-neutral-500 dark:text-neutral-400 font-medium">{<LocalizedText value={"Order Limits"} />}</div>
           {isAvailable ? (
             <div className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
-              {minLimit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} – {effectiveMaxLimit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
+              {minLimit.toLocaleString(appLocaleForFormatting, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} – {effectiveMaxLimit.toLocaleString(appLocaleForFormatting, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
               <span className="text-xs font-normal text-neutral-500">{fiatCurrency}</span>
             </div>
           ) : (

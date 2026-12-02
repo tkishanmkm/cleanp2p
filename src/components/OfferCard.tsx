@@ -1,4 +1,5 @@
 'use client';
+import { useAppLanguage } from '@/context/i18n-context';
 
 import React from 'react';
 import Link from 'next/link';
@@ -16,10 +17,12 @@ export interface OfferCardProps {
     max_limit: number;
     payment_methods?: string[];
     seller_username?: string;
+    user_id?: string;
     seller_is_online?: boolean;
     seller_last_seen?: string;
     completed_trades_count?: number;
     profiles?: {
+      id?: string;
       username?: string;
       is_online?: boolean;
       last_seen?: string;
@@ -31,14 +34,12 @@ export interface OfferCardProps {
 }
 
 export default function OfferCard({ offer }: OfferCardProps) {
+  const appLocaleForFormatting = useAppLanguage();
   const isSellerAd = offer.type === 'sell';
   const username = offer.seller_username || offer.profiles?.username || 'unnamed_trader';
 
   // Dynamic presence status calculation using unified hook
-  const targetUser = offer.profiles || {
-    last_seen: offer.seller_last_seen,
-    is_online: offer.seller_is_online
-  };
+  const targetUser = { ...(offer.profiles || {}), id: offer.profiles?.id || offer.user_id, last_seen: offer.profiles?.last_seen || offer.seller_last_seen, is_online: offer.profiles?.is_online ?? offer.seller_is_online };
   const presence = usePresenceStatus(targetUser, 15000);
   const isOnline = presence.isOnline;
 
@@ -50,7 +51,7 @@ export default function OfferCard({ offer }: OfferCardProps) {
         maximumFractionDigits: 2,
       }).format(val);
     } catch {
-      return `${val.toLocaleString()} ${currencySymbol}`;
+      return `${val.toLocaleString(appLocaleForFormatting)} ${currencySymbol}`;
     }
   };
 

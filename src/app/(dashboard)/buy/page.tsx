@@ -694,16 +694,16 @@ function P2PMarketplaceContent() {
                         <Button 
                           size="sm" 
                           onClick={() => handleToggle('buy')} 
-                          className={cn('flex min-w-0 items-center justify-center whitespace-nowrap text-xs font-semibold px-3 sm:px-4 transition-all', isBuyPage ? 'bg-emerald-500 hover:bg-emerald-400 text-white shadow-md' : 'bg-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white')}
+                          className={cn('inline-flex min-w-0 flex-1 flex-nowrap items-center justify-center gap-1 whitespace-nowrap text-[11px] font-semibold px-2 sm:px-4 sm:text-xs transition-all', isBuyPage ? 'bg-emerald-500 hover:bg-emerald-400 text-white shadow-md' : 'bg-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white')}
                         >
-                            <ArrowDown className="mr-1 h-3.5 w-3.5" /> {t('marketplacePage.buy')}
+                            <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> <span className="whitespace-nowrap">{t('marketplacePage.buy')}</span>
                         </Button>
                         <Button 
                           size="sm" 
                           onClick={() => handleToggle('sell')} 
                           className={cn('flex min-w-0 items-center justify-center whitespace-nowrap text-xs font-semibold px-3 sm:px-4 transition-all', !isBuyPage ? 'bg-rose-500 hover:bg-rose-400 text-white shadow-md' : 'bg-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white')}
                         >
-                            <ArrowUp className="mr-1 h-3.5 w-3.5" /> {t('marketplacePage.sell')}
+                            <ArrowUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> <span className="whitespace-nowrap">{t('marketplacePage.sell')}</span>
                         </Button>
                     </div>
 

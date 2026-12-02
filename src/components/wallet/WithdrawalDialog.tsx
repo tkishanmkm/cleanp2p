@@ -1,4 +1,5 @@
 'use client';
+import { LocalizedInput } from '@/components/i18n/localized-native-elements';
 
 import React, { useState } from 'react';
 import { useWallet } from '@/context/wallet-context';
@@ -136,7 +137,7 @@ export function WithdrawalDialog({
                 {<LocalizedText value={"\r\n                Max ("} />}{availableBalance.toFixed(4)})
               </button>
             </div>
-            <input
+            <LocalizedInput
               type="text"
               inputMode="decimal"
               step="any"

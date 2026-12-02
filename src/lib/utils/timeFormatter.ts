@@ -47,20 +47,21 @@ export function getUserPresenceStatus(lastSeen?: string | Date | null, isOnlineF
   const lastSeenDate = new Date(lastSeen);
   if (isNaN(lastSeenDate.getTime())) {
     return {
-      isOnline: isOnlineFlag === true,
-      statusText: isOnlineFlag ? 'Online' : 'Offline',
-      dotColor: isOnlineFlag ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500',
+      isOnline: false,
+      statusText: 'Offline',
+      dotColor: 'bg-slate-400 dark:bg-slate-500',
     };
   }
 
   const diffMs = Date.now() - lastSeenDate.getTime();
+  if (diffMs < 0) return { isOnline: false, statusText: 'Offline', dotColor: 'bg-slate-400 dark:bg-slate-500' };
   const diffSeconds = Math.floor(diffMs / 1000);
   const diffMinutes = Math.floor(diffSeconds / 60);
   const diffHours = Math.floor(diffMinutes / 60);
   const diffDays = Math.floor(diffHours / 24);
 
   // Active within 120 seconds (2 minutes) is considered Online
-  if (diffSeconds <= 120) {
+  if (diffSeconds >= 0 && diffSeconds < 120) {
     return {
       isOnline: true,
       statusText: 'Online',

@@ -1,99 +1,112 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { createClient } from '@/utils/supabase/client';
+import { getPresenceStatus, resolveUserLastSeen, type PresenceStatus } from '@/lib/presence-core';
+export { getPresenceStatus, resolveUserLastSeen } from '@/lib/presence-core';
+export type { PresenceStatus } from '@/lib/presence-core';
 
-/**
- * Resolves a unified timestamp from various possible profile/user properties.
- * Always prioritizes `last_seen` (the active heartbeat timestamp).
- */
-export function resolveUserLastSeen(userOrTimestamp: any): string | Date | null | undefined {
-  if (!userOrTimestamp) return null;
-  if (typeof userOrTimestamp === 'string' || userOrTimestamp instanceof Date) {
-    return userOrTimestamp;
-  }
-  if (typeof userOrTimestamp === 'object') {
-    return (
-      userOrTimestamp.last_seen ||
-      userOrTimestamp.last_seen_at ||
-      userOrTimestamp.last_active ||
-      userOrTimestamp.lastActive ||
-      userOrTimestamp.updated_at ||
-      userOrTimestamp.updatedAt ||
-      null
-    );
-  }
-  return null;
-}
+const PUBLIC_PRESENCE_CACHE_MS = 25_000;
+const publicPresenceCache = new Map<string, { online: boolean; checkedAt: number }>();
+const publicPresenceRequests = new Map<string, Promise<boolean | null>>();
 
-// Calculates online status with a 120-second threshold
-export function getPresenceStatus(lastSeen: string | Date | null | undefined) {
-  const resolved = resolveUserLastSeen(lastSeen);
-  if (!resolved) return { isOnline: false, label: 'Offline' };
-  
-  const lastSeenDate = typeof resolved === 'string' ? new Date(resolved) : resolved instanceof Date ? resolved : new Date(resolved);
-  if (isNaN(lastSeenDate.getTime())) return { isOnline: false, label: 'Offline' };
-  
-  const diffInSeconds = Math.max(0, Math.floor((Date.now() - lastSeenDate.getTime()) / 1000));
+async function readPublicOnlineState(
+  userId: string,
+  supabase: ReturnType<typeof createClient>,
+): Promise<boolean | null> {
+  const now = Date.now();
+  const cached = publicPresenceCache.get(userId);
+  if (cached && now - cached.checkedAt < PUBLIC_PRESENCE_CACHE_MS) return cached.online;
 
-  if (diffInSeconds < 120) {
-    return { isOnline: true, label: 'Online' };
-  }
+  const pending = publicPresenceRequests.get(userId);
+  if (pending) return pending;
 
-  if (diffInSeconds < 3600) {
-    const mins = Math.max(1, Math.floor(diffInSeconds / 60));
-    return { isOnline: false, label: `Last seen ${mins}m ago` };
-  }
+  const request = (async (): Promise<boolean | null> => {
+    try {
+      const { data, error } = await supabase
+        .from('public_profiles')
+        .select('is_online')
+        .eq('id', userId)
+        .maybeSingle();
 
-  if (diffInSeconds < 86400) {
-    const hours = Math.floor(diffInSeconds / 3600);
-    return { isOnline: false, label: `Last seen ${hours}h ago` };
-  }
+      if (error || !data || typeof data.is_online !== 'boolean') return null;
+      publicPresenceCache.set(userId, { online: data.is_online, checkedAt: Date.now() });
+      return data.is_online;
+    } catch {
+      return null;
+    } finally {
+      publicPresenceRequests.delete(userId);
+    }
+  })();
 
-  const days = Math.floor(diffInSeconds / 86400);
-  return { isOnline: false, label: `Last seen ${days}d ago` };
+  publicPresenceRequests.set(userId, request);
+  return request;
 }
 
 /**
- * Custom React hook for live real-time presence with auto-ticker.
- * Ticks every `intervalMs` (default 15s) so timestamps update dynamically.
+ * Refresh timestamp-based presence locally. Public-profile cards use only the
+ * privacy-safe is_online boolean and refresh it from public_profiles. Requests
+ * are deduplicated for cards displaying the same trader.
  */
-export function usePresenceStatus(userOrLastSeen: any, intervalMs: number = 15000) {
+export function usePresenceStatus(userOrLastSeen: unknown, intervalMs = 30_000): PresenceStatus {
   const resolvedTimestamp = resolveUserLastSeen(userOrLastSeen);
-  const [presence, setPresence] = useState(() => getPresenceStatus(resolvedTimestamp));
+  const record = userOrLastSeen && typeof userOrLastSeen === 'object' && !(userOrLastSeen instanceof Date)
+    ? userOrLastSeen as Record<string, unknown>
+    : null;
+  const profileIdValue = record?.id ?? record?.user_id ?? record?.userId;
+  const profileId = typeof profileIdValue === 'string' && profileIdValue.length > 0 ? profileIdValue : null;
+  const fallbackOnline = record?.is_online === true;
+  const refreshInterval = Math.max(30_000, Number.isFinite(intervalMs) ? intervalMs : 30_000);
+
+  const [presence, setPresence] = useState<PresenceStatus>(() => getPresenceStatus({
+    is_online: record?.is_online,
+    last_seen: resolvedTimestamp,
+  }));
 
   useEffect(() => {
-    const latest = resolveUserLastSeen(userOrLastSeen);
-    setPresence(getPresenceStatus(latest));
+    let active = true;
+    const supabase = createClient();
 
-    const interval = setInterval(() => {
-      setPresence(getPresenceStatus(resolveUserLastSeen(userOrLastSeen)));
-    }, intervalMs);
+    const refresh = async () => {
+      const fallback = getPresenceStatus({ is_online: fallbackOnline, last_seen: resolvedTimestamp });
+      if (resolvedTimestamp || !profileId) {
+        if (active) setPresence(fallback);
+        return;
+      }
 
-    return () => clearInterval(interval);
-  }, [userOrLastSeen, intervalMs]);
+      const online = await readPublicOnlineState(profileId, supabase);
+      if (!active) return;
+      setPresence(online === null
+        ? fallback
+        : { isOnline: online, label: online ? 'Online' : 'Offline' });
+    };
+
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), refreshInterval);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [profileId, resolvedTimestamp, fallbackOnline, refreshInterval]);
 
   return presence;
 }
 
-// Relative join date formatter
+// Relative join date formatter.
 export function formatJoinedDate(createdAt: string | Date | null | undefined): string {
   if (!createdAt) return 'Joined recently';
-  
+
   const created = new Date(createdAt);
-  if (isNaN(created.getTime())) return 'Joined recently';
+  if (Number.isNaN(created.getTime())) return 'Joined recently';
 
   const diffInDays = Math.floor((Date.now() - created.getTime()) / (1000 * 3600 * 24));
-
   if (diffInDays < 1) return 'Joined today';
   if (diffInDays === 1) return 'Joined 1 day ago';
-  if (diffInDays < 30) return `Joined ${diffInDays} days ago`;
-  
+  if (diffInDays < 30) return 'Joined ' + diffInDays + ' days ago';
+
   const diffInMonths = Math.floor(diffInDays / 30);
-  if (diffInMonths < 12) {
-    return `Joined ${diffInMonths} month${diffInMonths > 1 ? 's' : ''} ago`;
-  }
+  if (diffInMonths < 12) return 'Joined ' + diffInMonths + ' month' + (diffInMonths > 1 ? 's' : '') + ' ago';
 
   const diffInYears = Math.floor(diffInDays / 365);
-  return `Joined ${diffInYears} year${diffInYears > 1 ? 's' : ''} ago`;
+  return 'Joined ' + diffInYears + ' year' + (diffInYears > 1 ? 's' : '') + ' ago';
 }
-

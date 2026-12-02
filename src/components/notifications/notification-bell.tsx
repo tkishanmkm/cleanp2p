@@ -1,4 +1,5 @@
 'use client';
+import { LocalizedButton } from '@/components/i18n/localized-native-elements';
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
@@ -33,7 +34,7 @@ import { createClient } from '@/lib/supabase/client';
 import { formatDistanceToNow } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { BtcLogo, EthLogo, LtcLogo, UsdtLogo } from '@/components/icons';
-import { useI18n } from '@/context/i18n-context';
+import { useI18n, useAppLanguage } from '@/context/i18n-context';
 import { LocalizedText } from '@/components/i18n/localized-text';
 
 export function MiniCoinIcon({ symbol, className }: { symbol: string; className?: string }) {
@@ -120,6 +121,7 @@ function parseActivityMeta(title?: string, message?: string) {
 }
 
 export function NotificationBell() {
+  const appLocaleForFormatting = useAppLanguage();
   const { t } = useI18n();
   const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications();
   const { user } = useAuth();
@@ -409,7 +411,7 @@ export function NotificationBell() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
+        <LocalizedButton
           type="button"
           aria-label="Activity and notifications"
           className={cn(
@@ -427,7 +429,7 @@ export function NotificationBell() {
               {unreadCount > 99 ? '99+' : unreadCount}
             </span>
           )}
-        </button>
+        </LocalizedButton>
       </DropdownMenuTrigger>
 
       <DropdownMenuContent
@@ -653,7 +655,7 @@ export function NotificationBell() {
                           <span>{trade.crypto_amount} {trade.crypto_currency}</span>
                           <span className="text-slate-400 dark:text-slate-500 font-normal">≈</span>
                           <span className="text-slate-600 dark:text-slate-300 font-mono">
-                            {trade.fiat_amount.toLocaleString()} {trade.fiat_currency}
+                            {trade.fiat_amount.toLocaleString(appLocaleForFormatting)} {trade.fiat_currency}
                           </span>
                         </div>
 
