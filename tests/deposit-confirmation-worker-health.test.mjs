@@ -7,6 +7,10 @@ const migration = readFileSync(
   'supabase/migrations/20261204190000_deposit_confirmation_worker_health.sql',
   'utf8',
 );
+const leaseMigration = readFileSync(
+  'supabase/migrations/20261123153730_deposit_confirmation_contract.sql',
+  'utf8',
+);
 
 test('confirmation dispatch reports aggregate health after the worker run', () => {
   assert.match(route, /get_deposit_confirmation_worker_health/);
@@ -51,4 +55,15 @@ test('health preflight refuses an incomplete deposit lease schema', () => {
   assert.match(migration, /confirmation_worker_id/);
   assert.match(migration, /confirmation_lease_expires_at/);
   assert.match(migration, /refusing to install a partial health contract/);
+});
+
+test('expired confirmation leases are reclaimable by the existing fenced claim procedure', () => {
+  const start = leaseMigration.indexOf('CREATE OR REPLACE FUNCTION public.claim_pending_deposit_confirmations');
+  const end = leaseMigration.indexOf('$function$;', start);
+  assert.ok(start >= 0 && end > start);
+  const claim = leaseMigration.slice(start, end);
+  assert.match(claim, /confirmation_lease_expires_at IS NULL/);
+  assert.match(claim, /confirmation_lease_expires_at <= pg_catalog\.clock_timestamp\(\)/);
+  assert.match(claim, /FOR UPDATE SKIP LOCKED/);
+  assert.match(claim, /confirmation_worker_id = p_owner_token/);
 });
