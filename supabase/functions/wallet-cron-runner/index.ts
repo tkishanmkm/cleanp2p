@@ -755,9 +755,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
       throw new RpcFailure("CUSTODY_READINESS_REPORT_INVALID_SHAPE");
     }
 
-    const providerEndpoints = custodyReadiness.provider_endpoints && typeof custodyReadiness.provider_endpoints === "object" && !Array.isArray(custodyReadiness.provider_endpoints)
-      ? custodyReadiness.provider_endpoints as Record<string, unknown>
-      : {};
+    activeStage = "provider_probe_config";
+    const probeConfiguration = await postRpc<Record<string, unknown>>(
+      supabaseUrl,
+      serviceKey,
+      "get_wallet_provider_probe_configuration",
+      {},
+    );
+    const providerEndpoints = probeConfiguration?.provider_endpoints
+      && typeof probeConfiguration.provider_endpoints === "object"
+      && !Array.isArray(probeConfiguration.provider_endpoints)
+      ? probeConfiguration.provider_endpoints as Record<string, unknown>
+      : null;
+    if (!providerEndpoints) throw new RpcFailure("PROVIDER_PROBE_CONFIGURATION_INVALID_SHAPE");
     activeStage = "tron_api_key";
     let tronApiKey: string | null = null;
     try {
@@ -833,9 +843,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
       ? "CHAIN_CONNECTIVITY_PROBE_FAILED"
       : activeStage === "tron_api_key"
         ? "TRON_PROVIDER_KEY_LOOKUP_FAILED"
-        : activeStage === "custody_readiness"
-          ? "CUSTODY_READINESS_RPC_FAILED"
-          : "WALLET_CRON_EXECUTION_ERROR";
+        : activeStage === "provider_probe_config"
+          ? "PROVIDER_PROBE_CONFIGURATION_FAILED"
+          : activeStage === "custody_readiness"
+            ? "CUSTODY_READINESS_RPC_FAILED"
+            : "WALLET_CRON_EXECUTION_ERROR";
     const errorClass = error instanceof Error && /^[A-Za-z]+Error$/.test(error.name)
       ? error.name
       : "UnknownError";
