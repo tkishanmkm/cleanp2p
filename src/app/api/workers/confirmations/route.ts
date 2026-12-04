@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { runConfirmationsWorker } from '@/jobs/confirmationsWorker';
 import { supabaseService } from '@/lib/supabase/service-role';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,8 +44,27 @@ export async function POST(req: NextRequest) {
     const result = await runConfirmationsWorker();
     const success = result.failedCount === 0;
 
+    // Health is aggregate-only: never return user IDs, deposit IDs, addresses or hashes.
+    let monitoring: { available: boolean; metrics?: unknown } = { available: false };
+    try {
+      const { data, error } = await supabaseService.rpc(
+        'get_deposit_confirmation_worker_health',
+      );
+      if (error) {
+        console.error('[Confirmations Worker] Health snapshot unavailable.', {
+          errorCode: safeErrorLabel(error),
+        });
+      } else if (data && typeof data === 'object' && !Array.isArray(data)) {
+        monitoring = { available: true, metrics: data };
+      }
+    } catch (error) {
+      console.error('[Confirmations Worker] Health snapshot failed.', {
+        errorCode: safeErrorLabel(error),
+      });
+    }
+
     // Do not return transaction hashes or deposit IDs to the Cron HTTP response
-    // store. The bounded counters are sufficient for dispatch health monitoring.
+    // store. Bounded counters plus aggregate lease/backlog metrics are sufficient.
     return NextResponse.json(
       {
         success,
@@ -55,10 +75,14 @@ export async function POST(req: NextRequest) {
           pendingCount: result.pendingCount,
           failedCount: result.failedCount,
         },
+        monitoring,
       },
       { status: success ? 200 : 503 },
     );
-  } catch {
+  } catch (error) {
+    console.error('[Confirmations Worker] Dispatch failed.', {
+      errorCode: safeErrorLabel(error),
+    });
     return NextResponse.json(
       { success: false, error: 'Deposit confirmation worker failed.' },
       { status: 500 },
