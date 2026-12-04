@@ -70,10 +70,10 @@ BEGIN
     pg_catalog.count(*) FILTER (WHERE created_at <= v_now - INTERVAL '15 minutes'),
     pg_catalog.count(*) FILTER (WHERE created_at <= v_now - INTERVAL '1 hour'),
     COALESCE(
-      pg_catalog.greatest(
+      GREATEST(
         0,
-        pg_catalog.floor(
-          pg_catalog.extract(epoch FROM (v_now - pg_catalog.min(created_at)))
+        FLOOR(
+          EXTRACT(epoch FROM (v_now - pg_catalog.min(created_at)))
         )::BIGINT
       ),
       0
