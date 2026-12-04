@@ -1935,3 +1935,14 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Did not remove aliases or disable routes because deployed scheduler callers and environment key presence must be inventoried first; otherwise a code-only rotation could break scheduled operations or leave stale callers. Next safe action: inspect deployed schedule definitions and key names/presence without revealing values, then provision route-specific secrets and coordinate caller migration/revocation.
 - Regression tests: **14/14 PASS** across five MJS contract suites. A separate plain-Node attempt to load one TS test failed at module resolution (`ERR_MODULE_NOT_FOUND`); no TS runner was installed, so it is explicitly not counted. `git diff --check` PASS.
 - No source-code changes, secret access/rotation, DB writes, schedule changes, or deployments. Step 60 source audit complete; credential separation and deployed scheduler inventory remain OPEN. Keep all financial operations disabled.
+
+
+### 2026-12-04 - Step 68 staging migration-lineage recovery audit (read-only)
+
+- Current main contains 611 valid migration files. Staging has only five migration-history rows, and none of their version numbers exists in the current source migration directory. Two history names resemble current source migrations but use different version numbers; three have no matching source filename.
+- Staging's actual catalog is also behind/divergent: onchain_deposits uses log_index and lacks output_index, confirmation_worker_id, and confirmation_lease_expires_at. Staging lacks the current canonical deposit registration/credit/claim/release/leased-credit RPC signatures and the wallet custody readiness RPC. Current HD wallet/address registry fields are also absent.
+- Production has the key deposit confirmation lease/claim contracts and current wallet readiness function, but does not yet have the new confirmation signature validator/health RPC or an active confirmation Cron schedule.
+- A blind db push would treat all 611 current-main migrations as unrecorded and risks replaying foundational DDL against pre-existing, divergent objects. Migration repair alone would only alter history and cannot create the missing schema or RPCs.
+- Safe recovery requires a tested fresh rebuild from the current-main migration chain, or a deliberate backed-up staging reset only after confirming its data is disposable and validating the full migration chain against a fresh disposable database.
+- No migration repair, db push, reset, DDL, data writes, Cron changes, secret reads, app calls, or financial worker invocations were performed. Production and staging remain unchanged. Financial operations remain disabled.
+- Detailed evidence and recovery plan: docs/audits/STEP-68-STAGING-MIGRATION-LINEAGE-RECOVERY.md.
