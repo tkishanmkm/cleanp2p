@@ -11,6 +11,12 @@ test('wallet Cron runner accepts only the fixed read-only reconciliation task', 
   assert.match(source, /broadcasts: 0/);
 });
 
+test('provider probe configuration is fetched separately from custody readiness', () => {
+  assert.match(source, /get_wallet_provider_probe_configuration/);
+  assert.match(source, /probeConfiguration\\?\\.provider_endpoints/);
+  assert.doesNotMatch(source, /custodyReadiness\\.provider_endpoints/);
+});
+
 test('worker invocation validates a dedicated Vault token before claiming the lease', () => {
   assert.match(source, /x-wayones-cron-token/);
   assert.match(source, /validate_wallet_cron_token/);
