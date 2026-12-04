@@ -43,7 +43,10 @@ test('the shared worker gate applies to all route entry points through the commo
 });
 
 test('generic standalone worker enablement cannot satisfy withdrawal approval', () => {
-  const withdrawalBlock = config.slice(config.indexOf('withdrawal:'), config.indexOf('hotWalletMonitor:'));
+  const featureConfigStart = config.indexOf('export function resolveWorkerFeatureFlags');
+  const withdrawalStart = config.indexOf('withdrawal:', featureConfigStart);
+  const hotWalletMonitorStart = config.indexOf('hotWalletMonitor:', withdrawalStart);
+  const withdrawalBlock = config.slice(withdrawalStart, hotWalletMonitorStart);
   assert.match(withdrawalBlock, /WAYONES_WORKER_ENABLE_WITHDRAWAL/);
   assert.match(withdrawalBlock, /WAYONES_WORKER_WITHDRAWAL_BROADCAST_APPROVED/);
   assert.match(withdrawalBlock, /WAYONES_WORKER_WITHDRAWAL_SETTLEMENT_APPROVED/);
