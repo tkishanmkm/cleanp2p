@@ -68,13 +68,12 @@ export async function getOrCreatePendingWithdrawalKeyDetails(
   };
 
   try {
-    if (typeof navigator !== 'undefined' && navigator.locks?.request) {
-      return await navigator.locks.request(`paxones-withdrawal-key:${hash}`, getOrCreate);
+    if (typeof navigator === 'undefined' || !navigator.locks?.request) {
+      throw new Error('Withdrawal retry state cannot be safely coordinated across tabs. No withdrawal was submitted.');
     }
-    // Server-side idempotency remains authoritative where Web Locks are unavailable.
-    return getOrCreate();
+    return await navigator.locks.request(`paxones-withdrawal-key:${hash}`, getOrCreate);
   } catch (error) {
-    if (error instanceof Error && /withdrawal retry state|retry key|intent is required/.test(error.message)) throw error;
+    if (error instanceof Error && /withdrawal retry state|retry key|intent is required/i.test(error.message)) throw error;
     throw new Error('Unable to prepare a safe withdrawal retry key.');
   }
 }
