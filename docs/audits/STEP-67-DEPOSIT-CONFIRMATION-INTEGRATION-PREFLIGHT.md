@@ -72,7 +72,7 @@ The database catalog confirmed the HMAC and HTTP function signatures on both pro
 - Updated route/migration contract tests.
 - Added this read-only integration preflight report.
 
-No Supabase migrations were applied, no Vault secrets were created or read, no Cron jobs were changed, no financial worker was invoked, and no production or staging configuration was modified.
+No Supabase migrations were applied, no Vault secret values were created or read, no Cron jobs were changed, no financial worker was invoked, and no production or staging configuration was modified. Vault secret names were inspected as metadata only.
 
 
 ## Additional default-off financial approval gate
@@ -81,7 +81,7 @@ The integration review found that a direct route invocation would call the confi
 
 The source is now additionally guarded in two places:
 
-- The HTTP route returns 423 and does not run the worker unless both WAYONES_WORKER_ENABLE_DEPOSIT_CONFIRMATIONS and WAYONES_WORKER_DEPOSIT_CREDIT_APPROVED are literally true.
+- The HTTP route returns 423 and does not run the worker unless both WAYONES_WORKER_ENABLE_DEPOSIT_CONFIRMATIONS and WAYONES_WORKER_DEPOSIT_CREDIT_APPROVED evaluate to true (case-insensitive after trimming).
 - The worker itself performs the same check before claiming any pending deposit, protecting non-route callers such as the optional interval runner.
 
 The Supabase Cron job is now created or updated as inactive (active = false). The readiness function intentionally continues to report the inactive schedule as missing until an operator explicitly activates it after the separate approvals and smoke tests. Merely applying the migrations will not start deposit credits.
