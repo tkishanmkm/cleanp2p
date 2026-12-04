@@ -95,10 +95,10 @@ BEGIN
   )
   INTO v_pending_by_network
   FROM (
-    SELECT pg_catalog.upper(network) AS network, pg_catalog.count(*) AS pending_count
+    SELECT COALESCE(pg_catalog.upper(network), 'UNKNOWN') AS network, pg_catalog.count(*) AS pending_count
     FROM public.onchain_deposits
     WHERE status = 'PENDING'
-    GROUP BY pg_catalog.upper(network)
+    GROUP BY COALESCE(pg_catalog.upper(network), 'UNKNOWN')
   ) AS grouped_pending;
 
   RETURN pg_catalog.jsonb_build_object(
