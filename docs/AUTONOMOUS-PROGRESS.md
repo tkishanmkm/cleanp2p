@@ -2038,10 +2038,18 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - No production DDL, Vault access, Cron activation, worker invocation, financial mutation, deployment, or secret read occurred. Production RPCs were inspected with SELECT-only queries.
 - Next: reconcile the remaining overlap on docs/AUTONOMOUS-PROGRESS.md by preserving unique audit notes without reintroducing malformed/duplicated historical text; then complete the worker-auth test overlap review.
 
-## Step 76 — Progress-document overlap reconciliation (2026-12-05)
+## Step 76 - Progress-document overlap reconciliation (2026-12-05)
 
 - Compared the original dirty checkout's `docs/AUTONOMOUS-PROGRESS.md` against its committed base and current isolated `main`. The original document contains a large append-only diff with malformed literal `n` separators and encoding-corrupted headings; it was not copied wholesale, and the original checkout remains untouched.
-- Reviewed the unique deposit-confirmation Steps 64–65 notes and their associated design/test artifacts. The historical GET/POST boundary remains valid, but the old bearer-secret/feature-flag test assumptions do not match the current HMAC-authenticated route on `main`; those tests were not transplanted unchanged.
+- Reviewed the unique deposit-confirmation Step 64 and Step 65 notes and their associated design/test artifacts. The historical GET/POST boundary remains valid, but the old bearer-secret/feature-flag test assumptions do not match the current HMAC-authenticated route on main; those tests were not transplanted unchanged.
 - Preserved the useful scheduler-isolation design as `docs/deposit-confirmation-scheduler-isolation-design.md`, rewritten against the current `20261204180000_secure_deposit_confirmation_worker_dispatch.sql` and HMAC route: dedicated Vault token, timestamp/request-ID/signature headers, 120-second verifier window, one-time request-ID consumption, fixed POST body, 55-second timeout, one-minute schedule installed inactive, and separate financial approval gate.
 - The document explicitly distinguishes migration source from live activation/runtime proof. No Cron activation, Vault mutation, production RPC, deposit credit, financial mutation, deployment, or worker enablement was performed.
 - Next: reconcile the original checkout's confirmation HTTP and scheduler-isolation tests against current `main` HMAC behavior; port only assertions that add coverage and run the focused worker-safety suite.
+## Step 77 - Confirmation-worker test overlap reconciled (2026-12-05)
+
+- Rebuilt the original checkout's two unique confirmation-worker tests against the current `main` route rather than copying stale bearer-secret assumptions. Coverage now verifies GET returns 405 with `Allow: POST` and no-store, POST validates HMAC before the approval gate and worker execution, and no query-string credentials are used.
+- Added scheduler-isolation contract coverage for the read-only runner task allowlist, separate confirmation Cron migration, dedicated Vault HMAC credential, one-time request IDs, fixed signed headers, 55-second HTTP timeout, and inactive schedule state. The design assertions track the updated Step 76 document.
+- Added `test:deposit-confirmation-safety` as a repeatable package script covering the two new tests plus existing worker-auth, dispatch, and health contracts.
+- Focused suite: **18/18 PASS** (6 new/updated assertions plus 12 existing auth/dispatch/health tests). `bun run typecheck`: PASS. `git diff --check`: PASS.
+- No production database/RPC/Vault/Cron changes, no schedule activation, no deposit credit, no financial mutation, no deployment. The test suite is source-contract coverage, not a live multi-session worker rehearsal.
+- Next: inspect the remaining original dirty checkout changes for any other high-risk unique audit evidence, without modifying that checkout; prioritize the live migration/RPC prerequisite gap and keep financial workers disabled.
