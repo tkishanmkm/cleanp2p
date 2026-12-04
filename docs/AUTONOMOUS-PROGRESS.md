@@ -2108,3 +2108,14 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Added `docs/step82-deposit-confirmation-lease-credit-rehearsal-2026-12-05.md` and reusable SQL assertions `supabase/tests/deposit_confirmation_lease_credit_step82_rehearsal.sql`.
 - Scope limitation: this is a targeted fixture, not a full production schema clone. It does not validate live chain-provider quorum/finality, HMAC/Vault dispatch, deployed HTTP route, Supabase Cron runtime, or production migration ordering. No production/staging writes, secret reads, Cron activation, worker invocation, customer financial operation, or deployment occurred. Deposits/confirmation remain gated; withdrawals remain disabled and the global kill switch remains active.
 - Step 82 targeted rehearsal is complete. Next: Step 83 — isolated worker/route integration with deterministic provider fixtures, verifying chain-evidence failure/retry, HMAC request validation and no-credit behavior before any deployment or activation discussion.
+
+
+## Step 83 - Confirmation worker and HTTP integration audit (2026-12-05)
+
+- Audited the confirmation HTTP route, HMAC dispatch migration, confirmation worker, chain-evidence helpers, lease contract, approval gate, health endpoint and scheduler-isolation contracts.
+- Focused regression suite: **32/32 PASS** across chain verification, credit response shape, lease migration, HTTP method, HMAC dispatch, approval gate, health and scheduler isolation.
+- Verified POST-only exact-payload dispatch, fail-closed HMAC verifier behavior, timestamp/replay contract, separate worker approval gate, exact chain-evidence checks, bounded owner-token claims, lease-fenced credit RPC, aggregate-only health output, no-store responses, inactive confirmation Cron schedule and read-only scheduler isolation.
+- Found a release blocker: EVM JSON-RPC calls and canonical-block lookup have no explicit worker-side deadline. A stalled provider can retain a deposit lease while the HTTP dispatch reaches its 55-second timeout. Existing tests do not simulate stalled provider transport or deployed runtime dispatch.
+- Added `docs/step83-confirmation-worker-integration-audit-2026-12-05.md` documenting verified safeguards, test results, limits and remediation requirements.
+- No production/staging SQL, RPC, Vault, Cron, feature-flag, deployment or financial state changed; no secrets read; no provider-backed worker invocation or customer credit occurred. Confirmation and deposit credit remain gated; withdrawals remain disabled and the global kill switch remains active.
+- Step 83 audit is documented but **not release-complete** until EVM provider timeout/cleanup and deterministic timeout/retry integration coverage are implemented. Next: implement the bounded EVM provider deadline and prove timeout -> no credit -> lease release -> retry in an isolated test environment.
