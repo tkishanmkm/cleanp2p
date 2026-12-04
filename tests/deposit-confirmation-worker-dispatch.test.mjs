@@ -12,17 +12,26 @@ test('confirmation worker uses a dedicated 256-bit Vault token and stores only i
   assert.match(migration, /extensions\.gen_random_bytes\(32\)/);
   assert.match(migration, /extensions\.digest\(pg_catalog\.convert_to\(v_token, 'UTF8'\), 'sha256'\)/);
   assert.match(migration, /token_hash BYTEA/);
-  assert.match(migration, /validate_deposit_confirmation_worker_token/);
-  assert.match(migration, /REVOKE ALL ON FUNCTION public\.validate_deposit_confirmation_worker_token/);
+  assert.match(migration, /extensions\.hmac/);
+  assert.match(migration, /deposit_confirmation_worker_requests/);
+  assert.match(migration, /ON CONFLICT \(request_id\) DO NOTHING/);
+  assert.match(migration, /INTERVAL '1 day'/);
+  assert.match(migration, /> 120/);
+  assert.match(migration, /verify_deposit_confirmation_worker_signature/);
+  assert.match(migration, /REVOKE ALL ON FUNCTION public\.verify_deposit_confirmation_worker_signature/);
   assert.match(migration, /TO service_role, postgres/);
 });
 
-test('Supabase Cron calls only the dedicated POST route using a Vault-held credential', () => {
+test('Supabase Cron sends a one-time HMAC signature, not the raw Vault credential', () => {
   assert.match(migration, /wayones_app_base_url/);
   assert.match(migration, /wayones-deposit-confirmation-worker/);
   assert.match(migration, /'\* \* \* \* \*'/);
   assert.match(migration, /net\.http_post/);
-  assert.match(migration, /x-wayones-deposit-confirmation-token/);
+  assert.match(migration, /x-wayones-deposit-confirmation-timestamp/);
+  assert.match(migration, /x-wayones-deposit-confirmation-request-id/);
+  assert.match(migration, /x-wayones-deposit-confirmation-signature/);
+  assert.match(migration, /v_timestamp \|\| '\.' \|\| v_request_id::TEXT \|\| '\.deposit_confirmation'/);
+  assert.doesNotMatch(migration, /x-wayones-deposit-confirmation-token/);
   assert.match(migration, /\/api\/workers\/confirmations/);
   assert.match(migration, /timeout_milliseconds := 55000/);
   assert.doesNotMatch(migration, /service_role_key|sb_secret_/i);

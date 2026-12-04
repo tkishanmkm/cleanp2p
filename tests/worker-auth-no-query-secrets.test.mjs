@@ -22,10 +22,12 @@ test('first-party worker and cron endpoints never accept secrets from query stri
 
 test('deposit confirmation dispatch is POST-only and validates its dedicated database-backed token', () => {
   const route = readFileSync('src/app/api/workers/confirmations/route.ts', 'utf8');
-  assert.match(route, /CONFIRMATION_TOKEN_HEADER\s*=\s*'x-wayones-deposit-confirmation-token'/);
-  assert.match(route, /validate_deposit_confirmation_worker_token/);
+  assert.match(route, /x-wayones-deposit-confirmation-timestamp/);
+  assert.match(route, /x-wayones-deposit-confirmation-request-id/);
+  assert.match(route, /x-wayones-deposit-confirmation-signature/);
+  assert.match(route, /verify_deposit_confirmation_worker_signature/);
   assert.match(route, /export async function GET\(\)[\s\S]*?status:\s*405/);
   assert.match(route, /export async function POST\(req: NextRequest\)[\s\S]*?isAuthorized\(req\)/);
-  assert.doesNotMatch(route, /CRON_SECRET|DEPOSIT_WORKER_SECRET|verifyWorkerAuth|checkQueryParam/);
+  assert.doesNotMatch(route, /CRON_SECRET|DEPOSIT_WORKER_SECRET|verifyWorkerAuth|checkQueryParam|x-wayones-deposit-confirmation-token/);
   assert.doesNotMatch(route, /details:\s*result\.details/);
 });

@@ -5,21 +5,46 @@ import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export const dynamic = 'force-dynamic';
 
-const CONFIRMATION_TOKEN_HEADER = 'x-wayones-deposit-confirmation-token';
+const TIMESTAMP_HEADER = 'x-wayones-deposit-confirmation-timestamp';
+const REQUEST_ID_HEADER = 'x-wayones-deposit-confirmation-request-id';
+const SIGNATURE_HEADER = 'x-wayones-deposit-confirmation-signature';
 
 async function isAuthorized(req: NextRequest): Promise<boolean> {
-  const token = req.headers.get(CONFIRMATION_TOKEN_HEADER);
+  const timestamp = req.headers.get(TIMESTAMP_HEADER);
+  const requestId = req.headers.get(REQUEST_ID_HEADER);
+  const signature = req.headers.get(SIGNATURE_HEADER);
 
-  // The companion Supabase migration generates a 256-bit hexadecimal token
-  // in Vault and stores only its SHA-256 digest in the private internal schema.
-  if (!token || !/^[a-fA-F0-9]{64}$/.test(token)) {
+  if (
+    !timestamp || !/^[0-9]{10}$/.test(timestamp) ||
+    !requestId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(requestId) ||
+    !signature || !/^[a-fA-F0-9]{64}$/.test(signature)
+  ) {
+    return false;
+  }
+
+  const body = await req.json().catch(() => null) as unknown;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return false;
+  }
+
+  const payload = body as Record<string, unknown>;
+  if (
+    payload.task !== 'deposit_confirmation' ||
+    payload.request_id !== requestId ||
+    Object.keys(payload).sort().join(',') !== 'request_id,task'
+  ) {
     return false;
   }
 
   try {
     const { data, error } = await supabaseService.rpc(
-      'validate_deposit_confirmation_worker_token',
-      { p_token: token },
+      'verify_deposit_confirmation_worker_signature',
+      {
+        p_timestamp: timestamp,
+        p_request_id: requestId,
+        p_task: 'deposit_confirmation',
+        p_signature: signature,
+      },
     );
     return !error && data === true;
   } catch {
@@ -30,7 +55,7 @@ async function isAuthorized(req: NextRequest): Promise<boolean> {
 
 export async function GET() {
   return NextResponse.json(
-    { error: 'Method not allowed. Use the authorized POST worker dispatch.' },
+    { error: 'Method not allowed. Use the signed POST worker dispatch.' },
     { status: 405, headers: { Allow: 'POST' } },
   );
 }
