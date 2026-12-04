@@ -2175,3 +2175,12 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Reviewed main migration `20261204180000_secure_deposit_confirmation_worker_dispatch.sql` and app route `src/app/api/workers/confirmations/route.ts`; route matches target and fails closed on missing verifier RPC / disabled feature flag. Migration requires Vault HTTPS origin secret and readiness RPC shape, creates a branch-local random credential, and schedules Cron inactive.
 - A fresh branch does not carry production data; do not assume production Vault secrets are present. Any test must use disposable branch-only configuration and keep Cron inactive.
 - Supabase branch creation can incur hourly compute charges. No cost quote was requested because organization confirmation is required; no branch was created and no cost incurred. Await user's confirmation to quote branch cost under Paxones, then obtain explicit agreement to any nonzero quote before creating.
+
+
+## Step 88 - Confirmation dispatch observability contract review (2026-12-05)
+
+- Reviewed the main-branch dispatch migration, API route and scheduler isolation tests. Focused command `node --test tests/deposit-confirmation-worker-dispatch.test.mjs tests/deposit-confirmation-scheduler-isolation.test.mjs` passed 9/9.
+- Confirmed signed POST-only route, exact task/request payload, service-only verifier, fail-closed missing-RPC behavior, deposit confirmation feature flag checked before worker execution, aggregate-only response and inactive Cron migration.
+- Found a concrete async observability gap: `net.http_post` returns a bigint request ID, but migration discards it with `PERFORM`. There is no durable correlation from HMAC request UUID to pg_net request ID / eventual `net._http_response`; Cron command success alone cannot prove HTTP 2xx. This does not prove requests are failing.
+- Proposed branch-only remediation: capture request ID; store minimal private correlation ledger; bounded idempotent collector for status/transport error only; retention/alerts; test success, non-2xx, transport error, pending response, duplicate collection and cleanup. Inspect actual pg_net 0.20.4 response columns before implementation; never persist bodies, headers, Vault secrets or user/financial identifiers.
+- Supabase branch quote is USD $0.01344/hour (~$9.81/30 days continuous). No branch created; explicit approval for the nonzero cost remains required. Production remains unchanged; confirmation Cron inactive and deposit credit/withdrawals gated.
