@@ -2137,3 +2137,13 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Runtime assertions PASS: simulated provider-timeout path released its lease without balance/deposit/ledger mutation; a second worker reclaimed the row; wrong owner token could not release it; correct owner retry completed the lease-fenced credit exactly once. Final fixture balance 51.25 ETH; one ledger row; result `STEP83_TIMEOUT_RELEASE_RECLAIM_RETRY_PASS`.
 - Disposable cluster on loopback port 55434 stopped and removed. Existing Windows PostgreSQL service remained Running.
 - Step 83 timeout hardening and lease retry rehearsal complete. Actual database-backed HMAC replay/expiry, deployed route dispatch, and full TypeScript/build validation remain outstanding. All production activation gates remain closed.
+
+
+## Step 84 - Deposit confirmation HMAC replay and expiry rehearsal (2026-12-05)
+
+- Rehearsed the exact `verify_deposit_confirmation_worker_signature(TEXT, UUID, TEXT, TEXT)` function body extracted from migration `20261204180000_secure_deposit_confirmation_worker_dispatch.sql` in a disposable local PostgreSQL 17 database with minimal Vault/auth/internal fixtures and synthetic test-only key material.
+- Runtime result `STEP84_HMAC_VALID_REPLAY_EXPIRY_AUTHZ_PASS`: valid HMAC accepted once; exact replay rejected; wrong HMAC/task rejected; timestamps +121s and -121s rejected; Vault digest mismatch and inactive credential rejected; authenticated role denied; EXECUTE ACL service_role-only. Only one accepted request ID entered the replay ledger.
+- Focused confirmation regression suite: **36/36 PASS**; `git diff --check` PASS.
+- This is a function-level fixture rehearsal, not a complete Supabase migration replay. Vault decryption permissions, pg_net delivery, deployed route execution and simultaneous duplicate request behavior on Supabase remain unverified. Full TypeScript/build not run because isolated worktree lacks `node_modules`.
+- Disposable PostgreSQL cluster stopped and removed; existing Windows PostgreSQL service remained running. No production/staging SQL, Vault, Cron, flags, deployment or financial state changed; no secrets read. Confirmation/deposit credit remain gated; withdrawals disabled; global kill switch active.
+- Next: schema-matched Supabase-compatible integration rehearsal for concurrent replay, Vault access and pg_net dispatch receipt without activating Cron, then locked TypeScript/build checks in a dependency-complete isolated worktree.
