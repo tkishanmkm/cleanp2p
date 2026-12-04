@@ -59,3 +59,19 @@ test('signature validator consumes each request ID once and limits signature age
   assert.match(validator, /ON CONFLICT \(request_id\) DO NOTHING/);
   assert.match(validator, /RETURN v_claimed_request_id IS NOT NULL/);
 });
+
+const route = readFileSync('src/app/api/workers/confirmations/route.ts', 'utf8');
+
+test('confirmation route accepts only the exact signed task payload and disables caching on every response', () => {
+  assert.match(route, /const TIMESTAMP_HEADER = 'x-wayones-deposit-confirmation-timestamp'/);
+  assert.match(route, /const REQUEST_ID_HEADER = 'x-wayones-deposit-confirmation-request-id'/);
+  assert.match(route, /const SIGNATURE_HEADER = 'x-wayones-deposit-confirmation-signature'/);
+  assert.match(route, /\^\[0-9\]\{10\}\$/);
+  assert.match(route, /\^\[0-9a-f\]\{8\}-\[0-9a-f\]\{4\}-\[1-8\]\[0-9a-f\]\{3\}-\[89ab\]\[0-9a-f\]\{3\}-\[0-9a-f\]\{12\}\$/i);
+  assert.match(route, /payload\.task !== 'deposit_confirmation'/);
+  assert.match(route, /payload\.request_id !== requestId/);
+  assert.ok(route.includes("Object.keys(payload).sort().join(',') !== 'request_id,task'"));
+  assert.match(route, /verify_deposit_confirmation_worker_signature/);
+  assert.doesNotMatch(route, /CRON_SECRET|DEPOSIT_WORKER_SECRET|WORKER_SECRET/);
+  assert.equal((route.match(/Cache-Control': 'no-store'/g) || []).length, 5);
+});

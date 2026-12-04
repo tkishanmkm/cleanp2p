@@ -57,19 +57,22 @@ async function isAuthorized(req: NextRequest): Promise<boolean> {
 export async function GET() {
   return NextResponse.json(
     { error: 'Method not allowed. Use the signed POST worker dispatch.' },
-    { status: 405, headers: { Allow: 'POST' } },
+    { status: 405, headers: { Allow: 'POST', 'Cache-Control': 'no-store' } },
   );
 }
 
 export async function POST(req: NextRequest) {
   if (!(await isAuthorized(req))) {
-    return NextResponse.json({ error: 'Unauthorized worker invocation' }, { status: 401 });
+    return NextResponse.json(
+      { error: 'Unauthorized worker invocation' },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } },
+    );
   }
 
   if (!resolveWorkerFeatureFlags(process.env).depositConfirmations) {
     return NextResponse.json(
       { success: false, code: 'DEPOSIT_CONFIRMATIONS_DISABLED', error: 'Deposit confirmation is disabled until explicitly enabled and approved.' },
-      { status: 423 },
+      { status: 423, headers: { 'Cache-Control': 'no-store' } },
     );
   }
 
@@ -110,7 +113,7 @@ export async function POST(req: NextRequest) {
         },
         monitoring,
       },
-      { status: success ? 200 : 503 },
+      { status: success ? 200 : 503, headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (error) {
     console.error('[Confirmations Worker] Dispatch failed.', {
@@ -118,7 +121,7 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json(
       { success: false, error: 'Deposit confirmation worker failed.' },
-      { status: 500 },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } },
     );
   }
 }
