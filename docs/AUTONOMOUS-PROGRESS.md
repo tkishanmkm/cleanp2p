@@ -2157,3 +2157,13 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Focused confirmation worker regression suite: **36/36 PASS**; `git diff --check` PASS.
 - Disposable PostgreSQL cluster removed; existing Windows PostgreSQL service remained running. No Supabase production/staging, Vault, Cron, deployment, financial state, or secrets accessed/changed. Confirmation/deposit credit gated; withdrawals disabled; global kill switch active.
 - Next: run schema-matched Supabase stack/project integration for Vault grants, inactive Cron queue insertion, pg_net request/response correlation and failure visibility. Only then decide on durable dispatch receipts/telemetry; retain all activation gates.
+
+
+## Step 86 - Hosted Supabase Vault / pg_net / Cron deployment audit (2026-12-05)
+
+- Read-only management/catalog audit of production `eaiwgfxoiwxepinvcykg` and staging `tazvjyrdondcrdrkggqe`. Both ACTIVE_HEALTHY; both have Vault 0.3.1, pg_net 0.20.4, pg_cron 1.6.4 and pgcrypto 1.3 installed. Production `net.http_post` signature returns bigint; pg_net queue and `net._http_response` exist.
+- Production migration ledger ends at `20261203115634`; it does not contain `20261204180000_secure_deposit_confirmation_worker_dispatch`. Production catalog has no `public.verify_deposit_confirmation_worker_signature`. No deposit-confirmation Cron job exists. Five unrelated existing Cron jobs are active; none modified.
+- Production metadata: 18,749 Cron run records, zero queued pg_net requests, 144 pg_net response rows. Only counts/schema/metadata read; no response contents or Vault values/names read. Vault decrypted-secret SELECT grant metadata only checked for postgres/service_role.
+- Staging has the same extension families but only five unrelated migrations, zero Cron jobs, zero pg_net queue/response rows. It is not a schema-matched application integration target yet.
+- Correction to Step 85: hosted extension families are present; the blocker is missing worker migration/function and staging schema lag, not missing extensions. No SQL writes, RPCs, Vault access, schedule changes, deployment or financial operations performed.
+- Next: assess a disposable Supabase branch or approved staging rollout, including cost and migration compatibility, before any mutation. Keep confirmation Cron inactive and all financial gates closed.
