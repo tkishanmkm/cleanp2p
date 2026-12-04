@@ -1999,3 +1999,16 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Added guarded migration 20261205120000_retire_legacy_six_argument_withdrawal_refund_overload.sql: requires the canonical five-argument function, revokes the legacy six-argument overload if present, drops it without CASCADE, and verifies it is absent. It has not been applied to production or any database.
 - Disposable-database integration test canonical-deposit-cutover.test.ts remains intentionally excluded because no disposable Supabase credentials/database were configured. No production migration, balance/ledger mutation, worker invocation, Cron change, secret change, deployment, or financial activation occurred.
 - Next: validate the new SQL migration against an isolated schema-matched PostgreSQL database, then continue the four overlapping local-file reconciliations. Keep all financial workers disabled.
+
+
+### 2026-12-05 ? Step 73 isolated PostgreSQL migration validation
+
+- Created a disposable PostgreSQL 17 cluster under the Windows temporary directory on port 55432; it was separate from the existing local PostgreSQL service and from production. The temporary cluster was stopped and its data directory removed after validation.
+- Applied the actual 20261205120000_retire_legacy_six_argument_withdrawal_refund_overload.sql migration to an isolated database containing both canonical five-argument and legacy six-argument functions: PASS. Canonical function remained; legacy overload was removed.
+- Re-applied the migration: PASS (idempotent).
+- Negative guard test with canonical five-argument function absent: migration failed before dropping the legacy overload; legacy function remained: PASS.
+- Dependency safety test: a view depending on the legacy overload caused the non-CASCADE DROP to fail; transaction rollback preserved both the legacy function and dependent view: PASS. No dependent objects are cascaded or silently removed.
+- Privilege preservation test modeled the deployed internal five-argument RPC baseline (no EXECUTE for anon, authenticated, or service_role); the migration preserved those restrictions: PASS. The cleanup only revokes the legacy overload before attempting its non-CASCADE drop.
+- Focused refund regression tests: 10/10 PASS. Worker/Cron Node security suite: 59/59 PASS. Worker/deposit/withdrawal TypeScript source-contract suite: 189/189 PASS. git diff --check: PASS. The disposable-database integration suite remains excluded because it requires its own schema-matched application fixtures.
+- No production DB writes, migrations, Cron changes, Vault changes, deployments, worker calls, or financial activation occurred. The existing local PostgreSQL service was not modified.
+- Next: audit the four local-vs-main overlapping files individually, beginning with the timestamped HMAC confirmation worker route; retain the original dirty checkout unchanged until each overlap is reconciled.
