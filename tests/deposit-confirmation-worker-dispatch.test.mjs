@@ -34,6 +34,8 @@ test('Supabase Cron sends a one-time HMAC signature, not the raw Vault credentia
   assert.doesNotMatch(migration, /x-wayones-deposit-confirmation-token/);
   assert.match(migration, /\/api\/workers\/confirmations/);
   assert.match(migration, /timeout_milliseconds := 55000/);
+  assert.match(migration, /active := FALSE/);
+  assert.doesNotMatch(migration, /active := TRUE/);
   assert.doesNotMatch(migration, /service_role_key|sb_secret_/i);
 });
 

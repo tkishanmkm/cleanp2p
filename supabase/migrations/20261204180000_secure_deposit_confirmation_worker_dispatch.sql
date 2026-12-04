@@ -278,19 +278,21 @@ BEGIN
    WHERE jobname = 'wayones-deposit-confirmation-worker';
 
   IF v_job_id IS NULL THEN
-    PERFORM cron.schedule(
+    SELECT cron.schedule(
       'wayones-deposit-confirmation-worker',
       '* * * * *',
       v_command
-    );
-  ELSE
-    PERFORM cron.alter_job(
-      job_id := v_job_id,
-      schedule := '* * * * *',
-      command := v_command,
-      active := TRUE
-    );
+    ) INTO v_job_id;
   END IF;
+
+  -- Install the schedule in an inactive state. A separate operator-approved
+  -- activation is required after app deployment, smoke tests and credit approval.
+  PERFORM cron.alter_job(
+    job_id := v_job_id,
+    schedule := '* * * * *',
+    command := v_command,
+    active := FALSE
+  );
 END;
 $schedule_deposit_confirmation$;
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { runConfirmationsWorker } from '@/jobs/confirmationsWorker';
 import { supabaseService } from '@/lib/supabase/service-role';
 import { safeErrorLabel } from '@/lib/security/safe-log';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,6 +64,13 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   if (!(await isAuthorized(req))) {
     return NextResponse.json({ error: 'Unauthorized worker invocation' }, { status: 401 });
+  }
+
+  if (!resolveWorkerFeatureFlags(process.env).depositConfirmations) {
+    return NextResponse.json(
+      { success: false, code: 'DEPOSIT_CONFIRMATIONS_DISABLED', error: 'Deposit confirmation is disabled until explicitly enabled and approved.' },
+      { status: 423 },
+    );
   }
 
   try {

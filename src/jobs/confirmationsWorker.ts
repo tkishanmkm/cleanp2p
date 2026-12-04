@@ -1,4 +1,5 @@
 import { safeErrorLabel } from '@/lib/security/safe-log';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 import { supabaseService as serviceRoleClient } from '@/lib/supabase/service-role';
 import { randomUUID } from 'node:crypto';
 import { ethers } from 'ethers';
@@ -289,6 +290,12 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
   };
 
   try {
+    if (!resolveWorkerFeatureFlags(process.env).depositConfirmations) {
+      console.warn('[Confirmations Worker] Disabled; explicit enable and deposit-credit approval are both required.');
+      result.failedCount = 1;
+      return result;
+    }
+
     if (!supabaseAdmin) {
       console.error('[Confirmations Worker] Missing Supabase URL or service-role key; refusing to run financial writes.');
       result.failedCount = 1;
