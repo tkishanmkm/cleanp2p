@@ -2129,3 +2129,11 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Typecheck/build not run because this isolated clean worktree has no `node_modules`; no dependency install performed. Live provider transport, database-backed HMAC replay/expiry, schema-matched lease timeout/reclaim rehearsal and deployed HTTP dispatch remain unverified.
 - No production/staging SQL, RPC, Vault, Cron, feature flags, deployment or financial state changed; no secrets read or customer credit attempted. Confirmation/deposit credit remain gated; withdrawals disabled and global kill switch active.
 - Step 83 code hardening implemented; production integration proof remains outstanding. Next: deterministic mocked JSON-RPC timeout/transport-destroy test, then disposable DB timeout -> no credit -> lease release -> reclaim/retry and HMAC replay/expiry rehearsal. Do not activate Cron or credit flags.
+
+
+### Step 83 follow-up - timeout/retry runtime rehearsal (2026-12-05)
+
+- Added `supabase/tests/deposit_confirmation_timeout_release_step83_rehearsal.sql` and ran it against a fresh disposable PostgreSQL 17 cluster after applying the Step 82 fixture plus the exact four reviewed deposit migrations.
+- Runtime assertions PASS: simulated provider-timeout path released its lease without balance/deposit/ledger mutation; a second worker reclaimed the row; wrong owner token could not release it; correct owner retry completed the lease-fenced credit exactly once. Final fixture balance 51.25 ETH; one ledger row; result `STEP83_TIMEOUT_RELEASE_RECLAIM_RETRY_PASS`.
+- Disposable cluster on loopback port 55434 stopped and removed. Existing Windows PostgreSQL service remained Running.
+- Step 83 timeout hardening and lease retry rehearsal complete. Actual database-backed HMAC replay/expiry, deployed route dispatch, and full TypeScript/build validation remain outstanding. All production activation gates remain closed.
