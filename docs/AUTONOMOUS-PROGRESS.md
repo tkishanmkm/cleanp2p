@@ -2119,3 +2119,13 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Added `docs/step83-confirmation-worker-integration-audit-2026-12-05.md` documenting verified safeguards, test results, limits and remediation requirements.
 - No production/staging SQL, RPC, Vault, Cron, feature-flag, deployment or financial state changed; no secrets read; no provider-backed worker invocation or customer credit occurred. Confirmation and deposit credit remain gated; withdrawals remain disabled and the global kill switch remains active.
 - Step 83 audit is documented but **not release-complete** until EVM provider timeout/cleanup and deterministic timeout/retry integration coverage are implemented. Next: implement the bounded EVM provider deadline and prove timeout -> no credit -> lease release -> retry in an isolated test environment.
+
+
+## Step 83 - EVM confirmation provider timeout hardening (2026-12-05)
+
+- Implemented shared `src/lib/blockchain/provider-timeout.mjs`; initial EVM RPC batch now has a 20-second deadline and canonical block lookup a 10-second deadline.
+- EVM provider transport is destroyed in `finally` on success, invalid evidence, provider error or timeout. Timeout returns no chain evidence; existing no-credit guard and per-deposit lease-release finalizer prevent credit and allow retry.
+- Focused regression suite: **36/36 PASS**, including an actual never-resolving Promise timeout test against the shared helper, plus source-contract checks for both deadlines, provider cleanup, no-credit and lease release. `git diff --check` PASS.
+- Typecheck/build not run because this isolated clean worktree has no `node_modules`; no dependency install performed. Live provider transport, database-backed HMAC replay/expiry, schema-matched lease timeout/reclaim rehearsal and deployed HTTP dispatch remain unverified.
+- No production/staging SQL, RPC, Vault, Cron, feature flags, deployment or financial state changed; no secrets read or customer credit attempted. Confirmation/deposit credit remain gated; withdrawals disabled and global kill switch active.
+- Step 83 code hardening implemented; production integration proof remains outstanding. Next: deterministic mocked JSON-RPC timeout/transport-destroy test, then disposable DB timeout -> no credit -> lease release -> reclaim/retry and HMAC replay/expiry rehearsal. Do not activate Cron or credit flags.

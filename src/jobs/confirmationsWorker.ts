@@ -9,6 +9,7 @@ import { verifyUtxoDepositOutput } from '@/lib/blockchain/verify-utxo-deposit';
 import { verifyEvmDepositEvidence } from '@/lib/blockchain/verify-evm-deposit';
 import { verifyTronTransferEvent } from '@/lib/blockchain/verify-tron-deposit';
 import { TRON_CONFIG } from '@/lib/blockchain/tron';
+import { withProviderTimeout } from '@/lib/blockchain/provider-timeout.mjs';
 
 // Initialize Supabase admin client with service role key
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
@@ -43,6 +44,7 @@ function isPositiveDecimalAmount(value: unknown): value is string | number {
     return false;
   }
 }
+
 
 export interface ConfirmationWorkerResult {
   totalScanned: number;
@@ -224,55 +226,52 @@ async function fetchOnChainConfirmations(
     }
   }
 
-  // Handle EVM networks (ERC20, BEP20, ETH)
+  // Handle EVM networks (ERC20, BEP20, ETH).
+  // Bound all RPC work and destroy the transport on timeout so the caller can
+  // release the row lease and let a later dispatch retry safely.
   try {
     const rpcUrl = getRpcUrl(network);
     const provider = new ethers.JsonRpcProvider(rpcUrl);
+    try {
+      const [receipt, transaction, currentBlock, providerNetwork] = await withProviderTimeout(
+        Promise.all([
+          provider.getTransactionReceipt(txHash),
+          provider.getTransaction(txHash),
+          provider.getBlockNumber(),
+          provider.getNetwork(),
+        ]),
+        20000,
+      );
 
-    const receiptPromise = provider.getTransactionReceipt(txHash);
-    const transactionPromise = provider.getTransaction(txHash);
-    const blockPromise = provider.getBlockNumber();
-    const providerNetworkPromise = provider.getNetwork();
-
-    const [receipt, transaction, currentBlock, providerNetwork] = await Promise.all([
-      receiptPromise,
-      transactionPromise,
-      blockPromise,
-      providerNetworkPromise,
-    ]);
-
-    if (norm !== 'ETH' && norm !== 'ERC20' && norm !== 'BEP20') return null;
-    const expectedChainId = norm === 'BEP20' ? 56n : 1n;
-    if (providerNetwork.chainId !== expectedChainId) {
-      console.error(`[Confirmations Worker] Refusing EVM deposit verification: RPC chain ID mismatch for ${norm}.`);
-      return null;
+      if (norm !== 'ETH' && norm !== 'ERC20' && norm !== 'BEP20') return null;
+      const expectedChainId = norm === 'BEP20' ? 56n : 1n;
+      if (providerNetwork.chainId !== expectedChainId) {
+        console.error('[Confirmations Worker] Refusing EVM deposit verification: RPC chain ID mismatch for ' + norm + '.');
+        return null;
+      }
+      const tokenContract = CANONICAL_USDT_CONTRACTS[norm] || null;
+      // Require the active canonical block hash to match receipt and transaction.
+      const canonicalBlock = receipt && Number.isSafeInteger(receipt.blockNumber) && receipt.blockNumber > 0
+        ? await withProviderTimeout(provider.getBlock(receipt.blockNumber), 10000)
+        : null;
+      return verifyEvmDepositEvidence({
+        network: norm,
+        chainId: providerNetwork.chainId,
+        txHash,
+        destinationAddress: destinationAddress || '',
+        expectedAmount: expectedAmount ?? '',
+        outputIndex,
+        tokenContract,
+        transaction,
+        receipt,
+        currentBlock,
+        canonicalBlockHash: typeof canonicalBlock?.hash === 'string' ? canonicalBlock.hash : null,
+      });
+    } finally {
+      provider.destroy();
     }
-    const tokenContract = CANONICAL_USDT_CONTRACTS[norm] || null;
-    // A receipt can refer to a block that has since been orphaned. Fetch the
-    // canonical block at its height and require its hash to match both receipt
-    // and transaction before this evidence can authorize a deposit credit.
-    const canonicalBlock = receipt && Number.isSafeInteger(receipt.blockNumber) && receipt.blockNumber > 0
-      ? await provider.getBlock(receipt.blockNumber)
-      : null;
-    const verified = verifyEvmDepositEvidence({
-      network: norm,
-      chainId: providerNetwork.chainId,
-      txHash,
-      destinationAddress: destinationAddress || '',
-      expectedAmount: expectedAmount ?? '',
-      outputIndex,
-      tokenContract,
-      transaction,
-      receipt,
-      currentBlock,
-      canonicalBlockHash: typeof canonicalBlock?.hash === 'string' ? canonicalBlock.hash : null,
-    });
-    if (!verified) {
-      return null; // Success alone is insufficient; exact transfer evidence must match.
-    }
-    return verified;
   } catch (err: any) {
-    console.warn('[Confirmations Worker] EVM provider check failed; deposit confirmation deferred.', { network });
+    console.warn('[Confirmations Worker] EVM provider check failed or timed out; deposit confirmation deferred.', { network });
     return null;
   }
 }
