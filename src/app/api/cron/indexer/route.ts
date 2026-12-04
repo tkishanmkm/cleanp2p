@@ -2,10 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { runDepositIngestion } from '@/jobs/depositIngestion';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
 
-// 1. Force dynamic execution (Prevents Next.js build-time static caching)
 export const dynamic = 'force-dynamic';
-
-// 2. Allow execution time up to 30 seconds on Render
 export const maxDuration = 30;
 
 function isAuthorized(req: NextRequest): boolean {
@@ -24,35 +21,39 @@ function isAuthorized(req: NextRequest): boolean {
 export async function GET(request: NextRequest) {
   try {
     if (!isAuthorized(request)) {
-      console.warn('[CRON INDEXER] Unauthorized attempt');
-      return NextResponse.json({ error: 'Unauthorized request' }, { status: 401 });
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized request' },
+        { status: 401, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
     }
 
-    // 2. Run Indexing Routines for Multi-Chain Networks
-    console.log('[CRON INDEXER] Triggered successfully at:', new Date().toISOString());
+    const result = await runDepositIngestion();
+    const pendingCandidatesRegistered = result.results.reduce(
+      (total, item) => total + Number(item.depositsDetected || 0),
+      0,
+    );
 
-    // Trigger your network event indexers (ETH, BSC, TRON, etc.)
-    const indexerResult = await runDepositIngestion();
-
-    return NextResponse.json({
-      success: true,
-      message: 'Multi-chain indexer executed successfully',
-      timestamp: new Date().toISOString(),
-      details: {
-        chainsIndexed: indexerResult?.results?.map((r: any) => ({
-          network: r.network,
-          detected: r.depositsDetected,
-          credited: r.depositsCredited,
-        })) || [],
-        pendingRecheck: indexerResult?.pendingRecheck || 0,
-      },
-    }, { status: 200 });
-
-  } catch (error: any) {
-    console.error('[CRON INDEXER ERROR]:', error);
     return NextResponse.json(
-      { success: false, error: error.message || 'Internal Server Error' },
-      { status: 500 }
+      {
+        success: true,
+        pendingCandidatesRegistered,
+        creditedCount: 0,
+        credited: false,
+        timestamp: new Date().toISOString(),
+        details: result.results.map((item) => ({
+          network: item.network,
+          detected: item.depositsDetected,
+        })),
+        pendingRecheck: result.pendingRecheck,
+        message: 'Multi-chain scan registered pending candidates only. No wallet balances were credited.',
+      },
+      { status: 200, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+    );
+  } catch (error: unknown) {
+    console.error('[CRON INDEXER] Candidate ingestion failed:', error instanceof Error ? error.name : 'UnknownError');
+    return NextResponse.json(
+      { success: false, error: 'Multi-chain candidate ingestion failed.' },
+      { status: 503, headers: { 'Cache-Control': 'no-store, max-age=0' } },
     );
   }
 }
