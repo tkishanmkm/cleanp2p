@@ -122,7 +122,7 @@ BEGIN
 
   v_epoch := p_timestamp::BIGINT;
   IF pg_catalog.abs(
-       pg_catalog.extract(epoch FROM pg_catalog.clock_timestamp())::BIGINT - v_epoch
+       EXTRACT(epoch FROM pg_catalog.clock_timestamp())::BIGINT - v_epoch
      ) > 120 THEN
     RETURN FALSE;
   END IF;
@@ -225,7 +225,7 @@ DECLARE
         RAISE EXCEPTION 'Deposit confirmation dispatch Vault configuration is incomplete.';
       END IF;
 
-      v_timestamp := pg_catalog.extract(epoch FROM pg_catalog.clock_timestamp())::BIGINT::TEXT;
+      v_timestamp := EXTRACT(epoch FROM pg_catalog.clock_timestamp())::BIGINT::TEXT;
       v_body := pg_catalog.jsonb_build_object(
         'task', 'deposit_confirmation',
         'request_id', v_request_id
