@@ -1807,3 +1807,14 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Latest Auth regression suite before final hostname-check assertion: 23/23 passed across 8 files; TypeScript and `git diff --check` passed. Final rerun pending.
 - Google and hCaptcha are reported configured by the operator. Confirm app runtime variables `NEXT_PUBLIC_HCAPTCHA_SITE_KEY`, `HCAPTCHA_SECRET_KEY`, and `SUPABASE_AUTH_CAPTCHA_ENABLED=true` before deployment. No Render dashboard variables were inspected.
 - No commit, push or deploy. Production end-to-end acceptance remains pending because the code has not been deployed and no production test user was created.
+
+## 2026-12-04 — Step 55A withdrawal retry-key atomicity
+
+- Reconciled the current GitHub `main` tip (`53ca7de0`) in a separate clean detached worktree because the original local `main` checkout was 273 commits behind and contained pre-existing modified/deleted/untracked migration files. The original worktree was preserved unchanged.
+- Hardened `src/lib/withdrawal-idempotency-store.ts`: Web Locks are now mandatory before a withdrawal retry key can be created. Browsers without `navigator.locks.request` fail closed with an explicit message that no withdrawal was submitted; the previous unsynchronized localStorage fallback was removed.
+- Expanded `tests/withdrawal-idempotency-store.test.ts` with serialized concurrent-call coverage and a no-Web-Locks fail-closed regression.
+- Validation: retry-key tests **7/7 PASS**; focused withdrawal idempotency/lifecycle/key-propagation/reservation contracts **26/26 PASS**; `git diff --check` PASS.
+- Broader withdrawal `.mjs` sweep: **165 passed / 9 failed**. Failures are outside this change and include a missing Step 53 migration file reference plus existing admin-review, refund-RPC, and UTXO proof/confirmation contract mismatches. They are not represented as passes and were not modified in this step.
+- Commit `b031acc9` pushed to GitHub `main` and verified as the remote tip. No deployment, production SQL, financial writes, signing, broadcast, or customer wallet activity occurred.
+- Supabase security check: production project `eaiwgfxoiwxepinvcykg` returned no critical security findings. Staging project `tazvjyrdondcrdrkggqe` has critical findings: RLS disabled on `public.platform_settings` and `public.hot_wallet_nonces`, plus SECURITY DEFINER view `public.user_wallets`. Do not auto-enable RLS without designing and validating the intended policies.
+- Step 55A is complete. Step 55B remains open for an isolated, row-backed PostgreSQL concurrency/replay integration test; no such live database concurrency result is claimed.
