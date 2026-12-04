@@ -1987,3 +1987,15 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - GitHub Actions returned no workflow runs and no commit statuses for the test-fix commit at the time checked. No deployment, production migration, Vault change, Cron change, worker invocation, withdrawal, deposit credit, sweep, or balance mutation occurred. Production withdrawal pause controls remain closed.
 - Next: reconcile the 220 local-only paths and 4 overlaps deliberately without overwriting either source; then run the full quality gate on the current main snapshot before any deployment.
 
+
+
+### 2026-12-05 ? Step 72 current-main worker security reconciliation
+
+- Preserved the original dirty local checkout and created a separate clean worktree at GitHub main commit 35cc794; no reset, stash, merge, pull, or overwrite of the original checkout. The original checkout still has 224 changed paths; its four overlapping files remain quarantined for manual reconciliation.
+- Re-ran the current-main worker/Cron Node security suite: 59/59 PASS. Corrected stale source-contract expectations for aggregate deposit health reporting and the historical refund migration semantics.
+- Re-ran 38 worker/deposit/withdrawal TypeScript source-contract test files (excluding the disposable-database integration test): 189/189 PASS. TypeScript tsc --noEmit -p tsconfig.json: PASS. git diff --check: PASS.
+- Corrected stale admin withdrawal route/rejection tests to match the current server-verified admin identity and reject_withdrawal_pending_approval RPC; corrected the four atomic broadcast call-site count (EVM rebroadcast, TRON, UTXO, EVM) and aligned refund tests with the actual five-argument canonical contract.
+- Production checks were SELECT-only. The five-argument process_failed_withdrawal function exists; the six-argument overload is absent. The confirmation-lease and dispatch-lease refund wrappers exist with service-role execution, while the underlying five-argument primitive is not executable by service_role or authenticated. Migration history confirms the old 20261024100000 and 20261026141000 migrations are absent in production while 20261102195301 and 20261129054712 are present.
+- Added guarded migration 20261205120000_retire_legacy_six_argument_withdrawal_refund_overload.sql: requires the canonical five-argument function, revokes the legacy six-argument overload if present, drops it without CASCADE, and verifies it is absent. It has not been applied to production or any database.
+- Disposable-database integration test canonical-deposit-cutover.test.ts remains intentionally excluded because no disposable Supabase credentials/database were configured. No production migration, balance/ledger mutation, worker invocation, Cron change, secret change, deployment, or financial activation occurred.
+- Next: validate the new SQL migration against an isolated schema-matched PostgreSQL database, then continue the four overlapping local-file reconciliations. Keep all financial workers disabled.

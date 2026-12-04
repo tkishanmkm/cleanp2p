@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const retired = readFileSync(
-  'supabase/migrations/20261024100000_withdrawal_refund_rpc_forward_hardening.sql',
+const retirement = readFileSync(
+  'supabase/migrations/20261205120000_retire_legacy_six_argument_withdrawal_refund_overload.sql',
   'utf8',
 );
 const deployedContract = readFileSync(
@@ -19,13 +19,13 @@ const durableFence = readFileSync(
   'utf8',
 );
 
-test('obsolete six-argument replacement is retired without dropping or replacing the live RPC', () => {
-  assert.match(retired, /RETIRED:[\s\S]*six-argument refund RPC/i);
-  assert.match(retired, /to_regprocedure\([\s\S]*?'public\.process_failed_withdrawal\(uuid,text,numeric,text,boolean\)'/i);
-  assert.match(retired, /to_regprocedure\([\s\S]*?'public\.process_failed_withdrawal\(uuid,text,numeric,text,boolean,boolean\)'/i);
-  assert.doesNotMatch(retired, /DROP FUNCTION|CREATE FUNCTION|CREATE OR REPLACE FUNCTION/i);
+test('obsolete six-argument refund overload is removed while the canonical five-argument RPC is preserved', () => {
+  assert.match(retirement, /to_regprocedure\([\s\S]*?'public\.process_failed_withdrawal\(uuid,text,numeric,text,boolean\)'/i);
+  assert.match(retirement, /REVOKE ALL ON FUNCTION public\.process_failed_withdrawal\(uuid,text,numeric,text,boolean,boolean\)/i);
+  assert.match(retirement, /DROP FUNCTION public\.process_failed_withdrawal\(uuid,text,numeric,text,boolean,boolean\)/i);
+  assert.match(retirement, /Obsolete six-argument process_failed_withdrawal overload remains after cleanup/i);
+  assert.doesNotMatch(retirement, /DROP FUNCTION[^;]*CASCADE/i);
 });
-
 test('deployed refund RPC remains a five-argument trusted backend contract with gas accounting', () => {
   assert.match(deployedContract, /CREATE OR REPLACE FUNCTION public\.process_failed_withdrawal\([\s\S]*?p_is_verified_unbroadcast BOOLEAN DEFAULT FALSE/i);
   assert.match(deployedContract, /record_platform_ledger_entry\([\s\S]*?network_gas_expense/i);

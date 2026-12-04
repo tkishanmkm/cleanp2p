@@ -254,8 +254,8 @@ assert.match(atomicBroadcastMigration, /UPDATE public\.onchain_withdrawal_broadc
   'broadcast state and paired withdrawal mirror must update in one database transaction');
 assert.match(atomicBroadcastMigration, /REVOKE ALL ON FUNCTION public\.record_onchain_withdrawal_broadcast\(uuid,text,text\)[\s\S]*?FROM PUBLIC, anon, authenticated/i,
   'broadcast state RPC must not be callable by untrusted roles');
-assert.equal((withdrawalWorker.match(/rpc\('record_onchain_withdrawal_broadcast'/g) || []).length, 3,
-  'TRON and EVM broadcasts must use the atomic database transition');
+assert.equal((withdrawalWorker.match(/rpc\('record_onchain_withdrawal_broadcast'/g) || []).length, 4,
+  'EVM rebroadcast, TRON, UTXO and EVM broadcasts must use the atomic database transition');
 assert.match(atomicBroadcastMigration, /CREATE OR REPLACE FUNCTION public\.mark_withdrawal_ambiguous_broadcast/i);
 assert.match(atomicBroadcastMigration, /Ambiguous withdrawal requires the exact persisted signed transaction/i);
 assert.match(atomicBroadcastMigration, /terminal and cannot be reused/i);

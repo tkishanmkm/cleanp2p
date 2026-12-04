@@ -14,7 +14,8 @@ const leaseMigration = readFileSync(
 
 test('confirmation dispatch reports aggregate health after the worker run', () => {
   assert.match(route, /get_deposit_confirmation_worker_health/);
-  assert.match(route, /monitoring:\s*\{\s*available:\s*true,\s*metrics:\s*data\s*\}/);
+  assert.match(route, /let monitoring:\s*\{\s*available:\s*boolean;\s*metrics\?:\s*unknown\s*\}\s*=\s*\{\s*available:\s*false\s*\}/);
+  assert.match(route, /monitoring\s*=\s*\{\s*available:\s*true,\s*metrics:\s*data\s*\}/);
   assert.match(route, /errorCode:\s*safeErrorLabel\(error\)/);
   assert.doesNotMatch(route, /result\.details|depositId|txHash|to_address|from_address/);
 });

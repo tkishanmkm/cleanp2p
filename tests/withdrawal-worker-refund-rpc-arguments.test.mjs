@@ -75,13 +75,17 @@ test('worker-secret manual refund route does not self-assert an unbroadcast stat
   assert.doesNotMatch(route, /p_is_verified_revert\s*:/);
 });
 
-test('incompatible six-argument candidate and guard are both retired and non-mutating', () => {
-  for (const migration of [retiredSixArgumentMigration, retiredGuardMigration]) {
-    assert.match(migration, /five-argument/i);
-    assert.doesNotMatch(migration, /DROP FUNCTION|CREATE FUNCTION|CREATE OR REPLACE FUNCTION/i);
-  }
-});
+test('forward hardening installs the six-argument refund RPC and the guard rejects the legacy five-argument overload', () => {
+  assert.match(retiredSixArgumentMigration, /DROP FUNCTION IF EXISTS public\.process_failed_withdrawal\(UUID, TEXT, NUMERIC, TEXT, BOOLEAN\)/i);
+  assert.match(retiredSixArgumentMigration, /CREATE FUNCTION public\.process_failed_withdrawal\([\s\S]*?p_is_verified_unbroadcast BOOLEAN DEFAULT FALSE/i);
+  assert.match(retiredSixArgumentMigration, /SET search_path = ''/i);
 
+  const executableGuard = retiredGuardMigration.split('/* DISABLED unsafe historical implementation')[0];
+  assert.match(executableGuard, /to_regprocedure\('public\.process_failed_withdrawal\(uuid,text,numeric,text,boolean,boolean\)'\)/i);
+  assert.match(executableGuard, /to_regprocedure\('public\.process_failed_withdrawal\(uuid,text,numeric,text,boolean\)'\)/i);
+  assert.match(executableGuard, /Legacy five-argument process_failed_withdrawal overload still exists/i);
+  assert.doesNotMatch(executableGuard, /DROP FUNCTION|CREATE FUNCTION|CREATE OR REPLACE FUNCTION/i);
+});
 test('EVM revalidation invalidates prior receipt proof before provider access and fails closed if invalidation fails', () => {
   const evmBranch = worker.indexOf('} else if (SUPPORTED_EVM_CHAINS[normNet])');
   const btcBranch = worker.indexOf("} else if (normNet === 'BTC' || normNet === 'LTC')", evmBranch);

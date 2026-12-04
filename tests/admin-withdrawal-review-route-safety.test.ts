@@ -16,5 +16,6 @@ assert.equal((route.match(/p_admin_id: adminId/g) || []).length, 2, 'both approv
 assert.ok(route.includes('Withdrawal approval failed; review the withdrawal status before retrying'));
 assert.ok(route.includes('Withdrawal rejection failed; reconciliation may be required'));
 assert.ok(!route.includes('error: rpcError.message'), 'raw RPC errors are not returned to clients');
-assert.ok(route.includes('Unexpected request failure:') && route.includes("{ error: 'Internal server error'"));
+assert.ok(route.includes('Unexpected request failure.'), 'unexpected failures are logged with a safe label');
+assert.ok(route.includes("{ error: 'Internal server error' }"), 'unexpected failures return a generic server error');
 console.log('PASS: admin withdrawal review route actor, validation and fail-closed safety checks.');
