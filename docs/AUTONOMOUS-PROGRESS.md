@@ -2167,3 +2167,11 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Staging has the same extension families but only five unrelated migrations, zero Cron jobs, zero pg_net queue/response rows. It is not a schema-matched application integration target yet.
 - Correction to Step 85: hosted extension families are present; the blocker is missing worker migration/function and staging schema lag, not missing extensions. No SQL writes, RPCs, Vault access, schedule changes, deployment or financial operations performed.
 - Next: assess a disposable Supabase branch or approved staging rollout, including cost and migration compatibility, before any mutation. Keep confirmation Cron inactive and all financial gates closed.
+
+
+## Step 87 - Supabase development-branch feasibility (2026-12-05)
+
+- Read-only inventory: organization Paxones (`ndtwoqmplkxmpjwgwjby`) is on the Free plan. Production `paxonesflows` is PostgreSQL 17.6.1.166, ACTIVE_HEALTHY; no dev branches exist. Staging `cleanp2p-staging` is PostgreSQL 17.11.0.003 and is not schema-matched.
+- Reviewed main migration `20261204180000_secure_deposit_confirmation_worker_dispatch.sql` and app route `src/app/api/workers/confirmations/route.ts`; route matches target and fails closed on missing verifier RPC / disabled feature flag. Migration requires Vault HTTPS origin secret and readiness RPC shape, creates a branch-local random credential, and schedules Cron inactive.
+- A fresh branch does not carry production data; do not assume production Vault secrets are present. Any test must use disposable branch-only configuration and keep Cron inactive.
+- Supabase branch creation can incur hourly compute charges. No cost quote was requested because organization confirmation is required; no branch was created and no cost incurred. Await user's confirmation to quote branch cost under Paxones, then obtain explicit agreement to any nonzero quote before creating.
