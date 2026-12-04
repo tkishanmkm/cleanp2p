@@ -161,7 +161,7 @@ BEGIN
     FROM vault.decrypted_secrets
    WHERE name = 'wayones_app_base_url';
 
-  v_app_base_url := pg_catalog.rtrim(pg_catalog.coalesce(v_app_base_url, ''), '/');
+  v_app_base_url := pg_catalog.rtrim(COALESCE(v_app_base_url, ''), '/');
   IF v_app_base_url !~ '^https://[A-Za-z0-9.-]+(:[0-9]+)?$' THEN
     RAISE EXCEPTION
       'Set the wayones_app_base_url Vault secret to the WAYONES HTTPS application origin before scheduling confirmations.';
