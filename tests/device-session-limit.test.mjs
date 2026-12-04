@@ -1,9 +1,9 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const migration = readFileSync('supabase/migrations/20261202131000_exclude_expired_device_sessions.sql', 'utf8');
-const revocationMigration = readFileSync('supabase/migrations/20261202130000_limit_user_device_sessions_to_three.sql', 'utf8');
+const migration = readFileSync('supabase/migrations/20261202083008_exclude_expired_device_sessions.sql', 'utf8');
+const revocationMigration = readFileSync('supabase/migrations/20261202082520_limit_user_device_sessions_to_three.sql', 'utf8');
 const route = readFileSync('src/app/api/user/sessions/route.ts', 'utf8');
 const settings = readFileSync('src/app/settings/page.tsx', 'utf8');
 const authProvider = readFileSync('src/components/providers/auth-provider.tsx', 'utf8');
