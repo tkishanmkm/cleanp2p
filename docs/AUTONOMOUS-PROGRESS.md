@@ -1949,3 +1949,14 @@ Traced all deposit-address creation and retrieval paths across three tables:
 
 
 - Additional Step 68 production-ledger comparison: production has 325 recorded versions; 319 match current main exactly and six are out-of-tree. Of 292 current-main versions absent from production history, 107 predate the first recorded production version, 183 are within its recorded time span (46 same-name alternate versions; 137 no same-name row), and two are newer than production head. This is not proof of schema absence, because baselines/replacements may exist; full schema diff and semantic migration mapping are required before push/repair.
+
+
+### 2026-12-05 - Step 69 production migration semantic reconciliation (targeted high-risk pass)
+
+- Compared selected high-risk source migrations and current application call sites with production's live table grants, RLS policies, constraints, function bodies/signatures, SECURITY DEFINER configuration, execute ACLs, indexes, FK support, and Cron metadata.
+- Verified no PUBLIC/anon execute on 291 public SECURITY DEFINER functions; all have an explicit search_path setting. Ten have authenticated execute and are limited to app-facing user flows. Eight with non-empty search_path settings have no execute grant to anon/authenticated/service_role.
+- Verified active replacement contracts: per-withdrawal worker-ID claims replace the older standalone withdrawal-worker lease table; lease-specific dispatch/confirmation refund RPCs replace the obsolete five-argument refund path; reject_withdrawal_pending_approval replaces old admin_reject_withdrawal; pending-only register_pending_deposit and lease-fenced confirmation credit RPCs exist; Didit webhook event leases and user/admin 2FA rate limits/lifecycle RPCs exist.
+- Verified table DML restrictions for ads/p2p_ads/transfers, current ad read policies, active admin actor/audit checks for current user/dispute RPCs, 121 public foreign keys with zero missing supporting indexes, 5-minute read-only wallet reconciliation Cron, and UTXO release interlock OFF.
+- Checked all six out-of-tree production migration records against current live catalog/Cron equivalents; each has supporting semantic evidence listed in docs/audits/STEP-69-PRODUCTION-MIGRATION-SEMANTIC-RECONCILIATION.md.
+- This remains a targeted high-risk pass, not complete mapping of all 183 in-range missing source versions (46 same-name alternate versions and 137 no-name versions remain for semantic review). No migrations, repair, db push, reset, SQL writes, grants, policies, Cron changes, Vault secret reads, worker invocations or deployments. No customer balances/transaction rows were queried.
+- Detailed evidence: docs/audits/STEP-69-PRODUCTION-MIGRATION-SEMANTIC-RECONCILIATION.md.
