@@ -20,7 +20,7 @@ test('first-party worker and cron endpoints never accept secrets from query stri
   }
 });
 
-test('deposit confirmation dispatch is POST-only and validates its dedicated database-backed token', () => {
+test('deposit confirmation dispatch is POST-only and validates a signed one-time request', () => {
   const route = readFileSync('src/app/api/workers/confirmations/route.ts', 'utf8');
   assert.match(route, /x-wayones-deposit-confirmation-timestamp/);
   assert.match(route, /x-wayones-deposit-confirmation-request-id/);

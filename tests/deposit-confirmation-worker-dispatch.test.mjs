@@ -7,7 +7,7 @@ const migration = readFileSync(
   'utf8',
 );
 
-test('confirmation worker uses a dedicated 256-bit Vault token and stores only its digest', () => {
+test('confirmation worker uses a dedicated Vault HMAC key and stores only its digest', () => {
   assert.match(migration, /wayones_deposit_confirmation_worker_token/);
   assert.match(migration, /extensions\.gen_random_bytes\(32\)/);
   assert.match(migration, /extensions\.digest\(pg_catalog\.convert_to\(v_token, 'UTF8'\), 'sha256'\)/);
@@ -42,4 +42,18 @@ test('custody readiness now treats a missing confirmation schedule as a blocker'
   assert.match(migration, /v_added_route TEXT := \$\$'\/api\/workers\/confirmations'\$\$/);
   assert.match(migration, /v_needle TEXT := \$\$'\/api\/workers\/withdrawal-worker'\$\$/);
   assert.match(migration, /refusing an ambiguous patch/);
+});
+
+test('signature validator consumes each request ID once and limits signature age', () => {
+  const start = migration.indexOf('CREATE OR REPLACE FUNCTION public.verify_deposit_confirmation_worker_signature(');
+  const end = migration.indexOf('$function$;', start);
+  assert.ok(start >= 0 && end > start);
+  const validator = migration.slice(start, end);
+  assert.match(validator, /EXTRACT\(epoch FROM pg_catalog\.clock_timestamp\(\)\)/);
+  assert.match(validator, /> 120/);
+  assert.match(validator, /extensions\.hmac\(/);
+  assert.match(validator, /pg_catalog\.decode\(p_signature, 'hex'\)/);
+  assert.match(validator, /INSERT INTO internal\.deposit_confirmation_worker_requests/);
+  assert.match(validator, /ON CONFLICT \(request_id\) DO NOTHING/);
+  assert.match(validator, /RETURN v_claimed_request_id IS NOT NULL/);
 });
