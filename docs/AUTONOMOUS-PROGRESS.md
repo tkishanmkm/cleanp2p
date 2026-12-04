@@ -2147,3 +2147,13 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - This is a function-level fixture rehearsal, not a complete Supabase migration replay. Vault decryption permissions, pg_net delivery, deployed route execution and simultaneous duplicate request behavior on Supabase remain unverified. Full TypeScript/build not run because isolated worktree lacks `node_modules`.
 - Disposable PostgreSQL cluster stopped and removed; existing Windows PostgreSQL service remained running. No production/staging SQL, Vault, Cron, flags, deployment or financial state changed; no secrets read. Confirmation/deposit credit remain gated; withdrawals disabled; global kill switch active.
 - Next: schema-matched Supabase-compatible integration rehearsal for concurrent replay, Vault access and pg_net dispatch receipt without activating Cron, then locked TypeScript/build checks in a dependency-complete isolated worktree.
+
+
+## Step 85 - Concurrent replay and dispatch integration boundary (2026-12-05)
+
+- Concurrent PostgreSQL runtime test used two independent sessions, a valid HMAC for the same request UUID, and a temporary insert delay to force contention. Exactly one verifier call returned TRUE, one returned FALSE, and the replay ledger contained one row: `STEP85_CONCURRENT_REPLAY_ONE_WINNER_PASS`.
+- Local Windows PostgreSQL 17 has no `vault`, `pg_net`, or `pg_cron` extension control files. Real Supabase Vault permission/decryption and pg_net queue/response tests are unavailable locally; the Step 84 Vault-compatible fixture is not a substitute for Supabase extension integration.
+- Migration review found Cron uses `PERFORM net.http_post(...)`, discarding pg_net's returned request ID. This is an observability/correlation gap; not evidence the HTTP request fails. Keep schedule inactive until the deployed pg_net version/schema can be tested. Do not guess response schema.
+- Focused confirmation worker regression suite: **36/36 PASS**; `git diff --check` PASS.
+- Disposable PostgreSQL cluster removed; existing Windows PostgreSQL service remained running. No Supabase production/staging, Vault, Cron, deployment, financial state, or secrets accessed/changed. Confirmation/deposit credit gated; withdrawals disabled; global kill switch active.
+- Next: run schema-matched Supabase stack/project integration for Vault grants, inactive Cron queue insertion, pg_net request/response correlation and failure visibility. Only then decide on durable dispatch receipts/telemetry; retain all activation gates.
