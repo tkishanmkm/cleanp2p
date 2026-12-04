@@ -1970,3 +1970,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Added tests/withdrawal-worker-approval-gate.test.mjs to assert both guards precede their respective DB claim RPCs, the exact three approvals remain required, and all three live route entry points use the shared processor.
 - No environment variables or secrets were read/changed. No Supabase settings, queues, claims, balances, withdrawals, migrations, Cron jobs or production data were modified.
 - Validation limitation: tests/build/typecheck not executed in this connector-only source update. Review the committed source and test file; run focused Node test and project quality gates from a clean main checkout before deployment.
+
+
+- Step 70 addendum: active idempotency uses financial_idempotency_keys, not the historical withdrawal_idempotency_keys table; current request service and worker use only service-role idempotency and per-withdrawal lease-fenced claim/broadcast RPCs. The historic platform_wallets hot-wallet migration does not describe the current server-only signer provider.
+- Step 70 validation: GitHub Actions reports zero runs and zero status checks for commit aa8f133d0c0a84cd7027cb098ad14f3704a847bf; the committed focused regression test, typecheck and build have not been run. Code is not deployed. Continue to keep production pause controls closed.
