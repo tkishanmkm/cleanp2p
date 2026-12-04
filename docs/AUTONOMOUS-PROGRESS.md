@@ -2184,3 +2184,13 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Found a concrete async observability gap: `net.http_post` returns a bigint request ID, but migration discards it with `PERFORM`. There is no durable correlation from HMAC request UUID to pg_net request ID / eventual `net._http_response`; Cron command success alone cannot prove HTTP 2xx. This does not prove requests are failing.
 - Proposed branch-only remediation: capture request ID; store minimal private correlation ledger; bounded idempotent collector for status/transport error only; retention/alerts; test success, non-2xx, transport error, pending response, duplicate collection and cleanup. Inspect actual pg_net 0.20.4 response columns before implementation; never persist bodies, headers, Vault secrets or user/financial identifiers.
 - Supabase branch quote is USD $0.01344/hour (~$9.81/30 days continuous). No branch created; explicit approval for the nonzero cost remains required. Production remains unchanged; confirmation Cron inactive and deposit credit/withdrawals gated.
+
+
+## Step 89 - Production pg_net privilege exposure review (2026-12-05)
+
+- Read-only production catalog review found PUBLIC grants on `net._http_response` and `net.http_request_queue` with broad ACL pattern `arwdDxtm`; anon/authenticated inherit effective SELECT. `net` schema USAGE is granted to PUBLIC and explicitly to anon/authenticated/service_role.
+- Catalog confirms response relation contains headers/content/error text and queue contains URL/headers/body. No rows or contents were read.
+- Critical qualification: SQL session cannot establish whether `net` is included in PostgREST's configured exposed-schema list; `current_setting('pgrst.db_schemas', true)` returned NULL. Therefore this is a potential exposure, not a confirmed REST-accessible vulnerability.
+- Required next: verify actual Supabase API exposed schemas in authoritative project settings. If `net` is exposed, remove it from API exposure under approval; do not blindly revoke extension-owned grants. Rehearse ACL remediation on an isolated branch and verify pg_net/Cron compatibility.
+- Future observability collector must read only request id/status/timeout/timestamp and sanitized error classification; never persist/return body, headers, URL or raw error.
+- No production changes. Branch quote remains $0.01344/hour; explicit cost approval not received, no branch created. Deposit confirmation Cron inactive and wallet processing remains disabled.
