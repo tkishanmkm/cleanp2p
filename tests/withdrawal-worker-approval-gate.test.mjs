@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+const worker = readFileSync('src/jobs/withdrawalWorker.ts', 'utf8');
+const config = readFileSync('src/jobs/worker-config.ts', 'utf8');
+
+const dispatchStart = worker.indexOf('export async function processWithdrawalQueue');
+const settlementStart = worker.indexOf('export async function checkSubmittedWithdrawals');
+const nextExportAfterSettlement = worker.indexOf('export async function processAllPendingWithdrawals', settlementStart);
+const dispatchBody = worker.slice(dispatchStart, settlementStart);
+const settlementBody = worker.slice(settlementStart, nextExportAfterSettlement);
+
+test('withdrawal dispatch requires enable, broadcast approval and settlement approval before any queue claim', () => {
+  assert.match(worker, /resolveWorkerFeatureFlags\(process\.env\)\.withdrawal/);
+  assert.match(config, /WAYONES_WORKER_ENABLE_WITHDRAWAL/);
+  assert.match(config, /WAYONES_WORKER_WITHDRAWAL_BROADCAST_APPROVED/);
+  assert.match(config, /WAYONES_WORKER_WITHDRAWAL_SETTLEMENT_APPROVED/);
+  const approval = dispatchBody.indexOf('resolveWorkerFeatureFlags(process.env).withdrawal');
+  const circuit = dispatchBody.indexOf('checkCircuitBreakers()');
+  const claim = dispatchBody.indexOf("'claim_pending_withdrawals'");
+  assert.ok(approval >= 0 && circuit > approval && claim > approval);
+  assert.match(dispatchBody.slice(approval, circuit), /WITHDRAWAL_WORKER_NOT_APPROVED/);
+});
+
+test('withdrawal receipt confirmation and settlement have the same approval gate before claiming', () => {
+  const approval = settlementBody.indexOf('resolveWorkerFeatureFlags(process.env).withdrawal');
+  const claim = settlementBody.indexOf("'claim_pending_withdrawal_confirmations'");
+  assert.ok(approval >= 0 && claim > approval);
+  assert.match(settlementBody.slice(approval, claim), /return \{ checked: 0, confirmed: 0 \}/);
+});
+
+test('the shared worker gate applies to all route entry points through the common processor', () => {
+  const routes = [
+    'src/app/api/cron/withdrawals/dispatch/route.ts',
+    'src/app/api/workers/withdrawals/route.ts',
+    'src/app/api/workers/withdrawal-worker/route.ts',
+  ];
+  for (const path of routes) {
+    const source = readFileSync(path, 'utf8');
+    assert.match(source, /process(?:AllPendingWithdrawals|PendingWithdrawals)/, path);
+  }
+});
+
+test('generic standalone worker enablement cannot satisfy withdrawal approval', () => {
+  const withdrawalBlock = config.slice(config.indexOf('withdrawal:'), config.indexOf('hotWalletMonitor:'));
+  assert.match(withdrawalBlock, /WAYONES_WORKER_ENABLE_WITHDRAWAL/);
+  assert.match(withdrawalBlock, /WAYONES_WORKER_WITHDRAWAL_BROADCAST_APPROVED/);
+  assert.match(withdrawalBlock, /WAYONES_WORKER_WITHDRAWAL_SETTLEMENT_APPROVED/);
+  assert.equal((withdrawalBlock.match(/explicitlyEnabled\(env,/g) || []).length, 3);
+});

@@ -26,6 +26,7 @@ import {
 import { verifyTronSignedWithdrawalPayload } from '@/lib/blockchain/verify-tron-withdrawal';
 
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { resolveWorkerFeatureFlags } from './worker-config';
 import {
   hasRequiredConfirmations,
   verifyBitcoinLikePayoutEvidence,
@@ -416,6 +417,12 @@ function verifyPersistedEvmWithdrawalPayload(input: {
 export async function processWithdrawalQueue(workerId: string = randomUUID()): Promise<WithdrawalProcessResult> {
   if (!workerId || workerId.trim().length === 0 || workerId.length > 128) {
     return { processed: false, error: 'WITHDRAWAL_WORKER_ID_REQUIRED' };
+  }
+
+  // Enforce the three independent operational approvals at the shared worker
+  // boundary so every route and standalone caller is covered before any claim.
+  if (!resolveWorkerFeatureFlags(process.env).withdrawal) {
+    return { processed: false, error: 'WITHDRAWAL_WORKER_NOT_APPROVED' };
   }
 
   const circuitCheck = await checkCircuitBreakers();
@@ -1391,6 +1398,12 @@ export async function checkSubmittedWithdrawals(): Promise<{
   checked: number;
   confirmed: number;
 }> {
+  // Receipt confirmation and settlement are also financial side effects.
+  // Do not let the background loop bypass withdrawal settlement approval.
+  if (!resolveWorkerFeatureFlags(process.env).withdrawal) {
+    return { checked: 0, confirmed: 0 };
+  }
+
   let checked = 0;
   let confirmed = 0;
 
