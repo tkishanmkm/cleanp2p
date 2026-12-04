@@ -63,3 +63,24 @@ No migration repair, db push, reset, schema DDL, or data writes were executed.
 - Consulted current Supabase migration guidance; migration repair is a history-only operation, while remote reset is destructive.
 
 No secrets or decrypted Vault values were read. No customer rows, balances, transaction records or seed data were queried. No migrations or SQL DDL were applied. No Cron jobs were modified. No production or staging configuration changed.
+
+
+## Production migration ledger comparison — additional finding
+
+A separate read-only comparison of production's migration ledger against the same 611 current-main filenames found:
+
+- Production has 325 recorded migration versions, from 20261011152650 through 20261203115634.
+- 319 production records match a current-main migration by exact version.
+- Six production records have no corresponding file/version in current main:
+  - 20261202171253 wayones_wallet_readonly_reconciliation_every_five_minutes
+  - 20261203034937 harden_device_session_rpc_search_path
+  - 20261203035224 add_production_foreign_key_indexes
+  - 20261203070832 restore_atomic_admin_dispute_settlement
+  - 20261203074809 separate_wallet_probe_config_from_readiness
+  - 20261203115634 report_utxo_withdrawal_release_gate_accurately
+- 292 current-main source versions are absent from production history: 107 predate production's first recorded version (possibly part of an older baseline, but not verified); 183 lie within production's recorded timestamp range; and two are newer than its latest recorded version (the Step 65 and Step 66 migrations).
+- Among those 183 within-range source versions, 46 have a same-name production entry under a different version, while 137 do not have a same-name production record.
+
+This ledger comparison is not proof that all those SQL changes are absent from the live schema: later corrective migrations, version renames, rebasing, or a prior baseline may account for some of them. It is equally not proof that they are present. A complete schema/function/policy/trigger/extension diff against the current migration chain is required before any migration push or history repair is approved.
+
+The production catalog does confirm the key current deposit confirmation lease and claim/release contracts checked in this step. That focused contract check does not establish full repository-to-production schema parity. Production remains unchanged; no schema diff, migration repair, db push, reset, or DDL was run.

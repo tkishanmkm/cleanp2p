@@ -1946,3 +1946,6 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Safe recovery requires a tested fresh rebuild from the current-main migration chain, or a deliberate backed-up staging reset only after confirming its data is disposable and validating the full migration chain against a fresh disposable database.
 - No migration repair, db push, reset, DDL, data writes, Cron changes, secret reads, app calls, or financial worker invocations were performed. Production and staging remain unchanged. Financial operations remain disabled.
 - Detailed evidence and recovery plan: docs/audits/STEP-68-STAGING-MIGRATION-LINEAGE-RECOVERY.md.
+
+
+- Additional Step 68 production-ledger comparison: production has 325 recorded versions; 319 match current main exactly and six are out-of-tree. Of 292 current-main versions absent from production history, 107 predate the first recorded production version, 183 are within its recorded time span (46 same-name alternate versions; 137 no same-name row), and two are newer than production head. This is not proof of schema absence, because baselines/replacements may exist; full schema diff and semantic migration mapping are required before push/repair.
