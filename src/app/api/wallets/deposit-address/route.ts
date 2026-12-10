@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
-import { getOrDeriveUserDepositAddresses } from '@/lib/hd-derivation-engine';
+import {
+  getOrDeriveUserDepositAddresses,
+  isDepositAddressProvisioningEnabled,
+} from '@/lib/hd-derivation-engine';
 
 /**
  * Authenticate session via @supabase/ssr cookies or Authorization Bearer header
@@ -91,6 +94,15 @@ async function handleDepositAddressRequest(req: NextRequest) {
     const user = await getAuthenticatedUser(req);
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    // Provisioning creates ACTIVE wallet/address records; keep it independently
+    // disabled until custody setup and production activation are explicitly approved.
+    if (!isDepositAddressProvisioningEnabled()) {
+      return NextResponse.json(
+        { error: 'Deposit address provisioning is not enabled.' },
+        { status: 423, headers: { 'Cache-Control': 'no-store' } }
+      );
     }
 
     // 2. Parse asset and network from query params or JSON body

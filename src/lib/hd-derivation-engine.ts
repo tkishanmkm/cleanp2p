@@ -6,6 +6,8 @@ import * as bip39 from '@scure/bip39';
 import { requireDepositMnemonic, validateWalletDerivationIndex } from '@/lib/crypto/mnemonic-validation';
 import {
   deriveAllDepositAddressesFromXpubs,
+  fingerprintDepositAccountXpubs,
+  type DepositAccountXpubFingerprints,
   type DepositAccountXpubs,
 } from '@/lib/crypto/hd-derivation';
 export { isValidDepositMnemonic, validateWalletDerivationIndex } from '@/lib/crypto/mnemonic-validation';
@@ -217,6 +219,48 @@ function getConfiguredDepositAccountXpubs(): DepositAccountXpubs {
   };
 }
 
+/** Provisioning is an independent, default-off production control. */
+export function isDepositAddressProvisioningEnabled(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  return env.WAYONES_ENABLE_DEPOSIT_ADDRESS_PROVISIONING?.trim().toLowerCase() === 'true';
+}
+
+function fingerprintAccountNode(account: HDKey): string {
+  const fingerprint = account.fingerprint;
+  if (!Number.isInteger(fingerprint) || fingerprint < 0 || fingerprint > 0xffffffff) {
+    throw new Error('Account xpub fingerprint is invalid');
+  }
+  return (fingerprint >>> 0).toString(16).padStart(8, '0');
+}
+
+async function getDepositAccountXpubFingerprints(): Promise<DepositAccountXpubFingerprints> {
+  if (isPublicXpubDerivationEnabled()) {
+    return fingerprintDepositAccountXpubs(getConfiguredDepositAccountXpubs());
+  }
+
+  const master = await getMasterHDKey();
+  try {
+    const fingerprintAtPath = (path: string): string => {
+      const account = master.derive(path);
+      try {
+        return fingerprintAccountNode(account);
+      } finally {
+        account.wipePrivateData();
+      }
+    };
+
+    return {
+      evm: fingerprintAtPath("m/44'/60'/0'"),
+      btc: fingerprintAtPath("m/84'/0'/0'"),
+      tron: fingerprintAtPath("m/44'/195'/0'"),
+      ltc: fingerprintAtPath("m/84'/2'/0'"),
+    };
+  } finally {
+    master.wipePrivateData?.();
+  }
+}
+
 /**
  * Derives master HDKey root from a checksum-validated Vault mnemonic.
  * The mnemonic path is unavailable when public-only derivation mode is enabled.
@@ -378,6 +422,10 @@ export async function deriveAllAddresses(walletIndex: number): Promise<CryptoDep
 export async function getOrDeriveUserDepositAddresses(
   userId: string
 ): Promise<UserDepositAddressesResult> {
+  if (!isDepositAddressProvisioningEnabled()) {
+    throw new Error('DEPOSIT_ADDRESS_PROVISIONING_DISABLED');
+  }
+
   const supabase = getAdminClient();
 
   // 1. Fetch user profile
@@ -407,7 +455,11 @@ export async function getOrDeriveUserDepositAddresses(
   // 3. Derive authoritative addresses for this walletIndex
   const addresses = await deriveAllAddressesAsync(walletIndex);
 
-  // 4. Execute canonical atomic provisioning via database RPC
+  // 4. Bind each persisted address to the standard BIP-32 fingerprint of
+  // its account-level public key. Production uses public xpubs only.
+  const xpubFingerprints = await getDepositAccountXpubFingerprints();
+
+  // 5. Execute canonical atomic provisioning via the fingerprint-aware RPC.
   const { data: rpcData, error: rpcError } = await supabase.rpc('provision_user_wallets_atomic', {
     p_user_id: userId,
     p_wallet_index: walletIndex,
@@ -415,6 +467,10 @@ export async function getOrDeriveUserDepositAddresses(
     p_tron_address: addresses.USDT_TRC20,
     p_btc_address: addresses.BTC,
     p_ltc_address: addresses.LTC,
+    p_evm_xpub_fingerprint: xpubFingerprints.evm,
+    p_tron_xpub_fingerprint: xpubFingerprints.tron,
+    p_btc_xpub_fingerprint: xpubFingerprints.btc,
+    p_ltc_xpub_fingerprint: xpubFingerprints.ltc,
   });
 
   if (rpcError) {

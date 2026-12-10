@@ -60,6 +60,44 @@ export function parseDepositAccountXpub(xpub: string, label: string): HDKey {
   return key;
 }
 
+export interface DepositAccountXpubFingerprints {
+  evm: string;
+  btc: string;
+  tron: string;
+  ltc: string;
+}
+
+function formatBip32Fingerprint(value: number): string {
+  if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
+    throw new Error('Account xpub fingerprint is invalid');
+  }
+  return (value >>> 0).toString(16).padStart(8, '0');
+}
+
+/**
+ * Return the standard 4-byte BIP-32 fingerprint for each account-level xpub.
+ * This is public derivation metadata only; no key material is returned.
+ */
+export function fingerprintDepositAccountXpubs(
+  xpubs: DepositAccountXpubs,
+): DepositAccountXpubFingerprints {
+  const fingerprint = (xpub: string, label: string): string => {
+    const account = parseDepositAccountXpub(xpub, label);
+    try {
+      return formatBip32Fingerprint(account.fingerprint);
+    } finally {
+      account.wipePrivateData();
+    }
+  };
+
+  return {
+    evm: fingerprint(xpubs.evm, 'EVM'),
+    btc: fingerprint(xpubs.btc, 'BTC'),
+    tron: fingerprint(xpubs.tron, 'TRON'),
+    ltc: fingerprint(xpubs.ltc, 'LTC'),
+  };
+}
+
 function deriveAccountChildPublicKey(xpub: string, index: number, label: string): Uint8Array {
   validateWalletDerivationIndex(index);
   const account = parseDepositAccountXpub(xpub, label);

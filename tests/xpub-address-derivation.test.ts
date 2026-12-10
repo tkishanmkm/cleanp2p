@@ -9,6 +9,7 @@ import crypto from 'crypto';
 import { ethers } from 'ethers';
 import {
   deriveAllDepositAddressesFromXpubs,
+  fingerprintDepositAccountXpubs,
   parseDepositAccountXpub,
   type DepositAccountXpubs,
 } from '../src/lib/crypto/hd-derivation';
@@ -125,6 +126,29 @@ describe('Public-only xpub deposit address derivation', () => {
         assert.equal(actual.USDT_TRC20, tron);
         assert.equal(actual.LTC, ltc);
       }
+    } finally {
+      root.wipePrivateData();
+    }
+  });
+
+  it('computes stable 4-byte BIP-32 fingerprints for the four account-level xpubs', async () => {
+    const seed = await mnemonicToSeed(TEST_MNEMONIC, '');
+    const root = HDKey.fromMasterSeed(seed);
+    seed.fill(0);
+    try {
+      const xpubs: DepositAccountXpubs = {
+        evm: accountXpub(root, "m/44'/60'/0'"),
+        btc: accountXpub(root, "m/84'/0'/0'"),
+        tron: accountXpub(root, "m/44'/195'/0'"),
+        ltc: accountXpub(root, "m/84'/2'/0'"),
+      };
+      const first = fingerprintDepositAccountXpubs(xpubs);
+      const second = fingerprintDepositAccountXpubs(xpubs);
+      assert.deepEqual(first, second);
+      for (const fingerprint of Object.values(first)) {
+        assert.match(fingerprint, /^[0-9a-f]{8}$/);
+      }
+      assert.equal(new Set(Object.values(first)).size, 4);
     } finally {
       root.wipePrivateData();
     }

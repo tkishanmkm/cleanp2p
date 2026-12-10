@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
-import { getOrDeriveUserDepositAddresses } from '@/lib/hd-derivation-engine';
+import {
+  getOrDeriveUserDepositAddresses,
+  isDepositAddressProvisioningEnabled,
+} from '@/lib/hd-derivation-engine';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { isStrongInternalSecret, timingSafeEqualString } from '@/lib/security/worker-auth';
 import { hasCompletedFirstLoginSetup } from '@/lib/legal-versions';
@@ -177,6 +180,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: 'Forbidden. Cannot provision wallets for another user.' },
         { status: 403 }
+      );
+    }
+
+    if (!isDepositAddressProvisioningEnabled()) {
+      return NextResponse.json(
+        { error: 'Deposit address provisioning is not enabled.', code: 'DEPOSIT_ADDRESS_PROVISIONING_DISABLED' },
+        { status: 423, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { isStrongInternalSecret, timingSafeEqualString } from '@/lib/security/worker-auth';
 import { getOrProvisionHDDepositAddress, SUPPORTED_ASSET_NETWORKS } from '@/lib/hd-wallet';
+import { isDepositAddressProvisioningEnabled } from '@/lib/hd-derivation-engine';
 
 // Asset/network compatibility is centrally enforced by the HD wallet module.
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -53,6 +54,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: 'Unauthorized: Missing or invalid authorization session token or service key.' },
         { status: 401 }
+      );
+    }
+
+    if (!isDepositAddressProvisioningEnabled()) {
+      return NextResponse.json(
+        { success: false, code: 'DEPOSIT_ADDRESS_PROVISIONING_DISABLED', error: 'Deposit address provisioning is not enabled.' },
+        { status: 423, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
