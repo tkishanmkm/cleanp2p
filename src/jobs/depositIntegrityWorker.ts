@@ -4,6 +4,8 @@ import { ethers } from 'ethers';
 import { normalizeNetworkCode, SUPPORTED_EVM_CHAINS } from '@/lib/blockchain/providers';
 import { hasSupabaseServiceConfig, supabaseService } from '@/lib/supabase/service-role';
 import { TRON_CONFIG } from '@/lib/blockchain/tron';
+import { fetchUtxoBlockHash } from '@/lib/blockchain/utxo-explorer';
+import { buildTronIntegrityRequestHeaders } from '@/lib/blockchain/tron-integrity';
 
 type IntegrityOutcome = 'MATCH' | 'MISMATCH' | 'INCONCLUSIVE';
 
@@ -170,24 +172,15 @@ async function inspectUtxoBlock(
 
   const observations = await Promise.all(urls.map(async (base): Promise<ProviderObservation> => {
     const hostname = new URL(base).hostname;
-    try {
-      const response = await fetch(`${base}/block-height/${height}`, {
-        headers: { accept: 'text/plain' },
-        signal: AbortSignal.timeout(10000),
-        cache: 'no-store',
-      });
-      if (!response.ok) {
-        return { provider: hostname, blockHash: null, reason: `explorer_http_${response.status}` };
-      }
-
-      const canonicalHash = (await response.text()).trim();
-      if (!/^[a-fA-F0-9]{64}$/.test(canonicalHash)) {
-        return { provider: hostname, blockHash: null, reason: 'canonical_hash_invalid' };
-      }
-      return { provider: hostname, blockHash: canonicalHash };
-    } catch {
-      return { provider: hostname, blockHash: null, reason: 'explorer_request_failed' };
+    const result = await fetchUtxoBlockHash(base, height, network);
+    if (!result.blockHash) {
+      return {
+        provider: hostname,
+        blockHash: null,
+        reason: result.reason || 'canonical_block_unavailable_or_invalid',
+      };
     }
+    return { provider: hostname, blockHash: result.blockHash };
   }));
 
   return resolveProviderQuorum(providerGroup, expectedHash, observations);
@@ -203,8 +196,7 @@ async function inspectTronBlock(height: number, expectedHash: string): Promise<I
 
   const observations = await Promise.all(urls.map(async (host): Promise<ProviderObservation> => {
     const hostname = new URL(host).hostname;
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (TRON_CONFIG.apiKey) headers['TRON-PRO-API-KEY'] = TRON_CONFIG.apiKey;
+    const headers = buildTronIntegrityRequestHeaders(host, primary, TRON_CONFIG.apiKey);
 
     try {
       const response = await fetch(`${host}/walletsolidity/getblockbynum`, {
@@ -213,6 +205,7 @@ async function inspectTronBlock(height: number, expectedHash: string): Promise<I
         body: JSON.stringify({ num: height }),
         signal: AbortSignal.timeout(10000),
         cache: 'no-store',
+        redirect: 'error',
       });
       if (!response.ok) {
         return { provider: hostname, blockHash: null, reason: `solidity_node_http_${response.status}` };
