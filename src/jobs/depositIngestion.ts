@@ -5,7 +5,7 @@ import {
   getEvmProvider,
   ERC20_ABI,
 } from '@/lib/blockchain/providers';
-import { TRON_CONFIG, getTronWeb, isValidTronAddress } from '@/lib/blockchain/tron';
+import { getConfiguredTronApiKey, TRON_CONFIG, getTronWeb, isValidTronAddress } from '@/lib/blockchain/tron';
 import { normalizeDepositNetwork } from '@/lib/hd-derivation-engine';
 import { parseDepositRpcResult } from '@/lib/deposit-rpc-result';
 
@@ -506,7 +506,7 @@ async function scanTronDeposits(
   }
 
   try {
-    const tronWeb = getTronWeb(false);
+    const tronWeb = await getTronWeb(false);
     const tronHost = (process.env.TRON_RPC_URL || TRON_CONFIG.fullHost || 'https://api.trongrid.io').replace(/\/$/, '');
     // The credit RPC accepts only the canonical TRON mainnet USDT contract.
     // Environment overrides must never redirect deposit detection to an untrusted token.
@@ -524,7 +524,7 @@ async function scanTronDeposits(
 
     const tronGridHost = getTronGridHost(tronHost);
     const tronGridHeaders: Record<string, string> = { Accept: 'application/json' };
-    const gridKey = process.env.TRON_GRID_API_KEY || process.env.TRONGRID_API_KEY || TRON_CONFIG.apiKey;
+    const gridKey = await getConfiguredTronApiKey();
     if (gridKey) {
       tronGridHeaders['TRON-PRO-API-KEY'] = gridKey;
     }

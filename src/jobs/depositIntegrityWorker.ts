@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { ethers } from 'ethers';
 import { normalizeNetworkCode, SUPPORTED_EVM_CHAINS } from '@/lib/blockchain/providers';
 import { hasSupabaseServiceConfig, supabaseService } from '@/lib/supabase/service-role';
-import { TRON_CONFIG } from '@/lib/blockchain/tron';
+import { getConfiguredTronApiKey, TRON_CONFIG } from '@/lib/blockchain/tron';
 import { fetchUtxoBlockHash } from '@/lib/blockchain/utxo-explorer';
 import { buildTronIntegrityRequestHeaders } from '@/lib/blockchain/tron-integrity';
 
@@ -194,9 +194,10 @@ async function inspectTronBlock(height: number, expectedHash: string): Promise<I
     return inconclusive('tron_solidity_node_quorum', 'configure_TRON_BACKUP_RPC_URL_for_independent_verification');
   }
 
+  const tronApiKey = await getConfiguredTronApiKey();
   const observations = await Promise.all(urls.map(async (host): Promise<ProviderObservation> => {
     const hostname = new URL(host).hostname;
-    const headers = buildTronIntegrityRequestHeaders(host, primary, TRON_CONFIG.apiKey);
+    const headers = buildTronIntegrityRequestHeaders(host, primary, tronApiKey);
 
     try {
       const response = await fetch(`${host}/walletsolidity/getblockbynum`, {

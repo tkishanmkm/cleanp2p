@@ -8,7 +8,7 @@ import { CANONICAL_USDT_CONTRACTS } from '@/jobs/depositIngestion';
 import { verifyUtxoDepositOutput } from '@/lib/blockchain/verify-utxo-deposit';
 import { verifyEvmDepositEvidence } from '@/lib/blockchain/verify-evm-deposit';
 import { verifyTronTransferEvent } from '@/lib/blockchain/verify-tron-deposit';
-import { TRON_CONFIG } from '@/lib/blockchain/tron';
+import { getConfiguredTronApiKey, TRON_CONFIG } from '@/lib/blockchain/tron';
 import { withProviderTimeout } from '@/lib/blockchain/provider-timeout.mjs';
 
 // Initialize Supabase admin client with service role key
@@ -95,8 +95,9 @@ async function fetchOnChainConfirmations(
     try {
       const tronHost = TRON_CONFIG.fullHost.replace(/\/$/, '');
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (TRON_CONFIG.apiKey) {
-        headers['TRON-PRO-API-KEY'] = TRON_CONFIG.apiKey;
+      const tronApiKey = await getConfiguredTronApiKey();
+      if (tronApiKey) {
+        headers['TRON-PRO-API-KEY'] = tronApiKey;
       }
 
       const res = await fetch(`${tronHost}/wallet/gettransactioninfobyid`, {

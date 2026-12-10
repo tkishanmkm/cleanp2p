@@ -190,10 +190,8 @@ export function getAdminClient(): SupabaseClient {
 }
 
 // ============================================================================
-// HD Derivation Core (Cached for Non-blocking High Throughput)
+// HD Derivation Core
 // ============================================================================
-
-let cachedMasterHDKey: HDKey | null = null;
 
 /**
  * Public xpub mode is opt-in and remains disabled by default. Enable only after
@@ -220,41 +218,21 @@ function getConfiguredDepositAccountXpubs(): DepositAccountXpubs {
 }
 
 /**
- * Derives master HDKey root from a checksum-validated DEPOSIT_HD_MNEMONIC.
+ * Derives master HDKey root from a checksum-validated Vault mnemonic.
  * The mnemonic path is unavailable when public-only derivation mode is enabled.
+ * Private keys/mnemonics are never cached across runs when using Vault retrieval.
  */
 export async function getMasterHDKey(): Promise<HDKey> {
   if (isPublicXpubDerivationEnabled()) {
     throw new Error('Master mnemonic derivation is disabled while PUBLIC_XPUB_DERIVATION_ENABLED is true');
   }
-  if (cachedMasterHDKey) return cachedMasterHDKey;
 
-  const mnemonic = requireDepositMnemonic();
+  const mnemonic = await requireDepositMnemonic();
   const seed: Uint8Array = await bip39.mnemonicToSeed(mnemonic);
   try {
-    cachedMasterHDKey = HDKey.fromMasterSeed(seed);
-    return cachedMasterHDKey;
+    return HDKey.fromMasterSeed(seed);
   } finally {
     // HDKey derives and retains its own key material; clear the temporary BIP-39 seed buffer.
-    seed.fill(0);
-  }
-}
-
-/**
- * Synchronous variant for master HDKey derivation with memory caching.
- */
-export function getMasterHDKeySync(): HDKey {
-  if (isPublicXpubDerivationEnabled()) {
-    throw new Error('Master mnemonic derivation is disabled while PUBLIC_XPUB_DERIVATION_ENABLED is true');
-  }
-  if (cachedMasterHDKey) return cachedMasterHDKey;
-
-  const mnemonic = requireDepositMnemonic();
-  const seed: Uint8Array = bip39.mnemonicToSeedSync(mnemonic);
-  try {
-    cachedMasterHDKey = HDKey.fromMasterSeed(seed);
-    return cachedMasterHDKey;
-  } finally {
     seed.fill(0);
   }
 }
@@ -359,48 +337,30 @@ export async function deriveAllAddressesAsync(walletIndex: number): Promise<Cryp
   }
 
   const masterKey = await getMasterHDKey();
-  const btc = deriveBitcoinNativeSegwitAddress(masterKey, walletIndex);
-  const evm = deriveEvmAddress(masterKey, walletIndex);
-  const ltc = deriveLitecoinNativeSegwitAddress(masterKey, walletIndex);
-  const tron = deriveTronAddress(masterKey, walletIndex);
+  try {
+    const btc = deriveBitcoinNativeSegwitAddress(masterKey, walletIndex);
+    const evm = deriveEvmAddress(masterKey, walletIndex);
+    const ltc = deriveLitecoinNativeSegwitAddress(masterKey, walletIndex);
+    const tron = deriveTronAddress(masterKey, walletIndex);
 
-  return {
-    BTC: btc,
-    ETH: evm,
-    LTC: ltc,
-    USDT_ERC20: evm,
-    USDT_BEP20: evm,
-    USDT_TRC20: tron,
-  };
+    return {
+      BTC: btc,
+      ETH: evm,
+      LTC: ltc,
+      USDT_ERC20: evm,
+      USDT_BEP20: evm,
+      USDT_TRC20: tron,
+    };
+  } finally {
+    masterKey.wipePrivateData?.();
+  }
 }
 
 /**
- * Synchronous address derivation helper.
+ * Asynchronous address derivation helper (Vault-backed when xpub mode is disabled).
  */
-export function deriveAllAddresses(walletIndex: number): CryptoDepositAddresses {
-  validateWalletDerivationIndex(walletIndex);
-
-  if (isPublicXpubDerivationEnabled()) {
-    return deriveAllDepositAddressesFromXpubs(
-      getConfiguredDepositAccountXpubs(),
-      walletIndex,
-    );
-  }
-
-  const masterKey = getMasterHDKeySync();
-  const btc = deriveBitcoinNativeSegwitAddress(masterKey, walletIndex);
-  const evm = deriveEvmAddress(masterKey, walletIndex);
-  const ltc = deriveLitecoinNativeSegwitAddress(masterKey, walletIndex);
-  const tron = deriveTronAddress(masterKey, walletIndex);
-
-  return {
-    BTC: btc,
-    ETH: evm,
-    LTC: ltc,
-    USDT_ERC20: evm,
-    USDT_BEP20: evm,
-    USDT_TRC20: tron,
-  };
+export async function deriveAllAddresses(walletIndex: number): Promise<CryptoDepositAddresses> {
+  return deriveAllAddressesAsync(walletIndex);
 }
 
 // ============================================================================

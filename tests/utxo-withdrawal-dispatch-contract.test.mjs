@@ -24,8 +24,9 @@ test("BTC/LTC service request creation has a separate fail-closed application fe
 });
 
 test("UTXO input selection requires two providers and identical verified parent bytes", () => {
-  assert.match(helper, /fetchProviderUtxos\(primary, wallet\.address\)/);
-  assert.match(helper, /fetchProviderUtxos\(secondary, wallet\.address\)/);
+  assert.match(helper, /getUtxoHotWalletAddress\(network\)/);
+  assert.match(helper, /fetchProviderUtxos\(primary, hotWalletAddress\)/);
+  assert.match(helper, /fetchProviderUtxos\(secondary, hotWalletAddress\)/);
   assert.match(helper, /primaryHex !== secondaryHex/);
   assert.match(helper, /verifyParentOutput\(input, primaryHex, hotWalletScript\)/);
   assert.match(helper, /const MIN_INPUT_CONFIRMATIONS = 2/);
@@ -35,8 +36,9 @@ test("UTXO input selection requires two providers and identical verified parent 
 });
 
 test("UTXO signer binds WIF to a configured P2WPKH hot-wallet address and validates signed output intent", () => {
+  assert.match(helper, /getUtxoHotWalletCredentials\(network\)/);
   assert.match(helper, /ECPair\.fromWIF\(wif, selectedNetwork\)/);
-  assert.match(helper, /payment\.address !== configuredAddress/);
+  assert.match(helper, /payment\.address !== address/);
   assert.match(helper, /bitcoin\.payments\.p2wpkh/);
   assert.match(helper, /verifyBitcoinLikeSignedIntent\(/);
   assert.match(helper, /wallet\.keyPair\.privateKey\?\.fill\(0\)/);

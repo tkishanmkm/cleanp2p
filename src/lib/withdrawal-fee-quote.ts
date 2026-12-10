@@ -8,7 +8,7 @@ import {
   getTokenDecimals,
   SUPPORTED_EVM_CHAINS,
 } from '@/lib/blockchain/providers';
-import { getTronWeb, parseUnitsTron, TRON_CONFIG } from '@/lib/blockchain/tron';
+import { getConfiguredTronHotWalletAddress, getTronWeb, parseUnitsTron, TRON_CONFIG } from '@/lib/blockchain/tron';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { getWithdrawalAmountDecimals, normalizeWithdrawalNetwork } from '@/lib/withdrawal-validation';
 import { estimateUtxoWithdrawalFee } from '@/lib/blockchain/utxo-withdrawal';
@@ -161,7 +161,7 @@ async function estimateEvmWithdrawalFee(
   const chainConfig = SUPPORTED_EVM_CHAINS[network];
   if (!chainConfig) throw new Error(`No supported EVM chain configuration for ${network}.`);
 
-  const { provider, signer, address } = getEvmHotWalletSigner(network);
+  const { provider, signer, address } = await getEvmHotWalletSigner(network);
   if (!signer || !address || !ethers.isAddress(destination)) {
     throw new Error('Configured EVM withdrawal hot-wallet signer or destination is unavailable.');
   }
@@ -215,8 +215,13 @@ async function estimateTronWithdrawalFee(
   destination: string,
   amount: string,
 ): Promise<NativeNetworkFeeQuote> {
-  const tronWeb = getTronWeb(true);
-  const sender = tronWeb.defaultAddress?.base58;
+  const tronWeb = await getTronWeb(false);
+  let sender = '';
+  try {
+    sender = await getConfiguredTronHotWalletAddress();
+  } catch {
+    sender = '';
+  }
   if (!sender || !tronWeb.isAddress(sender) || !tronWeb.isAddress(destination)) {
     throw new Error('Configured TRON withdrawal signer or destination is unavailable.');
   }

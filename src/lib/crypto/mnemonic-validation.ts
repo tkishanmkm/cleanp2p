@@ -55,20 +55,13 @@ export function isValidDepositMnemonic(value: unknown): boolean {
 }
 
 /**
- * Load and validate the configured master wallet mnemonic.
+ * Load and validate the configured master wallet mnemonic via the allowlisted
+ * Supabase Vault custody accessor (or canonical offline test env).
  * No secret content is included in validation errors.
  */
-export function requireDepositMnemonic(): string {
-  const configured = process.env.DEPOSIT_HD_MNEMONIC;
-  if (!configured || !configured.trim()) {
-    throw new Error('DEPOSIT_HD_MNEMONIC environment variable is not configured');
-  }
-
-  try {
-    return normalizeAndValidateDepositMnemonic(configured);
-  } catch {
-    throw new Error('DEPOSIT_HD_MNEMONIC is not a valid BIP-39 mnemonic or its checksum is invalid; refusing wallet derivation');
-  }
+export async function requireDepositMnemonic(): Promise<string> {
+  const { getDepositHdMnemonic } = await import('@/lib/security/custody-vault');
+  return getDepositHdMnemonic();
 }
 
 /**

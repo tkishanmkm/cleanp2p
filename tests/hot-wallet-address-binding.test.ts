@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import Module from 'node:module';
 import { Wallet } from 'ethers';
 import { TronWeb } from 'tronweb';
+
+const origLoad = (Module as any)._load;
+(Module as any)._load = function (request: string, parent: unknown, isMain: boolean) {
+  if (request === 'server-only') return {};
+  return origLoad.call(this, request, parent, isMain);
+};
 
 const evmKeyDedicated = '0x' + '1'.padStart(64, '0');
 const evmKeyLegacy = '0x' + '2'.padStart(64, '0');
@@ -42,25 +49,25 @@ test('EVM signer requires its dedicated key and explicit EVM address binding', a
     process.env.EVM_HOT_WALLET_ADDRESS = evmAddressDedicated;
     const { getEvmHotWalletSigner } = await import('../src/lib/blockchain/providers');
 
-    const matching = getEvmHotWalletSigner('ERC20');
+    const matching = await getEvmHotWalletSigner('ERC20');
     assert.equal(matching.address, evmAddressDedicated);
     assert.ok(matching.signer);
 
     process.env.EVM_HOT_WALLET_ADDRESS = evmAddressLegacy;
-    const mismatched = getEvmHotWalletSigner('ERC20');
+    const mismatched = await getEvmHotWalletSigner('ERC20');
     assert.equal(mismatched.signer, null);
     assert.equal(mismatched.address, null);
 
     delete process.env.EVM_HOT_WALLET_PRIVATE_KEY;
     process.env.EVM_HOT_WALLET_ADDRESS = evmAddressLegacy;
-    const genericFallback = getEvmHotWalletSigner('ERC20');
+    const genericFallback = await getEvmHotWalletSigner('ERC20');
     assert.equal(genericFallback.signer, null);
     assert.equal(genericFallback.address, null);
 
     process.env.EVM_HOT_WALLET_PRIVATE_KEY = evmKeyDedicated;
     delete process.env.EVM_HOT_WALLET_ADDRESS;
     process.env.HOT_WALLET_PUBLIC_ADDRESS = evmAddressDedicated;
-    const genericAddressFallback = getEvmHotWalletSigner('ERC20');
+    const genericAddressFallback = await getEvmHotWalletSigner('ERC20');
     assert.equal(genericAddressFallback.signer, null);
     assert.equal(genericAddressFallback.address, null);
   } finally {
@@ -77,21 +84,21 @@ test('TRON signer requires its dedicated key and explicit matching address, and 
     process.env.TRON_RPC_URL = 'https://api.trongrid.io';
     const { TRON_CONFIG, getTronWeb } = await import('../src/lib/blockchain/tron');
 
-    const matching = getTronWeb(true);
+    const matching = await getTronWeb(true);
     assert.equal(matching.defaultAddress?.base58, tronAddress);
 
     process.env.TRON_HOT_WALLET_ADDRESS = TronWeb.address.fromPrivateKey('2'.padStart(64, '0'));
-    assert.throws(() => getTronWeb(true), /does not match the configured TRON_HOT_WALLET_ADDRESS/);
+    await assert.rejects(() => getTronWeb(true), /does not match|TRON_HOT_WALLET_KEY_ADDRESS_MISMATCH/);
 
     delete process.env.TRON_HOT_WALLET_PRIVATE_KEY;
     process.env.HOT_WALLET_PRIVATE_KEY = tronLegacyPrivateKey;
     process.env.TRON_HOT_WALLET_ADDRESS = TronWeb.address.fromPrivateKey(tronLegacyPrivateKey);
-    assert.throws(() => getTronWeb(true), /A valid TRON_HOT_WALLET_PRIVATE_KEY is required/);
+    await assert.rejects(() => getTronWeb(true), /wayones_tron_hot_wallet_private_key/);
 
     process.env.TRON_HOT_WALLET_PRIVATE_KEY = tronPrivateKey;
     process.env.TRON_HOT_WALLET_ADDRESS = tronAddress;
     TRON_CONFIG.fullHost = 'https://tron-testnet.example.invalid';
-    assert.throws(() => getTronWeb(true), /disabled on a testnet RPC/);
+    await assert.rejects(() => getTronWeb(true), /disabled on a testnet RPC/);
   } finally {
     restoreEnv(original);
   }

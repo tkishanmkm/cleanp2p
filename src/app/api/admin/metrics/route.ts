@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { getHotWalletOnchainBalance } from '@/lib/security/reconciliation';
+import { getTronHotWalletAddress } from '@/lib/security/custody-vault';
 import { normalizePrimaryWalletAssetBalance } from '@/lib/wallet-balance-normalization';
 import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-pages';
 
@@ -92,7 +93,12 @@ export async function GET(req: NextRequest) {
     const hotWallets = [];
     const chainsToCheck = ['BEP20'];
     if (process.env.ETH_RPC_URL || process.env.EVM_RPC_URL) chainsToCheck.push('ERC20');
-    if (process.env.TRON_HOT_WALLET_ADDRESS) chainsToCheck.push('TRC20');
+    try {
+      await getTronHotWalletAddress();
+      chainsToCheck.push('TRC20');
+    } catch {
+      // TRON hot-wallet address is not yet configured in Vault.
+    }
 
     for (const chain of chainsToCheck) {
       const reserve = await getHotWalletOnchainBalance(chain, 'USDT');

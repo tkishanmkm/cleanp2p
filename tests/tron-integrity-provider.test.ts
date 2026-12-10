@@ -85,6 +85,7 @@ test('keyless providers receive only the JSON content type header', () => {
 test('integrity worker scopes the key and rejects redirects for provider checks', async () => {
   const { readFileSync } = await import('node:fs');
   const worker = readFileSync('src/jobs/depositIntegrityWorker.ts', 'utf8');
-  assert.match(worker, /buildTronIntegrityRequestHeaders\(host, primary, TRON_CONFIG\.apiKey\)/);
+  assert.match(worker, /getConfiguredTronApiKey\(\)/);
+  assert.match(worker, /buildTronIntegrityRequestHeaders\(host, primary, tronApiKey\)/);
   assert.match(worker, /redirect:\s*'error'/);
 });

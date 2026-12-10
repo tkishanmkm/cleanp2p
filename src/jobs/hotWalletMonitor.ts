@@ -1,5 +1,6 @@
 import { ethers } from 'ethers';
 import { getSupabaseAdminClient } from '../lib/supabase/server';
+import { getEvmHotWalletAddress } from '@/lib/security/custody-vault';
 
 const ERC20_ABI = [
   'function balanceOf(address owner) view returns (uint256)',
@@ -23,7 +24,7 @@ export async function checkHotWalletBalance(assetSymbol: string) {
   }
 
   const rpcUrl = process.env.EVM_RPC_URL;
-  const hotWalletAddress = process.env.EVM_HOT_WALLET_ADDRESS;
+  const hotWalletAddress = await getEvmHotWalletAddress().catch(() => '');
   const tokenContractAddress = process.env.USDT_CONTRACT_ADDRESS;
 
   if (!rpcUrl || !hotWalletAddress || !tokenContractAddress) {

@@ -2,6 +2,7 @@ import { safeErrorLabel } from '@/lib/security/safe-log';
 import { createHash, randomUUID } from 'node:crypto';
 import { ethers } from 'ethers';
 import {
+  getEvmHotWalletProviderAndAddress,
   getEvmHotWalletSigner,
   getFinalizedEvmWithdrawalReceiptProof,
   verifyEvmWithdrawalEvidence,
@@ -18,6 +19,8 @@ import {
   prepareSignedTrc20Transfer,
   broadcastSignedTrc20Transfer,
   getTronTransactionConfirmations,
+  getConfiguredTronApiKey,
+  getConfiguredTronHotWalletAddress,
   TRON_CONFIG,
   isValidTronAddress,
   getTronWeb,
@@ -172,8 +175,13 @@ async function verifyDurableTronWithdrawalPayload(
     ) {
       return { verified: false, reason: 'CANDIDATE_SIGNED_PAYLOAD_DIFFERS_FROM_DURABLE_RECORD' };
     }
-    const tronWeb = getTronWeb(true);
-    const expectedSender = tronWeb.defaultAddress?.base58;
+    const tronWeb = await getTronWeb(false);
+    let expectedSender = '';
+    try {
+      expectedSender = await getConfiguredTronHotWalletAddress();
+    } catch {
+      expectedSender = '';
+    }
     if (!expectedSender || !isValidTronAddress(expectedSender)) {
       return { verified: false, reason: 'TRON_HOT_WALLET_ADDRESS_UNAVAILABLE' };
     }
@@ -262,7 +270,7 @@ async function verifyDurableUtxoWithdrawalPayload(
       return { verified: false, reason: 'DURABLE_UTXO_MANIFEST_MISSING_OR_INVALID' };
     }
     const changeAddress = intent.outputs.some((output) => output?.role === 'change')
-      ? getUtxoWithdrawalHotWalletAddress(network as 'BTC' | 'LTC')
+      ? await getUtxoWithdrawalHotWalletAddress(network as 'BTC' | 'LTC')
       : null;
     const manifestEvidence = verifyBitcoinLikeSignedIntent({
       rawTransactionHex,
@@ -549,7 +557,7 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
           throw new Error('Rebroadcast UTXO transaction ID does not match the persisted payload');
         }
       } else {
-        const { provider, address } = getEvmHotWalletSigner(network);
+        const { provider, address } = await getEvmHotWalletProviderAndAddress(network);
         const expectedNonce = existingBroadcast.nonce === null || existingBroadcast.nonce === undefined
           ? null
           : Number(existingBroadcast.nonce);
@@ -721,7 +729,7 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
           (reservationError?.message || JSON.stringify(reservationResult)));
       }
 
-      const signed = signUtxoWithdrawalPlan(plan);
+      const signed = await signUtxoWithdrawalPlan(plan);
       broadcastTxHash = signed.txid;
       const { data: persisted, error: persistError } = await supabaseAdmin.rpc(
         'persist_signed_utxo_withdrawal',
@@ -794,7 +802,7 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
       throw new Error('Native ETH withdrawal is only supported on Ethereum ERC20 network');
     }
 
-    const { provider, signer, address } = getEvmHotWalletSigner(network);
+    const { provider, signer, address } = await getEvmHotWalletSigner(network);
     if (!signer || !address) {
       throw new Error(`EVM hot-wallet signer is unavailable for ${network}`);
     }
@@ -1465,10 +1473,14 @@ export async function checkSubmittedWithdrawals(): Promise<{
             console.error(`[Withdrawal Worker] TRON payout block/transaction evidence unavailable for ${w.id}; settlement withheld`);
             continue;
           }
-          const tronWeb = getTronWeb(true);
-          const privateKey = tronWeb.defaultPrivateKey;
-          const expectedSender = privateKey ? tronWeb.address.fromPrivateKey(privateKey) : false;
-          if (!expectedSender) {
+          const tronWeb = await getTronWeb(false);
+          let expectedSender = '';
+          try {
+            expectedSender = await getConfiguredTronHotWalletAddress();
+          } catch {
+            expectedSender = '';
+          }
+          if (!expectedSender || !isValidTronAddress(expectedSender)) {
             console.error(`[Withdrawal Worker] TRON hot-wallet address unavailable for ${w.id}; settlement withheld`);
             continue;
           }
@@ -1480,7 +1492,8 @@ export async function checkSubmittedWithdrawals(): Promise<{
           }
           const eventUrl = `${TRON_CONFIG.fullHost.replace(/\/$/, '')}/v1/transactions/${encodeURIComponent(w.tx_hash)}/events?only_confirmed=true`;
           const eventHeaders: Record<string, string> = {};
-          if (TRON_CONFIG.apiKey) eventHeaders['TRON-PRO-API-KEY'] = TRON_CONFIG.apiKey;
+          const tronApiKey = await getConfiguredTronApiKey();
+          if (tronApiKey) eventHeaders['TRON-PRO-API-KEY'] = tronApiKey;
           let eventResponse: Response;
           let eventPayload: unknown;
           try {
@@ -1605,7 +1618,7 @@ export async function checkSubmittedWithdrawals(): Promise<{
             console.error(`[Withdrawal Worker] TRON revert finality evidence is incomplete for ${w.id}; refund held`);
             continue;
           }
-          const tronWeb = getTronWeb(true);
+          const tronWeb = await getTronWeb(false);
           const observedTronTransaction = await tronWeb.trx.getTransaction(w.tx_hash);
           const durablePayloadCheck = await verifyDurableTronWithdrawalPayload(w, observedTronTransaction);
           if (!durablePayloadCheck.verified) {
@@ -1684,7 +1697,7 @@ export async function checkSubmittedWithdrawals(): Promise<{
             Number(w.nonce) >= 0
           ) {
             try {
-              const hotWallet = getEvmHotWalletSigner(normNet);
+              const hotWallet = await getEvmHotWalletProviderAndAddress(normNet);
               const [expectedTransaction, expectedReceipt] = await Promise.all([
                 provider.getTransaction(w.tx_hash),
                 provider.getTransactionReceipt(w.tx_hash),
@@ -1735,7 +1748,7 @@ export async function checkSubmittedWithdrawals(): Promise<{
         // A missing/unknown receipt status is not proof of success; only an explicit
         // EVM receipt status of 1 may release the reserved withdrawal liability.
         if (confirmations >= chain.requiredConfirmations && status === 1) {
-          const hotWallet = getEvmHotWalletSigner(normNet);
+          const hotWallet = await getEvmHotWalletProviderAndAddress(normNet);
           if (!hotWallet.address || w.nonce === null || w.nonce === undefined || !Number.isSafeInteger(Number(w.nonce))) {
             try {
               await invalidateEvmWithdrawalReceiptProof(w.id, normNet, w.tx_hash, 'Hot-wallet signer or durable nonce identity unavailable during finality recheck', confirmationWorkerId);
@@ -1812,7 +1825,7 @@ export async function checkSubmittedWithdrawals(): Promise<{
         } else if (status === 0 && confirmations >= chain.requiredConfirmations) {
           // A reverted receipt can be reorged just like a successful receipt.
           // Persist canonical receipt, signer and nonce evidence before refunding.
-          const hotWallet = getEvmHotWalletSigner(normNet);
+          const hotWallet = await getEvmHotWalletProviderAndAddress(normNet);
           if (!hotWallet.address || w.nonce === null || w.nonce === undefined || !Number.isSafeInteger(Number(w.nonce))) {
             try {
               await invalidateEvmWithdrawalReceiptProof(w.id, normNet, w.tx_hash, 'Hot-wallet signer or durable nonce identity unavailable during revert finality recheck', confirmationWorkerId);

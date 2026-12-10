@@ -1,17 +1,27 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import Module from 'node:module';
 import { NextRequest } from 'next/server';
 import { generateMnemonic } from 'bip39';
-import { deriveAllAddresses } from '../src/lib/hd-derivation-engine';
-import { POST } from '../src/app/api/auth/provision-wallets/route';
+
+const origLoad = (Module as any)._load;
+(Module as any)._load = function (request: string, parent: unknown, isMain: boolean) {
+  if (request === 'server-only') return {};
+  return origLoad.call(this, request, parent, isMain);
+};
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { deriveAllAddresses } = require('../src/lib/hd-derivation-engine');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { POST } = require('../src/app/api/auth/provision-wallets/route');
 
 // Use a fresh, disposable mnemonic for this unit test; never depend on production wallet secrets.
 process.env.DEPOSIT_HD_MNEMONIC = generateMnemonic();
 
 describe('Wallet Provisioning Security & Logic Unit Tests', () => {
   it('A. Deterministic derivation produces distinct non-zero address sets for different indices', async () => {
-    const addresses316 = deriveAllAddresses(316);
-    const addresses317 = deriveAllAddresses(317);
+    const addresses316 = await deriveAllAddresses(316);
+    const addresses317 = await deriveAllAddresses(317);
 
     assert.ok(addresses316.ETH.startsWith('0x'), 'EVM address must start with 0x');
     assert.ok(addresses316.BTC.startsWith('bc1q'), 'BTC address must start with bc1q');
@@ -25,29 +35,29 @@ describe('Wallet Provisioning Security & Logic Unit Tests', () => {
     assert.notEqual(addresses316.USDT_TRC20, addresses317.USDT_TRC20, 'Indices 316 and 317 must yield different TRON addresses');
   });
 
-  it('B. Index zero is rejected and cannot be used as a fallback wallet address', () => {
-    assert.throws(
+  it('B. Index zero is rejected and cannot be used as a fallback wallet address', async () => {
+    await assert.rejects(
       () => deriveAllAddresses(0),
       /positive safe BIP-32 child index/,
       'Index zero must be rejected by the canonical derivation validator'
     );
 
-    const addresses316 = deriveAllAddresses(316);
+    const addresses316 = await deriveAllAddresses(316);
     assert.ok(addresses316.ETH.startsWith('0x'));
     assert.ok(addresses316.BTC.startsWith('bc1q'));
     assert.ok(addresses316.LTC.startsWith('ltc1q'));
     assert.ok(addresses316.USDT_TRC20.startsWith('T'));
   });
 
-  it('C. Idempotency: Multiple derivations of same index yield identical addresses', () => {
-    const run1 = deriveAllAddresses(316);
-    const run2 = deriveAllAddresses(316);
+  it('C. Idempotency: Multiple derivations of same index yield identical addresses', async () => {
+    const run1 = await deriveAllAddresses(316);
+    const run2 = await deriveAllAddresses(316);
 
     assert.deepEqual(run1, run2, 'Derivation must be 100% idempotent');
   });
 
-  it('D. Security: Derivation output contains only public addresses (no private keys or mnemonic)', () => {
-    const output = deriveAllAddresses(316);
+  it('D. Security: Derivation output contains only public addresses (no private keys or mnemonic)', async () => {
+    const output = await deriveAllAddresses(316);
     const keys = Object.keys(output);
 
     assert.ok(!keys.includes('privateKey'), 'Output must not contain privateKey');

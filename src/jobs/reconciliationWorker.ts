@@ -3,22 +3,22 @@ import { hasSupabaseServiceConfig, supabaseService as supabaseAdmin } from '@/li
 import { createHash } from 'node:crypto';
 import { ethers } from 'ethers';
 import { getUsdtConfig } from '../lib/constants';
+import { getEvmHotWalletAddress } from '@/lib/security/custody-vault';
 
 
 function hasServerSupabaseCredentials(): boolean {
   return hasSupabaseServiceConfig();
 }
 
-function resolveHotWalletAddress(): string {
-  // Reconciliation is read-only: require the explicit public EVM address and
-  // never infer custody identity from a private key or a cross-chain alias.
-  const address = (process.env.EVM_HOT_WALLET_ADDRESS || '').trim();
-  return ethers.isAddress(address) && address.toLowerCase() !== ethers.ZeroAddress.toLowerCase()
-    ? ethers.getAddress(address)
-    : '';
+async function resolveHotWalletAddress(): Promise<string> {
+  // Reconciliation is read-only: require the explicit public EVM address from
+  // allowlisted Vault storage (no private key or cross-chain alias).
+  try {
+    return await getEvmHotWalletAddress();
+  } catch {
+    return '';
+  }
 }
-
-const HOT_WALLET_ADDRESS = resolveHotWalletAddress();
 
 // Operational alert thresholds for native gas tokens
 const MIN_GAS_THRESHOLDS: Record<string, bigint> = {
@@ -166,6 +166,7 @@ export interface ReconciliationReport {
  * Checks native gas balances for the primary Hot Wallet.
  */
 export async function checkHotWalletGasLevels(): Promise<GasStatus[]> {
+  const hotWalletAddress = await resolveHotWalletAddress();
   const networks = [
     { code: 'ERC20', chainId: 1, rpc: process.env.ETH_RPC_URL || process.env.EVM_RPC_URL || 'https://cloudflare-eth.com', symbol: 'ETH' },
     { code: 'BEP20', chainId: 56, rpc: process.env.BSC_RPC_URL || 'https://bsc-dataseed.binance.org', symbol: 'BNB' },
@@ -176,8 +177,11 @@ export async function checkHotWalletGasLevels(): Promise<GasStatus[]> {
   for (const net of networks) {
     if (!net.rpc) continue;
     try {
+      if (!hotWalletAddress) {
+        throw new Error('EVM hot-wallet public address is not configured.');
+      }
       const provider = createSafeProvider(net.rpc, net.chainId);
-      const balance = await provider.getBalance(HOT_WALLET_ADDRESS);
+      const balance = await provider.getBalance(hotWalletAddress);
       const minThreshold = MIN_GAS_THRESHOLDS[net.code] || ethers.parseEther('0.01');
 
       const isSufficient = balance >= minThreshold;
@@ -213,7 +217,8 @@ export async function checkHotWalletGasLevels(): Promise<GasStatus[]> {
 export async function reconcileLedgerVsChain(assetSymbol = 'USDT'): Promise<ReconciliationReport> {
   if (!hasServerSupabaseCredentials()) throw new Error('Reconciliation aborted: server Supabase service-role configuration unavailable.');
 
-  if (!HOT_WALLET_ADDRESS || !ethers.isAddress(HOT_WALLET_ADDRESS)) {
+  const hotWalletAddress = await resolveHotWalletAddress();
+  if (!hotWalletAddress || !ethers.isAddress(hotWalletAddress)) {
     throw new Error('Reconciliation aborted: a valid hot-wallet public address is not configured.');
   }
 
@@ -304,7 +309,7 @@ export async function reconcileLedgerVsChain(assetSymbol = 'USDT'): Promise<Reco
         provider
       );
 
-      const balanceRaw: bigint = await tokenContract.balanceOf(HOT_WALLET_ADDRESS);
+      const balanceRaw: bigint = await tokenContract.balanceOf(hotWalletAddress);
       totalOnChainUnits += scaleTokenBalance(balanceRaw, config.decimals);
     } catch (err: any) {
       console.error(`[Reconciliation Error] Failed fetching ${item.net} on-chain balance:`, safeErrorLabel(err));

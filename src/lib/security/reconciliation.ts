@@ -4,10 +4,10 @@ import {
   SUPPORTED_EVM_CHAINS,
   getEvmProvider,
   normalizeNetworkCode,
-  getEvmHotWalletSigner,
+  getEvmHotWalletProviderAndAddress,
   ERC20_ABI,
 } from '@/lib/blockchain/providers';
-import { getTronWeb, TRON_CONFIG, isValidTronAddress } from '@/lib/blockchain/tron';
+import { getConfiguredTronHotWalletAddress, getTronWeb, TRON_CONFIG, isValidTronAddress } from '@/lib/blockchain/tron';
 
 
 export interface DiscrepancyAlert {
@@ -53,7 +53,12 @@ export async function getHotWalletOnchainBalance(
 
   // 1. TRON
   if (normNet === 'TRC20') {
-    const tronAddress = process.env.TRON_HOT_WALLET_ADDRESS;
+    let tronAddress = '';
+    try {
+      tronAddress = await getConfiguredTronHotWalletAddress();
+    } catch {
+      tronAddress = '';
+    }
     if (!tronAddress || !isValidTronAddress(tronAddress)) {
       return {
         network: 'TRC20',
@@ -65,7 +70,7 @@ export async function getHotWalletOnchainBalance(
     }
 
     try {
-      const tronWeb = getTronWeb(false);
+      const tronWeb = await getTronWeb(false);
       const contract = await tronWeb.contract().at(TRON_CONFIG.usdtContract);
       const rawBalance = await contract.methods.balanceOf(tronAddress).call();
       const balance = Number(rawBalance) / 1e6;
@@ -101,8 +106,7 @@ export async function getHotWalletOnchainBalance(
     };
   }
 
-  const { signer, address } = getEvmHotWalletSigner(normNet);
-  const hotAddress = address || process.env.EVM_HOT_WALLET_ADDRESS;
+  const { address: hotAddress } = await getEvmHotWalletProviderAndAddress(normNet);
 
   if (!hotAddress) {
     return {

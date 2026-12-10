@@ -1,8 +1,12 @@
 import { TronWeb } from 'tronweb';
+import {
+  getTronHotWalletAddress,
+  getTronHotWalletCredentials,
+  getTronProviderApiKey,
+} from '@/lib/security/custody-vault';
 
 export interface TronConfig {
   fullHost: string;
-  apiKey?: string;
   usdtContract: string;
   usdtDecimals: number;
   requiredConfirmations: number;
@@ -10,77 +14,78 @@ export interface TronConfig {
 
 export const TRON_CONFIG: TronConfig = {
   fullHost: process.env.TRON_RPC_URL || 'https://api.trongrid.io',
-  apiKey: process.env.TRON_GRID_API_KEY || process.env.TRONGRID_API_KEY,
   // TRON mainnet USDT contract is fixed to prevent counterfeit-token payouts.
   usdtContract: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
   usdtDecimals: 6,
   requiredConfirmations: 19,
 };
 
-let cachedTronWeb: TronWeb | null = null;
+let cachedReadOnlyTronWeb: { host: string; apiKey: string | undefined; instance: TronWeb } | null = null;
 
 /**
- * Initializes and returns a singleton TronWeb instance.
- * Securely reads private keys with zero console exposure.
+ * Resolves a TronWeb instance asynchronously using allowlisted Supabase Vault
+ * provider & custody credentials. Private keys are never cached across calls and
+ * are loaded only when `withSigner` is true.
  */
-export function getTronWeb(withSigner: boolean = false): TronWeb {
-  const privateKey = withSigner
-    ? (process.env.TRON_HOT_WALLET_PRIVATE_KEY || '').trim().replace(/^0x/, '')
-    : undefined;
-
+export async function getTronWeb(withSigner: boolean = false): Promise<TronWeb> {
+  const apiKey = await getTronProviderApiKey();
   const headers: Record<string, string> = {};
-  if (TRON_CONFIG.apiKey) {
-    headers['TRON-PRO-API-KEY'] = TRON_CONFIG.apiKey;
+  if (apiKey) {
+    headers['TRON-PRO-API-KEY'] = apiKey;
   }
 
-  // Create or update instance
-  if (!cachedTronWeb || withSigner) {
-    if (withSigner && (!privateKey || !/^[a-fA-F0-9]{64}$/.test(privateKey))) {
-      throw new Error('A valid TRON_HOT_WALLET_PRIVATE_KEY is required for TRON signing.');
+  if (!withSigner) {
+    if (
+      cachedReadOnlyTronWeb &&
+      cachedReadOnlyTronWeb.host === TRON_CONFIG.fullHost &&
+      cachedReadOnlyTronWeb.apiKey === apiKey
+    ) {
+      return cachedReadOnlyTronWeb.instance;
     }
-    if (withSigner) {
-      const rpcHost = new URL(TRON_CONFIG.fullHost).hostname.toLowerCase();
-      if (/(^|[.-])(testnet|nile|shasta)([.-]|$)/i.test(rpcHost)) {
-        throw new Error('TRON signing is disabled on a testnet RPC; the configured payout contract is TRON mainnet USDT.');
-      }
-    }
-
     const instance = new TronWeb({
       fullHost: TRON_CONFIG.fullHost,
       headers: Object.keys(headers).length > 0 ? headers : undefined,
-      privateKey,
     });
-
-    if (withSigner) {
-      const configuredAddress = (process.env.TRON_HOT_WALLET_ADDRESS || '').trim();
-      const signerAddress = instance.defaultAddress?.base58;
-      if (
-        !configuredAddress ||
-        !instance.isAddress(configuredAddress) ||
-        !signerAddress ||
-        signerAddress !== configuredAddress
-      ) {
-        throw new Error('TRON hot-wallet signer does not match the configured TRON_HOT_WALLET_ADDRESS.');
-      }
-    }
-
-    if (!withSigner) {
-      cachedTronWeb = instance;
-    }
+    cachedReadOnlyTronWeb = { host: TRON_CONFIG.fullHost, apiKey, instance };
     return instance;
   }
 
-  return cachedTronWeb;
+  const rpcHost = new URL(TRON_CONFIG.fullHost).hostname.toLowerCase();
+  if (/(^|[.-])(testnet|nile|shasta)([.-]|$)/i.test(rpcHost)) {
+    throw new Error('TRON signing is disabled on a testnet RPC; the configured payout contract is TRON mainnet USDT.');
+  }
+
+  const { address: configuredAddress, privateKey } = await getTronHotWalletCredentials();
+
+  const instance = new TronWeb({
+    fullHost: TRON_CONFIG.fullHost,
+    headers: Object.keys(headers).length > 0 ? headers : undefined,
+    privateKey,
+  });
+
+  const signerAddress = instance.defaultAddress?.base58;
+  if (!signerAddress || signerAddress !== configuredAddress || !instance.isAddress(configuredAddress)) {
+    throw new Error('TRON hot-wallet signer does not match the configured TRON_HOT_WALLET_ADDRESS.');
+  }
+
+  return instance;
+}
+
+export async function getConfiguredTronHotWalletAddress(): Promise<string> {
+  return getTronHotWalletAddress();
+}
+
+export async function getConfiguredTronApiKey(): Promise<string | undefined> {
+  return getTronProviderApiKey();
 }
 
 /**
- * Validates a base58 TRON address
+ * Validates a base58 TRON address without loading provider secrets or private keys.
  */
 export function isValidTronAddress(address: string): boolean {
   if (!address || typeof address !== 'string') return false;
   try {
-    const tronWeb = getTronWeb(false);
-    return tronWeb.isAddress(address.trim());
+    return TronWeb.isAddress(address.trim());
   } catch {
     return false;
   }
@@ -138,7 +143,7 @@ export async function prepareSignedTrc20Transfer(params: {
     throw new Error(`Invalid TRON destination address: ${toAddress}`);
   }
 
-  const tronWeb = getTronWeb(true);
+  const tronWeb = await getTronWeb(true);
   if (!tronWeb.defaultPrivateKey) {
     throw new Error('TRON hot wallet private key is not configured');
   }
@@ -193,7 +198,7 @@ export async function broadcastSignedTrc20Transfer(
   if (!/^[a-f0-9]{64}$/.test(txHash)) {
     throw new Error('Cannot broadcast a TRON transaction without a valid signed txID');
   }
-  const tronWeb = getTronWeb(false);
+  const tronWeb = await getTronWeb(false);
   const transactionUtils = (tronWeb as any).utils?.transaction;
   if (
     typeof transactionUtils?.txJsonToPb !== 'function' ||
@@ -259,7 +264,7 @@ export async function getTronTransactionConfirmations(txHash: string, tronWebOve
   actualCostTrx?: string;
 }> {
   try {
-    const tronWeb = tronWebOverride || getTronWeb(false);
+    const tronWeb = tronWebOverride || (await getTronWeb(false));
 
     // Missing/indexing-lag responses are UNKNOWN, not proof of a reverted transaction.
     // An RPC outage must never trigger an automatic refund.

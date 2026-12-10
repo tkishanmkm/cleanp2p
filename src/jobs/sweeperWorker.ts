@@ -9,6 +9,15 @@ import bs58 from 'bs58';
 import { getTronTransactionConfirmations, TRON_CONFIG, parseUnitsTron } from '@/lib/blockchain/tron';
 import { verifyTronSignedWithdrawalPayload, verifyTronWithdrawalEvidence } from '@/lib/blockchain/verify-tron-withdrawal';
 import { normalizeAndValidateDepositMnemonic } from '@/lib/crypto/mnemonic-validation';
+import {
+  getDepositHdMnemonic,
+  getEvmHotWalletAddress,
+  getEvmHotWalletCredentials,
+  getTronHotWalletAddress,
+  getTronHotWalletCredentials,
+  getTronProviderApiKey,
+  getUtxoHotWalletAddress,
+} from '@/lib/security/custody-vault';
 
 // Initialize ECPair library for BTC/LTC
 const ECPair = ECPairFactory(ecc);
@@ -26,39 +35,16 @@ const LTC_NETWORK = {
   wif: 0xb0,
 };
 
-
-// EVM gas-funding signer key is separate from the deposit HD mnemonic.
-const EVM_HOT_WALLET_PRIVATE_KEY = process.env.EVM_HOT_WALLET_PRIVATE_KEY || '';
-const HOT_WALLET_ADDRESS = (process.env.EVM_HOT_WALLET_ADDRESS || '').trim();
-const HOT_WALLET_TRON_ADDRESS = (process.env.TRON_HOT_WALLET_ADDRESS || '').trim();
-const HOT_WALLET_BTC_ADDRESS = (
-  process.env.BTC_HOT_WALLET_ADDRESS ||
-  process.env.HOT_WALLET_BTC_ADDRESS ||
-  ''
-).trim();
-const HOT_WALLET_LTC_ADDRESS = (
-  process.env.LTC_HOT_WALLET_ADDRESS ||
-  process.env.HOT_WALLET_LTC_ADDRESS ||
-  ''
-).trim();
-
-function requireEvmHotWalletAddress(): string {
-  if (!HOT_WALLET_ADDRESS || !ethers.isAddress(HOT_WALLET_ADDRESS) || HOT_WALLET_ADDRESS.toLowerCase() === ethers.ZeroAddress.toLowerCase()) {
-    throw new Error('A valid non-zero EVM HOT_WALLET_ADDRESS must be configured before gas funding or sweeping.');
-  }
-  return ethers.getAddress(HOT_WALLET_ADDRESS);
+async function requireEvmHotWalletAddress(): Promise<string> {
+  return getEvmHotWalletAddress();
 }
 
-function requireBitcoinHotWalletAddress(): string {
-  if (!HOT_WALLET_BTC_ADDRESS) throw new Error('HOT_WALLET_BTC_ADDRESS is not configured; BTC sweep blocked.');
-  bitcoin.address.toOutputScript(HOT_WALLET_BTC_ADDRESS, bitcoin.networks.bitcoin);
-  return HOT_WALLET_BTC_ADDRESS;
+async function requireBitcoinHotWalletAddress(): Promise<string> {
+  return getUtxoHotWalletAddress('BTC');
 }
 
-function requireLitecoinHotWalletAddress(): string {
-  if (!HOT_WALLET_LTC_ADDRESS) throw new Error('HOT_WALLET_LTC_ADDRESS is not configured; LTC sweep blocked.');
-  bitcoin.address.toOutputScript(HOT_WALLET_LTC_ADDRESS, LTC_NETWORK as any);
-  return HOT_WALLET_LTC_ADDRESS;
+async function requireLitecoinHotWalletAddress(): Promise<string> {
+  return getUtxoHotWalletAddress('LTC');
 }
 
 
@@ -264,25 +250,26 @@ async function deriveSweepSigningKey(
 }
 
 /**
- * Helper to resolve TRON Hot Wallet Address
+ * Helper to resolve TRON Hot Wallet Address from Vault without loading signing keys.
  */
-function resolveTronHotWalletAddress(): string {
-  return (process.env.TRON_HOT_WALLET_ADDRESS || '').trim();
+async function resolveTronHotWalletAddress(): Promise<string> {
+  return getTronHotWalletAddress();
 }
 
 /**
- * Helper to resolve TRON Hot Wallet Private Key
+ * Helper to resolve TRON Hot Wallet Private Key via validated Vault credentials.
  */
-function resolveTronHotWalletPrivateKey(): string {
-  return process.env.TRON_HOT_WALLET_PRIVATE_KEY || '';
+async function resolveTronHotWalletPrivateKey(): Promise<string> {
+  const { privateKey } = await getTronHotWalletCredentials();
+  return privateKey;
 }
 
 /**
- * Dynamically instantiates TronWeb
+ * Dynamically instantiates TronWeb with allowlisted Vault TRON API key.
  */
-function getTronWebInstance(fullHost: string, privateKey?: string) {
+async function getTronWebInstance(fullHost: string, privateKey?: string) {
   const TronWeb = require('tronweb');
-  const apiKey = TRON_CONFIG.apiKey;
+  const apiKey = await getTronProviderApiKey();
   const headers = apiKey ? { 'TRON-PRO-API-KEY': apiKey } : undefined;
 
   return new TronWeb({
@@ -355,10 +342,7 @@ export async function getDerivedEVMWallet(
   derivationIndex: number,
   provider: ethers.Provider
 ): Promise<ethers.Wallet> {
-  const mnemonic = process.env.DEPOSIT_HD_MNEMONIC;
-  if (!mnemonic || !mnemonic.trim()) {
-    throw new Error('DEPOSIT_HD_MNEMONIC is not configured in environment');
-  }
+  const mnemonic = await getDepositHdMnemonic();
 
   const signingKey = await deriveSweepSigningKey(mnemonic, derivationIndex, 'EVM');
   const wallet = new ethers.Wallet(signingKey.privateKey, provider);
@@ -636,18 +620,11 @@ export async function fundGasForAddress(
     throw new Error('EVM gas funding requires a database-claimed sweep ID and active worker lease.');
   }
   await assertPreBroadcastOwnership(sweepId, workerId, 'GAS_FUNDING');
-  if (!EVM_HOT_WALLET_PRIVATE_KEY) {
-    throw new Error('EVM_HOT_WALLET_PRIVATE_KEY is not configured in environment');
-  }
-  const formattedKey = EVM_HOT_WALLET_PRIVATE_KEY.startsWith('0x')
-    ? EVM_HOT_WALLET_PRIVATE_KEY
-    : `0x${EVM_HOT_WALLET_PRIVATE_KEY}`;
-  const masterWallet = new ethers.Wallet(formattedKey, provider);
-  const configuredHotWalletAddress = requireEvmHotWalletAddress();
-  if (masterWallet.address.toLowerCase() !== configuredHotWalletAddress.toLowerCase()) {
+  const { address: hotWalletAddress, privateKey: evmHotKey } = await getEvmHotWalletCredentials();
+  const masterWallet = new ethers.Wallet(evmHotKey, provider);
+  if (masterWallet.address.toLowerCase() !== hotWalletAddress.toLowerCase()) {
     throw new Error('EVM gas-funding private key does not match the configured EVM hot-wallet address.');
   }
-  const hotWalletAddress = configuredHotWalletAddress;
 
   // Resolve EVM chain ID and network (Fail-Closed: Production mainnet only)
   const normNet = (networkCode || '').toUpperCase().trim();
@@ -1176,7 +1153,7 @@ export async function fundTronGasForAddress(
         throw new Error('Persisted TRON signed transaction failed integrity validation.');
       }
 
-      const recoveryTronWeb = getTronWebInstance(process.env.TRON_RPC_URL || 'https://api.trongrid.io');
+      const recoveryTronWeb = await getTronWebInstance(process.env.TRON_RPC_URL || 'https://api.trongrid.io');
       const isConfirmed = async (): Promise<boolean> => {
         try {
           const txInfo = await recoveryTronWeb.trx.getTransaction(persistedHash);
@@ -1226,18 +1203,23 @@ export async function fundTronGasForAddress(
     }
   }
 
-  const tronPrivKey = resolveTronHotWalletPrivateKey();
-  if (!tronPrivKey) {
-    await updateGasFundingStatus(sweepId, workerId, 'FAILED', 'TRON_HOT_WALLET_PRIVATE_KEY is not configured');
-    throw new Error('TRON_HOT_WALLET_PRIVATE_KEY is not configured; TRON gas funding is blocked.');
+  let tronPrivKey = '';
+  let configuredTronHotWalletAddress = '';
+  try {
+    const tronCredentials = await getTronHotWalletCredentials();
+    tronPrivKey = tronCredentials.privateKey;
+    configuredTronHotWalletAddress = tronCredentials.address;
+  } catch (credErr: any) {
+    const safeReason = credErr instanceof Error ? safeErrorLabel(credErr) : 'TRON_HOT_WALLET_CREDENTIALS_UNAVAILABLE';
+    await updateGasFundingStatus(sweepId, workerId, 'FAILED', safeReason);
+    throw credErr;
   }
 
-  const tronWeb = getTronWebInstance(
+  const tronWeb = await getTronWebInstance(
     process.env.TRON_RPC_URL || 'https://api.trongrid.io',
     tronPrivKey
   );
   const hotWalletAddress = tronWeb.defaultAddress.base58;
-  const configuredTronHotWalletAddress = resolveTronHotWalletAddress();
   if (
     !configuredTronHotWalletAddress ||
     !tronWeb.isAddress(configuredTronHotWalletAddress) ||
@@ -1441,13 +1423,13 @@ export async function delegateEnergyFromPool(
   receiverAddress: string,
   energyNeeded: number
 ): Promise<{ success: boolean; delegatedAmountSun: bigint }> {
-  const poolPrivateKey = resolveTronHotWalletPrivateKey();
+  const poolPrivateKey = await resolveTronHotWalletPrivateKey();
   if (!poolPrivateKey) {
     throw new Error('TRON pool/hot wallet private key is not configured');
   }
 
   const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
-  const tronWeb = getTronWebInstance(tronHost, poolPrivateKey);
+  const tronWeb = await getTronWebInstance(tronHost, poolPrivateKey);
   const poolAddress = tronWeb.defaultAddress.base58;
 
   if (!poolAddress) {
@@ -1702,13 +1684,13 @@ export async function undelegateEnergyToPool(
   sweepId: string,
   workerId: string
 ): Promise<boolean> {
-  const poolPrivateKey = resolveTronHotWalletPrivateKey();
+  const poolPrivateKey = await resolveTronHotWalletPrivateKey();
   if (!poolPrivateKey) {
     throw new Error('TRON pool/hot wallet private key is not configured');
   }
 
   const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
-  const tronWeb = getTronWebInstance(tronHost, poolPrivateKey);
+  const tronWeb = await getTronWebInstance(tronHost, poolPrivateKey);
   const poolAddress = tronWeb.defaultAddress.base58;
 
   // 1. Retrieve the existing delegation record
@@ -1942,10 +1924,7 @@ export async function sweepTronDepositAddress(
   let delegatedEnergy = false;
 
   try {
-    const mnemonic = process.env.DEPOSIT_HD_MNEMONIC;
-    if (!mnemonic || !mnemonic.trim()) {
-      throw new Error('DEPOSIT_HD_MNEMONIC is not configured in environment');
-    }
+    const mnemonic = await getDepositHdMnemonic();
 
     const tronSigningKey = await deriveSweepSigningKey(mnemonic, derivationIndex, 'TRON');
     const childTronPrivKey = tronSigningKey.privateKey;
@@ -1967,7 +1946,7 @@ export async function sweepTronDepositAddress(
       throw new Error('Durable sweep operation ID and active worker lease are required for TRC20 hot-wallet sweeps');
     }
     const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
-    const tronWeb = getTronWebInstance(tronHost, childTronPrivKey);
+    const tronWeb = await getTronWebInstance(tronHost, childTronPrivKey);
 
     const usdtContractAddress = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
     const contract = await tronWeb.contract().at(usdtContractAddress);
@@ -1989,7 +1968,8 @@ export async function sweepTronDepositAddress(
         error: `Balance ${balanceUsdt} USDT is below the $${MIN_SWEEP_VALUE_USD} USD-equivalent sweep threshold`,
       };
     }
-    if (!HOT_WALLET_TRON_ADDRESS || !tronWeb.isAddress(HOT_WALLET_TRON_ADDRESS)) {
+    const hotWalletTronAddress = await resolveTronHotWalletAddress();
+    if (!hotWalletTronAddress || !tronWeb.isAddress(hotWalletTronAddress)) {
       throw new Error('A valid TRON_HOT_WALLET_ADDRESS must be configured before gas funding or sweeping.');
     }
 
@@ -2095,7 +2075,7 @@ export async function sweepTronDepositAddress(
       console.log(`[Tron Sweeper] TRON account ${childTronAddress} successfully activated on-chain.`);
     }
 
-    const hotWalletDestination = resolveTronHotWalletAddress();
+    const hotWalletDestination = await resolveTronHotWalletAddress();
     if (!hotWalletDestination || hotWalletDestination === 'T00000000000000000000000000000000' || hotWalletDestination.length < 30) {
       throw new Error('TRON_HOT_WALLET_ADDRESS is not configured; TRON sweep is blocked.');
     }
@@ -2455,10 +2435,7 @@ export async function sweepBtcDepositAddress(
   }
   const stopHeartbeat = startSweeperHeartbeat(sweepId, workerId);
   try {
-    const mnemonic = process.env.DEPOSIT_HD_MNEMONIC;
-    if (!mnemonic || !mnemonic.trim()) {
-      throw new Error('DEPOSIT_HD_MNEMONIC is not configured in environment');
-    }
+    const mnemonic = await getDepositHdMnemonic();
 
     const btcSigningKey = await deriveSweepSigningKey(mnemonic, derivationIndex, 'BTC');
     const btcChildPrivKeyHex = btcSigningKey.privateKey;
@@ -2530,7 +2507,7 @@ export async function sweepBtcDepositAddress(
         error: `Balance ${totalBtc} BTC is below the $${MIN_SWEEP_VALUE_USD} USD-equivalent sweep threshold`,
       };
     }
-    const hotWalletBtcAddress = requireBitcoinHotWalletAddress();
+    const hotWalletBtcAddress = await requireBitcoinHotWalletAddress();
 
     // The service-role reservation RPC is fenced to the active sweep worker.
     if (sweepId && !workerId) {
@@ -2733,10 +2710,7 @@ export async function sweepLtcDepositAddress(
   }
   const stopHeartbeat = startSweeperHeartbeat(sweepId, workerId);
   try {
-    const mnemonic = process.env.DEPOSIT_HD_MNEMONIC;
-    if (!mnemonic || !mnemonic.trim()) {
-      throw new Error('DEPOSIT_HD_MNEMONIC is not configured in environment');
-    }
+    const mnemonic = await getDepositHdMnemonic();
 
     const ltcSigningKey = await deriveSweepSigningKey(mnemonic, derivationIndex, 'LTC');
     const ltcChildPrivKeyHex = ltcSigningKey.privateKey;
@@ -2808,7 +2782,7 @@ export async function sweepLtcDepositAddress(
         error: `Balance ${totalLtc} LTC is below the $${MIN_SWEEP_VALUE_USD} USD-equivalent sweep threshold`,
       };
     }
-    const hotWalletLtcAddress = requireLitecoinHotWalletAddress();
+    const hotWalletLtcAddress = await requireLitecoinHotWalletAddress();
 
     if (sweepId && !workerId) {
       stopHeartbeat();
@@ -3123,7 +3097,7 @@ export async function sweepUserDepositAddress(
           error: `Balance ${balanceEth} ETH is below the $${MIN_SWEEP_VALUE_USD} USD-equivalent sweep threshold`,
         };
       }
-      const evmHotWalletAddress = requireEvmHotWalletAddress();
+      const evmHotWalletAddress = await requireEvmHotWalletAddress();
       const feeData = await provider.getFeeData();
       const gasPrice = feeData.maxFeePerGas ?? feeData.gasPrice;
       if (gasPrice === null || gasPrice === undefined || gasPrice <= 0n) {
@@ -3263,7 +3237,7 @@ export async function sweepUserDepositAddress(
         error: `Balance ${balanceFormatted} USDT is below the $${MIN_SWEEP_VALUE_USD} USD-equivalent sweep threshold`,
       };
     }
-    const evmHotWalletAddress = requireEvmHotWalletAddress();
+    const evmHotWalletAddress = await requireEvmHotWalletAddress();
 
     const nativeGasBalance = await provider.getBalance(depositAddress);
     const feeData = await provider.getFeeData();
@@ -4242,7 +4216,7 @@ export async function reconcileAmbiguousSweep(sweepId: string, workerId: string)
             ]);
             if (!expectedTransaction && !expectedReceipt) {
               const walletAddress = ethers.getAddress(
-                String(gasOp.funding_wallet_address || requireEvmHotWalletAddress()).trim()
+                String(gasOp.funding_wallet_address || (await requireEvmHotWalletAddress())).trim()
               );
               const [latestNonce, pendingNonce] = await Promise.all([
                 provider.getTransactionCount(walletAddress, 'latest'),
@@ -4589,8 +4563,8 @@ const txNonce = parsedTx.nonce;
     }
 
     const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
-    const tronWeb = getTronWebInstance(tronHost);
-    const hotWalletDestination = resolveTronHotWalletAddress();
+    const tronWeb = await getTronWebInstance(tronHost);
+    const hotWalletDestination = await resolveTronHotWalletAddress();
     if (!hotWalletDestination) {
       if (status !== 'RECOVERY_REQUIRED') {
         await transitionSweepStatus(
@@ -4766,8 +4740,8 @@ const txNonce = parsedTx.nonce;
       const intentFee = BigInt(String(utxoIntent?.fee_amount_sat ?? '-1'));
       const expectedScript = String(utxoIntent?.destination_script_hex || '').toLowerCase();
       const expectedHotWalletAddress = net === 'BTC'
-        ? requireBitcoinHotWalletAddress()
-        : requireLitecoinHotWalletAddress();
+        ? await requireBitcoinHotWalletAddress()
+        : await requireLitecoinHotWalletAddress();
       const expectedHotWalletScript = bitcoin.address.toOutputScript(
         expectedHotWalletAddress,
         net === 'BTC' ? bitcoin.networks.bitcoin : LTC_NETWORK as any
@@ -4944,7 +4918,7 @@ const txNonce = parsedTx.nonce;
         }
       } else if (net === 'TRC20' || net === 'TRON') {
         const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
-        const tronWeb = getTronWebInstance(tronHost);
+        const tronWeb = await getTronWebInstance(tronHost);
         const tronOutcome = await getTronTransactionConfirmations(sweep_tx_hash, tronWeb);
         const hasFinalCanonicalReceipt =
           Number.isSafeInteger(tronOutcome.confirmations) &&
@@ -4960,7 +4934,7 @@ const txNonce = parsedTx.nonce;
             throw new Error('TRON sweep finality cannot be accepted without its persisted signed payload, exact amount, and source address.');
           }
 
-          const hotWalletDestination = resolveTronHotWalletAddress();
+          const hotWalletDestination = await resolveTronHotWalletAddress();
           if (!hotWalletDestination) {
             throw new Error('TRON hot-wallet destination is unavailable during sweep finality verification.');
           }
@@ -4993,7 +4967,8 @@ const txNonce = parsedTx.nonce;
           } else {
             const eventUrl = `${TRON_CONFIG.fullHost.replace(/\/$/, '')}/v1/transactions/${encodeURIComponent(sweep_tx_hash)}/events?only_confirmed=true`;
             const eventHeaders: Record<string, string> = {};
-            if (TRON_CONFIG.apiKey) eventHeaders['TRON-PRO-API-KEY'] = TRON_CONFIG.apiKey;
+            const tronApiKey = await getTronProviderApiKey();
+            if (tronApiKey) eventHeaders['TRON-PRO-API-KEY'] = tronApiKey;
 
             const eventResponse = await fetch(eventUrl, {
               headers: eventHeaders,

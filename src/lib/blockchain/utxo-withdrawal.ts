@@ -9,6 +9,10 @@ import {
   type SignedUtxoIntent,
   type UtxoNetwork,
 } from '@/lib/blockchain/utxo-withdrawal-validation';
+import {
+  getUtxoHotWalletAddress,
+  getUtxoHotWalletCredentials,
+} from '@/lib/security/custody-vault';
 
 bitcoin.initEccLib(ecc);
 
@@ -362,17 +366,12 @@ function assertSafeSatoshiNumber(value: bigint): number {
   return numeric;
 }
 
-function getHotWallet(network: UtxoNetwork): {
+async function getHotWallet(network: UtxoNetwork): Promise<{
   keyPair: ReturnType<typeof ECPair.fromWIF>;
   address: string;
   script: Buffer;
-} {
-  const keyName = network === 'BTC' ? 'BTC_HOT_WALLET_PRIVATE_KEY' : 'LTC_HOT_WALLET_PRIVATE_KEY';
-  const addressName = network === 'BTC' ? 'BTC_HOT_WALLET_ADDRESS' : 'LTC_HOT_WALLET_ADDRESS';
-  const wif = process.env[keyName]?.trim();
-  const configuredAddress = process.env[addressName]?.trim();
-  if (!wif || !configuredAddress) throw new Error(network + ' hot-wallet WIF and address are required.');
-
+}> {
+  const { address, wif } = await getUtxoHotWalletCredentials(network);
   const selectedNetwork = networkConfig(network);
   const keyPair = ECPair.fromWIF(wif, selectedNetwork);
   if (!keyPair.compressed || !keyPair.publicKey) {
@@ -382,7 +381,8 @@ function getHotWallet(network: UtxoNetwork): {
     pubkey: Buffer.from(keyPair.publicKey),
     network: selectedNetwork,
   });
-  if (!payment.address || payment.address !== configuredAddress || !payment.output) {
+  if (!payment.address || payment.address !== address || !payment.output) {
+    keyPair.privateKey?.fill(0);
     throw new Error(network + ' hot-wallet WIF does not match the configured native-SegWit address.');
   }
   return { keyPair, address: payment.address, script: payment.output };
@@ -451,14 +451,12 @@ export async function prepareUtxoWithdrawalPlan(params: {
   bitcoin.address.toOutputScript(destinationAddress, selectedNetwork);
   const amountSat = decimalToSatoshis(amount);
   const maximumFeeSat = decimalToSatoshis(maximumFee);
-  const wallet = getHotWallet(network);
-  const hotWalletAddress = wallet.address;
-  const hotWalletScript = Buffer.from(wallet.script);
-  wallet.keyPair.privateKey?.fill(0);
+  const hotWalletAddress = await getUtxoHotWalletAddress(network);
+  const hotWalletScript = Buffer.from(bitcoin.address.toOutputScript(hotWalletAddress, selectedNetwork));
   const [primary, secondary] = getProviders(network);
   const [primaryUtxos, secondaryUtxos, feeRateSatPerVbyte] = await Promise.all([
-    fetchProviderUtxos(primary, wallet.address),
-    fetchProviderUtxos(secondary, wallet.address),
+    fetchProviderUtxos(primary, hotWalletAddress),
+    fetchProviderUtxos(secondary, hotWalletAddress),
     fetchFeeRate(primary),
   ]);
 
@@ -587,10 +585,10 @@ export async function prepareUtxoWithdrawalPlan(params: {
   };
 }
 
-export function signUtxoWithdrawalPlan(plan: UtxoWithdrawalPlan): SignedUtxoWithdrawal {
+export async function signUtxoWithdrawalPlan(plan: UtxoWithdrawalPlan): Promise<SignedUtxoWithdrawal> {
   const { network, destinationAddress, hotWalletAddress } = plan;
   const selectedNetwork = networkConfig(network);
-  const wallet = getHotWallet(network);
+  const wallet = await getHotWallet(network);
   try {
     if (wallet.address !== hotWalletAddress) {
       throw new Error('Hot-wallet address changed after UTXO selection.');
@@ -778,9 +776,6 @@ export function hashSignedUtxoBytes(rawTransactionHex: string): string {
   return createHash('sha256').update(Buffer.from(rawTransactionHex, 'hex')).digest('hex');
 }
 
-export function getUtxoWithdrawalHotWalletAddress(network: UtxoNetwork): string {
-  const wallet = getHotWallet(network);
-  const address = wallet.address;
-  wallet.keyPair.privateKey?.fill(0);
-  return address;
+export async function getUtxoWithdrawalHotWalletAddress(network: UtxoNetwork): Promise<string> {
+  return getUtxoHotWalletAddress(network);
 }

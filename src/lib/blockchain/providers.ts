@@ -1,6 +1,10 @@
 import { ethers } from 'ethers';
 import { createPublicClient, http } from 'viem';
 import { mainnet } from 'viem/chains';
+import {
+  getEvmHotWalletAddress,
+  getEvmHotWalletCredentials,
+} from '@/lib/security/custody-vault';
 
 export const publicClient = createPublicClient({
   chain: mainnet,
@@ -121,44 +125,45 @@ export function getEvmProvider(network: string): ethers.JsonRpcProvider {
 }
 
 /**
- * Retrieves the hot wallet EVM signer with private key isolation.
- * Keys are read securely from process.env and never logged or exposed.
+ * Retrieves the EVM JSON-RPC provider and verified public hot-wallet address
+ * without loading any private signing credential.
  */
-export function getEvmHotWalletSigner(network: string = 'ERC20'): {
+export async function getEvmHotWalletProviderAndAddress(network: string = 'ERC20'): Promise<{
+  provider: ethers.JsonRpcProvider;
+  address: string | null;
+}> {
+  const provider = getEvmProvider(network);
+  try {
+    const address = await getEvmHotWalletAddress();
+    return { provider, address };
+  } catch {
+    console.error(`[Security Alert] A valid EVM hot wallet address is required for network ${network}.`);
+    return { provider, address: null };
+  }
+}
+
+/**
+ * Retrieves the hot wallet EVM signer with private key isolation.
+ * Keys are retrieved exclusively via the allowlisted Supabase Vault loader
+ * (or canonical offline test env) and verified against the configured public address.
+ */
+export async function getEvmHotWalletSigner(network: string = 'ERC20'): Promise<{
   provider: ethers.JsonRpcProvider;
   signer: ethers.Wallet | null;
   address: string | null;
-} {
+}> {
   const provider = getEvmProvider(network);
 
-  // EVM signing must use its dedicated key; never reuse a generic key that
-  // could also be configured for another chain.
-  const rawKey = process.env.EVM_HOT_WALLET_PRIVATE_KEY;
-
-  if (!rawKey || rawKey.trim().length === 0) {
-    return { provider, signer: null, address: null };
-  }
-
-  const configuredAddress = (process.env.EVM_HOT_WALLET_ADDRESS || '').trim();
-  if (
-    !configuredAddress ||
-    !ethers.isAddress(configuredAddress) ||
-    ethers.getAddress(configuredAddress) === ethers.ZeroAddress
-  ) {
-    console.error('[Security Alert] A valid EVM_HOT_WALLET_ADDRESS is required.');
-    return { provider, signer: null, address: null };
-  }
-
   try {
-    const cleanKey = rawKey.trim().startsWith('0x') ? rawKey.trim() : `0x${rawKey.trim()}`;
-    const signer = new ethers.Wallet(cleanKey, provider);
-    if (signer.address.toLowerCase() !== ethers.getAddress(configuredAddress).toLowerCase()) {
+    const { address, privateKey } = await getEvmHotWalletCredentials();
+    const signer = new ethers.Wallet(privateKey, provider);
+    if (signer.address.toLowerCase() !== address.toLowerCase()) {
       console.error('[Security Alert] EVM hot wallet private key does not match its configured public address.');
       return { provider, signer: null, address: null };
     }
     return { provider, signer, address: signer.address };
-  } catch (err) {
-    console.error(`[Security Alert] Invalid hot wallet key/address binding for network ${network}`);
+  } catch {
+    console.error(`[Security Alert] Invalid or unavailable hot wallet key/address binding for network ${network}.`);
     return { provider, signer: null, address: null };
   }
 }
