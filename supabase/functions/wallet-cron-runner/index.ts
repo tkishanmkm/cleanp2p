@@ -1,3 +1,5 @@
+import { probeUtxoProviderQuorum } from "../_shared/utxo-provider-quorum.mjs";
+import { attestHotWalletKeyAddresses } from "../_shared/hot-wallet-key-attestation.ts";
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store",
@@ -208,49 +210,55 @@ async function fetchText(url: string): Promise<string> {
 async function probeUtxoQuorum(
   sources: ReadonlyArray<{ source: string; heightUrl?: string | null; hashUrl?: string | null; jsonUrl?: string | null }>,
 ): Promise<JsonObject> {
-  const configured = sources.filter((source) => source.jsonUrl || (source.heightUrl && source.hashUrl));
-  const results = await Promise.allSettled(configured.map(async (source) => {
-    if (source.jsonUrl) {
-      const response = await fetch(source.jsonUrl, { signal: AbortSignal.timeout(8_000) });
-      if (!response.ok) throw new RpcFailure("PUBLIC_UTXO_PROVIDER_HTTP_ERROR");
-      const body = await response.json() as { height?: unknown; hash?: unknown };
-      if (!Number.isSafeInteger(body.height) || typeof body.hash !== "string" || !/^[0-9a-f]{64}$/i.test(body.hash)) {
+  const configured = sources.filter((source) => source.jsonUrl || source.heightUrl);
+  return await probeUtxoProviderQuorum(configured.map((source) => ({
+    source: source.source,
+    getTip: async (): Promise<number> => {
+      if (source.jsonUrl) {
+        const response = await fetch(source.jsonUrl, { signal: AbortSignal.timeout(8_000) });
+        if (!response.ok) throw new RpcFailure("PUBLIC_UTXO_PROVIDER_HTTP_ERROR");
+        const body = await response.json() as { height?: unknown; hash?: unknown };
+        if (!Number.isSafeInteger(body.height) || Number(body.height) <= 0
+            || typeof body.hash !== "string" || !/^[0-9a-f]{64}$/i.test(body.hash)) {
+          throw new RpcFailure("PUBLIC_UTXO_PROVIDER_INVALID_RESULT");
+        }
+        return Number(body.height);
+      }
+      if (!source.heightUrl) throw new RpcFailure("PUBLIC_UTXO_PROVIDER_NOT_CONFIGURED");
+      const height = Number(await fetchText(source.heightUrl));
+      if (!Number.isSafeInteger(height) || height <= 0) {
         throw new RpcFailure("PUBLIC_UTXO_PROVIDER_INVALID_RESULT");
       }
-      return { source: source.source, height: Number(body.height), hash: body.hash.toLowerCase() };
-    }
-    if (!source.heightUrl || !source.hashUrl) throw new RpcFailure("PUBLIC_UTXO_PROVIDER_NOT_CONFIGURED");
-    const height = Number(await fetchText(source.heightUrl));
-    const hash = await fetchText(source.hashUrl);
-    if (!Number.isSafeInteger(height) || height <= 0 || !/^[0-9a-f]{64}$/i.test(hash)) {
-      throw new RpcFailure("PUBLIC_UTXO_PROVIDER_INVALID_RESULT");
-    }
-    return { source: source.source, height, hash: hash.toLowerCase() };
-  }));
+      return height;
+    },
+    getBlockHashAtHeight: async (height: number): Promise<string> => {
+      if (source.jsonUrl) {
+        const baseUrl = source.jsonUrl.replace(/\/+$/, "");
+        const blockUrl = new URL(baseUrl + "/blocks/" + String(height));
+        blockUrl.searchParams.set("txstart", "1");
+        blockUrl.searchParams.set("limit", "1");
+        const response = await fetch(blockUrl, { signal: AbortSignal.timeout(8_000) });
+        if (!response.ok) throw new RpcFailure("PUBLIC_UTXO_PROVIDER_BLOCK_HTTP_ERROR");
+        const body = await response.json() as { height?: unknown; hash?: unknown };
+        if (body.height !== height || typeof body.hash !== "string" || !/^[0-9a-f]{64}$/i.test(body.hash)) {
+          throw new RpcFailure("PUBLIC_UTXO_PROVIDER_BLOCK_INVALID_RESULT");
+        }
+        return body.hash.toLowerCase();
+      }
 
-  const successful = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
-  const failures = configured.length - successful.length;
-  if (successful.length < 2) {
-    return {
-      state: successful.length === 1 ? "single_source" : "unavailable",
-      providers_configured: configured.length,
-      providers_responded: successful.length,
-      providers_failed: failures,
-      tip_height: successful[0]?.height ?? null,
-    };
-  }
-  const first = successful[0];
-  const matched = successful.every((result) => result.height === first.height && result.hash === first.hash);
-  const heights = successful.map((result) => result.height);
-  return {
-    state: matched ? "provider_quorum" : "tip_mismatch",
-    providers_configured: configured.length,
-    providers_responded: successful.length,
-    providers_failed: failures,
-    tip_height_min: Math.min(...heights),
-    tip_height_max: Math.max(...heights),
-    tip_hashes_match: matched,
-  };
+      if (!source.heightUrl) throw new RpcFailure("PUBLIC_UTXO_PROVIDER_NOT_CONFIGURED");
+      const blockUrl = new URL(source.heightUrl);
+      const tipPathSuffix = "/blocks/tip/height";
+      if (blockUrl.protocol !== "https:" || !blockUrl.pathname.endsWith(tipPathSuffix)
+          || blockUrl.search !== "" || blockUrl.hash !== "") {
+        throw new RpcFailure("PUBLIC_UTXO_PROVIDER_BLOCK_URL_INVALID");
+      }
+      blockUrl.pathname = blockUrl.pathname.slice(0, -tipPathSuffix.length) + "/block-height/" + String(height);
+      const hash = await fetchText(blockUrl.toString());
+      if (!/^[0-9a-f]{64}$/i.test(hash)) throw new RpcFailure("PUBLIC_UTXO_PROVIDER_BLOCK_INVALID_RESULT");
+      return hash.toLowerCase();
+    },
+  })), { finalityDepth: 10, maxTipHeightDelta: 3 });
 }
 
 async function probeTronSolidifiedHeight(baseUrl: string | null, apiKey: string | null): Promise<JsonObject> {
@@ -755,6 +763,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
       throw new RpcFailure("CUSTODY_READINESS_REPORT_INVALID_SHAPE");
     }
 
+    activeStage = "hot_wallet_key_address_attestation";
+    const hotWalletKeyAddressAttestation = await attestHotWalletKeyAddresses(async (secretName) => {
+      return await postRpc<string | null>(supabaseUrl, serviceKey, "get_wallet_custody_vault_secret", {
+        p_secret_name: secretName,
+      });
+    });
+
     activeStage = "provider_probe_config";
     const probeConfiguration = await postRpc<Record<string, unknown>>(
       supabaseUrl,
@@ -811,6 +826,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       missing_provider_secret_names: missingProviderSecrets,
       missing_custody_secret_names: missingCustodySecrets,
       custody_readiness_counts: readinessCounts,
+      hot_wallet_key_address_attestation: hotWalletKeyAddressAttestation,
       chain_connectivity: chainConnectivity,
       confirmed_sweep_finality_monitor: finalityMonitorReport,
       financial_mutations: 0,

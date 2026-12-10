@@ -2,12 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { runDepositSweeper } from '@/jobs/sweeperWorker';
 import { runMarketPriceUpdate, type PriceUpdateResult } from '@/jobs/priceUpdaterWorker';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 
 export const dynamic = 'force-dynamic';
 
 function isAuthorized(req: NextRequest): boolean {
   const result = verifyWorkerAuth(req, {
     allowedSecrets: [
+      // Dedicated credential for this endpoint; generic fallbacks are retained
+      // only for backwards compatibility with pre-existing deployments.
+      process.env.DEPOSIT_SWEEPER_CRON_SECRET,
       process.env.CRON_SECRET_KEY,
       process.env.CRON_SECRET,
       process.env.WORKER_SECRET,
@@ -22,6 +26,17 @@ export async function GET(req: NextRequest) {
   try {
     if (!isAuthorized(req)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    // The route can be invoked with a shared cron/worker credential. Keep the
+    // two independent financial approvals mandatory even for direct HTTP calls.
+    if (!resolveWorkerFeatureFlags(process.env).depositSweeper) {
+      return NextResponse.json({
+        success: false,
+        code: 'DEPOSIT_SWEEPER_NOT_APPROVED',
+        error: 'Deposit sweeping is disabled until both worker enablement and broadcast approval are explicitly enabled.',
+        timestamp: new Date().toISOString(),
+      }, { status: 423 });
     }
 
     console.log('[Cron Worker] Refreshing market prices before deposit sweeps...');

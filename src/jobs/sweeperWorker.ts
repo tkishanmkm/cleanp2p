@@ -1,4 +1,5 @@
 import { safeErrorLabel } from '@/lib/security/safe-log';
+import { resolveWorkerFeatureFlags } from './worker-config';
 import { createHash, randomUUID } from 'node:crypto';
 import { ethers } from 'ethers';
 import { supabaseService as supabaseAdmin } from '@/lib/supabase/service-role';
@@ -5241,6 +5242,13 @@ const txNonce = parsedTx.nonce;
  * Scans DB for confirmed deposits and sweeps using atomic worker claims.
  */
 export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
+  // Enforce the explicit sweep approvals at the shared worker boundary so
+  // every HTTP route and standalone caller fails closed before any DB claim.
+  if (!resolveWorkerFeatureFlags(process.env).depositSweeper) {
+    console.warn('[Sweeper Job] Deposit sweeper is not approved; no queue claim or broadcast will be attempted.');
+    return [];
+  }
+
   const workerId = randomUUID();
   const results: SweepResult[] = [];
 

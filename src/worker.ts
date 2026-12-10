@@ -4,7 +4,7 @@ import { supabaseAdmin } from './lib/supabaseAdmin';
 import { startDepositIngestionWorker, stopDepositIngestionWorker } from './jobs/depositIngestion';
 import { startConfirmationsWorker, stopConfirmationsWorker } from './jobs/confirmationsWorker';
 import { startWithdrawalWorker, stopWithdrawalWorker } from './jobs/withdrawalWorker';
-import { checkHotWalletBalance } from './jobs/hotWalletMonitor';
+import { runHotWalletMonitor } from './jobs/hotWalletMonitor';
 import { processExpiredP2PTrades } from './jobs/p2pExpiryWorker';
 import { runConfirmedSweepFinalityMonitor, runDepositSweeper } from './jobs/sweeperWorker';
 import { runDepositChainIntegrityMonitor } from './jobs/depositIntegrityWorker';
@@ -125,7 +125,7 @@ function scheduleJob(
 
 function initializeScheduledJobs(features: WorkerFeatureFlags): void {
   scheduleJob(features.hotWalletMonitor, 'Hot wallet monitor', '*/15 * * * *', async () => {
-    await checkHotWalletBalance('USDT');
+    await runHotWalletMonitor();
   });
 
   scheduleJob(features.p2pExpiry, 'P2P expiry and settlement', '* * * * *', async () => {

@@ -1,0 +1,42 @@
+{
+  "capture_date": "2026-12-11",
+  "source": "Read-only pg_catalog, pg_indexes, pg_policies and information_schema inspection of production project eaiwgfxoiwxepinvcykg",
+  "warning": "This is an observed production catalog snapshot, not the original table-creation DDL and not a migration.",
+  "table": {
+    "schema": "public",
+    "name": "hot_wallet_config",
+    "owner": "postgres",
+    "row_count": 0,
+    "rls_enabled": true,
+    "rls_forced": false,
+    "comment": null
+  },
+  "columns": [
+    {"ordinal": 1, "name": "id", "type": "uuid", "not_null": true, "default": "gen_random_uuid()"},
+    {"ordinal": 2, "name": "asset_symbol", "type": "text", "not_null": true, "default": null},
+    {"ordinal": 3, "name": "network", "type": "text", "not_null": true, "default": null},
+    {"ordinal": 4, "name": "min_refill_threshold", "type": "numeric(28,8)", "not_null": true, "default": "1000.0"},
+    {"ordinal": 5, "name": "target_operational_balance", "type": "numeric(28,8)", "not_null": true, "default": "10000.0"},
+    {"ordinal": 6, "name": "is_active", "type": "boolean", "not_null": true, "default": "true"},
+    {"ordinal": 7, "name": "updated_at", "type": "timestamp with time zone", "not_null": true, "default": "now()"}
+  ],
+  "constraints": [
+    {"name": "hot_wallet_config_pkey", "type": "primary_key", "definition": "PRIMARY KEY (id)"},
+    {"name": "hot_wallet_config_asset_symbol_key", "type": "unique", "definition": "UNIQUE (asset_symbol)"}
+  ],
+  "indexes": [
+    "CREATE UNIQUE INDEX hot_wallet_config_asset_symbol_key ON public.hot_wallet_config USING btree (asset_symbol)",
+    "CREATE UNIQUE INDEX hot_wallet_config_pkey ON public.hot_wallet_config USING btree (id)"
+  ],
+  "policies": [
+    {"name": "No public access", "command": "ALL", "roles": ["public"], "using": "false", "with_check": null}
+  ],
+  "triggers": [],
+  "table_grants": {
+    "postgres": ["DELETE", "INSERT", "REFERENCES", "SELECT", "TRIGGER", "TRUNCATE", "UPDATE"],
+    "service_role": ["DELETE", "INSERT", "REFERENCES", "SELECT", "TRIGGER", "TRUNCATE", "UPDATE"],
+    "anon": [],
+    "authenticated": [],
+    "PUBLIC": []
+  }
+}

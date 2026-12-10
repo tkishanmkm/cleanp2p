@@ -10,7 +10,7 @@ import 'dotenv/config';
 import cron from 'node-cron';
 import { runDepositIngestion } from './depositIngestion';
 import { runDepositSweeper } from './sweeperWorker';
-import { checkHotWalletBalance } from './hotWalletMonitor';
+import { runHotWalletMonitor } from './hotWalletMonitor';
 import { processExpiredP2PTrades } from './p2pExpiryWorker';
 import { runMarketPriceUpdate } from './priceUpdaterWorker';
 import { reconcileLedgerVsChain } from './reconciliationWorker';
@@ -54,7 +54,7 @@ cron.schedule('* * * * *', async () => {
 // 5. Hot Wallet Reserves & Gas Health Monitoring every 15 minutes
 cron.schedule('*/15 * * * *', async () => {
   try {
-    await checkHotWalletBalance('USDT');
+    await runHotWalletMonitor();
   } catch (err: any) {
     console.error('[Scheduler: Hot Wallet Monitor failed].', { errorCode: safeErrorLabel(err) });
   }
