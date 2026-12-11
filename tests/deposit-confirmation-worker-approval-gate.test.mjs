@@ -5,7 +5,7 @@ import { test } from 'node:test';
 const route = readFileSync('src/app/api/workers/confirmations/route.ts', 'utf8');
 const worker = readFileSync('src/jobs/confirmationsWorker.ts', 'utf8');
 const migration = readFileSync(
-  'supabase/migrations/20261204180000_secure_deposit_confirmation_worker_dispatch.sql',
+  'supabase/migrations/20261211171833_secure_deposit_confirmation_worker_dispatch.sql',
   'utf8',
 );
 

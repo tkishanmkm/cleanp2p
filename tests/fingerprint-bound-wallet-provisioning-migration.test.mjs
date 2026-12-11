@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const migration = readFileSync(
-  'supabase/migrations/20261211130000_fingerprint_bound_wallet_provisioning.sql',
+  'supabase/migrations/20261211034246_fingerprint_bound_wallet_provisioning_20261211130000.sql',
   'utf8',
 );
 

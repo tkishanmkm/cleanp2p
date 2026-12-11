@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const migration = readFileSync(
-  'supabase/migrations/20261204180000_secure_deposit_confirmation_worker_dispatch.sql',
+  'supabase/migrations/20261211171833_secure_deposit_confirmation_worker_dispatch.sql',
   'utf8',
 );
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-const migration = readFileSync('supabase/migrations/20261203190000_fail_closed_on_inconsistent_existing_trade_dispute.sql', 'utf8');
+const migration = readFileSync('supabase/migrations/20261211171824_fail_closed_on_inconsistent_existing_trade_dispute.sql', 'utf8');
 test('migration patches exactly the canonical existing-dispute branch without replacing the rest of the function', () => {
   assert.match(migration, /public\.raise_trade_dispute\(uuid,uuid,text\)/);
   assert.match(migration, /pg_get_functiondef\(v_function_oid\)/);

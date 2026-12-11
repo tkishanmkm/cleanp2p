@@ -120,9 +120,11 @@
   },
   "overrides": {
     "axios": "$axios",
+    "cross-spawn": "^7.1.1",
     "postcss": "$postcss",
     "postcss-selector-parser": "^6.1.5",
-    "minimatch": "11.0.1",
-    "uuid": "$uuid"
+    "minimatch": "^11.0.8",
+    "uuid": "$uuid",
+    "ws": "^8.23.0"
   }
 }

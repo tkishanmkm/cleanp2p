@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const migration = readFileSync('supabase/migrations/20261203144955_initialize_wallet_asset_on_first_deposit.sql','utf8');
+const migration = readFileSync('supabase/migrations/20261211171812_initialize_wallet_asset_on_first_deposit.sql','utf8');
 const setup = readFileSync('supabase/tests/first_deposit_wallet_asset_migration_rehearsal.sql','utf8');
 const assertions = readFileSync('supabase/tests/first_deposit_wallet_asset_migration_assertions.sql','utf8');
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const runner = readFileSync('supabase/functions/wallet-cron-runner/index.ts', 'utf8');
 const readonlySchedule = readFileSync('supabase/migrations/20261129195851_wayones_wallet_readonly_reconciliation_cron.sql', 'utf8');
-const confirmationMigration = readFileSync('supabase/migrations/20261204180000_secure_deposit_confirmation_worker_dispatch.sql', 'utf8');
+const confirmationMigration = readFileSync('supabase/migrations/20261211171833_secure_deposit_confirmation_worker_dispatch.sql', 'utf8');
 const confirmationRoute = readFileSync('src/app/api/workers/confirmations/route.ts', 'utf8');
 const design = readFileSync('docs/deposit-confirmation-scheduler-isolation-design.md', 'utf8');
 test('read-only wallet runner remains allowlisted and isolated from balance-credit dispatch', () => {

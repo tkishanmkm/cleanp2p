@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 const route = readFileSync('src/app/api/workers/confirmations/route.ts', 'utf8');
 const migration = readFileSync(
-  'supabase/migrations/20261204190000_deposit_confirmation_worker_health.sql',
+  'supabase/migrations/20261211171839_deposit_confirmation_worker_health.sql',
   'utf8',
 );
 const leaseMigration = readFileSync(

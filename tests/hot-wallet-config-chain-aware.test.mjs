@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const migration = readFileSync(
-  'supabase/migrations/20261211120000_make_hot_wallet_config_chain_aware.sql',
+  'supabase/migrations/20261210210802_make_hot_wallet_config_chain_aware.sql',
   'utf8',
 );
 const monitor = readFileSync('src/jobs/hotWalletMonitor.ts', 'utf8');

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const migration = readFileSync(
-  'supabase/migrations/20261203144955_initialize_wallet_asset_on_first_deposit.sql',
+  'supabase/migrations/20261211171812_initialize_wallet_asset_on_first_deposit.sql',
   'utf8',
 );
 const canonicalSource = readFileSync(
@@ -51,7 +51,8 @@ test('the patch matches the existing canonical wallet lookup block exactly', () 
   const oldBlock = migration.match(/v_old_block TEXT := \$old\$([\s\S]*?)\$old\$;/)?.[1];
   assert.ok(oldBlock, 'migration must carry an exact preflight block');
   const normalizedSource = canonicalSource.replace(/\r\n/g, '\n');
-  const liveSharedBlock = oldBlock.split('    -- Never turn a corrupted/null wallet balance')[0].trim();
+  const normalizedOldBlock = oldBlock.replace(/\r\n/g, '\n');
+  const liveSharedBlock = normalizedOldBlock.split('    -- Never turn a corrupted/null wallet balance')[0].trim();
   assert.ok(normalizedSource.includes(liveSharedBlock), 'preflight block must preserve the canonical advisory lock and row lookup');
   assert.match(oldBlock, /WALLET_ASSET_BALANCE_INVALID/);
   assert.match(oldBlock, /pg_advisory_xact_lock/);

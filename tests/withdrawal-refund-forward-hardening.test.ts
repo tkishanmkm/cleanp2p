@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const retirement = readFileSync(
-  'supabase/migrations/20261205120000_retire_legacy_six_argument_withdrawal_refund_overload.sql',
+  'supabase/migrations/20261211171845_retire_legacy_six_argument_withdrawal_refund_overload.sql',
   'utf8',
 );
 const deployedContract = readFileSync(
