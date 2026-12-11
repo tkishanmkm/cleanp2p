@@ -6,7 +6,7 @@ const migration = readFileSync(
   'supabase/migrations/20261129073430_block_utxo_broadcast_refunds_without_revert_proof.sql',
   'utf8',
 );
-const worker = readFileSync('src/jobs/withdrawalWorker.ts', 'utf8');
+const worker = readFileSync('src/jobs/withdrawalWorker.ts', 'utf8').replace(/\r\n/g, '\n');
 const confirmationLeaseMigration = readFileSync(
   'supabase/migrations/20261129054712_fence_withdrawal_confirmation_worker_leases.sql',
   'utf8',

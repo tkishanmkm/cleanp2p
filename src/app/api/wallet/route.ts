@@ -47,7 +47,8 @@ export async function GET() {
       availableBalance: Math.max(0, availableBalance).toFixed(8),
       lastUpdated,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 500 });
+  } catch (error: unknown) {
+    console.error('GET /api/wallet error:', error);
+    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }

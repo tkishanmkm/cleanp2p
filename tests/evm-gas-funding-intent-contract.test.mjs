@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const migration = readFileSync('supabase/migrations/20261129080000_bind_evm_gas_funding_payload_to_intent.sql', 'utf8');
+const migration = readFileSync('supabase/migrations/20261129083444_bind_evm_gas_funding_payload_to_intent.sql', 'utf8');
 const worker = readFileSync('src/jobs/sweeperWorker.ts', 'utf8');
 
 test('EVM gas-funding rows persist independent signed-byte and operation-intent fingerprints', () => {

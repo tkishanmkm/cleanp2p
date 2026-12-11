@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs";
 const authForm = readFileSync(new URL("../src/components/auth/auth-form.tsx", import.meta.url), "utf8");
 
 test("Google and Discord OAuth buttons render for signup and login", () => {
-  assert.match(authForm, /Continue with Google/);
-  assert.match(authForm, /Continue with Discord/);
+  assert.match(authForm, /t\('authPage\.continueGoogle'\)/);
+  assert.match(authForm, /t\('authPage\.continueDiscord'\)/);
   assert.match(authForm, /handleOAuthSignIn\('google'\)/);
   assert.match(authForm, /handleOAuthSignIn\('discord'\)/);
   assert.doesNotMatch(authForm, /mode === 'login' && \(\s*<div className="space-y-2\.5 mb-5">/);

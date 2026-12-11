@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const grants = readFileSync('supabase/migrations/20261129160000_harden_financial_table_grants_and_policies.sql', 'utf8');
-const chatSender = readFileSync('supabase/migrations/20261129161000_bind_trade_message_sender_to_auth_identity.sql', 'utf8');
+const grants = readFileSync('supabase/migrations/20261129101534_harden_financial_table_grants_and_policies.sql', 'utf8');
+const chatSender = readFileSync('supabase/migrations/20261129101740_bind_trade_message_sender_to_auth_identity.sql', 'utf8');
 
 test('financial wallet and ledger tables are client read-only with no anonymous privileges', () => {
   assert.match(grants, /REVOKE ALL ON TABLE[\s\S]*public\.ledger_entries[\s\S]*FROM PUBLIC, anon/);

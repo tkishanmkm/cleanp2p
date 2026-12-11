@@ -1,12 +1,12 @@
 # Autonomous Setup Status
 
-Checked: 2026-10-17
-Repository: `C:\Users\theki\cleanp2p`
-Branch: `fix/production-typecheck-batch-1`
+Checked: 2026-12-12
+Repository: `C:\Users\theki\cleanp2p-wayones-clean-main-20261211` (`tkishanmkm/cleanp2p`)
+Branch: `main` (uncommitted local changes; not pushed/deployed)
 
 ## Status
 
-**Prepared, but unattended coding is not active yet.** Codex CLI `0.161.0` is installed and `codex login status` previously reported `Logged in using ChatGPT`. A controlled diagnostic run again reported `approval: never`, `sandbox: read-only`, and a PowerShell command rejected by policy—even though `--sandbox workspace-write` was requested. No application fixes were applied. The runner's blocker detector was expanded to catch `blocked by policy`, `approval: never`, and related read-only states; this edit still needs a fresh end-to-end runner test. No commit, push, merge, deployment, or production database/financial operation was performed.
+Pre-production local release-candidate checks on 2026-12-12: the fresh agentic quality gate passed **5/5** (TypeScript, ESLint, Playwright E2E 15/15, Next.js production build, and `npm audit --audit-level=high`). Additional checks passed: i18n **62/62**, deposit confirmation safety **22/22**, wallet migration candidates **10/10**, worker bundle build, `git diff --check`, RLS/API/header contract checks **6/6**, financial/custody/worker regression tests **109/109**, and derivation/signer/transfer/TRON/UTXO tests **32/32**. The PG17 runtime rehearsal was **skipped in this RDC session** because its Windows process identity has enabled local Administrators membership and PostgreSQL refuses to start under that account; Antigravity's earlier run reported 1/1 PASS, but this session did not independently reproduce it. Five moderate `glob` dependency findings remain; no high/critical finding was reported by the configured audit threshold. The current environment-name audit reads `.env.example` and source/config only (never `.env*` or `Paxones.env`): 118 referenced names, 113 documented, 12 missing (CI/test/utility/platform-provided names). E2E authenticated tests use local mock Supabase responses and are not production integration evidence. Mutating Supabase HTTP integration tests (`p2p-trade-flow.test.ts`, `security-verification.test.ts`, `canonical-deposit-cutover.test.ts`) remain intentionally gated by `tests/helpers/test-supabase.ts` until a schema-matched disposable Supabase/PostgREST target is available. Live Supabase advisor scan: 0 critical findings; Auth, SECURITY DEFINER and policy-overlap warnings remain under review. The internal worker-table RLS migration is not applied; production still reports all five target internal tables with RLS disabled. This is not production approval.
 
 ## Free-tier requirement
 
@@ -24,9 +24,9 @@ Branch: `fix/production-typecheck-batch-1`
 - `scripts/agentic-quality-gate.ps1`: runs local typecheck, lint, Playwright E2E, production build, and high-severity dependency audit; saves a local report under ignored `local-audit-logs/`.
 - `.github/workflows/quality-security.yml`: adds production build, manual trigger, and daily scheduled checks. GitHub will not run the local uncommitted workflow until it is committed and pushed.
 
-## Latest local quality gate
+## Historical local quality gate (2026-10-17; superseded)
 
-Report: `local-audit-logs/agentic-quality-gate-20261017-093816.md`
+The failure snapshot below is retained as historical context. It is superseded by the 2026-12-12 verification summary at the top of this document and the latest dated report under `local-audit-logs/`.
 
 | Check | Result | Notes |
 |---|---|---|

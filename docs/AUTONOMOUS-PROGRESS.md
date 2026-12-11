@@ -1,5 +1,88 @@
 # Paxones Autonomous Production-Readiness Progress
 
+## Additional financial/custody regression and remote security audit — 2026-12-12
+
+- Fixed stale regression expectations to match the current security implementation: transfer and trade clients send normalized strict-decimal strings (`exactTransferAmount.decimal`, `exactCryptoAmount.decimal`, `exactFiatAmount.decimal`); admin settings update exclusively through service-role-only atomic settings/audit RPCs; UTXO source-slice regression test now normalizes Windows CRLF before inspecting the branch. Focused fixes passed **11/11**.
+- Expanded local financial/custody/worker regression run passed **109/109** across wallet provisioning/fingerprints, hot-wallet config, strict amount validation, append-only financial audit, RPC search-path, custody readiness, Cron/worker contracts, provider quorum, UTXO receipt/refund safety, withdrawal idempotency, and broadcast/settlement approval gates.
+- Derivation and signing-boundary TypeScript suites passed **32/32** across BIP-39/BIP-32 validation, EVM/TRON hot-wallet key/address binding, transfer RPC payload validation, TRON deposit/withdrawal proofs, UTXO deposit proofs, and six-asset account-xpub derivation fixtures. Test keys/fixtures were synthetic; no wallet or chain transaction was created or funded.
+- Environment-name scan (source/config + `.env.example` only; no `.env*` or `Paxones.env` opened) found 118 referenced names, 113 documented names, and 12 missing scanner names. The remaining 12 are CI/platform/runtime/test/tool-only values (`NODE_ENV`, `CI`, `TEST_APP_URL`, disposable DB variables, `SUPABASE_SECRET_KEYS`, etc.); the production-relevant missing names found in the first scan were added as blank placeholders or explicit false flags in `.env.example`.
+- Production Supabase advisor scan: zero critical findings. Four warning groups remain (MFA options, leaked-password protection, 10 authenticated-callable SECURITY DEFINER routines, 14 multiple-permissive-policy findings). Read-only catalog review confirmed the 10 functions are postgres-owned SECURITY DEFINER with empty search path, deny anon execution, and reference `auth.uid()`; their intended authenticated access still requires full per-function caller/argument review. Multiple permissive policies observed were owner/public-active/admin read combinations; no broad ACL or RLS changes were made.
+- Production migration ledger remains 333 applied versions through `20261211171845`; the pending internal-worker RLS migration is absent. The five target internal worker tables still have RLS disabled. Staging remains at only five migrations and is not schema-matched. The custody-readiness RPC could not be called through the read-only connector SQL role because it explicitly requires service_role.
+- The local PostgreSQL 17 RLS rehearsal remains unverified in this RDC process because its Windows identity has enabled local Administrators membership; the rehearsal is now safely marked SKIP under that identity, with PostgreSQL startup stderr captured for standard-user executions. No production/staging mutation, real environment update, wallet operation, Cron activation, Vault secret read, or financial operation occurred.
+
+## RDC independent release-candidate verification — 2026-12-12
+
+- Fresh local quality-gate report: `local-audit-logs/agentic-quality-gate-20261212-013109.md` — **5/5 PASS** (TypeScript, ESLint, Playwright **15/15**, Next.js production build, and high-severity dependency audit).
+- Additional verification: i18n **62/62 PASS**; deposit confirmation safety **22/22 PASS**; wallet migration candidates **10/10 PASS**; worker bundle build **PASS**; final `git diff --check` **PASS**.
+- The RLS/API/header contract batch recorded **6 PASS, 1 SKIP**. The runtime PostgreSQL 17 rehearsal is skipped from this RDC session because Windows reports the local Administrators SID as enabled and PostgreSQL refuses to start under an administrator account. A previous Antigravity execution reported the rehearsal passing 1/1, but this RDC session did not independently reproduce that runtime result. The rehearsal harness now reports this environment restriction explicitly and captures PostgreSQL startup diagnostics on supported non-admin runs.
+- The authenticated Playwright workflows use local mock Supabase/Auth responses; they verify UI and mocked access contracts, not live OAuth, real database mutations, chain providers, settlement, or KYC vendor integrations. The three schema-dependent Supabase HTTP suites remain blocked pending a schema-matched disposable Supabase/PostgREST target.
+- Dependency audit still reports five moderate `glob` findings through the ESLint development dependency chain; the configured high-severity audit passes with no high/critical findings. No breaking force-upgrade was applied.
+- Work remains local and uncommitted on `main`; no production/staging SQL, Vault, Render settings, Cron schedules, wallet provisioning, financial worker activation, commit, push, or deployment was performed. This is a tested local release candidate, **not production approval**.
+
+## Final functional completion & release candidate audit — 2026-12-12
+
+- **TASK 1 & 5 — Functional & Authenticated Playwright Workflows (`e2e/functional-workflows.spec.ts`)**:
+  - Added CORS-enabled local `127.0.0.1:54321` mock Supabase RPC/Auth server (`get_public_platform_control_flags`, `enforce_and_list_device_sessions`, `wallet_assets`, `crypto_market_prices`) and verified signup validation, `/wallets` asset display, `/transfer` `1.5%` fee, `/trades` 5-tab filters (`All`, `Active`, `Completed`, `Cancelled`, `Disputed`), `/ads/create` `-50%` to `+150%` margin bounds, `/notifications`, and `/support`. **PASS (2/2)**.
+  - Serialized Playwright workers (`workers: 1`, `timeout: 60_000`) in `playwright.config.ts` so all 15 E2E tests run reliably without `next dev` compilation starvation.
+- **TASK 2 — Backend API Error Sanitization**:
+  - Sanitized remaining raw `err.message` 500 responses in `src/app/api/ads/[adId]/route.ts` (GET, DELETE, PATCH, PUT) and `src/app/api/p2p/ads/[id]/route.ts` (GET, PATCH, DELETE), verified by `tests/api-error-sanitization-and-validation.test.mjs` (**PASS 4/4**).
+- **TASK 3 — Supabase Migration Review Document**:
+  - Published `docs/audits/internal-worker-rls-migration-review-20261212.md` covering `20261211180000_enable_rls_on_internal_worker_tables.sql`, all 5 `internal.*` tables, all 7 dependent `SECURITY DEFINER` routines, grants, RLS behavior, rollback, and staging/production prerequisites.
+- **TASK 4 — Blocked DB Integration Suites**:
+  - Confirmed `tests/p2p-trade-flow.test.ts`, `tests/security-verification.test.ts`, and `tests/canonical-deposit-cutover.test.ts` require a PostgREST/Supabase HTTP endpoint + GoTrue Auth (unavailable locally without Docker/Supabase CLI; `cleanp2p-staging` `tazvjyrdondcrdrkggqe` has only 5 migrations) and reference legacy `wallet_assets` columns (`wallet_id`, `asset_code`, `available`, `locked_escrow`). Kept safely blocked by `tests/helpers/test-supabase.ts`.
+
+## Next completion phase — 2026-12-12 (all 7 PG17 RLS functions, authenticated E2E, 6-asset & API hardening)
+
+- **TASK 1 — Complete PostgreSQL 17 RLS rehearsal (`tests/rehearsal-internal-rls.pg17.mjs`)**:
+  - Extended the disposable local PostgreSQL 17 rehearsal to cover all **7** `postgres`-owned `SECURITY DEFINER` routines identified by the production catalog (`validate_wallet_cron_token`, `claim_wallet_cron_lease`, `release_wallet_cron_lease`, `record_wallet_cron_run`, `verify_deposit_confirmation_worker_signature`, `claim_pending_deposit_confirmations`, `process_deposit_atomic_with_lease`).
+  - Verified rollback safety, idempotency, `relrowsecurity = true` on all 5 `internal.*` tables, direct `SELECT` denied for `anon`, `authenticated`, and `service_role`, `EXECUTE` denied for `anon` and `authenticated`, `service_role` execution of all 7 RPCs (including HMAC signature verification, replay rejection, and deposit lease claim/credit), and preserved `postgres` ownership + `search_path=""`. **PASS (1/1, 9.58s)**.
+- **TASK 2 — Authenticated UI E2E (`e2e/authenticated-workflows.spec.ts`)**:
+  - Added serial Playwright E2E tests backed by an isolated `127.0.0.1:54321` mock Supabase server covering 12 authenticated customer routes (`/dashboard`, `/wallets`, `/transfer`, `/buy`, `/sell`, `/ads/create`, `/trades`, `/support`, `/profile`, `/settings`, `/notifications`, `/settings/identity`), responsive layout at mobile (`375x812`), tablet (`768x1024`), and desktop (`1280x800`), and non-admin access denial on `/adminnarayan/dashboard`, `/api/admin/support-admins`, and `/api/admin/disputes/resolve`. **PASS (3/3)**. (Mocked local Supabase auth does not validate live OAuth providers.)
+- **TASK 3 & 5 — API error sanitization & security**:
+  - Sanitized 500 error responses (no raw `error.message` / `err.message`) in `src/app/api/wallet/route.ts`, `src/app/api/cron/update-prices/route.ts`, and `src/app/api/workers/deposit-sweep/route.ts`, extending `tests/api-error-sanitization-and-validation.test.mjs`.
+  - Confirmed 5 moderate `npm audit` findings (`glob <=14.0.5` via dev-only `eslint@8.57.0`) are unreachable in Next.js/worker runtime and not force-upgraded.
+- **TASK 4 — Financial & 6-asset code completeness**:
+  - Ran 6-asset derivation, key/address binding, transfer, withdrawal validation, UTXO/TRON/EVM deposit/withdrawal verification, quorum, approval-gate, and reconciliation suites (`tests/verify-evm-deposit.test.ts` 10/10 and `tests/withdrawal-validation.test.ts` 8/8 via `esbuild` `server-only` shim; `FIN_MJS` 28/28; `xpub-address-derivation` 5/5; `hd-key-management-validation` 6/6; `verify-tron-deposit` 3/3; `verify-tron-withdrawal` 3/3; `verify-utxo-deposit` 7/7; `transfer-rpc-validation` 6/6; `withdrawal-idempotency-store` 7/7). BTC/LTC payout signing and withdrawal release gates remain disabled.
+- **TASK 7 — Environment readiness documentation**:
+  - Audited all `process.env.*` references in `src/` and documented missing worker, atomic feature-flag, UTXO, TRON, and gas-funding variables in `docs/environment-configuration.md` (names/purpose/storage/validation only).
+
+## Database security rehearsal & completion batch — 2026-12-11
+
+- **Disposable PostgreSQL 17 RLS rehearsal (`tests/rehearsal-internal-rls.pg17.mjs`)**:
+  - Bootstrapped an isolated, temporary local PostgreSQL 17 cluster (`127.0.0.1`, port `55432 + pid % 500`, cleaned up in `finally`; refuses production/staging hosts).
+  - Rehearsed `supabase/migrations/20261211180000_enable_rls_on_internal_worker_tables.sql` against a schema-faithful fixture of `internal.wallet_cron_auth`, `internal.wallet_cron_state`, `internal.wallet_cron_runs`, `internal.deposit_confirmation_worker_auth`, and `internal.deposit_confirmation_worker_requests` plus all 5 dependent `postgres`-owned `SECURITY DEFINER` functions (`validate_wallet_cron_token`, `claim_wallet_cron_lease`, `release_wallet_cron_lease`, `record_wallet_cron_run`, `verify_deposit_confirmation_worker_signature`).
+  - Verified transaction rollback safety, idempotent re-application, `relrowsecurity = true` on all 5 tables, direct `SELECT` denied for `anon`, `authenticated`, and `service_role`, `EXECUTE` denied for `anon` and `authenticated`, `service_role` RPC execution (including HMAC signature verification and replay rejection), and preserved `postgres` ownership + `search_path=""`. **PASS (1/1, 8.89s)**.
+- **Security Advisor & `exec-sql` verification (read-only against `eaiwgfxoiwxepinvcykg`)**:
+  - Confirmed `internal` schema already has `anon_usage=false`, `auth_usage=false`, `svc_usage=false` (`{postgres=UC/postgres}`), and all 7 dependent functions are `postgres`-owned `SECURITY DEFINER` with `search_path=""` and `service_role`-only `EXECUTE`.
+  - Verified all 10 `authenticated`-callable `SECURITY DEFINER` functions enforce `auth.uid()` and `SET search_path TO ''`.
+  - Inspected live deployed `exec-sql` Edge Function (`version: 9`, `verify_jwt: true`): confirmed it is a retired 13-line HTTP 410 stub (`"This endpoint has been retired because arbitrary SQL execution is disabled for security."`) with zero references in `src/`, `supabase/`, `scripts/`, or `tests/`.
+- **DB Integration Test Harness Investigation**:
+  - `tests/p2p-trade-flow.test.ts`, `tests/security-verification.test.ts`, and `tests/canonical-deposit-cutover.test.ts` require a PostgREST/Supabase-compatible HTTP endpoint via `tests/helpers/test-supabase.ts` (`PAXONES_TEST_SUPABASE_URL`, `PAXONES_TEST_SUPABASE_SERVICE_ROLE_KEY`, `PAXONES_TEST_DB_ALLOW_MUTATIONS=1`). Because Docker/Supabase CLI is not installed locally and `cleanp2p-staging` (`tazvjyrdondcrdrkggqe`) has only 5 migrations, these remain safely blocked and unrun.
+- **Expanded E2E & Dependency Triage**:
+  - Added `e2e/app-routes-and-auth-gates.spec.ts` covering 11 public routes, mobile `375px` overflow on `/login` and `/signup`, and fail-closed unauthenticated API gates; Playwright E2E **PASS (10/10)**.
+  - Triaged the 5 moderate `npm audit` findings (`glob <=14.0.5` via dev-only `eslint@8.57.0` -> `rimraf`); unreachable in Next.js/worker runtime and not force-upgraded.
+  - Documented Supabase Auth (`auth_leaked_password_protection`, `auth_insufficient_mfa_options`), `exec-sql`, and pending `internal.*` RLS migration in `docs/environment-configuration.md`.
+
+## Master audit and repair batch — 2026-12-11 (Phase A–I full-application audit)
+
+- Verified workspace `C:\Users\theki\cleanp2p-wayones-clean-main-20261211` on `main` at baseline commit `149c19c4bd370f6e8655b0901cc857a05c54b165`, clean worktree, remote `tkishanmkm/cleanp2p`. No unrelated repository or `cleanp2p-wayones-work` was modified.
+- **Supabase read-only audit (`eaiwgfxoiwxepinvcykg`)**:
+  - Verified all 333 remote applied migrations have local source files in `supabase/migrations/` (623 local files, 0 duplicate versions, strictly ordered).
+  - Verified `check_is_admin(uuid,uuid)` now has `authenticated EXECUTE = false` (`service_role` only).
+  - Verified the 10 `authenticated`-callable `SECURITY DEFINER` functions all have `owner = postgres`, `search_path = ''`, `anon EXECUTE = false`, and enforce `auth.uid()` identity checks.
+  - Verified all 24 `rls_enabled_no_policy` public tables have zero grants to `anon`, `authenticated`, or `PUBLIC` (intentional default-deny/service-only).
+  - Confirmed the 5 `internal.*` worker/cron tables (`wallet_cron_auth`, `wallet_cron_state`, `wallet_cron_runs`, `deposit_confirmation_worker_auth`, `deposit_confirmation_worker_requests`) have RLS disabled and are accessed only by `postgres`-owned `SECURITY DEFINER` routines. Prepared forward-only migration `supabase/migrations/20261211180000_enable_rls_on_internal_worker_tables.sql` (not applied to production).
+  - Generated schema-matched TypeScript definitions into `src/types/supabase.generated.ts`.
+  - Noted remote Edge Function `exec-sql` (`version: 9, verify_jwt: true`) is absent from local `supabase/functions/` and requires owner review/removal if unused.
+- **Security & API hardening**:
+  - Added global security headers in `next.config.js` (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-DNS-Prefetch-Control: off`, `Permissions-Policy`, and production `Strict-Transport-Security`).
+  - Hardened `src/app/api/notifications/route.ts` (JSON object check, bounded `notificationIds` UUID array validation, sanitized 500 responses), `src/app/api/users/search/route.ts` (sanitized 500 response), and `src/app/api/admin/audit-logs/route.ts` (`NaN`-safe pagination, `admin_id` UUID validation, sanitized 500 responses).
+- **Contract test alignment & new regression coverage**:
+  - Added `tests/security-headers-config.test.mjs`, `tests/internal-worker-tables-rls-migration.test.mjs`, and `tests/api-error-sanitization-and-validation.test.mjs`.
+  - Reconciled 7 stale migration filenames in existing `.test.mjs` contract tests to their exact applied timestamps in `supabase/migrations/` (42/42 pass).
+  - Updated 4 stale UI/balance regex assertions in `tests/auth-branding-layout.test.mjs`, `tests/auth-oauth-signup-buttons.test.mjs`, `tests/auth-oauth-verified-email-trigger.test.mjs`, and `tests/wallet-route-available-balance.test.mjs` to match the localized `t('authPage.*')` keys and `normalizePrimaryWalletAssetBalance` helper (13/13 pass).
+- **Safety boundaries preserved**: No production data, schema, Vault secrets, RLS policies, Cron schedules, or Edge Functions were modified. Financial workers and withdrawal/UTXO gates remain disabled.
+
 ## Current audit batch ├óΓé¼ΓÇ¥ 2026-11-28 (withdrawal failures, browser setup, and next wallet checks)
 
 - Verified checkout `tkishanmkm/cleanp2p`, branch `main`, at `c9e113613cef622bd3224da6596eb7fe3c7b71ee`. Supabase project discovery and details identify `paxonesflows`, ref `eaiwgfxoiwxepinvcykg`, `ACTIVE_HEALTHY`. The account's production-versus-staging designation is still not independently established. No other repository was accessed.

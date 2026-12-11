@@ -31,14 +31,14 @@ test('login and signup use a centered full-width brand lockup at all breakpoints
 
 test('login and signup mode-switch links use the same blue color as auth policy links', () => {
   const modeLinks = auth.slice(auth.indexOf('{/* Footer Mode Switch */}'));
-  assert.ok(modeLinks.includes('Don&apos;t have an account?'));
-  assert.ok(modeLinks.includes('Already have an account?'));
+  assert.ok(modeLinks.includes("t('authPage.noAccount')"));
+  assert.ok(modeLinks.includes("t('authPage.alreadyHaveAccount')"));
   assert.equal((modeLinks.match(/text-blue-600 dark:text-blue-400 hover:underline font-medium/g) || []).length, 2);
   assert.doesNotMatch(modeLinks, /text-primary|text-amber-/);
 });
 
 test('hCaptcha label no longer contains the removed provider explanation', () => {
-  assert.ok(auth.includes('Security Verification'));
+  assert.ok(auth.includes("t('authPage.securityVerification')"));
   assert.doesNotMatch(auth, /Security Verification \(Email Authentication Only\)/);
   assert.doesNotMatch(auth, /Google and Discord sign-in do not require this challenge\./);
 });

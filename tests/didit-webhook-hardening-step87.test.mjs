@@ -6,7 +6,7 @@ const read = (path) => readFileSync(path, 'utf8');
 
 const route = read('src/app/api/webhooks/didit/route.ts');
 const pathAlias = read('src/app/[webhookPathToken]/webhook/didit/route.ts');
-const claimMigration = read('supabase/migrations/20261129173000_didit_webhook_lease_retry_window.sql');
+const claimMigration = read('supabase/migrations/20261129115729_didit_webhook_lease_retry_window.sql');
 const envExample = read('.env.example');
 
 test('Didit accepts current and separately configured previous HMAC secrets only through matching previous headers', () => {

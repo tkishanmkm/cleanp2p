@@ -35,10 +35,13 @@ test('trade APIs validate decimal strings before sending exact text to numeric R
   }
 });
 
-test('browser trade and transfer clients preserve decimal text in request payloads', () => {
-  assert.match(transferDialog, /amount:\s*values\.amount/);
+test('browser trade and transfer clients preserve validated decimal text in request payloads', () => {
+  assert.match(transferDialog, /amount:\s*exactTransferAmount\.decimal/);
+  assert.doesNotMatch(transferDialog, /amount:\s*values\.amount/);
   assert.match(withdrawDialog, /amount:\s*values\.amount/);
-  assert.match(tradeModal, /cryptoAmount,\s*\n\s*fiatAmount,/);
+  assert.match(tradeModal, /cryptoAmount:\s*exactCryptoAmount\.decimal/);
+  assert.match(tradeModal, /fiatAmount:\s*exactFiatAmount\.decimal/);
+  assert.doesNotMatch(tradeModal, /cryptoAmount,\s*\n\s*fiatAmount,/);
   assert.match(types, /interface InitiateTradePayload\s*\{[\s\S]*cryptoAmount:\s*string;[\s\S]*fiatAmount:\s*string;/);
 });
 

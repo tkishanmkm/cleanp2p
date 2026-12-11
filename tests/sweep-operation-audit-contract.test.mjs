@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const migration = readFileSync(
-  'supabase/migrations/20261129100000_sweep_operation_transition_audit.sql',
+  'supabase/migrations/20261129092426_sweep_operation_transition_audit.sql',
   'utf8',
 );
 const recoveryMigration = readFileSync(
-  'supabase/migrations/20261129101000_sweep_recovery_attempt_audit.sql',
+  'supabase/migrations/20261129092611_sweep_recovery_attempt_audit.sql',
   'utf8',
 );
 const worker = readFileSync('src/jobs/sweeperWorker.ts', 'utf8');

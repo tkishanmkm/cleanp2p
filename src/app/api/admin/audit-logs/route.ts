@@ -19,8 +19,10 @@ export async function GET(req: NextRequest) {
 
     // Parse query parameters
     const { searchParams } = new URL(req.url);
-    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
-    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '20', 10)));
+    const parsedPage = Number.parseInt(searchParams.get('page') || '1', 10);
+    const parsedLimit = Number.parseInt(searchParams.get('limit') || '20', 10);
+    const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+    const limit = Number.isFinite(parsedLimit) ? Math.min(100, Math.max(1, parsedLimit)) : 20;
     const actionFilter = searchParams.get('action');
     const adminIdFilter = searchParams.get('admin_id');
     const fromDate = searchParams.get('from');
@@ -39,7 +41,11 @@ export async function GET(req: NextRequest) {
     }
 
     if (adminIdFilter) {
-      query = query.eq('admin_id', adminIdFilter.trim());
+      const trimmedAdminId = adminIdFilter.trim();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmedAdminId)) {
+        return NextResponse.json({ error: 'Invalid admin_id filter.' }, { status: 400 });
+      }
+      query = query.eq('admin_id', trimmedAdminId);
     }
 
     if (fromDate) {
@@ -53,7 +59,8 @@ export async function GET(req: NextRequest) {
     const { data: logs, count, error: queryErr } = await query.range(offset, offset + limit - 1);
 
     if (queryErr) {
-      return NextResponse.json({ error: queryErr.message }, { status: 500 });
+      console.error('[Admin Audit Logs API] Query error:', queryErr);
+      return NextResponse.json({ error: 'Unable to fetch audit logs.' }, { status: 500 });
     }
 
     const total = count || 0;
@@ -69,10 +76,10 @@ export async function GET(req: NextRequest) {
         totalPages,
       },
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[Admin Audit Logs API] Error fetching logs:', err);
     return NextResponse.json(
-      { error: err.message || 'Internal error fetching audit logs' },
+      { error: 'Internal error fetching audit logs.' },
       { status: 500 }
     );
   }

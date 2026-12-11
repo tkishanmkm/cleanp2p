@@ -21,7 +21,7 @@ test('migration refuses source drift and replaces only the existing OAuth email 
 
 test('the auth form no longer contains the removed hCaptcha explanation and uses matching blue account links', () => {
   const auth = read('../src/components/auth/auth-form.tsx');
-  assert.ok(auth.includes('Security Verification'));
+  assert.ok(auth.includes("t('authPage.securityVerification')"));
   assert.doesNotMatch(auth, /Security Verification \(Email Authentication Only\)/);
   assert.doesNotMatch(auth, /Google and Discord sign-in do not require this challenge\./);
   const footer = auth.slice(auth.indexOf('{/* Footer Mode Switch */}'));

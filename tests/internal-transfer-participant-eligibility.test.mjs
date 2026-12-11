@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const migration = readFileSync(
-  'supabase/migrations/20261129110000_enforce_internal_transfer_participant_eligibility.sql',
+  'supabase/migrations/20261129093044_enforce_internal_transfer_participant_eligibility.sql',
   'utf8',
 );
 const errorCodeMigration = readFileSync(
-  'supabase/migrations/20261129111000_internal_transfer_asset_error_code.sql',
+  'supabase/migrations/20261129093335_internal_transfer_asset_error_code.sql',
   'utf8',
 );
 const route = readFileSync('src/app/api/wallet/transfer/route.ts', 'utf8');

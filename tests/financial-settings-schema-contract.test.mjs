@@ -19,7 +19,10 @@ assert.match(migration, /min_trade_amount/);
 assert.match(migration, /ON CONFLICT \(key\) DO NOTHING/i);
 assert.match(page, /\.select\(['"]key, value['"]\)/i);
 assert.doesNotMatch(page, /\.select\(["']platform_fee_percent, min_trade_amount["']\)/i);
-assert.match(actions, /\.upsert\([\s\S]*?\{ onConflict: ["']key["'] \}/i);
+assert.match(actions, /admin_update_app_settings_atomic/);
+assert.match(actions, /admin_update_withdrawal_governance_atomic/);
+assert.match(actions, /data\.success !== true[\s\S]*?data\.audit_logged !== true/);
+assert.doesNotMatch(actions, /\.upsert\(|\.from\(['"]app_settings['"]\)\.update\(/);
 assert.match(actions, /withdrawal_fee_multiplier/);
 assert.match(fees, /\.select\(['"]withdrawal_fee_multiplier['"]\)/i);
 

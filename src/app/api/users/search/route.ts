@@ -37,8 +37,8 @@ export async function GET(req: NextRequest) {
 
     // Never enumerate Auth users or expose email-derived identities as a fallback.
     return NextResponse.json({ users: profiles || [] });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('GET /api/users/search error:', err);
-    return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

@@ -10,8 +10,7 @@ test('USDT wallet endpoint requires an authenticated user', () => {
 });
 
 test('canonical available balance is not reduced by escrow a second time', () => {
-  assert.match(route, /const explicitAvailable = assetRow\.available \?\? assetRow\.available_balance/);
-  assert.match(route, /explicitAvailable !== null && explicitAvailable !== undefined[\s\S]*?Number\(explicitAvailable\)[\s\S]*?: Math\.max\(0, balance - lockedEscrow - lockedWithdrawal\)/);
-  assert.match(route, /const explicitAvailable = userWallet\.available_balance \?\? userWallet\.available/);
-  assert.match(route, /\.from\('wallets'\)[\s\S]*?\.eq\('currency', 'USDT'\)/);
+  assert.match(route, /normalizePrimaryWalletAssetBalance\(assetRow\)/);
+  assert.doesNotMatch(route, /\.from\('wallets'\)/);
+  assert.doesNotMatch(route, /in_escrow|in_withdrawal/);
 });

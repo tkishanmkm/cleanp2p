@@ -4,19 +4,19 @@ import test from 'node:test';
 
 const root = 'supabase/migrations/';
 const step53 = readFileSync(
-  root + '20261130124500_step53_durable_utxo_withdrawal_signed_intent.sql',
+  root + '20261130134234_step53_durable_utxo_withdrawal_signed_intent.sql',
   'utf8',
 );
 const transitionPatch = readFileSync(
-  root + '20261130124600_step53_allow_utxo_broadcast_status_guard_transition.sql',
+  root + '20261130134406_step53_allow_utxo_broadcast_status_guard_transition.sql',
   'utf8',
 );
 const hashPatch = readFileSync(
-  root + '20261130124700_step53_allow_immutable_manifest_hash_on_update.sql',
+  root + '20261130134443_step53_allow_immutable_manifest_hash_on_update.sql',
   'utf8',
 );
 const mirrorPatch = readFileSync(
-  root + '20261130124800_step53_reject_utxo_hash_collision_with_withdrawal_mirror.sql',
+  root + '20261130134826_step53_reject_utxo_hash_collision_with_withdrawal_mirror.sql',
   'utf8',
 );
 

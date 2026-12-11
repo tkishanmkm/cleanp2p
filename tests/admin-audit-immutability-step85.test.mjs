@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const read = (path) => readFileSync(path, 'utf8');
 
-const migration = read('supabase/migrations/20261129164500_admin_audit_append_only_and_atomic_admin_audits.sql');
+const migration = read('supabase/migrations/20261129112153_admin_audit_append_only_and_atomic_admin_audits.sql');
 const telemetry = read('src/lib/telemetry.ts');
 const adminUnblockHelper = read('src/lib/platform-bulk-actions.ts');
 const adminUserBlocksRoute = read('src/app/api/admin/user-blocks/route.ts');
@@ -12,8 +12,8 @@ const adminAlertsRoute = read('src/app/api/admin/alerts/route.ts');
 const adminAuth = read('src/lib/server-admin-auth.ts');
 const adminAuditLayout = read('src/app/adminnarayan/layout.tsx');
 const adminAuditExport = read('src/app/adminnarayan/audit-logs/actions.ts');
-const roleMigration = read('supabase/migrations/20261129165000_align_atomic_admin_role_audit.sql');
-const settingsMigration = read('supabase/migrations/20261129165500_atomic_admin_settings_audit.sql');
+const roleMigration = read('supabase/migrations/20261129112824_align_atomic_admin_role_audit.sql');
+const settingsMigration = read('supabase/migrations/20261129112924_atomic_admin_settings_audit.sql');
 const adminUserActions = read('src/app/adminnarayan/users/actions.ts');
 const adminSettingsActions = read('src/app/adminnarayan/settings/actions.ts');
 

@@ -210,10 +210,10 @@ export async function GET(
       ...formatted,
       ad: formatted,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Error in /api/ads/[adId] GET:', err);
     return NextResponse.json(
-      { error: err.message || 'Failed to fetch ad' },
+      { error: 'Failed to fetch ad' },
       { status: 500 }
     );
   }
@@ -307,9 +307,9 @@ export async function DELETE(
     } catch {}
 
     return NextResponse.json({ success: true, message: 'Ad deleted successfully.' });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Error in DELETE /api/ads/[adId]:', err);
-    return NextResponse.json({ error: err.message || 'Failed to delete ad' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to delete ad' }, { status: 500 });
   }
 }
 
@@ -466,9 +466,9 @@ export async function PATCH(
     } catch {}
 
     return NextResponse.json({ success: true, status: newStatus, active: isActive });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Error in PATCH /api/ads/[adId]:', err);
-    return NextResponse.json({ error: err.message || 'Failed to update ad' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to update ad' }, { status: 500 });
   }
 }
 
@@ -880,8 +880,8 @@ export async function PUT(
         max_limit: maxAmount,
       }
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Error in PUT /api/ads/[adId]:', err);
-    return NextResponse.json({ error: err.message || 'Failed to update ad' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to update ad' }, { status: 500 });
   }
 }

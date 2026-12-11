@@ -7,7 +7,7 @@ This guide separates application variables from Supabase Edge Function secrets a
 - GitHub repository: tkishanmkm/cleanp2p
 - Release branch: main
 - Render service: wayones on the Free plan
-- Supabase production project: paxonesflows (eaiwgfxoiwxepinvcykg)
+- Supabase production project: paxonesflow (eaiwgfxoiwxepinvcykg)
 - Public application URL: https://wayones.onrender.com
 
 Set server secrets in the Render Environment page and Edge Function secrets in Supabase. Do not put secrets in NEXT_PUBLIC_* variables, browser code, source control, screenshots, or chat.
@@ -101,11 +101,25 @@ Supabase Edge Functions read SUPABASE_URL and either SUPABASE_SECRET_KEYS (prefe
 
 ## Feature flags — keep disabled until release gates are met
 
-- ENABLE_WITHDRAWALS=false
-- ENABLE_UTXO_WITHDRAWALS=false
-- PUBLIC_XPUB_DERIVATION_ENABLED=false
-- WAYONES_WORKER_ENABLE_CONFIRMED_SWEEP_MONITOR=false unless the observation-only monitor is deliberately enabled and its cron validated.
-- SUPABASE_AUTH_CAPTCHA_ENABLED=false until the Auth CAPTCHA integration is confirmed complete.
+- `ENABLE_WITHDRAWALS=false`
+- `ENABLE_UTXO_WITHDRAWALS=false`
+- `PUBLIC_XPUB_DERIVATION_ENABLED=false`
+- `WAYONES_WORKER_ENABLE_CONFIRMED_SWEEP_MONITOR=false` unless the observation-only monitor is deliberately enabled and its cron validated.
+- `SUPABASE_AUTH_CAPTCHA_ENABLED=false` until the Auth CAPTCHA integration is confirmed complete.
+- `PAXONES_ATOMIC_ADMIN_BALANCE_ENABLED=false` (Render server env; keep disabled until isolated DB rehearsal passes)
+- `PAXONES_ATOMIC_DISPUTE_SETTLEMENT_ENABLED=false` (Render server env; keep disabled until isolated DB rehearsal passes)
+- `PAXONES_ATOMIC_DISPUTE_SPLIT_SETTLEMENT_ENABLED=false` (Render server env; keep disabled until isolated DB rehearsal passes)
+
+## Additional worker, UTXO, TRON, and gas-funding variables
+
+| Variable | Purpose / owner | Storage | Validation |
+|---|---|---|---|
+| `DEPOSIT_SWEEPER_CRON_SECRET` | Dedicated deposit-sweeper cron auth | Render server env + Vault (`wayones_deposit_sweeper_worker_token`) | 64-hex high-entropy token; never reuse `CRON_SECRET_KEY` |
+| `RUN_STANDALONE_WORKER` | Enables the optional standalone `dist/worker.js` loop | Local/isolated worker host only; not the target production scheduler | Keep unset/false for production. The approved target is Supabase Cron dispatch, not a Render wallet worker. Do not enable this flag without an explicit architecture change approval |
+| `BTC_CONFLICT_PROOF_API`, `BTC_FINALITY_API`, `BTC_MEMPOOL_BACKUP_API`, `BTC_REQUIRED_CONFIRMATIONS` | UTXO conflict/finality/quorum endpoints & depth | Render / worker server env | HTTPS allowlisted hosts; `BTC_REQUIRED_CONFIRMATIONS` integer >= 3 |
+| `LTC_CONFLICT_PROOF_API`, `LTC_FINALITY_API`, `LTC_MEMPOOL_BACKUP_API`, `LTC_REQUIRED_CONFIRMATIONS` | LTC conflict/finality/quorum endpoints & depth | Render / worker server env | HTTPS allowlisted hosts; `LTC_REQUIRED_CONFIRMATIONS` integer >= 6 |
+| `TRON_BACKUP_RPC_URL`, `TRON_EVENT_SERVER`, `TRONGRID_API_URL` | TRON RPC/event endpoints (mainnet only) | Render / worker server env | HTTPS mainnet hosts; testnet hosts fail closed |
+| `EVM_GAS_FUNDING_BUFFER_BNB`, `EVM_GAS_FUNDING_BUFFER_ETH`, `GAS_FUNDING_COOLDOWN_SECONDS`, `GAS_FUNDING_DAILY_LIMIT_BNB`, `GAS_FUNDING_DAILY_LIMIT_ETH`, `GAS_FUNDING_DAILY_MAX_OPS`, `HOT_WALLET_BNB_MIN_RESERVE`, `HOT_WALLET_ETH_MIN_RESERVE`, `HOT_WALLET_TRX_MIN_RESERVE` | Gas-funding safety caps & hot-wallet reserves | Render / worker server env | Positive numeric bounds; enforced by `sweeperWorker` |
 
 These switches do not replace runtime, provider, database and test readiness checks. Never enable mainnet withdrawals as part of an environment-variable setup exercise.
 
@@ -124,3 +138,10 @@ To generate local candidates for the limited set of internal shared tokens:
 The script writes generated candidates to %LOCALAPPDATA%\Wayones\env-audit\ in a folder restricted to the current Windows user, SYSTEM and local Administrators. It prints only variable names and the output path, not the values. The file is a local handoff artifact; review remote settings before configuring anything. It deliberately does not generate encryption keys, mnemonics, xpubs, wallet addresses/private keys, provider credentials, Supabase service-role keys, OAuth credentials, SMTP credentials, or B2 credentials.
 
 Scope limitation: This is a static source/config scan, not proof that a third-party dashboard or Supabase Vault contains a correct value. Dynamic property access, external provider settings, and dashboard-only secrets require separate verification.
+
+## Supabase Auth and Edge Function owner checklist
+
+- **Leaked-password protection (`auth_leaked_password_protection`):** Currently disabled in Supabase Auth. Check your Supabase plan terms before enabling HaveIBeenPwned password checks (do not upgrade plans without explicit owner approval).
+- **MFA options (`auth_insufficient_mfa_options`):** Enable additional Supabase Auth MFA methods (e.g., TOTP) in the Supabase Auth dashboard if required alongside the application's encrypted 2FA flows.
+- **Retired `exec-sql` Edge Function:** Deployed version 9 (`verify_jwt=true`) is a retired HTTP 410 stub with zero local callers. Delete it from the Supabase dashboard only when explicitly approved by the owner.
+- **Pending `internal.*` RLS migration:** Review and apply `supabase/migrations/20261211180000_enable_rls_on_internal_worker_tables.sql` (rehearsed on disposable PostgreSQL 17) when ready for remote database rollout.

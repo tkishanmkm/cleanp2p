@@ -112,9 +112,9 @@ export async function GET(
 
       },
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Error in GET /api/p2p/ads/[id]:', err);
-    return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
@@ -507,9 +507,9 @@ export async function PATCH(
       success: true,
       data: { ...existingAd, ...contentPatch },
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Error updating ad:', err);
-    return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }
 
@@ -585,8 +585,8 @@ export async function DELETE(
     }
 
     return NextResponse.json({ success: true, message: 'Ad deleted successfully.' });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Error deleting ad:', err);
-    return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }
