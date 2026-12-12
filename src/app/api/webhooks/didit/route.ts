@@ -119,7 +119,7 @@ async function syncKycAmlAttestation(
     if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash) {
       return { enabled: true, ok: false, reason: 'invalid_api_url' };
     }
-    endpoint = new URL(`${base.pathname.replace(/\\/+$/, '')}/v1/aml/customer-kyc-attestation`, base.origin);
+    endpoint = new URL(`${base.pathname.replace(/\/+$/, '')}/v1/aml/customer-kyc-attestation`, base.origin);
   } catch {
     return { enabled: true, ok: false, reason: 'invalid_api_url' };
   }
