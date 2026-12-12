@@ -4,6 +4,9 @@ import test from 'node:test';
 
 const webhook = readFileSync('src/app/api/webhooks/didit/route.ts', 'utf8');
 const envExample = readFileSync('.env.example', 'utf8');
+const transferRoute = readFileSync('src/app/api/wallet/transfer/route.ts', 'utf8');
+const withdrawalService = readFileSync('src/lib/services/withdrawalService.ts', 'utf8');
+const depositRoute = readFileSync('src/app/api/wallet/deposit/route.ts', 'utf8');
 
 test('KYCAML attestation is opt-in and disabled by default', () => {
   assert.match(webhook, /WAYONES_ENABLE_KYCAML_SYNC\?\.trim\(\)\.toLowerCase\(\) === 'true'/);
@@ -51,7 +54,10 @@ test('duplicate signed webhook deliveries can retry an incomplete attestation', 
   assert.match(block, /status: 503/);
 });
 
-test('wallet execution routes are not altered by KYCAML attestation patch', () => {
+test('wallet execution routes remain untouched by the KYC attestation-only patch', () => {
   assert.match(envExample, /KYCAML_API_KEY=/);
   assert.match(webhook, /does not approve or authorize any wallet transaction/);
+  assert.doesNotMatch(transferRoute, /KYCAML|kycaml/i);
+  assert.doesNotMatch(withdrawalService, /KYCAML|kycaml/i);
+  assert.doesNotMatch(depositRoute, /KYCAML|kycaml/i);
 });
