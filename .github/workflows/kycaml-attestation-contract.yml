@@ -1,0 +1,30 @@
+name: KYCAML Didit attestation contract
+
+on:
+  push:
+    branches:
+      - feat/aml-monitoring-gateway-integration
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  attestation-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout SHA-256 Git repository
+        run: |
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "${GITHUB_REF}"
+          git checkout --detach FETCH_HEAD
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run KYCAML Didit attestation contract tests
+        run: node --test tests/kycaml-attestation-contract.test.mjs
