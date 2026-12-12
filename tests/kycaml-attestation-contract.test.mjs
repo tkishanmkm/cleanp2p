@@ -12,7 +12,7 @@ test('KYCAML attestation is opt-in and disabled by default', () => {
 
 test('attestation is sent only after the signed Didit state transition', () => {
   const atomicApply = webhook.indexOf("supabase.rpc('apply_didit_webhook_state'");
-  const sync = webhook.indexOf('syncKycAmlAttestation(');
+  const sync = webhook.indexOf('const attestationSync = await syncKycAmlAttestation(');
   assert.ok(atomicApply >= 0);
   assert.ok(sync > atomicApply);
   assert.match(webhook, /eventClaim = null;[\s\S]{0,500}syncKycAmlAttestation/);
