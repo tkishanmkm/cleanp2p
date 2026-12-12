@@ -190,3 +190,18 @@ test("case polling requires a valid case UUID and a server-only API key", async 
   assert.equal(status, "pending");
   assert.equal(capturedHeaders?.get("X-KYCAML-API-KEY"), API_KEY);
 });
+
+test("KYCAML rejects a non-canonical port on the otherwise valid hostname", async () => {
+  let called = false;
+  const result = await getKycamlProviderStatus({
+    env: { ...ENV, KYCAML_API_URL: "https://ijmulxqgbrrdpwiczeiq.supabase.co:8443/functions/v1/kycaml-api" },
+    fetchImpl: async () => {
+      called = true;
+      return jsonResponse(readyHealth);
+    },
+  });
+
+  assert.equal(called, false);
+  assert.equal(result.ready, false);
+  assert.equal(result.status, "invalid_configuration");
+});
