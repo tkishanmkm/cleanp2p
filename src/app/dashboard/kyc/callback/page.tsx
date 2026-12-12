@@ -81,19 +81,19 @@ export default function KycCallbackPage() {
             <div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20 mb-2">
                 <CheckCircle2 className="w-3.5 h-3.5" /> {<LocalizedText value={" Tier 2 Verified\r\n              "} />}</span>
-              <h1 className="text-2xl font-extrabold text-foreground">{<LocalizedText value={"Verification Approved!"} />}</h1>
+              <h1 className="text-2xl font-extrabold text-foreground">{<LocalizedText value={"Existing Verification Record"} />}</h1>
               <p className="text-sm text-muted-foreground mt-2">
-                {<LocalizedText value={"\r\n                Your identity documents and biometric liveness checks have been verified. You now enjoy unlimited peer-to-peer trading and withdrawals.\r\n              "} />}</p>
+                {<LocalizedText value={"\r\n                Your profile contains an existing approved verification record. No new identity document or biometric check is being performed by a provider; historical profile data has been preserved.\r\n              "} />}</p>
             </div>
 
             <div className="p-4 rounded-xl bg-secondary/50 border border-border text-left space-y-2 text-xs">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{<LocalizedText value={"Verification Tier"} />}</span>
-                <span className="font-bold text-foreground">{<LocalizedText value={"Tier 2 (Unlimited)"} />}</span>
+                <span className="font-bold text-foreground">{<LocalizedText value={"Tier 2 (existing record)"} />}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{<LocalizedText value={"Compliance Status"} />}</span>
-                <span className="font-bold text-emerald-600 dark:text-emerald-400">{<LocalizedText value={"Permanently Active"} />}</span>
+                <span className="font-bold text-emerald-600 dark:text-emerald-400">{<LocalizedText value={"Existing record"} />}</span>
               </div>
             </div>
 
