@@ -1,12 +1,11 @@
-import { NextRequest } from 'next/server';
-import { POST as initiateKyc } from '@/app/api/kyc/initiate/route';
+import { POST as initiateKyc } from "@/app/api/kyc/initiate/route";
 
-export const dynamic = 'force-dynamic';
+export const dynamic = "force-dynamic";
 
 /**
- * Backward-compatible alias. All Didit sessions must be created through the
- * canonical endpoint so session registration and retry accounting stay atomic.
+ * Backward-compatible alias for the retired KYC initiation endpoint.
+ * Keep the same fail-closed provider-disabled response as the canonical route.
  */
-export async function POST(req: NextRequest) {
-  return initiateKyc(req);
+export async function POST() {
+  return initiateKyc();
 }
