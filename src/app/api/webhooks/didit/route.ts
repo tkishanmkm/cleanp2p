@@ -93,6 +93,87 @@ function isApprovedStatus(val: any): boolean {
   return s === 'approved' || s === 'passed' || s === 'completed' || s === 'true';
 }
 
+type KycAmlAttestationSyncResult = { enabled: boolean; ok: boolean; reason?: string };
+
+/**
+ * Synchronize only a pseudonymous KYC status assertion to the separate AML service.
+ * No names, document numbers, dates of birth, addresses, images or raw provider
+ * payloads are sent. This does not approve or authorize any wallet transaction.
+ */
+async function syncKycAmlAttestation(
+  userId: string,
+  sessionId: string,
+  eventDigest: string,
+  verificationStatus: 'verified' | 'not_verified',
+): Promise<KycAmlAttestationSyncResult> {
+  const enabled = process.env.WAYONES_ENABLE_KYCAML_SYNC?.trim().toLowerCase() === 'true';
+  if (!enabled) return { enabled: false, ok: true };
+
+  const apiBaseValue = process.env.KYCAML_API_URL?.trim();
+  const apiKey = process.env.KYCAML_API_KEY?.trim();
+  if (!apiBaseValue || !apiKey) return { enabled: true, ok: false, reason: 'configuration_missing' };
+
+  let endpoint: URL;
+  try {
+    const base = new URL(apiBaseValue);
+    if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash) {
+      return { enabled: true, ok: false, reason: 'invalid_api_url' };
+    }
+    endpoint = new URL(`${base.pathname.replace(/\\/+$/, '')}/v1/aml/customer-kyc-attestation`, base.origin);
+  } catch {
+    return { enabled: true, ok: false, reason: 'invalid_api_url' };
+  }
+
+  const providerSessionSha256 = crypto.createHash('sha256').update(sessionId, 'utf8').digest('hex');
+  if (!/^[a-f0-9]{64}$/i.test(eventDigest)) {
+    return { enabled: true, ok: false, reason: 'invalid_event_digest' };
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-KYCAML-API-KEY': apiKey,
+      },
+      body: JSON.stringify({
+        external_user_ref: userId,
+        provider_code: 'DIDIT',
+        verification_status: verificationStatus,
+        provider_session_sha256: providerSessionSha256,
+        source_event_sha256: eventDigest.toLowerCase(),
+        attested_at: new Date().toISOString(),
+      }),
+    });
+
+    let result: Record<string, unknown> | null = null;
+    try {
+      const payload = await response.json();
+      if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+        result = payload as Record<string, unknown>;
+      }
+    } catch {
+      // A non-JSON response is a failed attestation, not a silent success.
+    }
+    if (!response.ok || result?.ok !== true) {
+      return { enabled: true, ok: false, reason: `http_${response.status}` };
+    }
+    return { enabled: true, ok: true };
+  } catch (error) {
+    return {
+      enabled: true,
+      ok: false,
+      reason: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'network_error',
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 // Parse provider DOB values as calendar dates, not local-time Date strings.
 // Reject impossible dates and future dates so malformed identity data can never
 // silently bypass the platform's 18+ KYC rule.
@@ -347,6 +428,28 @@ export async function POST(req: NextRequest) {
       return new NextResponse('Unable to claim webhook event', { status: 503 });
     }
     if (claimResult.status === 'duplicate') {
+      if (process.env.WAYONES_ENABLE_KYCAML_SYNC?.trim().toLowerCase() === 'true') {
+        const { data: currentProfile, error: currentProfileError } = await supabase
+          .from('profiles')
+          .select('kyc_status,is_verified,id_verified,didit_session_id,kyc_vendor_session_id')
+          .eq('id', userId)
+          .maybeSingle();
+        if (currentProfileError || !currentProfile) {
+          return new NextResponse('Unable to load current KYC state for AML synchronization', { status: 503 });
+        }
+        const sessionStillCurrent = currentProfile.didit_session_id === sessionId ||
+          currentProfile.kyc_vendor_session_id === sessionId;
+        if (sessionStillCurrent) {
+          const currentStatus = currentProfile.kyc_status === 'approved' &&
+            currentProfile.is_verified === true && currentProfile.id_verified === true
+            ? 'verified' : 'not_verified';
+          const sync = await syncKycAmlAttestation(userId, sessionId, payloadDigest, currentStatus);
+          if (!sync.ok) {
+            console.error('[DIDIT WEBHOOK] Duplicate event AML attestation retry failed', { reason: sync.reason || 'unknown' });
+            return new NextResponse('KYC status synchronization is temporarily unavailable', { status: 503 });
+          }
+        }
+      }
       return new NextResponse(JSON.stringify({ received: true, deduplicated: true }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -395,6 +498,26 @@ export async function POST(req: NextRequest) {
       // The database function updates the profile, verification row, and event
       // ledger in one transaction. The event lease is therefore already finalized.
       eventClaim = null;
+
+      const attestedStatus = verificationStatus === 'APPROVED' &&
+        profilePatch.kyc_status === 'approved' &&
+        profilePatch.is_verified === true &&
+        profilePatch.id_verified === true
+        ? 'verified' : 'not_verified';
+      const attestationSync = await syncKycAmlAttestation(
+        targetUserId,
+        sessionId,
+        payloadDigest,
+        attestedStatus
+      );
+      if (attestationSync.enabled && !attestationSync.ok) {
+        console.error('[DIDIT WEBHOOK] KYCAML attestation synchronization failed', {
+          reason: attestationSync.reason || 'unknown',
+        });
+        // The local Didit status is committed. Return an error so a provider retry
+        // enters the duplicate branch above and retries the idempotent attestation.
+        throw new Error('KYCAML customer attestation synchronization failed');
+      }
     };
 
     // Store only bounded event metadata. The provider payload contains identity and
