@@ -3,36 +3,45 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const read = (path) => readFileSync(path, 'utf8');
-const config = read('src/lib/didit-config.ts');
 const initiate = read('src/app/api/kyc/initiate/route.ts');
 const webhook = read('src/app/api/webhooks/didit/route.ts');
 const sync = read('src/app/api/kyc/sync/route.ts');
+const providerAliases = [
+  'src/app/api/didit/verify/route.ts',
+  'src/app/api/didit/webhook/route.ts',
+  'src/app/[webhookPathToken]/webhook/didit/route.ts',
+  'src/app/api/kyc/webhook/route.ts',
+].map(read);
+const callback = read('src/app/dashboard/kyc/callback/page.tsx');
 const button = read('src/components/KYCVerifyButton.tsx');
 const identity = read('src/app/(full-page)/settings/identity/page.tsx');
 
-test('production kill switch blocks Didit configuration and initiation before applicant data is processed', () => {
-  assert.match(config, /WAYONES_DISABLE_DIDIT_KYC/);
-  assert.match(initiate, /WAYONES_DISABLE_DIDIT_KYC/);
+test('KYC initiation is permanently disabled and contains no provider client', () => {
   assert.match(initiate, /KYC_PROVIDER_DISABLED/);
-  assert.ok(initiate.indexOf('WAYONES_DISABLE_DIDIT_KYC') < initiate.indexOf('readBoundedBody(req)'));
-  assert.ok(initiate.indexOf('WAYONES_DISABLE_DIDIT_KYC') < initiate.indexOf('saveKycAddressToB2'));
+  assert.match(initiate, /status:\s*503/);
+  assert.doesNotMatch(initiate, /DIDIT_API_KEY|DIDIT_WORKFLOW_ID|verification\.didit\.me|getDiditServerConfig|fetch\(/i);
 });
 
-test('production kill switch rejects Didit webhooks before reading bodies or touching persisted state', () => {
-  assert.match(webhook, /WAYONES_DISABLE_DIDIT_KYC/);
+test('all historic provider webhook endpoints are inert tombstones', () => {
+  assert.match(webhook, /KYC_PROVIDER_RETIRED/);
   assert.match(webhook, /status:\s*410/);
-  assert.ok(webhook.indexOf('WAYONES_DISABLE_DIDIT_KYC') < webhook.indexOf('readRequestBodyBounded(req)'));
-  assert.ok(webhook.indexOf('WAYONES_DISABLE_DIDIT_KYC') < webhook.indexOf('getSupabaseClient()'));
+  assert.doesNotMatch(webhook, /crypto|createClient|readRequestBody|finishEventClaim|fetch\(/);
+  for (const route of providerAliases) {
+    assert.match(route, /KYC_PROVIDER_RETIRED/);
+    assert.match(route, /status:\s*410/);
+    assert.doesNotMatch(route, /handleDiditWebhook|diditWebhookPost|initiateKyc/);
+  }
 });
 
-test('status synchronization never polls the provider while the kill switch is active', () => {
-  assert.match(sync, /providerDisabled/);
-  assert.match(sync, /provider_check: providerCheck/);
-  assert.match(sync, /provider_disabled: providerDisabled/);
-  assert.match(sync, /if \(!providerDisabled && apiKey && typeof sessionId === 'string'/);
+test('KYC sync is a local read-only profile lookup and never polls a provider', () => {
+  assert.match(sync, /state_source:\s*'stored_profile_only'/);
+  assert.match(sync, /provider_check:\s*'disabled'/);
+  assert.doesNotMatch(sync, /DIDIT_API_KEY|DIDIT_API_URL|verification\.didit\.me|fetch\(/i);
 });
 
-test('applicant UI does not load the paid SDK, redirect to an external session, or expose a stale provider link', () => {
-  assert.doesNotMatch(button, /@didit-protocol\/sdk-web|DiditSdk|window\.location\.href/);
-  assert.doesNotMatch(identity, /verify\.didit\.me/);
+test('the applicant UI does not advertise a provider, fresh biometrics, or an external session', () => {
+  assert.doesNotMatch(button, /@didit-protocol\/sdk-web|DiditSdk|window\.location\.href|verify\.didit\.me/);
+  assert.doesNotMatch(identity, /verify\.didit\.me|DiditSdk|@didit-protocol/);
+  assert.doesNotMatch(callback, /Your identity documents and biometric liveness checks have been verified/);
+  assert.match(callback, /existing approved verification record/i);
 });
