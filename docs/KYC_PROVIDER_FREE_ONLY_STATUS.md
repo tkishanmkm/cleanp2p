@@ -48,3 +48,34 @@ Until a free provider passes licensing, accuracy, anti-spoofing, country/documen
 - [PaddleOCR Apache-2.0 project](https://github.com/PaddlePaddle/PaddleOCR)
 - [Render Free plan limitations](https://render.com/docs/free)
 - [Supabase Edge Function limits](https://supabase.com/docs/guides/functions/limits)
+
+## KYCAML adapter contract added — 2026-12-13
+
+The WAYONES main branch now contains a server-only KYCAML client at
+`src/lib/server/kycaml-client.ts`, an authenticated diagnostics endpoint at
+`GET /api/kyc/provider-readiness`, and contract tests at
+`tests/kycaml-client-contract.test.ts`.
+
+The adapter:
+- restricts outbound calls to the configured KYCAML project's HTTPS Edge Function;
+- checks the upstream `/health` release gate and requires
+  `status=ready`, `automated_verification=ready`, and
+  `approval_enabled=true` before creating any verification session;
+- sends the API key only in the server-side `X-KYCAML-API-KEY` header;
+- validates case IDs and applicant session URLs; and
+- maps a case to `verified` only when both the case status and automated result
+  are exactly `verified`.
+
+This is an integration adapter and a readiness diagnostic, **not a live provider
+switch**. `POST /api/kyc/initiate` remains disabled; the adapter is not wired to
+the applicant UI or to a durable WAYONES-to-KYCAML case-link/status-sync path.
+Do not configure production user traffic or remove existing KYC restrictions
+based on this commit. The current KYCAML health contract still reports
+`automated_verification=not_ready` and `approval_enabled=false`, so the session
+creation helper must reject the current deployment.
+
+The manual GitHub quality workflow now includes the adapter contract tests. The
+workflow is intentionally manual-only and was not run as part of this code
+change. No production database schema, Render environment variable, API key, or
+user KYC state was changed.
+
