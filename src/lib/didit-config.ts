@@ -23,6 +23,7 @@ function getAllowedAppBaseUrl(): string | null {
 
 /** Read Didit credentials/workflow only from the active deployment environment. */
 export function getDiditServerConfig(): DiditServerConfig | null {
+  if (process.env.WAYONES_DISABLE_DIDIT_KYC?.trim().toLowerCase() === 'true') return null;
   const apiKey = process.env.DIDIT_API_KEY?.trim();
   const workflowId = process.env.DIDIT_WORKFLOW_ID?.trim();
   const rawApiUrl = process.env.DIDIT_API_URL?.trim() || 'https://verification.didit.me/v3';

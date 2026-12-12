@@ -152,14 +152,16 @@ async function handleSync(req: NextRequest) {
       && profile.id_verified === true;
 
     const sessionId = profile.didit_session_id || profile.kyc_vendor_session_id || null;
+    const providerDisabled = process.env.WAYONES_DISABLE_DIDIT_KYC?.trim().toLowerCase() === 'true';
     let providerStatus: string | null = null;
-    let providerCheck: 'not_configured' | 'unavailable' | 'checked' = 'not_configured';
+    let providerCheck: 'disabled' | 'not_configured' | 'unavailable' | 'checked' =
+      providerDisabled ? 'disabled' : 'not_configured';
 
     const apiKey = process.env.DIDIT_API_KEY?.trim();
     const rawBaseUrl = process.env.DIDIT_API_URL || 'https://verification.didit.me/v3';
     const diditBase = rawBaseUrl.replace(/\/+$/, '');
 
-    if (apiKey && typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 512) {
+    if (!providerDisabled && apiKey && typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 512) {
       providerCheck = 'unavailable';
       try {
         const decisionRes = await fetch(
@@ -219,7 +221,8 @@ async function handleSync(req: NextRequest) {
       status: isVerified ? 'approved' : (profile.kyc_status || 'NOT_STARTED'),
       provider_status: providerStatus,
       provider_check: providerCheck,
-      awaiting_webhook: !isVerified && providerTerminal,
+      provider_disabled: providerDisabled,
+      awaiting_webhook: !providerDisabled && !isVerified && providerTerminal,
       hoursSinceSubmission: hoursSinceSubmission === null
         ? null
         : Math.round(hoursSinceSubmission * 10) / 10,

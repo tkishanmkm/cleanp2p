@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { createClient } from '@/utils/supabase/client';
-import { ShieldCheck, UserCheck, AlertTriangle, UploadCloud, ExternalLink, ArrowLeft } from 'lucide-react';
+import { ShieldCheck, UserCheck, AlertTriangle, UploadCloud, ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { KYCVerifyButton } from '@/components/KYCVerifyButton';
 import { getIdentityVerificationState } from '@/utils/userPrivacy';
@@ -15,8 +15,6 @@ export default function IdentitySettingsPage() {
   const [uploadingDp, setUploadingDp] = useState(false);
   const [avatarKey, setAvatarKey] = useState<number>(Date.now());
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-
-  const VERIFICATION_URL = "https://verify.didit.me/u/s2rBqin8QnKJOcHRhNBy_Q";
 
   useEffect(() => {
     loadProfile();
@@ -144,7 +142,7 @@ export default function IdentitySettingsPage() {
           <div>
             <h2 className="font-semibold text-lg flex items-center gap-2 text-slate-900 dark:text-white">
               <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" /> {<LocalizedText value={" KYC Verification\r\n            "} />}</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{<LocalizedText value={"Powered by Secure Identity Verification Service"} />}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{<LocalizedText value={"Free KYC availability"} />}</p>
           </div>
           <span
             className={`px-3 py-1 text-xs font-bold rounded-full ${
@@ -193,7 +191,7 @@ export default function IdentitySettingsPage() {
                 {<LocalizedText value={"Contact Support"} />}</Link>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              {<LocalizedText value={"\r\n              Unverified accounts are limited to $1,000 in total cumulative trades. Verification is processed via automated biometric identity verification. If your KYC is rejected, you have three attempts. After the third unsuccessful attempt, contact Support to request another set of three attempts.\r\n            "} />}</p>
+              {<LocalizedText value={"\r\n              Unverified accounts remain subject to the existing Tier 1 limits. Didit is disabled, and the free self-hosted replacement is not yet validated for production approvals. Do not submit additional identity documents until WAYONES announces that the replacement service is ready.\r\n            "} />}</p>
           </div>
         )}
       </div>

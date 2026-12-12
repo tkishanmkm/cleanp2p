@@ -41,6 +41,17 @@ async function readBoundedBody(req: Request): Promise<string | null> {
 }
 
 export async function POST(req: NextRequest) {
+  if (process.env.WAYONES_DISABLE_DIDIT_KYC?.trim().toLowerCase() === 'true') {
+    return NextResponse.json(
+      {
+        error: 'KYC_PROVIDER_DISABLED',
+        code: 'KYC_PROVIDER_DISABLED',
+        message: 'WAYONES has disabled Didit and is not using a paid KYC provider. The free self-hosted replacement has not passed production validation. No verification session was started; existing account restrictions remain in place.',
+      },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
   try {
     // 1. Authenticate one explicit credential source. A supplied Bearer token
     // must validate independently and may not fall back to a different cookie user.

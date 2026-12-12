@@ -128,6 +128,13 @@ function safeProviderText(value: unknown, maxLength: number): string {
 }
 
 export async function POST(req: NextRequest) {
+  if (process.env.WAYONES_DISABLE_DIDIT_KYC?.trim().toLowerCase() === 'true') {
+    return NextResponse.json(
+      { error: 'KYC_PROVIDER_DISABLED', message: 'Didit webhook processing is disabled for WAYONES.' },
+      { status: 410, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
   let eventSupabase: any = null;
   let eventClaim: { sessionId: string; eventKey: string; payloadDigest: string; leaseToken: string } | null = null;
 

@@ -27,7 +27,7 @@ export default function KycCallbackPage() {
         return;
       }
 
-      // Trigger automatic sync with provider
+      // Read stored KYC status only; the external provider integration is disabled.
       try {
         await fetch(`/api/kyc/sync?userId=${user.id}`, { cache: 'no-store' });
       } catch (syncErr) {
@@ -51,19 +51,7 @@ export default function KycCallbackPage() {
   };
 
   useEffect(() => {
-    fetchStatus();
-
-    // Periodic poll for 30 seconds to catch fast webhooks
-    const interval = setInterval(() => {
-      fetchStatus();
-    }, 5000);
-
-    const timer = setTimeout(() => clearInterval(interval), 30000);
-
-    return () => {
-      clearInterval(interval);
-      clearTimeout(timer);
-    };
+    void fetchStatus();
   }, []);
 
   const kycStatus = (profile?.kyc_status || 'in_review').toLowerCase();
@@ -81,7 +69,7 @@ export default function KycCallbackPage() {
             <div className="w-16 h-16 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto animate-pulse">
               <RefreshCw className="w-8 h-8 animate-spin" />
             </div>
-            <h2 className="text-xl font-bold text-foreground">{<LocalizedText value={"Synchronizing Verification..."} />}</h2>
+            <h2 className="text-xl font-bold text-foreground">{<LocalizedText value={"Loading Stored Verification Status"} />}</h2>
             <p className="text-sm text-muted-foreground">
               {<LocalizedText value={"\r\n              Please wait while we receive and synchronize your identity verification result.\r\n            "} />}</p>
           </div>
@@ -179,7 +167,7 @@ export default function KycCallbackPage() {
             </div>
           </div>
         ) : (
-          /* Default: Under Review */
+          /* Default: Provider Disabled */
           <div className="space-y-4">
             <div className="w-16 h-16 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto border border-amber-500/20">
               <Clock className="w-8 h-8" />
@@ -189,7 +177,7 @@ export default function KycCallbackPage() {
                 <Clock className="w-3.5 h-3.5" /> {<LocalizedText value={" Under Review\r\n              "} />}</span>
               <h1 className="text-2xl font-extrabold text-foreground">{<LocalizedText value={"Verification Under Review"} />}</h1>
               <p className="text-sm text-muted-foreground mt-2">
-                {<LocalizedText value={"\r\n                Your identity verification has been submitted and is currently being processed by automated compliance checks.\r\n              "} />}</p>
+                {<LocalizedText value={"\r\n                WAYONES has disabled Didit and is not using a paid KYC provider. Its free replacement has not passed production validation, so no automated verification is running. Your existing account restrictions remain in place.\r\n              "} />}</p>
             </div>
 
             <div className="p-4 rounded-xl bg-secondary/50 border border-border text-left space-y-2 text-xs">
@@ -197,11 +185,11 @@ export default function KycCallbackPage() {
                 <span className="text-muted-foreground">{<LocalizedText value={"Status"} />}</span>
                 <span className="font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-                  {<LocalizedText value={"\r\n                  In Compliance Review\r\n                "} />}</span>
+                  {<LocalizedText value={"\r\n                  Provider Disabled\r\n                "} />}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">{<LocalizedText value={"Estimated Time"} />}</span>
-                <span className="font-semibold text-foreground">{<LocalizedText value={"1-5 minutes"} />}</span>
+                <span className="text-muted-foreground">{<LocalizedText value={"Provider Status"} />}</span>
+                <span className="font-semibold text-foreground">{<LocalizedText value={"Disabled"} />}</span>
               </div>
             </div>
 

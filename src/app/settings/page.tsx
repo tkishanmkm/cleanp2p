@@ -3092,7 +3092,7 @@ export default function SettingsPage() {
                               if (syncData.is_verified === true && syncData.status === 'approved') {
                                 notify('success', 'Verification approved! Limits unlocked.');
                               } else if (syncData.awaiting_webhook) {
-                                notify('info', `Didit reports ${syncData.provider_status || 'a completed result'}. Waiting for the signed verification update.`);
+                                notify('info', `The external KYC provider is disabled. No provider result is being queried. Current status: ${syncData.status || 'Pending'}.`);
                               } else {
                                 notify('info', `Status: ${syncData.status || 'Cooldown active'}`);
                               }
@@ -3117,10 +3117,10 @@ export default function SettingsPage() {
                             <p className="text-sm font-bold text-foreground">
                               {<LocalizedText value={"\n                              Verification Under Review\n                            "} />}</p>
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                              {<LocalizedText value={"\n                              Active for 24h\n                            "} />}</span>
+                              {<LocalizedText value={"\n                              Provider disabled\n                            "} />}</span>
                           </div>
                           <p className="text-xs text-muted-foreground mt-0.5">
-                            {<LocalizedText value={"\n                            Your address and biometric identity session have been submitted and are undergoing automated compliance checks. No further action is required.\n                          "} />}</p>
+                            {<LocalizedText value={"\n                            This profile has a pending KYC status, but the external provider is disabled and no verification is being processed. Existing account restrictions remain in place.\n                          "} />}</p>
                         </div>
                       </div>
 
@@ -3151,7 +3151,7 @@ export default function SettingsPage() {
                                 if (syncData.is_verified === true && syncData.status === 'approved') {
                                   notify('success', 'Verification approved! Limits unlocked.');
                                 } else if (syncData.awaiting_webhook) {
-                                  notify('info', `Didit reports ${syncData.provider_status || 'a completed result'}. Waiting for the signed verification update.`);
+                                  notify('info', `The external KYC provider is disabled. No provider result is being queried. Current status: ${syncData.status || 'Pending'}.`);
                                 } else {
                                   notify('info', `Status: ${syncData.status || 'Under review'}`);
                                 }
@@ -3166,7 +3166,7 @@ export default function SettingsPage() {
                         </div>
                       </div>
                       <p className="text-[11px] text-muted-foreground pt-1">
-                        {<LocalizedText value={"\n                        Note: If your provider result is delayed or no update appears after 24 hours, contact support. Account verification changes only after the signed result is securely confirmed.\n                      "} />}</p>
+                        {<LocalizedText value={"\n                        Note: The external KYC provider is disabled. Pending records will not automatically complete; contact Support for account-specific guidance. Account verification changes only after a trusted, validated verification service is connected.\n                      "} />}</p>
                     </div>
                   ) : (
                     <form onSubmit={handleSubmitKycPermanent} className="space-y-4 sm:space-y-5">
