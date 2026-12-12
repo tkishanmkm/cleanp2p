@@ -62,6 +62,7 @@ function readConfig(env: Record<string, string | undefined>) {
   // This prevents a compromised environment value from turning the adapter into an SSRF proxy.
   if (
     url.protocol !== "https:" ||
+    url.origin !== "https://ijmulxqgbrrdpwiczeiq.supabase.co" ||
     url.hostname !== "ijmulxqgbrrdpwiczeiq.supabase.co" ||
     url.pathname.replace(/\/$/, "") !== "/functions/v1/kycaml-api" ||
     url.search ||
