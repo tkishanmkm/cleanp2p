@@ -241,6 +241,12 @@ export async function getKycamlProviderStatus(options: ClientOptions = {}): Prom
 }
 
 function validateSessionInput(input: KycamlSessionInput): void {
+  if (typeof input.external_case_id !== "string" ||
+      !input.external_case_id.trim() ||
+      input.external_case_id.length > 120 ||
+      !/^[A-Za-z0-9._:-]+$/.test(input.external_case_id)) {
+    throw new KycamlClientError("invalid_case_reference", "A valid opaque external case reference is required.");
+  }
   if (!UUID_PATTERN.test(input.external_user_ref)) {
     throw new KycamlClientError("invalid_user_reference", "A valid authenticated WAYONES user ID is required.");
   }
