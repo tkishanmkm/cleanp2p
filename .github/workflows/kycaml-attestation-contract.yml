@@ -12,7 +12,7 @@ permissions:
 jobs:
   attestation-contract:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - name: Checkout WAYONES repository
         uses: actions/checkout@v4
@@ -23,6 +23,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Type-check WAYONES
+        run: npm run typecheck
 
       - name: Run KYCAML Didit attestation contract tests
         run: node --test tests/kycaml-attestation-contract.test.mjs
