@@ -326,15 +326,24 @@ export async function createKycamlVerificationSession(
 }
 
 export function mapKycamlCaseOutcome(caseData: Record<string, unknown>): KycamlCaseStatus {
-  const status = typeof caseData.status === "string" ? caseData.status.toLowerCase() : "";
-  const result = typeof caseData.automated_result === "string" ? caseData.automated_result.toLowerCase() : "";
+  const status = typeof caseData.status === "string" ? caseData.status.trim().toLowerCase() : "";
+  const result = typeof caseData.automated_result === "string"
+    ? caseData.automated_result.trim().toLowerCase()
+    : "";
 
   if (status === "verified" && result === "verified") return "verified";
   if (status === "failed" && result === "failed") return "failed";
   if (status === "unable_to_verify" || result === "unable_to_verify") return "unable_to_verify";
-  if (["submitted", "processing", "pending"].includes(status) || ["not_run", "pending"].includes(result)) {
+
+  // Pending is reserved for explicit non-terminal case states. A final or
+  // unknown case state paired with a non-final result is inconsistent and
+  // must never be represented as an ordinary pending verification.
+  const pendingStatuses = ["submitted", "processing", "pending", "manual_review"];
+  const pendingResults = ["not_run", "pending"];
+  if (pendingStatuses.includes(status) && pendingResults.includes(result)) {
     return "pending";
   }
+
   return "unable_to_verify";
 }
 
