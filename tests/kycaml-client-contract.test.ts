@@ -170,6 +170,11 @@ test("KYCAML outcomes require matching final case and decision states", () => {
   assert.equal(mapKycamlCaseOutcome({ status: "unable_to_verify", automated_result: "unable_to_verify" }), "unable_to_verify");
   assert.equal(mapKycamlCaseOutcome({ status: "approved", automated_result: "verified" }), "unable_to_verify");
   assert.equal(mapKycamlCaseOutcome({ status: "verified", automated_result: "not_run" }), "unable_to_verify");
+  assert.equal(mapKycamlCaseOutcome({ status: "failed", automated_result: "not_run" }), "unable_to_verify");
+  assert.equal(mapKycamlCaseOutcome({ status: "rejected", automated_result: "pending" }), "unable_to_verify");
+  assert.equal(mapKycamlCaseOutcome({ status: "manual_review", automated_result: "not_run" }), "pending");
+  assert.equal(mapKycamlCaseOutcome({ status: "processing", automated_result: "verified" }), "unable_to_verify");
+  assert.equal(mapKycamlCaseOutcome({ status: "unknown", automated_result: "pending" }), "unable_to_verify");
 });
 
 test("case polling requires a valid case UUID and a server-only API key", async () => {
@@ -189,6 +194,26 @@ test("case polling requires a valid case UUID and a server-only API key", async 
 
   assert.equal(status, "pending");
   assert.equal(capturedHeaders?.get("X-KYCAML-API-KEY"), API_KEY);
+});
+
+test("KYCAML response-body reads obey the configured timeout", async () => {
+  const stalledBody = new ReadableStream<Uint8Array>({
+    start() {
+      // Intentionally never enqueue or close; the client must cancel this body.
+    },
+  });
+  const result = await getKycamlProviderStatus({
+    env: ENV,
+    timeoutMs: 20,
+    fetchImpl: async () => new Response(stalledBody, {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }),
+  });
+
+  assert.equal(result.ready, false);
+  assert.equal(result.status, "unavailable");
+  assert.deepEqual(result.blockers, ["upstream_timeout"]);
 });
 
 test("KYCAML rejects a non-canonical port on the otherwise valid hostname", async () => {

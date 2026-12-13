@@ -81,7 +81,11 @@ function readConfig(env: Record<string, string | undefined>) {
   };
 }
 
-async function readJsonLimited(response: Response, limit = 32 * 1024): Promise<Record<string, any>> {
+async function readJsonLimited(
+  response: Response,
+  limit = 32 * 1024,
+  timeoutMs = 8000,
+): Promise<Record<string, any>> {
   const declared = Number(response.headers.get("content-length") || "0");
   if (Number.isFinite(declared) && declared > limit) {
     throw new KycamlClientError("invalid_upstream_response", "KYCAML returned an oversized response.");
@@ -92,9 +96,18 @@ async function readJsonLimited(response: Response, limit = 32 * 1024): Promise<R
 
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let timedOut = false;
+  const bodyTimer = setTimeout(() => {
+    timedOut = true;
+    void reader.cancel("response_body_timeout").catch(() => undefined);
+  }, Math.max(1, Math.min(timeoutMs, 60_000)));
+
   try {
     while (true) {
       const { done, value } = await reader.read();
+      if (timedOut) {
+        throw new KycamlClientError("upstream_timeout", "KYCAML response body timed out.");
+      }
       if (done) break;
       total += value.byteLength;
       if (total > limit) {
@@ -104,6 +117,7 @@ async function readJsonLimited(response: Response, limit = 32 * 1024): Promise<R
       chunks.push(value);
     }
   } finally {
+    clearTimeout(bodyTimer);
     try { reader.releaseLock(); } catch { /* The stream may already be released. */ }
   }
 
@@ -200,7 +214,7 @@ export async function getKycamlProviderStatus(options: ClientOptions = {}): Prom
       options.timeoutMs || 8000,
     );
     if (!response.ok) throw new KycamlClientError("upstream_http_error", "KYCAML health endpoint returned an error.", response.status);
-    payload = await readJsonLimited(response);
+    payload = await readJsonLimited(response, 32 * 1024, options.timeoutMs || 8000);
   } catch (error) {
     const code = error instanceof KycamlClientError ? error.code : "upstream_unavailable";
     return {
@@ -301,7 +315,7 @@ export async function createKycamlVerificationSession(
     throw new KycamlClientError("session_creation_failed", "KYCAML could not create a verification session.", response.status);
   }
 
-  const payload = await readJsonLimited(response);
+  const payload = await readJsonLimited(response, 32 * 1024, options.timeoutMs || 10000);
   const caseId = payload.case?.id;
   const verificationPath = payload.session?.verification_path;
   const expiresAt = payload.session?.expires_at;
@@ -326,15 +340,24 @@ export async function createKycamlVerificationSession(
 }
 
 export function mapKycamlCaseOutcome(caseData: Record<string, unknown>): KycamlCaseStatus {
-  const status = typeof caseData.status === "string" ? caseData.status.toLowerCase() : "";
-  const result = typeof caseData.automated_result === "string" ? caseData.automated_result.toLowerCase() : "";
+  const status = typeof caseData.status === "string" ? caseData.status.trim().toLowerCase() : "";
+  const result = typeof caseData.automated_result === "string"
+    ? caseData.automated_result.trim().toLowerCase()
+    : "";
 
   if (status === "verified" && result === "verified") return "verified";
   if (status === "failed" && result === "failed") return "failed";
   if (status === "unable_to_verify" || result === "unable_to_verify") return "unable_to_verify";
-  if (["submitted", "processing", "pending"].includes(status) || ["not_run", "pending"].includes(result)) {
+
+  // Pending is reserved for explicit non-terminal case states. A final or
+  // unknown case state paired with a non-final result is inconsistent and
+  // must never be represented as an ordinary pending verification.
+  const pendingStatuses = ["submitted", "processing", "pending", "manual_review"];
+  const pendingResults = ["not_run", "pending"];
+  if (pendingStatuses.includes(status) && pendingResults.includes(result)) {
     return "pending";
   }
+
   return "unable_to_verify";
 }
 
@@ -364,7 +387,7 @@ export async function getKycamlCaseOutcome(
   if (!response.ok) {
     throw new KycamlClientError("case_status_unavailable", "KYCAML case status is temporarily unavailable.", response.status);
   }
-  const payload = await readJsonLimited(response);
+  const payload = await readJsonLimited(response, 32 * 1024, options.timeoutMs || 10000);
   if (!payload.case || typeof payload.case !== "object") {
     throw new KycamlClientError("invalid_case_response", "KYCAML returned an invalid case response.");
   }

@@ -2297,6 +2297,14 @@
     "adminWithdrawalRejectionReasonPrompt": "거부 사유를 입력하세요:",
     "freezing": "동결 중...",
     "confirmEmergencyFreeze": "긴급 동결 확인"
+  ,
+    "kycAlreadyApproved": "기존 신원 확인이 승인된 것으로 기록되어 있습니다.",
+    "kycAttemptsExhausted": "현재 KYC 인증 시도 횟수를 모두 사용했습니다.",
+    "kycSubmissionsUnavailable": "새 KYC 신청은 일시적으로 사용할 수 없습니다.",
+    "kycFreeSelfHostedNotice": "WAYONES는 Didit을 비활성화했으며 유료 KYC 제공업체를 사용하지 않습니다. 무료 자체 호스팅 대체 서비스는 아직 프로덕션 검증을 통과하지 못했으므로 이 페이지에서는 새 신원 문서를 수집하거나 전송하지 않습니다. 기존 계정 한도는 그대로 적용됩니다.",
+    "kycContactSupport": "고객 지원 문의",
+    "freeKycAvailability": "무료 KYC 이용 가능 여부",
+    "identityKycProviderNotice": "미인증 계정에는 기존 Tier 1 한도가 계속 적용됩니다. Didit은 비활성화되었으며 무료 자체 호스팅 대체 서비스는 아직 프로덕션 승인을 위한 검증을 받지 못했습니다. WAYONES가 대체 서비스 준비를 발표할 때까지 추가 신원 문서를 제출하지 마세요."
   },
   "depositConfirmation": {
     "txIdInvalid": "유효한 거래 해시를 입력하세요.",
