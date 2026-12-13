@@ -43,3 +43,5 @@ jobs:
       - run: npm run test:kycaml-client
       - name: Verify KYC applicant/provider paths remain fail-closed
         run: node --test tests/kyc-provider-disabled.test.mjs
+      - name: Verify localized KYC safety notices
+        run: node --test tests/kyc-safety-locales.test.mjs
