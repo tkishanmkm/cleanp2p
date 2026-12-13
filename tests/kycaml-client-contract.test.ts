@@ -196,6 +196,26 @@ test("case polling requires a valid case UUID and a server-only API key", async 
   assert.equal(capturedHeaders?.get("X-KYCAML-API-KEY"), API_KEY);
 });
 
+test("KYCAML response-body reads obey the configured timeout", async () => {
+  const stalledBody = new ReadableStream<Uint8Array>({
+    start() {
+      // Intentionally never enqueue or close; the client must cancel this body.
+    },
+  });
+  const result = await getKycamlProviderStatus({
+    env: ENV,
+    timeoutMs: 20,
+    fetchImpl: async () => new Response(stalledBody, {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }),
+  });
+
+  assert.equal(result.ready, false);
+  assert.equal(result.status, "unavailable");
+  assert.deepEqual(result.blockers, ["upstream_timeout"]);
+});
+
 test("KYCAML rejects a non-canonical port on the otherwise valid hostname", async () => {
   let called = false;
   const result = await getKycamlProviderStatus({
