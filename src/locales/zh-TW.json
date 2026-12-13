@@ -2297,6 +2297,14 @@
     "adminWithdrawalRejectionReasonPrompt": "請輸入拒絕原因：",
     "freezing": "凍結中……",
     "confirmEmergencyFreeze": "確認緊急凍結"
+  ,
+    "kycAlreadyApproved": "現有身分驗證已記錄為通過。",
+    "kycAttemptsExhausted": "您目前的 KYC 嘗試次數已用盡。",
+    "kycSubmissionsUnavailable": "暫時無法提交新的 KYC 申請。",
+    "kycFreeSelfHostedNotice": "WAYONES 已停用 Didit，且未使用付費 KYC 服務提供者。免費的自架替代方案尚未通過正式環境驗證，因此此頁面不會收集或傳送新的身分文件。您現有的帳戶限制維持不變。",
+    "kycContactSupport": "聯絡支援團隊",
+    "freeKycAvailability": "免費 KYC 服務可用性",
+    "identityKycProviderNotice": "未驗證帳戶仍受現有 Tier 1 限制約束。Didit 已停用，免費的自架替代方案尚未通過正式環境核准驗證。在 WAYONES 宣布替代服務已就緒之前，請勿提交其他身分文件。"
   },
   "depositConfirmation": {
     "txIdInvalid": "請輸入有效的交易雜湊。",
