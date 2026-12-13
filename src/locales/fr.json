@@ -2297,6 +2297,14 @@
     "adminWithdrawalRejectionReasonPrompt": "Saisissez le motif du rejet :",
     "freezing": "Gel en cours...",
     "confirmEmergencyFreeze": "Confirmer le gel d’urgence"
+  ,
+    "kycAlreadyApproved": "La vérification d’identité existante est enregistrée comme approuvée.",
+    "kycAttemptsExhausted": "Votre quota actuel de tentatives KYC est épuisé.",
+    "kycSubmissionsUnavailable": "Les nouvelles demandes KYC sont temporairement indisponibles.",
+    "kycFreeSelfHostedNotice": "WAYONES a désactivé Didit et n’utilise aucun fournisseur KYC payant. Le remplacement gratuit auto-hébergé n’a pas encore réussi la validation de production ; cette page ne collectera ni n’enverra donc de nouveaux documents d’identité. Les limites actuelles de votre compte restent en vigueur.",
+    "kycContactSupport": "Contacter l’assistance",
+    "freeKycAvailability": "Disponibilité du KYC gratuit",
+    "identityKycProviderNotice": "Les comptes non vérifiés restent soumis aux limites actuelles du niveau 1. Didit est désactivé et le remplacement gratuit auto-hébergé n’est pas encore validé pour les approbations en production. N’envoyez pas d’autres documents d’identité avant que WAYONES annonce que le service de remplacement est prêt."
   },
   "depositConfirmation": {
     "txIdInvalid": "Veuillez saisir un hash de transaction valide.",
