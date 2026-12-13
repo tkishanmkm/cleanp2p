@@ -2297,6 +2297,14 @@
     "adminWithdrawalRejectionReasonPrompt": "Enter reason for rejection:",
     "freezing": "Freezing...",
     "confirmEmergencyFreeze": "Confirm Emergency Freeze"
+  ,
+    "kycAlreadyApproved": "Existing identity verification is recorded as approved.",
+    "kycAttemptsExhausted": "Your current KYC attempt allowance is exhausted.",
+    "kycSubmissionsUnavailable": "New KYC submissions are temporarily unavailable.",
+    "kycFreeSelfHostedNotice": "WAYONES has disabled Didit and is not using a paid KYC provider. The free self-hosted replacement has not passed production validation, so this page will not collect or send new identity documents. Your existing account limits remain in place.",
+    "kycContactSupport": "Contact Support",
+    "freeKycAvailability": "Free KYC availability",
+    "identityKycProviderNotice": "Unverified accounts remain subject to the existing Tier 1 limits. Didit is disabled, and the free self-hosted replacement is not yet validated for production approvals. Do not submit additional identity documents until WAYONES announces that the replacement service is ready."
   },
   "depositConfirmation": {
     "txIdInvalid": "Please enter a valid transaction hash.",
