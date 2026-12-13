@@ -2297,6 +2297,14 @@
     "adminWithdrawalRejectionReasonPrompt": "Nhập lý do từ chối:",
     "freezing": "Đang đóng băng...",
     "confirmEmergencyFreeze": "Xác nhận đóng băng khẩn cấp"
+  ,
+    "kycAlreadyApproved": "Trạng thái xác minh danh tính hiện có được ghi nhận là đã được chấp thuận.",
+    "kycAttemptsExhausted": "Bạn đã sử dụng hết số lần thử KYC hiện tại.",
+    "kycSubmissionsUnavailable": "Hiện tạm thời không thể gửi yêu cầu KYC mới.",
+    "kycFreeSelfHostedNotice": "WAYONES đã tắt Didit và không sử dụng nhà cung cấp KYC trả phí. Giải pháp tự lưu trữ miễn phí chưa vượt qua xác thực dành cho môi trường sản xuất, vì vậy trang này sẽ không thu thập hoặc gửi tài liệu nhận dạng mới. Các giới hạn tài khoản hiện tại của bạn vẫn được giữ nguyên.",
+    "kycContactSupport": "Liên hệ hỗ trợ",
+    "freeKycAvailability": "Khả năng sử dụng KYC miễn phí",
+    "identityKycProviderNotice": "Các tài khoản chưa xác minh vẫn chịu giới hạn Cấp 1 hiện tại. Didit đã bị tắt và giải pháp tự lưu trữ miễn phí chưa được xác thực cho việc phê duyệt trong môi trường sản xuất. Không gửi thêm giấy tờ nhận dạng cho đến khi WAYONES thông báo dịch vụ thay thế đã sẵn sàng."
   },
   "depositConfirmation": {
     "txIdInvalid": "Vui lòng nhập mã băm giao dịch hợp lệ.",
