@@ -138,3 +138,17 @@ A new, disabled v3 webhook destination was created for WAYONES:
 - Didit redacts the signing secret in the connector response. The owner must retrieve/copy the secret from the Didit console and set Render `DIDIT_WEBHOOK_SECRET` (minimum 32 bytes as enforced by the application) before enabling this destination. The old Paxones integration webhook remains untouched; it points to the legacy domain and has recorded zero deliveries in the current 30-day window.
 
 Required owner-side completion: register WAYONES website/terms/privacy/redirect URLs in the Didit application, publish and verify the correct region-scoped KYC+AML workflow only after the compliance profile and feature gaps are resolved, configure the Didit API key/application/workflow/webhook variables in Render, top up the Didit live balance and run a controlled signed sandbox/live-approved verification without exposing customer launch traffic. Keep `WAYONES_DISABLE_DIDIT_KYC=true` until all of these checks pass.
+
+## Latest build/test boundary and staging database caveat — 2026-12-15 evening
+
+The owner should not treat the green Render build as financial integration certification:
+
+- Exact Bun lockfile install passed without modifying lockfiles.
+- Exact Bun production build passed and generated all 33 pages.
+- Bun worker bundle built successfully (470.7 KB).
+- Didit source/config/decision contracts pass 22/22.
+- bun run test:all is guarded against running live funds tests. It completed localization, readiness, xpub and admin diagnostics groups, then stopped at the P2P financial integration test because a separate disposable Supabase URL/service-role key and the explicit mutation opt-in are absent. The guard correctly refuses production credentials.
+- The remaining database-backed financial suites must run only against a disposable database that has the exact production schema and current 338 migration ledger, plus isolated EVM/TRON/BTC/LTC testnet fixtures. Do not use live users, funds or production credentials to achieve a green test report.
+- Staging is currently not equivalent: only five migrations, no Cron jobs, and its legacy public.platform_settings and public.hot_wallet_nonces tables have RLS disabled. Production has RLS on both. Do not route finance tests to staging or populate those tables until its schema and policies are safely reconciled; enabling RLS without policies is not a complete fix.
+
+Current release disposition: source build and non-mutating contract checks pass; financial database/chain E2E, custody ceremony and Didit onboarding are still release blockers. All customer-fund movement remains disabled.
