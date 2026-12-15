@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
+
+test('legacy expiry Cron authenticates, checks the P2P release gate, then and only then accesses the database', () => {
+  const route = read('src/app/api/cron/expire-trades/route.ts');
+  const auth = route.indexOf('if (!isAuthorized(req))');
+  const gate = route.indexOf('resolveWorkerFeatureFlags(process.env).p2pExpiry');
+  const admin = route.indexOf('getSupabaseAdminClient()');
+  const rpc = route.indexOf("rpc('cancel_expired_p2p_trades')");
+  assert.ok(auth >= 0 && gate > auth && admin > gate && rpc > admin);
+  assert.match(route, /P2P_EXPIRY_NOT_APPROVED/);
+  assert.match(route, /status:\s*423/);
+});
+
+test('canonical P2P expiry processor checks the production release gate before creating its privileged DB client', () => {
+  const worker = read('src/jobs/p2pExpiryWorker.ts');
+  const gate = worker.indexOf('resolveWorkerFeatureFlags(process.env).p2pExpiry');
+  const admin = worker.indexOf('getSupabaseAdminClient()');
+  const rpc = worker.indexOf("rpc('cancel_expired_p2p_trades')");
+  assert.ok(gate >= 0 && admin > gate && rpc > admin);
+});
+
+test('P2P expiry worker feature requires separate enable, settlement approval and production release capabilities', () => {
+  const config = read('src/jobs/worker-config.ts');
+  const start = config.lastIndexOf('    p2pExpiry:');
+  const end = config.indexOf('depositSweeper:', start);
+  const block = config.slice(start, end);
+  assert.match(block, /WAYONES_WORKER_ENABLE_P2P_EXPIRY/);
+  assert.match(block, /WAYONES_WORKER_P2P_SETTLEMENT_APPROVED/);
+  assert.match(block, /isProductionFundsMovementReleased\(env\)/);
+});
+
+test('direct sweep route applies the same release gate before importing or invoking the sweeper', () => {
+  const route = read('src/app/api/workers/deposit-sweep/route.ts');
+  const auth = route.indexOf('if (!auth.authorized)');
+  const gate = route.indexOf('resolveWorkerFeatureFlags(process.env).depositSweeper');
+  const dynamicImport = route.indexOf("await import('@/jobs/sweeperWorker')");
+  assert.ok(auth >= 0 && gate > auth && dynamicImport > gate);
+  assert.match(route, /DEPOSIT_SWEEPER_NOT_APPROVED/);
+  assert.match(route, /status:\s*423/);
+});
+
+test('legacy withdrawal Cron and HTTP routes apply the shared release gate before processing', () => {
+  for (const relative of [
+    'src/app/api/cron/withdrawals/dispatch/route.ts',
+    'src/app/api/workers/withdrawals/route.ts',
+  ]) {
+    const route = read(relative);
+    const auth = route.indexOf('if (!auth.authorized)') >= 0
+      ? route.indexOf('if (!auth.authorized)')
+      : route.indexOf('if (!isAuthorized(req))');
+    const gate = route.indexOf('resolveWorkerFeatureFlags(process.env).withdrawal');
+    const processor = route.indexOf('processPendingWithdrawals(') >= 0
+      ? route.indexOf('processPendingWithdrawals(')
+      : route.indexOf('processAllPendingWithdrawals(');
+    assert.ok(auth >= 0 && gate > auth && processor > gate, relative);
+    assert.match(route, /WITHDRAWAL_WORKER_NOT_APPROVED/);
+    assert.match(route, /status:\s*423/);
+  }
+});
+
+test('one-item withdrawal worker route checks the shared gate before queue processing', () => {
+  const route = read('src/app/api/workers/withdrawal-worker/route.ts');
+  const auth = route.indexOf('if (!auth.authorized)');
+  const gate = route.indexOf('resolveWorkerFeatureFlags(process.env).withdrawal');
+  const processor = route.indexOf('processAllPendingWithdrawals(1)');
+  assert.ok(auth >= 0 && gate > auth && processor > gate);
+  assert.match(route, /WITHDRAWAL_WORKER_NOT_APPROVED/);
+  assert.match(route, /status:\s*423/);
+});
+
+test('combined blockchain sync requires deposit-ingestion and withdrawal release flags before invoking either', () => {
+  const route = read('src/app/api/jobs/blockchain-sync/route.ts');
+  const auth = route.indexOf('if (!verifyCronAuthorization(req))');
+  const gate = route.indexOf('if (!features.depositIngestion || !features.withdrawal)');
+  const ingestion = route.indexOf('await runDepositIngestion()');
+  const withdrawal = route.indexOf('await processAllPendingWithdrawals(10)');
+  assert.ok(auth >= 0 && gate > auth && ingestion > gate && withdrawal > gate);
+  assert.match(route, /BLOCKCHAIN_SYNC_NOT_APPROVED/);
+  assert.match(route, /status:\s*423/);
+});
+
+test('internal and cron deposit-ingestion routes respect the shared non-crediting ingestion feature flag', () => {
+  const internalRoute = read('src/app/api/internal/chain-ingest/route.ts');
+  const internalAuth = internalRoute.indexOf('if (!isStrongInternalSecret');
+  const internalGate = internalRoute.indexOf('resolveWorkerFeatureFlags(process.env).depositIngestion');
+  const internalDb = internalRoute.indexOf('getSupabaseAdminClient()');
+  assert.ok(internalAuth >= 0 && internalGate > internalAuth && internalDb > internalGate);
+  assert.match(internalRoute, /DEPOSIT_INGESTION_DISABLED/);
+
+  const cronRoute = read('src/app/api/cron/indexer/route.ts');
+  const cronAuth = cronRoute.indexOf('if (!isAuthorized(request))');
+  const cronGate = cronRoute.indexOf('resolveWorkerFeatureFlags(process.env).depositIngestion');
+  const ingest = cronRoute.indexOf('await runDepositIngestion()');
+  assert.ok(cronAuth >= 0 && cronGate > cronAuth && ingest > cronGate);
+  assert.match(cronRoute, /DEPOSIT_INGESTION_DISABLED/);
+});
+
+test('retired duplicate scheduler registers no timers and cannot start financial workers', () => {
+  const scheduler = read('src/jobs/scheduler.ts');
+  assert.match(scheduler, /RETIRED/);
+  assert.match(scheduler, /no jobs registered/i);
+  assert.doesNotMatch(scheduler, /cron\\.schedule/);
+  assert.doesNotMatch(scheduler, /runDepositSweeper|processExpiredP2PTrades|processAllPendingWithdrawals|runDepositIngestion/);
+  assert.ok(scheduler.includes('src/worker.ts'));
+});

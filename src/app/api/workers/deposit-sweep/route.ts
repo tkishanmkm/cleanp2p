@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +17,17 @@ export async function GET(req: NextRequest) {
 
     if (!auth.authorized) {
       return NextResponse.json({ error: 'Unauthorized: Invalid worker secret' }, { status: 401 });
+    }
+
+    if (!resolveWorkerFeatureFlags(process.env).depositSweeper) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'DEPOSIT_SWEEPER_NOT_APPROVED',
+          error: 'Deposit sweeping is disabled until both worker enablement and broadcast approval are explicitly enabled.',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store' } },
+      );
     }
 
     const { runDepositSweeper } = await import('@/jobs/sweeperWorker');

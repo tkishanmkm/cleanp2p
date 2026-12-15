@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { processAllPendingWithdrawals } from '@/jobs/withdrawalWorker';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,17 @@ function isAuthorized(req: NextRequest): boolean {
 export async function GET(req: NextRequest) {
   if (!isAuthorized(req)) {
     return NextResponse.json({ error: 'Unauthorized worker invocation' }, { status: 401 });
+  }
+
+  if (!resolveWorkerFeatureFlags(process.env).withdrawal) {
+    return NextResponse.json(
+      {
+        success: false,
+        code: 'WITHDRAWAL_WORKER_NOT_APPROVED',
+        error: 'Withdrawal dispatch and settlement remain disabled until the production custody and screening release gates are satisfied.',
+      },
+      { status: 423, headers: { 'Cache-Control': 'no-store' } },
+    );
   }
 
   const batch = req.nextUrl.searchParams.get('batch');

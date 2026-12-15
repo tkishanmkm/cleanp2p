@@ -40,7 +40,8 @@ export function resolveWorkerFeatureFlags(env: WorkerEnvironment): WorkerFeature
     hotWalletMonitor: explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_HOT_WALLET_MONITOR'),
     p2pExpiry:
       explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_P2P_EXPIRY') &&
-      explicitlyEnabled(env, 'WAYONES_WORKER_P2P_SETTLEMENT_APPROVED'),
+      explicitlyEnabled(env, 'WAYONES_WORKER_P2P_SETTLEMENT_APPROVED') &&
+      isProductionFundsMovementReleased(env),
     depositSweeper:
       explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_DEPOSIT_SWEEPER') &&
       explicitlyEnabled(env, 'WAYONES_WORKER_SWEEP_BROADCAST_APPROVED') &&

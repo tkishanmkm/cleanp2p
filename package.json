@@ -27,7 +27,7 @@
     "test:legacy-presence": "tsx --test tests/legacy-presence-contract.test.mjs",
     "test:didit": "tsx --test tests/didit-account-config-contract.test.ts tests/didit-initiate-config-guard.test.ts tests/didit-decision-contract.test.ts",
     "test:didit-webhook": "node --test tests/didit-webhook-security-contract.test.mjs tests/didit-webhook-persistence-contract.test.mjs tests/didit-webhook-hardening-step87.test.mjs",
-    "test:production-hardening": "tsx --test tests/custody-vault-integration.test.ts tests/worker-config.test.ts && node --test tests/aml-copy-truthfulness.test.mjs tests/deposit-confirmation-worker-approval-gate.test.mjs tests/deposit-confirmation-scheduler-isolation.test.mjs tests/confirmation-worker-http-method.test.mjs && node --test tests/production-funds-readiness.test.mjs"
+    "test:production-hardening": "tsx --test tests/custody-vault-integration.test.ts tests/worker-config.test.ts && node --test tests/aml-copy-truthfulness.test.mjs tests/deposit-confirmation-worker-approval-gate.test.mjs tests/deposit-confirmation-scheduler-isolation.test.mjs tests/confirmation-worker-http-method.test.mjs && node --test tests/production-funds-readiness.test.mjs && node --test tests/p2p-expiry-and-legacy-financial-entrypoint-gates.test.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.700.0",

@@ -59,10 +59,14 @@ test('production funds-moving workers remain disabled until signer and screening
     WAYONES_WORKER_WITHDRAWAL_SETTLEMENT_APPROVED: 'true',
     WAYONES_WORKER_ENABLE_DEPOSIT_SWEEPER: 'true',
     WAYONES_WORKER_SWEEP_BROADCAST_APPROVED: 'true',
+    WAYONES_WORKER_ENABLE_P2P_EXPIRY: 'true',
+    WAYONES_WORKER_P2P_SETTLEMENT_APPROVED: 'true',
   });
+  assert.equal(flags.p2pExpiry, false);
   assert.equal(flags.depositConfirmations, false);
   assert.equal(flags.withdrawal, false);
   assert.equal(flags.depositSweeper, false);
+  assert.equal(flags.p2pExpiry, false);
 });
 
 test('sweeps and expiry settlement need distinct approval gates', () => {

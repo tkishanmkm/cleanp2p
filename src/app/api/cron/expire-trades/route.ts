@@ -2,6 +2,7 @@ import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,17 @@ export async function GET(req: NextRequest) {
   try {
     if (!isAuthorized(req)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    if (!resolveWorkerFeatureFlags(process.env).p2pExpiry) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'P2P_EXPIRY_NOT_APPROVED',
+          error: 'P2P expiry and escrow return are disabled until production custody and screening release requirements are met.',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store' } },
+      );
     }
 
     const supabaseAdmin = getSupabaseAdminClient();
