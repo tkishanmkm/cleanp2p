@@ -2484,3 +2484,12 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Bun worker build: PASS, 470.7 KB. Exact production build: PASS, exit 0, 33 pages.
 - GitHub Actions quality-security workflow remains manual-dispatch-only by repository design to avoid consuming free Actions minutes. No CI status is attached to the draft PR; local commands and outcomes are recorded here instead.
 - Latest security advisor snapshot still contains 10 authenticated-callable SECURITY DEFINER warnings, each reviewed against source and exact ACLs; anon/PUBLIC remain denied. The generic advisor warning is intentional for user-bound marketplace/session/dispute/presence/admin operations. Separate Auth warnings remain for leaked-password protection (plan-limited) and one configured MFA factor. Do not blanket revoke the authenticated RPC grants or enable incompatible MFA methods.
+
+## Production flow, UI and screening audit - 2026-12-15 evening
+
+- Added `docs/production/31-production-flow-ui-screening-audit-20261215.md` with deposit, AML/screening, sweep, gas, broadcast, withdrawal/refund, escrow, trade, ads, UI and release disposition.
+- Current verification: Playwright 15/15; focused financial `.mjs` 509 passed / 0 failed / 16 skipped; Bun TypeScript 291/291 across 102 files; HD derivation 3/3; EVM/TRON signer binding 2/2; isolated Deno custody-attestation helper 3/3; typecheck, worker bundle and 33-page production build passed.
+- Live read-only production HTTP checks returned 200 for home/auth/legal/health/readiness and expected 405/401 for GETs to POST-only / authenticated worker routes.
+- Important blocker: Didit identity AML decision logic exists but the candidate AML workflow is unpublished/unconfigured; no on-chain wallet/transaction risk/sanctions provider is integrated in the active runtime. This must be implemented and enforced before deposit credit / withdrawal approval.
+- Production custody readiness remains blocked (no canonical wallet/address fixtures, no active hot-wallet config, inactive deposit-confirmation Cron, UTXO interlock disabled). Keep all customer-funds gates closed.
+- Full finance DB/chain E2E remains blocked by the required disposable schema-matched test database and testnet fixtures. Current staging is not schema-equivalent and was not used. No live funds or production financial controls were changed.
