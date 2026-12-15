@@ -238,7 +238,7 @@
     "tier2Title": "Cấp 2: Đã xác minh danh tính",
     "tier2Limit": "Khối lượng giao dịch và rút tiền không giới hạn",
     "verifiedBadge": "Cấp 2 đã được xác minh và khóa vĩnh viễn",
-    "verifiedDesc": "Danh tính của bạn đã được xác minh và khóa vĩnh viễn theo quy định AML quốc tế.",
+    "verifiedDesc": "Danh tính của bạn đã được xác minh. Một số thông tin nhận dạng được khóa để giúp bảo vệ tính toàn vẹn của tài khoản.",
     "underReview": "Xác minh đang được xem xét (Hoạt động trong 24 giờ)",
     "underReviewDesc": "Tài liệu của bạn hiện đang được xác minh tự động. Vui lòng cho phép tối đa 24 giờ.",
     "checkStatus": "Kiểm tra trạng thái",
@@ -308,7 +308,7 @@
     "privacyTitle": "Chính sách quyền riêng tư và bảo vệ dữ liệu",
     "privacyP1": "Chúng tôi coi trọng sự riêng tư của bạn. Dữ liệu cá nhân được thu thập trong quá trình xác minh được mã hóa và bảo vệ theo GDPR và các tiêu chuẩn toàn cầu.",
     "amlTitle": "Chính sách chống rửa tiền (AML) & CTF",
-    "amlP1": "Wayones tuân thủ nghiêm ngặt các nguyên tắc của Lực lượng đặc nhiệm hành động tài chính (FATF), các biện pháp trừng phạt OFAC và các quy định tuân thủ toàn cầu."
+    "amlP1": "Wayones áp dụng các biện pháp kiểm soát danh tính và giao dịch dựa trên rủi ro khi có sẵn và được pháp luật yêu cầu. Phạm vi sàng lọc thay đổi theo dịch vụ và khu vực pháp lý. Ví hoặc giao dịch không được coi là đã được sàng lọc hoặc thông qua trừ khi nền tảng xác nhận rõ ràng việc kiểm tra tương ứng."
   },
   "footer": {
     "tagline": "Giao dịch với sự tự tin. Wayones cung cấp nền tảng P2P an toàn với hệ thống ký quỹ đáng tin cậy.",

@@ -238,7 +238,7 @@
     "tier2Title": "Tier 2: Verified Identity",
     "tier2Limit": "Unlimited Trading & Withdrawal Volume",
     "verifiedBadge": "Tier 2 Verified & Permanently Locked",
-    "verifiedDesc": "Your identity has been verified and permanently locked in compliance with international AML regulations.",
+    "verifiedDesc": "Your identity has been verified. Some identity details are locked to help protect account integrity.",
     "underReview": "Verification Under Review (Active for 24h)",
     "underReviewDesc": "Your documents are currently undergoing automated verification. Please allow up to 24 hours.",
     "checkStatus": "Check Status Now",
@@ -308,7 +308,7 @@
     "privacyTitle": "Privacy & Data Protection Policy",
     "privacyP1": "We value your privacy. Personal data collected during verification is encrypted and safeguarded according to GDPR and global standards.",
     "amlTitle": "Anti-Money Laundering (AML) & CTF Policy",
-    "amlP1": "Wayones strictly complies with Financial Action Task Force (FATF) guidelines, OFAC sanctions, and global compliance regulations."
+    "amlP1": "Wayones applies risk-based identity and transaction controls where available and required by law. Screening coverage varies by service and jurisdiction. A wallet or transaction is not considered screened or cleared unless the platform explicitly confirms the relevant check."
   },
   "footer": {
     "tagline": "Trade with confidence. Wayones provides a secure P2P platform with a trusted escrow system.",

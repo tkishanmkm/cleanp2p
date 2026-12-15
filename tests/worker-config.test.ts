@@ -49,6 +49,22 @@ test('deposit confirmation requires a distinct approval to credit user balances'
   }).depositConfirmations, true);
 });
 
+test('production funds-moving workers remain disabled until signer and screening integrations are released', () => {
+  const flags = resolveWorkerFeatureFlags({
+    NODE_ENV: 'production',
+    WAYONES_WORKER_ENABLE_DEPOSIT_CONFIRMATIONS: 'true',
+    WAYONES_WORKER_DEPOSIT_CREDIT_APPROVED: 'true',
+    WAYONES_WORKER_ENABLE_WITHDRAWAL: 'true',
+    WAYONES_WORKER_WITHDRAWAL_BROADCAST_APPROVED: 'true',
+    WAYONES_WORKER_WITHDRAWAL_SETTLEMENT_APPROVED: 'true',
+    WAYONES_WORKER_ENABLE_DEPOSIT_SWEEPER: 'true',
+    WAYONES_WORKER_SWEEP_BROADCAST_APPROVED: 'true',
+  });
+  assert.equal(flags.depositConfirmations, false);
+  assert.equal(flags.withdrawal, false);
+  assert.equal(flags.depositSweeper, false);
+});
+
 test('sweeps and expiry settlement need distinct approval gates', () => {
   assert.equal(resolveWorkerFeatureFlags({ WAYONES_WORKER_ENABLE_DEPOSIT_SWEEPER: 'true' }).depositSweeper, false);
   assert.equal(resolveWorkerFeatureFlags({

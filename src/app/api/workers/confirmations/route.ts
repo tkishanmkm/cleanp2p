@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
 
   if (!resolveWorkerFeatureFlags(process.env).depositConfirmations) {
     return NextResponse.json(
-      { success: false, code: 'DEPOSIT_CONFIRMATIONS_DISABLED', error: 'Deposit confirmation is disabled until explicitly enabled and approved.' },
+      { success: false, code: 'DEPOSIT_CONFIRMATIONS_DISABLED', error: 'Deposit credit is disabled until an on-chain screening adapter is released and the worker is explicitly approved.' },
       { status: 423, headers: { 'Cache-Control': 'no-store' } },
     );
   }

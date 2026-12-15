@@ -3,6 +3,7 @@ import { verifyUserTotpForSensitiveAction } from '@/lib/2fa';
 import { assertPlatformControlAllowed } from '@/lib/platform-guard';
 import { parseExactPositiveDecimalString, parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 import { checkPasswordChangeHold } from '@/lib/withdrawal-security';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 import {
   resolveAuthoritativeWithdrawalFee,
   calculateWithdrawalUsdEquivalent,
@@ -63,6 +64,19 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
       error: 'Withdrawal amount must be a positive decimal string with supported precision.',
       message: 'Invalid withdrawal amount.',
       statusCode: 400,
+    };
+  }
+
+  // Source-controlled production interlock: this build does not yet include
+  // a released non-exportable signer and on-chain sanctions/exposure screening
+  // adapter. Reject before DB reads, reservations, or idempotency records.
+  if (!isProductionFundsMovementReleased(process.env)) {
+    return {
+      success: false,
+      status: 'PRODUCTION_FINANCIAL_RELEASE_BLOCKED',
+      error: 'Production withdrawals remain disabled until non-exportable custody signing and on-chain screening integrations are released and verified.',
+      message: 'Withdrawals are temporarily unavailable. Your wallet balance has not been changed.',
+      statusCode: 503,
     };
   }
 

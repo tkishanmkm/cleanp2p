@@ -1,4 +1,5 @@
 import 'server-only';
+import { isProductionCapabilityReleased } from '@/lib/security/production-funds-readiness';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import * as bitcoin from 'bitcoinjs-lib';
@@ -28,6 +29,26 @@ export const CUSTODY_VAULT_SECRET_NAMES = [
 export type CustodyVaultSecretName = (typeof CUSTODY_VAULT_SECRET_NAMES)[number];
 
 const ALLOWED_CUSTODY_SECRET_NAMES = new Set<string>(CUSTODY_VAULT_SECRET_NAMES);
+
+// Supabase Vault encrypts secrets at rest, but this application currently has
+// to receive decrypted signing material in process memory. Until a remote
+// non-exportable signer is integrated, production must never release these
+// seeds/private keys to a Node.js or worker process.
+const EXPORTABLE_SIGNER_SECRET_NAMES = new Set<CustodyVaultSecretName>([
+  'wayones_deposit_hd_mnemonic',
+  'wayones_evm_hot_wallet_private_key',
+  'wayones_tron_hot_wallet_private_key',
+  'wayones_btc_hot_wallet_private_key',
+  'wayones_ltc_hot_wallet_private_key',
+]);
+
+function assertProductionRemoteSignerRequired(secretName: CustodyVaultSecretName): void {
+  if (!isProductionCapabilityReleased('nonExportableSigner', process.env) && EXPORTABLE_SIGNER_SECRET_NAMES.has(secretName)) {
+    throw new Error(
+      'CUSTODY_REMOTE_SIGNER_REQUIRED:' + secretName + ':NON_EXPORTABLE_SIGNER_NOT_CONFIGURED'
+    );
+  }
+}
 
 const CANONICAL_DEV_ENV_BY_SECRET: Readonly<Record<CustodyVaultSecretName, string>> = Object.freeze({
   wayones_deposit_hd_mnemonic: 'DEPOSIT_HD_MNEMONIC',
@@ -87,6 +108,7 @@ async function readSecretFromVaultOrTestEnv(
 ): Promise<string | null> {
   assertServerOnlyRuntime();
   assertAllowlistedCustodySecretName(secretName);
+  assertProductionRemoteSignerRequired(secretName);
 
   const injectedClient = options?.client;
   const useSupabaseVault = Boolean(injectedClient) || hasSupabaseServiceConfig();

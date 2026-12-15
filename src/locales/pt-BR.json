@@ -238,7 +238,7 @@
     "tier2Title": "Nível 2: Identidade verificada",
     "tier2Limit": "Volume ilimitado de negociação e saque",
     "verifiedBadge": "Nível 2 verificado e bloqueado permanentemente",
-    "verifiedDesc": "Sua identidade foi verificada e permanentemente bloqueada em conformidade com os regulamentos internacionais de AML.",
+    "verifiedDesc": "Sua identidade foi verificada. Alguns dados de identidade ficam bloqueados para ajudar a proteger a integridade da conta.",
     "underReview": "Verificação em revisão (ativa por 24h)",
     "underReviewDesc": "Seus documentos estão atualmente passando por verificação automática. Aguarde até 24 horas.",
     "checkStatus": "Verificar status agora",
@@ -308,7 +308,7 @@
     "privacyTitle": "Política de Privacidade e Proteção de Dados",
     "privacyP1": "Valorizamos sua privacidade. Os dados pessoais coletados durante a verificação são criptografados e protegidos de acordo com o GDPR e os padrões globais.",
     "amlTitle": "Política contra lavagem de dinheiro (AML) e CTF",
-    "amlP1": "Wayones cumpre rigorosamente as diretrizes da Força-Tarefa de Ação Financeira (GAFI), as sanções do OFAC e os regulamentos de conformidade globais."
+    "amlP1": "Wayones aplica controles de identidade e de transações baseados em risco quando disponíveis e exigidos por lei. A cobertura da triagem varia conforme o serviço e a jurisdição. Uma carteira ou transação não deve ser considerada verificada ou liberada, a menos que a plataforma confirme explicitamente a verificação correspondente."
   },
   "footer": {
     "tagline": "Negocie com confiança. Wayones fornece uma plataforma P2P segura com um sistema de garantia confiável.",
