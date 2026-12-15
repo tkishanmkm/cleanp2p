@@ -290,9 +290,11 @@ export async function POST(
     }
 
     if (action === 'RELEASE_ESCROW') {
-      // Do not let user-editable metadata turn the participant release route into an
-      // administrator dispute-settlement path. Admins must use verified admin APIs.
-      if (user.app_metadata?.role === 'admin') {
+      // Keep both user-editable and trusted administrator claims out of the
+      // participant release path. Administrative settlement uses verified admin APIs.
+      const userMetadataClaimsAdmin = user.user_metadata?.role === 'admin';
+      const appMetadataClaimsAdmin = user.app_metadata?.role === 'admin';
+      if (userMetadataClaimsAdmin || appMetadataClaimsAdmin) {
         return NextResponse.json({ error: 'Use the authorized admin workflow for administrative trade actions.' }, { status: 403 });
       }
       if (!trade) {
@@ -303,15 +305,39 @@ export async function POST(
         return NextResponse.json({ error: 'Only the seller can release escrow.' }, { status: 403 });
       }
 
-      // Verify seller can only release when buyer marked paid OR when trade is in dispute
+      // A disputed trade can only be settled through the dedicated verified-admin
+      // dispute workflow. Never route a participant dispute release to the service RPC.
       const rawStatus = String(trade?.status || '').toLowerCase();
       const rawEscrowStatus = String(trade?.escrow_status || '').toUpperCase();
       const isPaid = Boolean(trade?.paid_at || trade?.marked_paid_at || rawEscrowStatus === 'PAID' || ['paid', 'buyer_marked_paid', 'payment_sent'].includes(rawStatus));
-      const isDisputed = Boolean(rawStatus === 'disputed' || rawEscrowStatus === 'DISPUTED');
+      const { data: tradeDisputes, error: disputeLookupError } = await adminClient
+        .from('disputes')
+        .select('id, status')
+        .eq('trade_id', actualTradeId)
+        .limit(20);
 
-      if (!isPaid && !isDisputed) {
+      if (disputeLookupError) {
+        console.error('[trades/actions] Unable to verify dispute state before release.', { code: disputeLookupError.code || null });
+        return NextResponse.json({ error: 'Unable to verify dispute state. Please retry.' }, { status: 503 });
+      }
+
+      const isDisputed = Boolean(
+        trade?.is_disputed === true ||
+        rawStatus === 'disputed' ||
+        rawEscrowStatus === 'DISPUTED' ||
+        (tradeDisputes || []).some((dispute) => String(dispute.status || '').toLowerCase() === 'open')
+      );
+
+      if (isDisputed) {
         return NextResponse.json({
-          error: 'Escrow can only be released after the buyer marks the trade as paid, or if the trade is in dispute.'
+          error: 'Disputed trades must be resolved through the authorized administrator workflow.',
+          code: 'TRADE_DISPUTE_REQUIRES_ADMIN_RESOLUTION',
+        }, { status: 403 });
+      }
+
+      if (!isPaid) {
+        return NextResponse.json({
+          error: 'Escrow can only be released after the buyer marks the trade as paid.'
         }, { status: 400 });
       }
 

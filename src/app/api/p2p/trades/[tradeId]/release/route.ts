@@ -49,7 +49,7 @@ export async function POST(
     // the dedicated admin workflow. Verify ownership before invoking service-role RPC.
     const { data: trade, error: tradeError } = await adminClient
       .from('trades')
-      .select('id, buyer_id, seller_id')
+      .select('id, buyer_id, seller_id, status, escrow_status, is_disputed, paid_at, marked_paid_at')
       .eq('id', tradeId)
       .maybeSingle();
     if (tradeError) {
@@ -61,6 +61,31 @@ export async function POST(
     }
     if (trade.seller_id !== user.id) {
       return NextResponse.json({ error: 'Only the trade seller can release escrow through this route.' }, { status: 403 });
+    }
+
+    const { data: tradeDisputes, error: disputeLookupError } = await adminClient
+      .from('disputes')
+      .select('id, status')
+      .eq('trade_id', trade.id)
+      .limit(20);
+    if (disputeLookupError) {
+      console.error('[p2p/trades/release] Unable to verify dispute state.', { code: disputeLookupError.code || null });
+      return NextResponse.json({ error: 'Unable to verify dispute state. Please retry.' }, { status: 503 });
+    }
+
+    const tradeStatus = String(trade.status || '').toLowerCase();
+    const escrowStatus = String(trade.escrow_status || '').toUpperCase();
+    const hasOpenDispute = (tradeDisputes || []).some((dispute) => String(dispute.status || '').toLowerCase() === 'open');
+    const isDisputed = trade.is_disputed === true || tradeStatus === 'disputed' || escrowStatus === 'DISPUTED' || hasOpenDispute;
+    if (isDisputed) {
+      return NextResponse.json({
+        error: 'Disputed trades must be resolved through the authorized administrator workflow.',
+        code: 'TRADE_DISPUTE_REQUIRES_ADMIN_RESOLUTION',
+      }, { status: 403 });
+    }
+    const isPaid = Boolean(trade.paid_at || trade.marked_paid_at || escrowStatus === 'PAID' || ['paid', 'buyer_marked_paid', 'payment_sent'].includes(tradeStatus));
+    if (!isPaid) {
+      return NextResponse.json({ error: 'Escrow can only be released after the buyer marks the trade as paid.' }, { status: 400 });
     }
 
     // 2FA check for sensitive trade release operation

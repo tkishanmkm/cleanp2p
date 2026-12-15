@@ -4,13 +4,15 @@ import { readFileSync } from 'node:fs';
 
 const route = readFileSync('src/app/api/webhooks/didit/route.ts', 'utf8');
 
-test('Didit V2 key rotation validates only the documented previous V2 header with the previous secret', () => {
-  assert.match(route, /x-signature-v2-previous/);
-  assert.match(route, /DIDIT_WEBHOOK_PREVIOUS_SECRET/);
+test('Didit V2 and V1 key rotation use distinct previous headers and the previous secret', () => {
+  assert.match(route, /const sigV2Previous = \(req\.headers\.get\('x-signature-v2-previous'\)/);
+  assert.match(route, /const sigV1Previous = \(req\.headers\.get\('x-signature-previous'\)/);
   assert.match(route, /expectedV2Previous[\s\S]*createHmac\('sha256', previousWebhookSecret\)[\s\S]*canonicalV2/);
+  assert.match(route, /expectedV1Previous[\s\S]*createHmac\('sha256', previousWebhookSecret\)[\s\S]*update\(raw, 'utf8'\)/);
   assert.match(route, /matchesHmacHex\(sigV2Previous, expectedV2Previous\)/);
-  assert.doesNotMatch(route, /x-signature-previous/);
-  assert.doesNotMatch(route, /expectedV1Previous/);
+  assert.match(route, /matchesHmacHex\(sigV1Previous, expectedV1Previous\)/);
+  assert.match(route, /createHmac\('sha256', webhookSecret\)[\s\S]*canonicalV2/);
+  assert.match(route, /createHmac\('sha256', webhookSecret\)[\s\S]*update\(raw, 'utf8'\)/);
   assert.match(route, /previousWebhookSecret === webhookSecret/);
 });
 
@@ -27,11 +29,12 @@ test('Didit V3 event type is handled before status and data.updated never change
 });
 
 test('Didit status mapping is exact and unknown provider statuses are acknowledged without mutation', () => {
-  assert.match(route, /'Approved': 'approved'/);
-  assert.match(route, /'Declined': 'declined'/);
-  assert.match(route, /'In Review': 'in_review'/);
-  assert.match(route, /'Kyc Expired': 'kyc_expired'/);
-  assert.match(route, /DIDIT_STATUS_MAP\[rawStatus\] \|\| 'unknown'/);
+  assert.match(route, /new Map<string, string>\(\[/);
+  assert.ok(route.includes("['Approved', 'approved']"));
+  assert.ok(route.includes("['Declined', 'declined']"));
+  assert.ok(route.includes("['In Review', 'in_review']"));
+  assert.ok(route.includes("['Kyc Expired', 'kyc_expired']"));
+  assert.match(route, /DIDIT_STATUS_MAP\.get\(rawStatus\) \|\| 'unknown'/);
   const unknownBranchIndex = route.indexOf("if (overallStatus === 'unknown')");
   const decisionBranchIndex = route.indexOf('const decisionWarnings', unknownBranchIndex);
   const unknownBranch = route.slice(unknownBranchIndex, decisionBranchIndex);

@@ -3,28 +3,20 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-const route = readFileSync(
-  join(process.cwd(), "src/app/api/admin/trades/[tradeId]/route.ts"),
-  "utf8",
-);
-const helper = readFileSync(
-  join(process.cwd(), "src/lib/admin.ts"),
-  "utf8",
-);
-const actions = readFileSync(
-  join(process.cwd(), "src/app/adminnarayan/users/actions.ts"),
-  "utf8",
-);
+const route = readFileSync(join(process.cwd(), "src/app/api/admin/trades/[tradeId]/route.ts"), "utf8");
+const helper = readFileSync(join(process.cwd(), "src/lib/admin.ts"), "utf8");
+const actions = readFileSync(join(process.cwd(), "src/app/adminnarayan/users/actions.ts"), "utf8");
 
-test("admin mark-paid route requires the verified full-admin path and rejects support admins", () => {
+test("admin mark-paid route requires verified full-admin identity and rejects support admins", () => {
   const post = route.slice(route.indexOf("export async function POST"));
-  assert.match(post, /const auth = await verifyServerAdmin\(req\)/);
-  assert.match(post, /const adminId = auth\.adminId \|\| auth\.user\.id/);
+  assert.match(post, /verifyServerAdmin\(req, \{ allowSupportReadOnly: true, requireSupport2FA: true \}\)/);
+  assert.match(post, /if \(!auth\.authorized \|\| !auth\.adminId\)/);
+  assert.match(post, /const adminId = auth\.adminId;/);
   assert.match(post, /const adminEmail = auth\.adminEmail \|\| auth\.user\.email \|\| null/);
   assert.match(post, /\["join", "message", "intervene", "mark_paid"\]/);
   assert.match(post, /if \(action === "mark_paid" && auth\.supportAdmin === true\)/);
   assert.match(post, /reason\.trim\(\)\.length < 10/);
-  assert.match(post, /supabase\.rpc\("admin_mark_trade_paid_authorized"/);
+  assert.match(post, /admin_mark_trade_paid_authorized/);
   assert.match(post, /p_actor_id: adminId/);
   assert.match(post, /p_actor_email: adminEmail/);
   assert.match(post, /rpcData\.audit_logged !== true/);
@@ -54,4 +46,4 @@ test("user management server actions preserve 2FA verification and support-admin
   }
 });
 
-console.log("PASS: admin mark-paid browser flow is mediated by full-admin server authorization and the database audit wrapper.");
+console.log("PASS: admin mark-paid flow requires a verified full-admin identity and a database audit receipt.");

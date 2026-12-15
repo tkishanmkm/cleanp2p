@@ -52,6 +52,17 @@ export interface DepositAddressRecord {
   updated_at: string;
 }
 
+export interface PlatformWalletRecord {
+  id: string;
+  role: 'hot_wallet' | 'cold_storage' | 'fee_collector' | 'escrow_pool';
+  asset_code: string;
+  network_code: string;
+  public_address: string;
+  custody_provider: string;
+  status: 'active' | 'inactive' | 'deprecated';
+  created_at: string;
+  updated_at: string;
+}
 export interface RpcResponse<T = unknown> {
   data: T | null;
   error: Error | null;

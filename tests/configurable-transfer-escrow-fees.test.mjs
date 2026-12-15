@@ -23,8 +23,15 @@ assert.match(sql, /key = ''escrow_fee_percent''/i);
 assert.ok(sql.includes("ROUND(v_existing_transfer.amount, 8) IS DISTINCT FROM ROUND(p_gross_amount, 8) AND ROUND(v_existing_transfer.amount + COALESCE(v_existing_transfer.fee_amount, 0), 8) IS DISTINCT FROM ROUND(p_gross_amount, 8)"));
 assert.match(sql, /v_escrow_fee := ROUND\(v_crypto_amount \* v_escrow_fee_rate, 8\)/i);
 assert.match(sql, /IF NOT FOUND OR v_escrow_fee_rate IS NULL/i);
-assert.match(validator, /expected\.feeRate/);
-assert.match(route, /feeRate: transferFeeRate/);
+
+// The current response validator checks the applied rate returned by the
+// canonical RPC; it does not accept a caller-supplied expected fee rate.
+assert.match(validator, /result\.fee_rate/);
+assert.match(validator, /appliedFeeRate/);
+assert.match(validator, /if \(!replay && appliedFeeRate === null\) return false/);
+assert.match(route, /transferFeeRate = feeSettings\.platformFeePercent \/ 100/);
+assert.match(route, /reportedFeeRate = transferData\.fee_rate/);
+assert.match(route, /appliedTransferFeeRate/);
 assert.match(route, /getPlatformFeeSettings\(\)/);
 
 assert.equal((sql.match(/SET search_path TO pg_catalog/g) || []).length, 2);

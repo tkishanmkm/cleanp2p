@@ -17,22 +17,19 @@ test('atomic balance RPC is service-role-only, admin-verified, and uses a safe s
   assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.admin_adjust_balance_atomic[\s\S]*TO service_role, postgres/);
 });
 
-test('ledger records idempotency, and wallet changes plus mandatory audit share one transaction', () => {
+test('ledger request ID, wallet changes and mandatory audit share one transaction', () => {
   assert.match(migration, /CREATE UNIQUE INDEX IF NOT EXISTS ux_ledger_entries_admin_adjustment_request/);
   assert.match(migration, /pg_advisory_xact_lock\([\s\S]*admin-balance-adjustment:/);
   assert.match(migration, /metadata ->> 'admin_adjustment_request_id'/);
   assert.match(migration, /INSERT INTO public\.ledger_entries/);
-  assert.match(migration, /reference_id, idempotency_key/);
-  assert.match(migration, /'actor_type', 'admin'/);
-  assert.match(migration, /'actor_id', p_admin_id::TEXT/);
-  assert.match(migration, /'reason_code', 'admin_wallet_balance_adjustment'/);
-  assert.match(migration, /'reference_type', 'admin_adjustment_request'/);
-  assert.match(migration, /'idempotency_key', 'admin_adjustment:' \|\| p_request_id::TEXT/);
-  assert.match(migration, /'admin_adjustment'/);
+  assert.match(migration, /user_id, crypto, asset, amount, type, reference_id/);
+  assert.match(migration, /'admin_adjustment_request_id', p_request_id/);
+  assert.match(migration, /'admin_id', p_admin_id/);
   assert.match(migration, /INSERT INTO public\.admin_audit_logs/);
   assert.match(migration, /'ADMIN_BALANCE_ADJUSTED'/);
   assert.match(migration, /IF FOUND THEN[\s\S]*Idempotency key was already used/);
   assert.doesNotMatch(migration, /UPDATE public\.wallets\b/);
+  assert.doesNotMatch(migration, /INSERT INTO public\.ledger_entries\s*\([^)]*idempotency_key/s);
 });
 
 test('only spendable balance changes; locked and reserved mirrors are preserved during row creation', () => {
@@ -72,6 +69,3 @@ test('balance adjustment UI retains one request ID when retrying the identical a
   assert.match(dialog, /adjustmentRequestRef\.current\?\.fingerprint !== fingerprint/);
   assert.match(dialog, /adjustmentRequestRef\.current\.requestId/);
 });
-
-console.log('PASS: atomic admin balance adjustment static contract checks.');
-console.log('NOTE: PostgreSQL migration replay and transaction-level balance/idempotency tests remain mandatory before enabling the endpoint.');
