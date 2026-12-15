@@ -2,15 +2,15 @@
 
 - Snapshot date: 2026-12-15
 - Project ref: eaiwgfxoiwxepinvcykg
-- Method: exact source-filename versus Supabase production migration-ledger comparison, refreshed after four separately reviewed forward-only security migrations.
-- No historical/source-only migration was replayed, repaired, skipped, or deleted. The four applied forward-only security migrations are recorded below.
+- Method: exact source-filename versus Supabase production migration-ledger comparison, refreshed after five separately reviewed forward-only security migrations.
+- No historical/source-only migration was replayed, repaired, skipped, or deleted. The five forward-only production migrations are recorded below.
 
 ## Summary
 
-- Local SQL migrations: **627**
-- Production recorded migrations: **337**
-- Matching version prefixes: **337**
-- Latest production version: **20261215073413**
+- Local SQL migrations: **628**
+- Production recorded migrations: **338**
+- Matching version prefixes: **338**
+- Latest production version: **20261215080607**
 - Source migrations not recorded in production: **290**
 - Source-only versions at or before the latest production version: **290**
 - Source-only versions after the latest production version: **0**
@@ -336,8 +336,8 @@ Source-only migrations before or at the latest applied production version need a
 Manually classify every interleaved source-only version against migration history and actual schema state, then prepare a reviewed forward-only reconciliation plan. A clean filename comparison is not proof that the database schema matches the source.
 
 
-## Fourth production hardening migration applied
+## Fifth production hardening migration applied
 
-- `20261215073413_harden_withdrawal_admin_review_paired_identity_totals` was applied after a fresh live function/column preflight and a disposable PostgreSQL 17 rehearsal.
-- The paired legacy/canonical destination, identity, reserved-fee, total-deduction and pre-existing-broadcast guard is now present in both administrator approval and rejection RPCs.
-- The production ledger now records 337 versions through `20261215073413`. Source has 627 SQL migration files; 337 exact production versions/names match source, with 290 source-only historical/interleaved files remaining for manual disposition. No bulk replay.
+- `20261215080607_harden_trade_admin_identity_and_account_hold` was applied after an exact source/helper fingerprint and ACL preflight, then a disposable PostgreSQL 17 rehearsal using the captured production function definitions.
+- P2P maintenance-mode admin bypass now calls the canonical active-admin identity helper; the caller and counterparty gates both reject `is_on_hold` and non-active profile status.
+- The production ledger now records **338** versions through `20261215080607`. Source has **628** SQL migration files; **338** exact production version/name matches and **290** source-only historical/interleaved migrations remain for manual disposition. No bulk replay.

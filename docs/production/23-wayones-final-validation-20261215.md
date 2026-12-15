@@ -9,13 +9,13 @@
 
 ## Executive result
 
-The isolated release branch passes the available automated source, contract, browser-mock, build, and local SQL-rehearsal checks. Four narrowly scoped forward-only security migrations have also been applied to production and catalog-postflight verified. WAYONES is **not certified for live customer transactions**: real database-backed end-to-end tests against a schema-matched disposable Supabase project remain unrun. The four migrations did not alter financial controls, balances, ledger rows, wallet keys, cron jobs, or deployment.
+The isolated release branch passes the available automated source, contract, browser-mock, build, and local SQL-rehearsal checks. Five narrowly scoped forward-only security migrations have also been applied to production and catalog-postflight verified. WAYONES is **not certified for live customer transactions**: real database-backed end-to-end tests against a schema-matched disposable Supabase project remain unrun. The five migrations did not alter financial controls, balances, ledger rows, wallet keys, cron jobs, or deployment.
 
 ## Verified test results
 
 | Check | Result | Scope / qualification |
 |---|---:|---|
-| JavaScript regression inventory | **836 passed, 0 failed, 16 skipped** | 852 reported cases; Bun-only files were run separately |
+| JavaScript regression inventory | **839 passed, 0 failed, 16 skipped** | 855 reported cases; Bun-only files were run separately |
 | TypeScript regression inventory | **478 passed, 0 failed** | 147 suites; three DB-mutating suites excluded; one Deno-only JSR test could not run in this Node environment |
 | Bun-only tests | **6/6 passed** | Wallet sequence privileges and supported ad payment methods |
 | Playwright browser tests | **15/15 passed** | Local app, mocked Supabase; does not mutate or exercise production balances |
@@ -28,7 +28,7 @@ The isolated release branch passes the available automated source, contract, bro
 | Chain evidence | **38/38 passed** | EVM, TRON and UTXO deposit/withdrawal evidence tests |
 | Worker build | **Passed** | dist/worker.js approximately 470.7 KB |
 | Optimized Next.js build | **Passed** | All 33 static pages generated; lint emitted project-wide warnings but no errors |
-| Migration version check | **627 unique versions** | No duplicate migration versions |
+| Migration version check | **628 unique versions** | No duplicate migration versions |
 | git diff --check | **Passed** | No whitespace errors |
 
 The Playwright suite covers public/auth routes, unauthenticated API gates, mocked authenticated route rendering, responsive layout, transfer-fee display, ad controls, trade filters, localization and accessibility. It is a browser/UI check against a local mock service, not a transaction simulation.
@@ -87,7 +87,7 @@ The current production readiness blockers still include:
 
 ## Change and deployment boundary
 
-All source work is confined to the isolated release branch and this worktree. Four narrow security migrations were applied to production: `20261215064453_enable_rls_on_internal_worker_tables`, `20261215070417_explicit_deny_policies_for_private_service_tables`, `20261215071752_harden_legacy_postgres_only_secdef_search_paths`, and `20261215073413_harden_withdrawal_admin_review_paired_identity_totals`. No hosted settings, balances, ledger rows, wallet records, secrets, cron schedules or signing keys were changed; no Didit session or paid check was created; no wallet signing/broadcast was attempted; and no GitHub push or Render deployment was performed.
+All source work is confined to the isolated release branch and this worktree. Five narrow security migrations were applied to production: `20261215064453_enable_rls_on_internal_worker_tables`, `20261215070417_explicit_deny_policies_for_private_service_tables`, `20261215071752_harden_legacy_postgres_only_secdef_search_paths`, `20261215073413_harden_withdrawal_admin_review_paired_identity_totals`, and `20261215080607_harden_trade_admin_identity_and_account_hold`. No hosted settings, balances, ledger rows, wallet records, secrets, cron schedules or signing keys were changed; no Didit session or paid check was created; no wallet signing/broadcast was attempted; and no GitHub push or Render deployment was performed.
 
 ## Release decision
 
@@ -102,9 +102,9 @@ The correct next release gate is a dedicated disposable Supabase project replaye
 
 ## Follow-on database release evidence
 
-- Exact source-vs-production comparison of the 627 local migration files against 337 production records: `docs/production/24-production-migration-ledger-reconciliation-20261215.md`.
+- Exact source-vs-production comparison of the 628 local migration files against 338 production records: `docs/production/24-production-migration-ledger-reconciliation-20261215.md`.
 - Read-only production inspection and strengthened local preflight/postflight for internal worker-table RLS: `docs/production/25-internal-worker-table-rls-production-review-20261215.md`.
-- The three RLS/search-path migrations and the withdrawal review guard have been applied and verified. The schema-matched full financial E2E rehearsal gate remains open.
+- The three RLS/search-path hardenings, withdrawal review guard and P2P active-admin/hold guard have been applied and verified. The schema-matched full financial E2E rehearsal gate remains open.
 
 
 ## Follow-on completion — internal worker-table RLS — 2026-12-15
@@ -113,21 +113,21 @@ The correct next release gate is a dedicated disposable Supabase project replaye
 - Postflight verified all five internal worker tables have RLS enabled and exactly one expected restrictive deny-all policy; direct service_role/anon/authenticated/PUBLIC DML remains absent.
 - The five worker routines retained postgres ownership, SECURITY DEFINER, empty search_path, service_role EXECUTE and no anon/authenticated/PUBLIC EXECUTE.
 - PostgreSQL 17 rehearsal: 1/1 PASS under a temporary NETWORK SERVICE task. The task, ProgramData artifacts and recursive NETWORK SERVICE worktree ACL grant were removed. Full Node suite 831 pass/0 fail/16 skipped; Bun 6/6; migration filename check 625/625 unique.
-- Production migration history now records 337 versions through 20261215073413. The 290 source-only historical/interleaved versions remain unreconciled. Four narrow production security migrations were applied; no historical SQL migration was bulk-replayed.
+- Production migration history now records 338 versions through 20261215080607. The 290 source-only historical/interleaved versions remain unreconciled. Five narrow production security migrations were applied; no historical SQL migration was bulk-replayed.
 - Wallet provisioning, independent custody, live transaction E2E, Didit operator setup, confirmation dispatch and customer-funds release remain blocked. The global kill switch and withdrawal/UTXO controls remain closed.
 
 
 ## Superseding database and security addendum — 15 December 2026
 
-The original change-boundary wording above predates the follow-on database work and is superseded for the four narrowly scoped migrations listed here. The following production migrations were applied after read-only preflight, isolated PostgreSQL 17 rehearsal and postflight:
+The original change-boundary wording above predates the follow-on database work and is superseded for the five narrowly scoped migrations listed here. The following production migrations were applied after read-only preflight, isolated PostgreSQL 17 rehearsal and postflight:
 
 - `20261215064453_enable_rls_on_internal_worker_tables` — 5/5 internal worker tables protected.
 - `20261215070417_explicit_deny_policies_for_private_service_tables` — 24/24 private service tables now have restrictive deny-all policies; existing grants were not changed.
 - `20261215071752_harden_legacy_postgres_only_secdef_search_paths` — 8/8 legacy postgres-only SECURITY DEFINER functions pinned to `pg_catalog`; function bodies and ACLs unchanged.
 
-All four disposable PostgreSQL 17 rehearsals passed 1/1: internal worker RLS, 24 private-table policies, eight legacy function search paths and withdrawal admin review. Static migration contracts and the full Node/Bun/build checks are recorded in the final progress addendum.
+All five disposable PostgreSQL 17 rehearsals passed 1/1: internal worker RLS, 24 private-table policies, eight legacy function search paths, withdrawal admin review and P2P active-admin/hold guards. Static migration contracts and the full Node/Bun/build checks are recorded in the final progress addendum.
 
-Fresh production ledger: 337 recorded migrations through `20261215073413`; 627 source SQL files; 337 exact production version/name matches; 290 source-only historical/interleaved candidates. No historical migration was bulk-replayed. Supabase advisor now shows 3 categories: one insufficient MFA options warning, leaked-password protection disabled, and ten intentional authenticated SECURITY DEFINER RPCs documented in `docs/production/26-production-security-advisor-triage-20261215.md`.
+Fresh production ledger: 338 recorded migrations through `20261215080607`; 628 source SQL files; 338 exact production version/name matches; 290 source-only historical/interleaved candidates. No historical migration was bulk-replayed. Supabase advisor now shows 3 categories: one insufficient MFA options warning, leaked-password protection disabled, and ten intentional authenticated SECURITY DEFINER RPCs documented in `docs/production/26-production-security-advisor-triage-20261215.md`.
 
 The broader launch decision remains blocked by wallet provisioning, independent key custody, real financial E2E, Didit operator setup and deposit-confirmation dispatch. Global kill switch, withdrawals and UTXO withdrawals remain disabled. No push or Render deployment was performed.
 
@@ -138,18 +138,39 @@ Applied `20261215073413_harden_withdrawal_admin_review_paired_identity_totals` a
 
 A fresh read-only check confirmed withdrawals remain disabled, the global kill switch remains active and UTXO withdrawals remain disabled. No live payout or refund was exercised. Details: `docs/production/27-withdrawal-admin-review-paired-identity-hardening-20261215.md`.
 
-Current source/production migration reconciliation: 627 local SQL files, 337 applied production versions, 337 exact matches, 290 source-only historical/interleaved migrations for manual disposition.
+Current source/production migration reconciliation: 628 local SQL files, 338 applied production versions, 338 exact matches, 290 source-only historical/interleaved migrations for manual disposition.
 
 ## Final validation refresh — 15 December 2026
 
-- JavaScript regression inventory: **836 passed, 0 failed, 16 skipped** across 852 cases (210 `.test.mjs` files; 2 Bun-only files tested separately).
+- JavaScript regression inventory: **839 passed, 0 failed, 16 skipped** across 855 cases (211 `.test.mjs` files; 2 Bun-only files tested separately).
 - Bun-only regression suite: **6/6 passed**.
-- Focused database migration, ledger, and withdrawal-review contracts: **21/21 passed**.
+- Focused database migration, ledger, withdrawal-review and trade-authorization contracts: **24/24 passed**.
 - TypeScript compiler: **passed**.
 - Worker production bundle: **passed**, 470.7 KB.
 - Next.js optimized production build: **passed**, all 33/33 static pages generated. Existing project-wide ESLint warnings remain; no build errors.
-- Migration filename preflight: **627/627 valid and unique**.
+- Migration filename preflight: **628/628 valid and unique**.
 - `git diff --check`: **passed**.
-- Four live forward-only production security migrations applied and postflight checked, latest `20261215073413`. No historical/interleaved migration batch replayed.
+- Five live forward-only production security migrations applied and postflight checked, latest `20261215080607`. No historical/interleaved migration batch replayed.
 
 These results do not constitute financial end-to-end or custodial certification. The launch blockers in the executive summary remain in force.
+
+## Fifth production security hardening — P2P active-admin and account-hold gates — 2026-12-15
+
+Applied `20261215080607_harden_trade_admin_identity_and_account_hold` after exact function/helper fingerprint, ownership, security-setting and ACL preflight. The forward patch replaces the legacy maintenance-mode admin flag shortcut with `is_active_admin_identity` and adds explicit `is_on_hold` plus active `profiles.status` checks for both trade participants. Disposable PG17 rehearsal: 1/1; static contracts: 3/3. Production postflight verified the guard markers and unchanged RPC grants/owner/search path. See `docs/production/28-trade-admin-identity-account-hold-hardening-20261215.md`.
+
+Fresh migration reconciliation: **628** local SQL files, **338** production records, **338** exact version/name matches and **290** source-only historical/interleaved candidates. No historical SQL batch was replayed.
+
+## Final validation refresh after fifth production migration — 15 December 2026
+
+- JavaScript regression inventory: **839 passed, 0 failed, 16 skipped** across 855 cases (211 Node `.test.mjs` files).
+- Bun-only regression suite: **6/6 passed**.
+- Focused security migration, ledger and authorization contracts: **24/24 passed**.
+- TypeScript compiler: **passed**.
+- Worker production bundle: **passed**, 470.7 KB.
+- Optimized Next.js production build: **passed**, 33/33 static pages generated. Existing project-wide ESLint warnings remain; no build errors.
+- Migration filename check: **628/628 valid and unique**.
+- `git diff --check`: **passed**.
+- Latest production migration: `20261215080607_harden_trade_admin_identity_and_account_hold`; production ledger 338 records, all 338 source version/name pairs match; 290 source-only migrations remain manually gated.
+- The fifth migration fixes P2P maintenance admin identity and caller/counterparty hold/status checks. Exact-source disposable PostgreSQL 17 rehearsal 1/1 and static contracts 3/3; production postflight preserves function owner, SECURITY DEFINER, empty search_path and grants.
+
+Commercial funds certification remains blocked by independent custody, provisioning, Didit operator setup and full schema-matched transactional/testnet evidence. No push or deployment was performed.

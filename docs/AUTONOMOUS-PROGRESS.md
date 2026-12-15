@@ -2361,3 +2361,26 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - `node scripts/check-migration-versions.mjs`: 627 valid unique migration versions.
 - `git diff --check`: passed.
 - Four narrowly scoped production hardenings are applied and postflight verified. No push/deploy was performed. Live customer funds remain blocked by the release gates above.
+
+## Trade active-admin identity and participant hold guards applied — 2026-12-15
+
+- Read-only review of ten authenticated SECURITY DEFINER RPC definitions/ACLs found `initiate_trade_with_escrow` used a maintenance-mode admin bypass based on profile flag columns rather than the canonical active-admin helper, and its final caller/counterparty eligibility checks omitted explicit `is_on_hold` and `profiles.status` checks.
+- Added migration `20261215080607_harden_trade_admin_identity_and_account_hold` with exact main-function source hash, helper source hash, owner/SECDEF/search_path/ACL, schema-column and text-anchor preflight. The migration only replaces those three exact source fragments; grants remain unchanged.
+- PostgreSQL 17 rehearsal using the exact production function and canonical helper definitions passed 1/1. Static contracts passed 3/3. Rehearsal checked original/post-patch body/ACL/security metadata and active vs held administrator/participant eligibility.
+- Production postflight confirms canonical active-admin helper use, both caller/counterparty hold/status guards and removal of the former maintenance shortcut; main RPC remains postgres-owned SECURITY DEFINER with empty search_path and the existing authenticated + service_role grants; anon/PUBLIC remain denied. Helper remains postgres-only.
+- Live financial controls rechecked read-only: withdrawals false, global kill switch true, UTXO withdrawals false.
+- Production migration ledger refreshed to 338 records through 20261215080607; source migration files 628; 338 exact matches; 290 source-only historical/interleaved candidates remain. No bulk replay.
+- Temporary NETWORK SERVICE task, ProgramData test directory and recursive worktree ACL grants were removed; root ACL verified without NETWORK SERVICE.
+- Report: `docs/production/28-trade-admin-identity-account-hold-hardening-20261215.md`.
+
+## Final validation after fifth production hardening — 2026-12-15
+
+- Full Node regression: 839 pass, 0 fail, 16 skip (855 cases across 211 `.test.mjs` files).
+- Bun-only suite: 6/6 pass.
+- Focused security migration/ledger/authorization contracts: 24/24 pass.
+- TypeScript compiler: pass.
+- Worker build: pass, 470.7 KB.
+- Optimized Next.js production build: pass, 33/33 static pages; project-wide lint warnings remain, no build errors.
+- Migration version check: 628 valid and unique; `git diff --check` passed.
+- Five production migrations are applied and postflight verified; latest `20261215080607`. Production ledger: 338 exact source matches, 290 source-only historical/interleaved migrations still manually gated.
+- Branch remains isolated; no push or Render deployment. Customer funds remain disabled by production controls and outstanding custody/E2E/operator gates.

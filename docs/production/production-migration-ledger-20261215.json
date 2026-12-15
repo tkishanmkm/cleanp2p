@@ -1,6 +1,6 @@
 {
   "captured_at": "2026-12-15",
-  "environment": "production-read-only-snapshot-after-four-forward-security-migrations",
+  "environment": "production-read-only-snapshot-after-five-forward-security-migrations",
   "project_ref": "eaiwgfxoiwxepinvcykg",
   "migrations": [
     {
@@ -1350,6 +1350,10 @@
     {
       "version": "20261215073413",
       "name": "harden_withdrawal_admin_review_paired_identity_totals"
+    },
+    {
+      "version": "20261215080607",
+      "name": "harden_trade_admin_identity_and_account_hold"
     }
   ]
 }
