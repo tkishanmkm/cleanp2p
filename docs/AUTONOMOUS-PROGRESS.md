@@ -2277,3 +2277,14 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Required next: verify actual Supabase API exposed schemas in authoritative project settings. If `net` is exposed, remove it from API exposure under approval; do not blindly revoke extension-owned grants. Rehearse ACL remediation on an isolated branch and verify pg_net/Cron compatibility.
 - Future observability collector must read only request id/status/timeout/timestamp and sanitized error classification; never persist/return body, headers, URL or raw error.
 - No production changes. Branch quote remains $0.01344/hour; explicit cost approval not received, no branch created. Deposit confirmation Cron inactive and wallet processing remains disabled.
+
+
+## Supplemental release-hardening pass — 2026-12-15 (not a numbered step)
+
+- Audited current deployed source 445458fd1e053df2b6eb1213ad93d636576ac539 in isolated worktree C:\Users\theki\wayones-release-audit-20261215 on branch wayones/production-hardening-20261215; the original dirty workspace was preserved untouched.
+- Fixed untranslated KYC provider-disabled notices across all 11 locales, hardened KYCAML final case/decision mapping to fail closed, and gated Support Admin retry grants on live KYCAML provider readiness.
+- Final checks: TypeScript PASS; lint exit 0 with unresolved warnings; worker build PASS; Next.js production build PASS (33 static pages); migration prefix preflight PASS (624 unique); git diff --check PASS.
+- Focused unit/source-contract suites passed, including i18n, KYCAML, deposit confirmation, wallet migration candidates, blockchain worker, 2FA/admin and marketplace checks. The full financial integration suite remains gated by the absence of a schema-matched disposable DB; no live production DB was used.
+- Read-only production audit still finds zero wallets, zero ledger rows, zero hot-wallet configuration, four orphan deposit-address rows, 333 recorded migration versions versus 624 source migration files, custody keys retrieved into the application process rather than isolated HSM/KMS/MPC signing, and blocked KYCAML engines/sanctions/PEP readiness.
+- No production/staging SQL, Vault values, Cron jobs, wallet flags, Render configuration, funds, push or deployment changed. Global kill switch remains active; withdrawals and UTXO withdrawals remain disabled.
+- Release classification remains **NOT PRODUCTION READY**. See docs/production/21-live-readiness-addendum-20261215.md for evidence and required release gates.

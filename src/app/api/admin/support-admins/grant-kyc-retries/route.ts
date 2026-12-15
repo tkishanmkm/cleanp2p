@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { getKycamlProviderStatus } from "@/lib/server/kycaml-client";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,23 @@ export async function POST(req: NextRequest) {
   ) {
     return auth.response || NextResponse.json(
       { success: false, error: "An active Support Admin emergency session with verified 2FA is required." },
-      { status: 403 },
+      { status: 403, headers: { "Cache-Control": "no-store, max-age=0" } },
+    );
+  }
+
+  // A retry grant is meaningful only when the currently approved KYC provider
+  // can actually accept a new verification. Fail closed before parsing a grant
+  // request or mutating the user's retry counters/audit ledger.
+  const providerReadiness = await getKycamlProviderStatus();
+  if (!providerReadiness.ready) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "KYC retry grants are unavailable until the verification provider passes production readiness.",
+        code: "KYC_PROVIDER_NOT_READY",
+        blockers: providerReadiness.blockers.slice(0, 12),
+      },
+      { status: 503, headers: { "Cache-Control": "no-store, max-age=0" } },
     );
   }
 

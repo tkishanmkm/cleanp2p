@@ -170,6 +170,8 @@ test("KYCAML outcomes require matching final case and decision states", () => {
   assert.equal(mapKycamlCaseOutcome({ status: "unable_to_verify", automated_result: "unable_to_verify" }), "unable_to_verify");
   assert.equal(mapKycamlCaseOutcome({ status: "approved", automated_result: "verified" }), "unable_to_verify");
   assert.equal(mapKycamlCaseOutcome({ status: "verified", automated_result: "not_run" }), "unable_to_verify");
+  assert.equal(mapKycamlCaseOutcome({ status: "processing", automated_result: "verified" }), "unable_to_verify");
+  assert.equal(mapKycamlCaseOutcome({ status: "pending", automated_result: "failed" }), "unable_to_verify");
 });
 
 test("case polling requires a valid case UUID and a server-only API key", async () => {

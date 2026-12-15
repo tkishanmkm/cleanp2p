@@ -3035,5 +3035,13 @@
     "text_9523d0dea5db88": "Vos droits en matière de confidentialité",
     "text_eae5878234d116": "Votre réputation est basée sur votre historique de trading et les commentaires des autres utilisateurs. Pour bâtir une bonne réputation, communiquez toujours clairement, payez à temps et libérez la crypto rapidement après avoir confirmé le paiement. Des transactions constamment positives augmenteront votre score de feedback, faisant de vous un partenaire commercial plus fiable.",
     "text_8d6f58c1843122": "Le solde de votre portefeuille affiché sur Wayones représente le solde associé à votre compte au sein du système Wayones."
+  },
+  "kycDisabled": {
+    "approved": "La vérification de votre identité est déjà approuvée.",
+    "attemptsExhausted": "Vous avez utilisé toutes les tentatives de vérification d’identité disponibles.",
+    "submissionsUnavailable": "Les demandes de vérification d’identité sont temporairement indisponibles.",
+    "unavailableDescription": "WAYONES a temporairement désactivé Didit. Le service de vérification auto-hébergé n’a pas encore passé la validation de production ; aucun nouveau document d’identité ne peut donc être collecté ni envoyé. Les limites actuelles de votre compte restent inchangées.",
+    "availabilityTitle": "Disponibilité de la vérification d’identité gratuite",
+    "limitsNotice": "Les comptes non vérifiés restent soumis aux limites du niveau 1. Didit est désactivé et le remplacement auto-hébergé gratuit n’a pas été validé pour une utilisation en production. N’envoyez aucun document d’identité avant que WAYONES confirme que le service de remplacement est prêt."
   }
 }

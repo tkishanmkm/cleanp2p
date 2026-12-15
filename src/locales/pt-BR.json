@@ -3035,5 +3035,13 @@
     "text_9523d0dea5db88": "Seus direitos de privacidade",
     "text_eae5878234d116": "Sua reputação é baseada em seu histórico de negociação e no feedback de outros usuários. Para construir uma boa reputação, comunique-se sempre com clareza, pague dentro do prazo e libere a criptografia imediatamente após a confirmação do pagamento. Negociações consistentemente positivas aumentarão sua pontuação de feedback, tornando você um parceiro comercial mais confiável.",
     "text_8d6f58c1843122": "O saldo da sua carteira exibido em Wayones representa o saldo associado à sua conta no sistema Wayones."
+  },
+  "kycDisabled": {
+    "approved": "A verificação da sua identidade já foi aprovada.",
+    "attemptsExhausted": "Você utilizou todas as tentativas disponíveis de verificação de identidade.",
+    "submissionsUnavailable": "O envio de solicitações de verificação de identidade está temporariamente indisponível.",
+    "unavailableDescription": "A WAYONES desativou temporariamente o Didit. O serviço de verificação auto-hospedado ainda não passou pela validação de produção; por isso, nenhum novo documento de identidade pode ser coletado ou enviado. Os limites atuais da sua conta permanecem inalterados.",
+    "availabilityTitle": "Disponibilidade da verificação de identidade gratuita",
+    "limitsNotice": "Contas não verificadas continuam sujeitas aos limites do Tier 1. O Didit está desativado e a alternativa gratuita auto-hospedada ainda não foi validada para uso em produção. Não envie documentos de identidade até que a WAYONES confirme que a alternativa está pronta."
   }
 }

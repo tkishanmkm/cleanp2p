@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { LocalizedText } from '@/components/i18n/localized-text';
 
 export type KYCStatus =
   | 'NOT_STARTED'
@@ -32,7 +33,7 @@ export function KYCVerifyButton({
     return (
       <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
         <span aria-hidden="true">✓</span>
-        <span>Existing identity verification is recorded as approved.</span>
+        <span><LocalizedText value="Your identity verification is already approved." /></span>
       </div>
     );
   }
@@ -41,13 +42,13 @@ export function KYCVerifyButton({
     return (
       <div className="space-y-3 rounded-lg border border-red-300 bg-red-50 p-4 text-center dark:border-red-800 dark:bg-red-950/30">
         <p className="font-medium text-red-700 dark:text-red-300">
-          Your current KYC attempt allowance is exhausted.
+          <LocalizedText value="You have used all available identity verification attempts." />
         </p>
         <Link
           href="/support?reason=kyc_limit_exceeded"
           className="inline-block rounded bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700"
         >
-          Contact Support
+          <LocalizedText value="Contact Support" />
         </Link>
       </div>
     );
@@ -59,17 +60,17 @@ export function KYCVerifyButton({
       aria-live="polite"
       className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
     >
-      <p className="font-semibold">New KYC submissions are temporarily unavailable.</p>
+      <p className="font-semibold">
+        <LocalizedText value="Identity verification submissions are temporarily unavailable." />
+      </p>
       <p>
-        WAYONES has disabled Didit and is not using a paid KYC provider. The free self-hosted
-        replacement has not passed production validation, so this page will not collect or send
-        new identity documents. Your existing account limits remain in place.
+        <LocalizedText value="WAYONES has temporarily disabled Didit. The self-hosted verification service has not passed production validation, so no new identity documents can be collected or sent. Your current account limits remain unchanged." />
       </p>
       <Link
         href="/support?reason=kyc_provider_disabled"
         className="inline-flex items-center rounded-lg border border-amber-400 px-4 py-2 text-xs font-semibold transition hover:bg-amber-100 dark:border-amber-700 dark:hover:bg-amber-900/40"
       >
-        Contact Support
+        <LocalizedText value="Contact Support" />
       </Link>
     </div>
   );

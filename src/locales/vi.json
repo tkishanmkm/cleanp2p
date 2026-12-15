@@ -3035,5 +3035,13 @@
     "text_9523d0dea5db88": "Quyền riêng tư của bạn",
     "text_eae5878234d116": "Danh tiếng của bạn dựa trên lịch sử giao dịch và phản hồi từ những người dùng khác. Để tạo dựng danh tiếng tốt, hãy luôn giao tiếp rõ ràng, thanh toán đúng hạn và giải phóng tiền điện tử ngay sau khi xác nhận thanh toán. Các giao dịch tích cực liên tục sẽ tăng điểm phản hồi của bạn, giúp bạn trở thành đối tác thương mại đáng tin cậy hơn.",
     "text_8d6f58c1843122": "Số dư ví của bạn được hiển thị trên Wayones thể hiện số dư được liên kết với tài khoản của bạn trong hệ thống Wayones."
+  },
+  "kycDisabled": {
+    "approved": "Việc xác minh danh tính của bạn đã được phê duyệt.",
+    "attemptsExhausted": "Bạn đã sử dụng hết số lần thử xác minh danh tính được phép.",
+    "submissionsUnavailable": "Hiện tạm thời không thể gửi yêu cầu xác minh danh tính.",
+    "unavailableDescription": "WAYONES đã tạm thời tắt Didit. Dịch vụ xác minh tự lưu trữ chưa vượt qua quy trình kiểm định để vận hành thực tế, vì vậy hệ thống sẽ không thu thập hoặc gửi tài liệu nhận dạng mới. Các giới hạn hiện tại của tài khoản vẫn được giữ nguyên.",
+    "availabilityTitle": "Tình trạng cung cấp xác minh danh tính miễn phí",
+    "limitsNotice": "Tài khoản chưa xác minh vẫn chịu giới hạn Tier 1. Didit đã bị tắt và dịch vụ thay thế tự lưu trữ miễn phí chưa được xác nhận đủ điều kiện vận hành thực tế. Không gửi tài liệu nhận dạng cho đến khi WAYONES xác nhận dịch vụ thay thế đã sẵn sàng."
   }
 }

@@ -332,7 +332,8 @@ export function mapKycamlCaseOutcome(caseData: Record<string, unknown>): KycamlC
   if (status === "verified" && result === "verified") return "verified";
   if (status === "failed" && result === "failed") return "failed";
   if (status === "unable_to_verify" || result === "unable_to_verify") return "unable_to_verify";
-  if (["submitted", "processing", "pending"].includes(status) || ["not_run", "pending"].includes(result)) {
+  if (["submitted", "processing", "pending"].includes(status) &&
+      ["not_run", "pending"].includes(result)) {
     return "pending";
   }
   return "unable_to_verify";

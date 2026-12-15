@@ -3035,5 +3035,13 @@
     "text_9523d0dea5db88": "Your Privacy Rights",
     "text_eae5878234d116": "Your reputation is based on your trading history and feedback from other users. To build a good reputation, always communicate clearly, pay on time, and release crypto promptly after confirming payment. Consistently positive trades will increase your feedback score, making you a more trusted trading partner.",
     "text_8d6f58c1843122": "Your wallet balance displayed on Wayones represents the balance associated with your account within the Wayones system."
+  },
+  "kycDisabled": {
+    "approved": "Your identity verification is already approved.",
+    "attemptsExhausted": "You have used all available identity verification attempts.",
+    "submissionsUnavailable": "Identity verification submissions are temporarily unavailable.",
+    "unavailableDescription": "WAYONES has temporarily disabled Didit. The self-hosted verification service has not passed production validation, so no new identity documents can be collected or sent. Your current account limits remain unchanged.",
+    "availabilityTitle": "Free identity verification availability",
+    "limitsNotice": "Unverified accounts remain subject to Tier 1 limits. Didit is disabled, and the free self-hosted replacement has not been validated for production use. Do not submit identity documents until WAYONES confirms that the replacement is ready."
   }
 }
