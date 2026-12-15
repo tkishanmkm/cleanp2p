@@ -2447,3 +2447,17 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Inspected `tests/helpers/test-supabase.ts`: financial integration suites require explicit `PAXONES_TEST_SUPABASE_URL`, `PAXONES_TEST_SUPABASE_SERVICE_ROLE_KEY` and `PAXONES_TEST_DB_ALLOW_MUTATIONS=1`; they hard-reject the production Paxones hostname and placeholder configuration. No disposable test project was configured on this workstation, so mutating P2P/penetration integration suites were not run and the guard was not bypassed.
 - Additional non-mutating TypeScript contract tests passed 6/6: withdrawal worker lease/nonce/broadcast fencing and financial-flag defaults (5), plus legacy reconciliation fail-closed behavior (1).
 - This confirms the remaining live financial E2E gap is environmental: a schema-matched disposable Supabase test database and isolated chain testnet fixtures are still required. No production test fixtures, balances or transactions were created.
+
+
+## Didit routing and owner-configuration verification — 2026-12-15
+
+- Verified live HTTP 200 for `/terms`, `/privacy`, `/policy` and `/dashboard/kyc/callback`. The handoff now records the exact website, terms, privacy and callback URLs to register in the Didit application. Didit currently has none of those URLs or redirect URIs registered.
+- Created a disabled v3 Didit webhook `c100f8ee-e0f0-40e4-a4b3-23d0f0f9b517` at `https://wayones.onrender.com/api/webhooks/didit`, subscribed to `status.updated` and `data.updated`. The secret is provider-redacted; no secret was read or changed. The destination remains disabled until the owner configures `DIDIT_WEBHOOK_SECRET` in Render. The existing legacy Paxones webhook remains untouched.
+- Fresh Didit workflow check: 28 pass, 6 gaps, 4 pending, 218 uncovered countries under the existing broad stored profile. No live workflow was published and no verification session was created. The candidate KYC+AML graph remains draft version 1 because Didit's graph validator rejected the attempted conditional-status wiring; its existing version was not changed.
+- Didit live balance is $0.00, there is no free-credit eligibility, auto-refill or payment method. Candidate KYC+AML cost is $0.65/session. Keep KYC disabled until the compliance profile/scope is validated, the appropriate region-scoped workflow is published, Render API/workflow/webhook variables are configured, and a controlled signed test passes.
+
+
+## Dependency security audit — 2026-12-15
+
+- `npm audit --omit=dev --audit-level=high`: 0 production dependency vulnerabilities.
+- Full dependency-tree audit reports 5 moderate findings in the development-only ESLint 8.57.1 -> file-entry-cache 6.0.1 -> flat-cache 3.2.0 -> rimraf 3.0.2 -> glob 7.2.3 chain. No high/critical findings were reported. npm's suggested forced remediation moves ESLint to a breaking major version; it was not applied without a tested lint-toolchain migration. This is recorded as a dev-toolchain maintenance item, not a production dependency exposure.

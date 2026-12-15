@@ -115,3 +115,26 @@ Before customer funds can be enabled, all of the following must be recorded and 
 - Current controls: `withdrawals_enabled=false`, `global_kill_switch_active=true`, `utxo_withdrawals_enabled=false`, `system_settings.prevent_withdrawals=true`. The separate `system_settings.emergency_mode` field is false.
 
 **Release rule:** a successful build, a green mocked E2E suite, configured environment-variable names or secret-name presence does not certify customer-funds readiness. Keep financial gates closed until the live database-backed and custody evidence above is complete.
+
+
+## Didit live-application audit and disabled Wayones webhook setup — 2026-12-15
+
+Read-only Didit audit of the live application `My Application` (`81119e4a-6634-4ad9-af2e-02cda01559aa`) confirmed:
+
+- The application is in LIVE mode and its Identity product is enabled. The application-level API key is set in Didit, but the Render `wayones` service currently has no `DIDIT_*` environment variable names configured. No key material was read.
+- The Didit application has no `website_url`, `terms_url`, `privacy_url` or redirect URIs registered. The verified WAYONES routes return HTTP 200: website `https://wayones.onrender.com`, terms `https://wayones.onrender.com/terms`, privacy `https://wayones.onrender.com/privacy`, and KYC callback `https://wayones.onrender.com/dashboard/kyc/callback`. Register those exact URLs and the allowed domain `wayones.onrender.com` in the Didit application.
+- Existing published workflow `Compliance workflow` v2 contains only OCR + FACE_MATCH + IP_ANALYSIS; it has no liveness or AML. `KYC + AML` workflow version 1 remains an unpublished draft, priced at $0.65 USD per session, with OCR + LIVENESS + FACE_MATCH + AML + IP_ANALYSIS and document-based age assurance (18+). The separate default `Free KYC` workflow is also only a draft and does not include AML. Do not create live sessions against an unsuitable workflow.
+- Didit reports current balance $0.00, no auto-refill, no payment method and no free-credit eligibility for this organization. Live KYC sessions are billable; top-up/payment setup is owner-controlled.
+- The stored Didit compliance profile says subject=persons, industry=crypto, service=exchange, self-hosted withdrawals=true, remote onboarding=true, regulatedStatus=none and all countries selected. This broad profile must be reviewed against the actual operating jurisdictions and authorizations; it is not proof of legal permission to operate globally.
+- Didit's workflow checker for KYC+AML v1 reports 28 pass, 6 gaps, 4 pending and 218 uncovered countries. Gaps include DATABASE_VALIDATION (Argentina, Brazil and Mexico), PROOF_OF_ADDRESS (Mexico) and NFC (UK). Pending/manual checks include Travel Rule data transmission and self-hosted-wallet ownership proof (signature/Satoshi test) for some stored markets. These are provider-engine diagnostics, not a legal opinion; the off-platform Travel Rule/self-hosted-wallet controls must be built and tested independently where applicable.
+- The KYC+AML draft graph was left unchanged. Didit's own generated regional graph validated in dry-run, but the edit endpoint rejected attempts to add country-conditional feature-status rules because those conditional features were not considered completed before the common status node. No workflow edit or publish occurred.
+
+A new, disabled v3 webhook destination was created for WAYONES:
+
+- Destination UUID: `c100f8ee-e0f0-40e4-a4b3-23d0f0f9b517`
+- URL: `https://wayones.onrender.com/api/webhooks/didit`
+- Events: `status.updated`, `data.updated`
+- Environment: live; disabled pending owner configuration.
+- Didit redacts the signing secret in the connector response. The owner must retrieve/copy the secret from the Didit console and set Render `DIDIT_WEBHOOK_SECRET` (minimum 32 bytes as enforced by the application) before enabling this destination. The old Paxones integration webhook remains untouched; it points to the legacy domain and has recorded zero deliveries in the current 30-day window.
+
+Required owner-side completion: register WAYONES website/terms/privacy/redirect URLs in the Didit application, publish and verify the correct region-scoped KYC+AML workflow only after the compliance profile and feature gaps are resolved, configure the Didit API key/application/workflow/webhook variables in Render, top up the Didit live balance and run a controlled signed sandbox/live-approved verification without exposing customer launch traffic. Keep `WAYONES_DISABLE_DIDIT_KYC=true` until all of these checks pass.
