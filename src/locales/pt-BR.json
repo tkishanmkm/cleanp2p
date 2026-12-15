@@ -256,7 +256,8 @@
     "startSessionFailed": "Falha ao iniciar a sessão de verificação.",
     "sessionUrlMissing": "Nenhum URL de sessão de verificação foi retornado.",
     "unexpectedVerificationError": "Ocorreu um erro inesperado de verificação.",
-    "statusFetchFailed": "Falha ao recuperar o status da verificação."
+    "statusFetchFailed": "Falha ao recuperar o status da verificação.",
+    "retryVerification": "Tentar verificação novamente"
   },
   "merchant": {
     "title": "Programa de comerciantes verificados",
@@ -3039,9 +3040,15 @@
   "kycDisabled": {
     "approved": "A verificação da sua identidade já foi aprovada.",
     "attemptsExhausted": "Você utilizou todas as tentativas disponíveis de verificação de identidade.",
-    "submissionsUnavailable": "O envio de solicitações de verificação de identidade está temporariamente indisponível.",
-    "unavailableDescription": "A WAYONES desativou temporariamente o Didit. O serviço de verificação auto-hospedado ainda não passou pela validação de produção; por isso, nenhum novo documento de identidade pode ser coletado ou enviado. Os limites atuais da sua conta permanecem inalterados.",
-    "availabilityTitle": "Disponibilidade da verificação de identidade gratuita",
-    "limitsNotice": "Contas não verificadas continuam sujeitas aos limites do Tier 1. O Didit está desativado e a alternativa gratuita auto-hospedada ainda não foi validada para uso em produção. Não envie documentos de identidade até que a WAYONES confirme que a alternativa está pronta."
+    "submissionsUnavailable": "A verificação pelo Didit está temporariamente indisponível porque a configuração do serviço está incompleta.",
+    "unavailableDescription": "A WAYONES utiliza o Didit para verificação de identidade hospedada. Conclua a verificação do documento e a prova de vida na página segura do Didit. Sua conta continuará sujeita aos limites do Tier 1 até que a WAYONES valide uma decisão aprovada do Didit em ambiente real.",
+    "availabilityTitle": "Verificação de identidade do Didit",
+    "limitsNotice": "Contas não verificadas continuam sujeitas aos limites do Tier 1. Conclua a verificação pelo fluxo hospedado do Didit; o acesso à conta só muda depois que a WAYONES validar um resultado aprovado do Didit em ambiente real.",
+    "retryVerification": "Tentar verificação novamente",
+    "underReview": "Em análise",
+    "underReviewDescription": "O Didit está processando sua verificação. Você pode consultar o status novamente em instantes.",
+    "remainingAttempts": "Tentativas restantes:",
+    "approvedDescription": "O Didit aprovou sua verificação de identidade e a WAYONES validou o resultado. Os limites da conta e os recursos financeiros continuam sujeitos aos requisitos da plataforma e de conformidade.",
+    "submittedDescription": "Sua verificação de identidade foi enviada ao Didit e aguarda uma decisão verificada."
   }
 }

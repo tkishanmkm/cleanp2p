@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
-import { getKycamlProviderStatus } from "@/lib/server/kycaml-client";
+import { getDiditConfigurationReadiness } from "@/lib/didit-config";
 
 export const dynamic = "force-dynamic";
 
@@ -22,17 +22,18 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // A retry grant is meaningful only when the currently approved KYC provider
-  // can actually accept a new verification. Fail closed before parsing a grant
-  // request or mutating the user's retry counters/audit ledger.
-  const providerReadiness = await getKycamlProviderStatus();
+  // A support retry grant is meaningful only when the configured Didit integration
+  // can create a session. This checks local server configuration only; the operator
+  // must separately ensure the configured stable workflow is published and billable.
+  const providerReadiness = getDiditConfigurationReadiness();
   if (!providerReadiness.ready) {
     return NextResponse.json(
       {
         success: false,
-        error: "KYC retry grants are unavailable until the verification provider passes production readiness.",
-        code: "KYC_PROVIDER_NOT_READY",
-        blockers: providerReadiness.blockers.slice(0, 12),
+        error: 'KYC retry grants are unavailable until the Didit integration is configured.',
+        code: providerReadiness.status === 'disabled' ? 'KYC_PROVIDER_DISABLED' : 'DIDIT_CONFIGURATION_NOT_READY',
+        missing: providerReadiness.missing,
+        invalid: providerReadiness.invalid,
       },
       { status: 503, headers: { "Cache-Control": "no-store, max-age=0" } },
     );

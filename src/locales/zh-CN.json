@@ -256,7 +256,8 @@
     "startSessionFailed": "无法启动验证会话。",
     "sessionUrlMissing": "未返回验证会话网址。",
     "unexpectedVerificationError": "发生意外的验证错误。",
-    "statusFetchFailed": "无法检索验证状态。"
+    "statusFetchFailed": "无法检索验证状态。",
+    "retryVerification": "重新验证"
   },
   "merchant": {
     "title": "认证商家计划",
@@ -3039,9 +3040,15 @@
   "kycDisabled": {
     "approved": "您的身份验证已获批准。",
     "attemptsExhausted": "您已用完所有可用的身份验证次数。",
-    "submissionsUnavailable": "身份验证申请暂时无法提交。",
-    "unavailableDescription": "WAYONES 已暂时停用 Didit。自托管验证服务尚未通过生产环境验证，因此目前不会收集或发送新的身份证明文件。您现有的账户限额保持不变。",
-    "availabilityTitle": "免费身份验证服务可用情况",
-    "limitsNotice": "未验证账户仍受 Tier 1 限额约束。Didit 已停用，免费的自托管替代服务尚未通过生产环境验证。在 WAYONES 确认替代服务已准备就绪之前，请勿提交身份证明文件。"
+    "submissionsUnavailable": "由于服务配置尚未完成，Didit 身份验证暂时不可用。",
+    "unavailableDescription": "WAYONES 使用 Didit 托管身份验证。请在 Didit 的安全页面完成证件检查和活体检测。在 WAYONES 验证 Didit 生产环境的批准结果之前，您的账户仍受 Tier 1 限额约束。",
+    "availabilityTitle": "Didit 身份验证",
+    "limitsNotice": "未验证账户仍受 Tier 1 限额约束。请通过 Didit 托管流程完成验证；只有 WAYONES 验证了 Didit 生产环境的批准结果后，账户权限才会改变。",
+    "retryVerification": "重新验证",
+    "underReview": "审核中",
+    "underReviewDescription": "Didit 正在处理您的验证。您可以稍后再次查看状态。",
+    "remainingAttempts": "剩余尝试次数：",
+    "approvedDescription": "Didit 已批准您的身份验证，WAYONES 已验证该结果。账户限额和金融功能仍受平台及合规要求约束。",
+    "submittedDescription": "您的身份验证已提交至 Didit，正在等待经过验证的决定。"
   }
 }

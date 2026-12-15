@@ -256,7 +256,8 @@
     "startSessionFailed": "Failed to start verification session.",
     "sessionUrlMissing": "No verification session URL was returned.",
     "unexpectedVerificationError": "An unexpected verification error occurred.",
-    "statusFetchFailed": "Failed to retrieve verification status."
+    "statusFetchFailed": "Failed to retrieve verification status.",
+    "retryVerification": "Retry Verification"
   },
   "merchant": {
     "title": "Verified Merchant Program",
@@ -3039,9 +3040,15 @@
   "kycDisabled": {
     "approved": "Your identity verification is already approved.",
     "attemptsExhausted": "You have used all available identity verification attempts.",
-    "submissionsUnavailable": "Identity verification submissions are temporarily unavailable.",
-    "unavailableDescription": "WAYONES has temporarily disabled Didit. The self-hosted verification service has not passed production validation, so no new identity documents can be collected or sent. Your current account limits remain unchanged.",
-    "availabilityTitle": "Free identity verification availability",
-    "limitsNotice": "Unverified accounts remain subject to Tier 1 limits. Didit is disabled, and the free self-hosted replacement has not been validated for production use. Do not submit identity documents until WAYONES confirms that the replacement is ready."
+    "submissionsUnavailable": "Didit verification is temporarily unavailable because the service is not fully configured.",
+    "unavailableDescription": "WAYONES uses Didit for hosted identity verification. Complete your document and liveness checks on Didit's secure page. Your account stays subject to Tier 1 limits until WAYONES validates an approved live Didit decision.",
+    "availabilityTitle": "Didit identity verification",
+    "limitsNotice": "Unverified accounts remain subject to Tier 1 limits. Complete verification through Didit's hosted flow; account access changes only after WAYONES validates an approved live Didit result.",
+    "retryVerification": "Retry Verification",
+    "underReview": "Under Review",
+    "underReviewDescription": "Your verification is being processed by Didit. You can check the status again shortly.",
+    "remainingAttempts": "Remaining attempts:",
+    "approvedDescription": "Your identity verification has been approved by Didit and validated by WAYONES. Account limits and financial features remain subject to platform and compliance requirements.",
+    "submittedDescription": "Your identity verification has been submitted to Didit and is awaiting a verified decision."
   }
 }

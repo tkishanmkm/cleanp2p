@@ -256,7 +256,8 @@
     "startSessionFailed": "Không thể bắt đầu phiên xác minh.",
     "sessionUrlMissing": "Không có URL phiên xác minh nào được trả về.",
     "unexpectedVerificationError": "Đã xảy ra lỗi xác minh ngoài ý muốn.",
-    "statusFetchFailed": "Không thể truy xuất trạng thái xác minh."
+    "statusFetchFailed": "Không thể truy xuất trạng thái xác minh.",
+    "retryVerification": "Thử xác minh lại"
   },
   "merchant": {
     "title": "Chương trình thương nhân đã xác minh",
@@ -3039,9 +3040,15 @@
   "kycDisabled": {
     "approved": "Việc xác minh danh tính của bạn đã được phê duyệt.",
     "attemptsExhausted": "Bạn đã sử dụng hết số lần thử xác minh danh tính được phép.",
-    "submissionsUnavailable": "Hiện tạm thời không thể gửi yêu cầu xác minh danh tính.",
-    "unavailableDescription": "WAYONES đã tạm thời tắt Didit. Dịch vụ xác minh tự lưu trữ chưa vượt qua quy trình kiểm định để vận hành thực tế, vì vậy hệ thống sẽ không thu thập hoặc gửi tài liệu nhận dạng mới. Các giới hạn hiện tại của tài khoản vẫn được giữ nguyên.",
-    "availabilityTitle": "Tình trạng cung cấp xác minh danh tính miễn phí",
-    "limitsNotice": "Tài khoản chưa xác minh vẫn chịu giới hạn Tier 1. Didit đã bị tắt và dịch vụ thay thế tự lưu trữ miễn phí chưa được xác nhận đủ điều kiện vận hành thực tế. Không gửi tài liệu nhận dạng cho đến khi WAYONES xác nhận dịch vụ thay thế đã sẵn sàng."
+    "submissionsUnavailable": "Xác minh qua Didit tạm thời không khả dụng vì cấu hình dịch vụ chưa hoàn tất.",
+    "unavailableDescription": "WAYONES sử dụng Didit để xác minh danh tính trên trang lưu trữ an toàn. Hãy hoàn tất kiểm tra giấy tờ và liveness trên trang bảo mật của Didit. Giới hạn Tier 1 vẫn áp dụng cho đến khi WAYONES xác thực kết quả được phê duyệt từ môi trường thực của Didit.",
+    "availabilityTitle": "Xác minh danh tính Didit",
+    "limitsNotice": "Tài khoản chưa xác minh vẫn chịu giới hạn Tier 1. Hãy hoàn tất xác minh qua luồng lưu trữ của Didit; quyền truy cập tài khoản chỉ thay đổi sau khi WAYONES xác thực kết quả Didit được phê duyệt trong môi trường thực.",
+    "retryVerification": "Thử xác minh lại",
+    "underReview": "Đang xem xét",
+    "underReviewDescription": "Didit đang xử lý xác minh của bạn. Bạn có thể kiểm tra lại trạng thái sau ít phút.",
+    "remainingAttempts": "Số lần thử còn lại:",
+    "approvedDescription": "Didit đã phê duyệt xác minh danh tính và WAYONES đã xác thực kết quả. Giới hạn tài khoản và tính năng tài chính vẫn tuân theo yêu cầu của nền tảng và tuân thủ.",
+    "submittedDescription": "Yêu cầu xác minh danh tính đã được gửi đến Didit và đang chờ quyết định đã xác minh."
   }
 }

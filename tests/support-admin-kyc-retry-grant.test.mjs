@@ -90,16 +90,15 @@ test('Support KYC retry grants reject inactive or blocked target accounts', () =
   assert.match(activeTargetMigration, /lower\(coalesce\(v_target\.account_status, 'active'\)\) NOT IN \('active', 'verified'\)/);
 });
 
-test('retired Didit webhooks fail closed and support retry grants require a ready KYCAML provider', () => {
-  assert.ok(webhook.includes('KYC_PROVIDER_RETIRED'));
-  assert.ok(webhook.includes('status: 410'));
-  assert.ok(webhook.includes('Cache-Control'));
-  assert.ok(!webhook.includes('getSupabaseAdminClient'));
-  assert.ok(!webhook.includes('.rpc('));
-  assert.ok(route.includes('getKycamlProviderStatus()'));
+test('Didit V3 webhooks remain active and support retry grants require Didit config', () => {
+  assert.ok(webhook.includes('x-signature-v2'));
+  assert.ok(webhook.includes('claim_didit_webhook_event'));
+  assert.ok(webhook.includes('assessDiditApproval'));
+  assert.ok(webhook.includes('DIDIT_APPLICATION_ID'));
+  assert.ok(route.includes('getDiditConfigurationReadiness()'));
   assert.ok(route.includes('if (!providerReadiness.ready)'));
-  assert.ok(route.includes('KYC_PROVIDER_NOT_READY'));
-  assert.ok(route.indexOf('getKycamlProviderStatus()') < route.indexOf('grant_support_admin_kyc_retries'));
+  assert.ok(route.includes('DIDIT_CONFIGURATION_NOT_READY'));
+  assert.ok(route.indexOf('getDiditConfigurationReadiness()') < route.indexOf('grant_support_admin_kyc_retries'));
 });
 
 test('Support Admin dashboard exposes the three-attempt grant control with a reason and unique request ID', () => {

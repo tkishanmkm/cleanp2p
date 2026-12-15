@@ -256,7 +256,8 @@
     "startSessionFailed": "無法開始驗證工作階段。",
     "sessionUrlMissing": "未傳回驗證工作階段網址。",
     "unexpectedVerificationError": "發生未預期的驗證錯誤。",
-    "statusFetchFailed": "無法擷取驗證狀態。"
+    "statusFetchFailed": "無法擷取驗證狀態。",
+    "retryVerification": "重新驗證"
   },
   "merchant": {
     "title": "認證商家計畫",
@@ -3039,9 +3040,15 @@
   "kycDisabled": {
     "approved": "您的身分驗證已獲核准。",
     "attemptsExhausted": "您已用完所有可用的身分驗證次數。",
-    "submissionsUnavailable": "身分驗證申請目前暫時無法提交。",
-    "unavailableDescription": "WAYONES 已暫時停用 Didit。自架驗證服務尚未通過正式環境驗證，因此目前不會收集或傳送新的身分證明文件。您現有的帳戶限制維持不變。",
-    "availabilityTitle": "免費身分驗證服務可用情況",
-    "limitsNotice": "未驗證帳戶仍受 Tier 1 限制。Didit 已停用，免費自架替代服務尚未通過正式環境驗證。在 WAYONES 確認替代服務已準備就緒之前，請勿提交身分證明文件。"
+    "submissionsUnavailable": "由於服務設定尚未完成，Didit 身分驗證目前暫時無法使用。",
+    "unavailableDescription": "WAYONES 使用 Didit 託管身分驗證。請在 Didit 的安全頁面完成證件檢查與活體偵測。在 WAYONES 驗證 Didit 正式環境的核准結果之前，您的帳戶仍受 Tier 1 限制。",
+    "availabilityTitle": "Didit 身分驗證",
+    "limitsNotice": "未驗證帳戶仍受 Tier 1 限制。請透過 Didit 託管流程完成驗證；只有在 WAYONES 驗證 Didit 正式環境的核准結果後，帳戶權限才會變更。",
+    "retryVerification": "重新驗證",
+    "underReview": "審核中",
+    "underReviewDescription": "Didit 正在處理您的驗證。您可以稍後再次查看狀態。",
+    "remainingAttempts": "剩餘嘗試次數：",
+    "approvedDescription": "Didit 已核准您的身分驗證，WAYONES 已驗證此結果。帳戶限制與金融功能仍須遵守平台及合規要求。",
+    "submittedDescription": "您的身分驗證已提交至 Didit，正在等待經驗證的決定。"
   }
 }

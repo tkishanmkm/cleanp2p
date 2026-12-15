@@ -1,116 +1,109 @@
-# WAYONES live production-readiness addendum — 2026-12-15
+# WAYONES production-build readiness addendum — 2026-12-15
 
-## Release decision
+## Scope and classification
 
-**NOT PRODUCTION READY. Real customer deposits, withdrawals, signing, broadcasting and automatic sweeps must remain disabled.**
+**Source build target: Didit-only KYC integration. This does not certify WAYONES for live customer funds or launch.**
 
-This is a current addendum to earlier audit notes. It records read-only production findings and source fixes in a separate local worktree. No production or staging SQL, Vault values, Cron schedules, financial records, Render settings, funds or deployments were changed.
+WAYONES uses Didit as its only KYC provider. There is no self-hosted KYCAML engine in the active application source. Do not add or configure a second KYC provider.
 
-## Source and worktrees
+This document supersedes the earlier 2026-12-15 addendum's self-hosted KYCAML discussion. It does not supersede separate wallet custody, database, financial integration, monitoring or compliance release gates.
+
+## Exact source and worktrees
 
 - Repository: tkishanmkm/cleanp2p (WAYONES only).
-- Audited deployed commit: 445458fd1e053df2b6eb1213ad93d636576ac539.
-- Isolated worktree: C:\Users\theki\wayones-release-audit-20261215.
-- Local branch: wayones/production-hardening-20261215.
-- The original C:\Users\theki\cleanp2p-wayones-work was left untouched at detached commit 24fecb43317c5b4f331649bc61e7caf8463a08ec with 148 pre-existing modified/untracked entries; it is 358 commits behind origin/main. Do not reset or merge it without separate reconciliation.
-- No commit, push, merge to main or deployment was made. Render auto-deploys from main, so this branch was not pushed.
+- Source base: 445458fd1e053df2b6eb1213ad93d636576ac539.
+- Worktree: C:\Users\theki\wayones-release-audit-20261215.
+- Branch: wayones/production-hardening-20261215.
+- Original C:\Users\theki\cleanp2p-wayones-work remains untouched at detached 24fecb43317c5b4f331649bc61e7caf8463a08ec with 148 pre-existing modified/untracked entries. It is 358 commits behind deployed origin/main; do not reset or merge it without reconciliation.
+- Render wayones auto-deploys from GitHub main. This branch is local only and has not been pushed or deployed.
+- No production/staging SQL, Supabase Vault values, Render settings, wallet flags, Cron jobs or funds were changed.
 
-## Source fixes in isolated branch
+## Didit-only source implementation
 
-1. Localized the KYC-provider-disabled safety notices in all 11 supported locale files. KYCVerifyButton now uses the shared LocalizedText component; the identity settings notice/title use corresponding translation keys.
-2. Tightened mapKycamlCaseOutcome: pending is returned only when both the case status and automated decision are non-final. Inconsistent final/pending state pairs now fail closed as unable_to_verify.
-3. Added a server-side KYCAML readiness check to the Support Admin retry-grant API. It authenticates the Support Admin and verifies emergency 2FA first, then returns 503 KYC_PROVIDER_NOT_READY before any retry-counter mutation unless the provider reports ready.
-4. Updated KYC/Didit contract tests for the current fail-closed behavior: legacy session creation returns 503, retired Didit callbacks return 410 without identity mutation, and support retry grants require a ready replacement provider.
-5. Added regression cases for mismatched KYC terminal states.
+1. Added a server-only configuration module. It validates the Didit API base URL, API key shape, stable application/workflow UUIDs, webhook signing secret, optional distinct previous secret, HTTPS callback origin and environment. Readiness returns only configured booleans and missing/invalid variable names; it never returns credential values or creates a verification session.
+2. Restored and hardened hosted session initiation. Configuration is checked before database/provider side effects. The route authenticates the user or an explicitly authorized full admin, accepts only the user reference from the browser, sends workflow_id and vendor_data to the Didit V3 session endpoint, bounds and validates the response, allows only the trusted Didit hosted verification URL, and registers the session through the secure database RPC.
+3. Document and biometric capture stay in Didit's hosted flow. WAYONES initiation no longer accepts browser-supplied document numbers, addresses, images or OCR content and does not copy those fields into B2 at session start.
+4. Restored and hardened the signed V3 webhook. It verifies raw-body/canonical V2 and supported V1 HMAC signatures, timestamp freshness, constant-time comparison and event idempotency. It binds the outer envelope's application_id, workflow_id, environment, session_id and vendor_data to the configured app, selected workflow and registered WAYONES user. State updates use the atomic database RPC.
+5. Added feature-level approval checks. A top-level Approved is not sufficient. All configured KYC+AML report arrays must be present and approved: id_verifications, liveness_checks, face_matches, aml_screenings and ip_analyses. Missing/incomplete results remain In Review and do not set verified flags. A business session cannot approve a personal WAYONES account.
+6. Retained valid date-of-birth checks, server-side 18+ enforcement and duplicate-identity checks after Didit approval validation.
+7. KYC status sync is read-only and uses the allowlisted Didit V3 decision endpoint, bounded streaming response parsing, redirect blocking and a timeout. It cannot mutate KYC or verified flags; the signed webhook is authoritative.
+8. Support Admin retry grants still require signed emergency-session authorization and verified 2FA. They now require valid Didit configuration before any retry/audit mutation.
+9. Restored legacy API aliases so previous routes delegate to the same canonical Didit initiation and signed webhook handlers.
+10. Updated the KYC UI, identity page and callback for Didit's hosted flow. Verified display requires approved KYC status and both verified profile flags. Removed the claim that KYC approval automatically grants unlimited trading or withdrawals.
+11. Localized Didit-only KYC notices in all 11 supported languages.
+12. Removed the unused KYCAML client adapter and its test script from the active source tree.
 
-No wallet, custody, ledger, migration, cron or financial code/data was changed.
+## Connected Didit account findings
 
-## Verification
+The connected Didit workspace was inspected without reading API key or signing-secret values and without creating a verification session.
 
-- Frozen Bun dependency install: PASS.
-- bun run typecheck: PASS.
-- bun run lint: exit 0, but many existing security/object-injection, unsafe-regex, React-hook and image optimization warnings remain. This is not a clean lint/security review.
-- bun run build:worker: PASS; worker bundle approximately 470.7 KB.
-- bun run build: PASS; Next.js 15.5.29 compiled and generated all 33 static pages.
-- Migration filename/version preflight: PASS; 624 files, 624 unique valid prefixes.
-- git diff --check: PASS.
-- i18n/language-switch and priority coverage: 34/34 PASS.
-- i18n template/corrupt locale/button/presence tests: 18/18 PASS.
+- Application: My Application.
+- Application ID: 81119e4a-6634-4ad9-af2e-02cda01559aa.
+- Candidate workflow: KYC + AML, stable workflow ID 237880ce-0fd1-4313-8d1c-0e5fb6e499fa, draft version 1. It includes ID verification/OCR, liveness, face match, AML and IP analysis. An age restriction was configured on the draft: minimum 18, action DECLINE.
+- The candidate KYC + AML workflow is not published. New sessions cannot use it until it is published in Didit.
+- Existing published Compliance workflow (stable ID deed9061-5893-4ca3-8851-c7d0d20643f4, version 2) includes OCR, face match and IP analysis only. It lacks liveness and AML; it must not be silently substituted for the KYC + AML workflow.
+- Didit application's allowed_domains list is currently empty. Add wayones.onrender.com if enabling the application's HTTP callback allowlist.
+- Existing webhook destination e5a14143-43b7-4fda-a5b5-18a03d95f605 points to the old Paxones host/opaque path, not WAYONES. It subscribes to status.updated and data.updated. No successful delivery was reported. It has not been modified.
+- Proposed WAYONES webhook destination: https://wayones.onrender.com/api/webhooks/didit. Update the destination in the Didit console and copy its signing secret into the server environment. No webhook update was performed in this pass.
+- The connected Didit workspace reported $0.00 available balance and no monthly free credit for this organization. Its API-key metadata list is empty; create an application-scoped server key only when configuring environment. No session was created and no completed check was run.
+
+Didit's V3 documentation states that session creation itself is not a billed line; completed checks can be billed, while sandbox testing is free. Do not confuse successful session creation with a free completed live verification.
+
+Official technical references:
+- https://didit.me/blog/create-didit-verification-session/
+- https://didit.me/blog/parse-didit-verification-results/
+- https://docs.didit.me/
+
+## Didit environment handoff
+
+The .env.example file documents these names with secret values blank:
+
+- WAYONES_DISABLE_DIDIT_KYC=true (emergency stop; keep true until every setting and console prerequisite has been verified)
+- DIDIT_ENVIRONMENT=live
+- DIDIT_API_URL=https://verification.didit.me/v3
+- DIDIT_API_KEY (server-side key for this exact application; grant read:sessions for the status decision read)
+- DIDIT_APPLICATION_ID=81119e4a-6634-4ad9-af2e-02cda01559aa
+- DIDIT_WORKFLOW_ID=237880ce-0fd1-4313-8d1c-0e5fb6e499fa (only after publishing this KYC + AML workflow)
+- DIDIT_WEBHOOK_SECRET (signing secret from the WAYONES webhook destination)
+- DIDIT_WEBHOOK_PREVIOUS_SECRET (optional, distinct prior secret during controlled rotation only)
+- NEXT_PUBLIC_SITE_URL=https://wayones.onrender.com
+
+Generated browser callback:
+https://wayones.onrender.com/dashboard/kyc/callback
+
+The callback is a browser redirect, not the webhook. Didit must separately deliver signed events to /api/webhooks/didit.
+
+No secret values or wallet private keys are stored in this repository or included here. Configure secrets directly in Render. Keep WAYONES_DISABLE_DIDIT_KYC=true during setup. Disable it only after workflow publication, API credentials, application domain, webhook destination and readiness checks are verified.
+
+## Focused verification currently passing
+
+- Didit config/initiation/decision contracts: 22/22 PASS.
+- Didit webhook security/persistence/hardening contracts: 15/15 PASS.
+- KYC/provider/Support retry contracts: 21/21 PASS.
+- i18n/language-switch/priority coverage: 34/34 PASS.
+- i18n template/corrupt-locale/button/presence tests: 18/18 PASS.
 - UI layout contract: 8/8 PASS.
 - Legacy presence contract: 2/2 PASS.
-- KYCAML client contract: 9/9 PASS.
-- KYC provider retirement/support retry contracts: 12/12 PASS.
-- Deposit confirmation safety: 22/22 PASS.
-- Wallet migration candidate contracts: 10/10 PASS.
-- Blockchain worker contracts: 5/5 PASS.
-- Reconciliation fail-closed contract: 1/1 PASS.
-- Trade media/admin-access contracts: 3/3 PASS.
-- 2FA lifecycle/admin RPC/marketplace contracts: 41/41 PASS.
-- Admin user-management: 2/2 PASS.
-- Admin mandatory 2FA gate: 3/3 PASS.
-- Admin alerts fail-closed: 3/3 PASS.
-- SELL reservation/security feedback contracts: 18/18 PASS.
-- OAuth/auth/webhook hardening source checks: PASS.
-- Node/Edge 2FA session compatibility: PASS.
 
-These are focused unit, source-contract and build checks, not proof of production financial safety.
+Latest TypeScript, lint, worker build, Next.js production build and migration filename checks are recorded in the progress entry after the complete final build pass.
 
-bun run test:all stops at financial integration tests because they require a disposable DB configured with PAXONES_TEST_SUPABASE_URL, PAXONES_TEST_SUPABASE_SERVICE_ROLE_KEY and explicit mutation opt-in. Production was not used as a test database. Playwright E2E, schema-matched disposable-DB tests, live testnet end-to-end transactions and a restore drill remain unperformed.
+Financial integration tests still require a disposable schema-matched database. Never point them at production.
 
-The current origin/main package audit has no critical/high advisory under npm audit --package-lock-only --audit-level=high, but five moderate findings remain in the legacy ESLint 8 dependency chain. The automatic remedy proposes a breaking ESLint 10 upgrade; it was not forced.
+## Separate financial/custody release gates
 
-## Live production findings — Supabase
+The earlier read-only production audit remains applicable:
 
-Production ref eaiwgfxoiwxepinvcykg was inspected read-only on 2026-12-15.
+- Production Supabase ref eaiwgfxoiwxepinvcykg had zero wallets, zero owned deposit-address rows, zero onchain deposit/withdrawal rows, zero ledger entries and zero hot-wallet configuration. Four deposit_addresses rows were orphaned.
+- withdrawals_enabled=false, global_kill_switch_active=true and utxo_withdrawals_enabled=false were not changed.
+- Production migration ledger had 333 unique recorded versions through 20261211171845 versus 624 SQL migration files in source. Reconcile exact versions and dependencies; do not blindly replay.
+- Sweeper and withdrawal Cron dispatch jobs were active; confirmation dispatch was inactive. No Cron jobs were modified.
+- Current signing material is retrieved into ordinary application/worker runtime processes. Independently assured non-exportable HSM/KMS/MPC custody, key ceremony, rotation/recovery and isolated signing remain required before customer funds.
+- Financial DB integration, all-asset testnet lifecycle, backup restore, monitoring/incident response and independent security/custody review remain outstanding.
 
-- profiles=2; wallets=0; user_deposit_addresses=0; onchain_deposits=0; onchain_withdrawals=0; ledger_entries=0; trades=0; hot_wallet_config=0.
-- deposit_addresses=4, but there are 0 active owned deposit addresses. Readiness reports 4 orphaned address rows and 0 custodial wallet fixtures.
-- withdrawals_enabled=false, global_kill_switch_active=true and utxo_withdrawals_enabled=false. These flags were not changed.
-- The custody-readiness RPC reports blocked: no custodial wallet fixtures, no active owned addresses, no hot-wallet config, no active confirmation dispatch, and UTXO release interlock disabled. It reported zero financial mutations and zero broadcasts.
-- Production migration ledger: 333 unique versions, latest 20261211171845. Current source tree: 624 migration files. The 291-version difference requires exact reconciliation; it does not authorize replaying all missing SQL.
-- deposit_addresses lacks the target user/wallet foreign-key relationship; its network column type differs from user_deposit_addresses.network. Four address rows require ownership investigation before constraints, relinking or deletion.
-- Cron jobs #17 (sweeper) and #18 (withdrawal worker) are active; confirmation dispatch #19 is inactive. Code gates worker execution with explicit feature flags and the withdrawal worker checks the global kill switch and withdrawals setting. Actual Render feature-flag values were not read.
-- Catalog review found 10 SECURITY DEFINER functions executable by authenticated users. Sampled bodies contained caller/admin checks, but each requires a complete authorization review. Supabase advisors report additional policy/configuration warnings; do not apply blanket RLS or ACL changes.
+## Final classification
 
-## Custody — all assets/networks
+**Didit-only source integration: implemented in the isolated branch; production build verification is the next code gate.**
 
-The application retrieves private-key material from Supabase Vault into the ordinary Render application/worker process, then signs EVM, Tron and UTXO transactions in-process. This is not isolated HSM/KMS/MPC signing. Render also has environment-variable names for wallet private-key/mnemonic material; values were not read.
+**Live Didit setup: pending** publication of the KYC + AML workflow, allowed-domain configuration, webhook destination change and Render environment configuration.
 
-**Critical blocker:** implement and independently review a non-exportable signing boundary (HSM/KMS/MPC or equivalent independently assured custody), key-generation/rotation/backup/recovery procedures and a documented key ceremony. Ensure application workers cannot export raw private keys.
-
-This applies separately to BTC, LTC, ETH, USDT ERC20, USDT BEP20 and USDT TRC20. Derivation/allowlist unit tests do not prove safe production signing.
-
-## KYCAML live readiness
-
-The KYCAML health endpoint returns HTTP 200, but readiness remains false:
-
-- automated_verification=not_ready; approval_enabled=false.
-- Sanctions sources: 0/5 ready (UN, OFAC SDN, OFAC non-SDN consolidated, EU and UK).
-- PEP: 1 configured, 0 ready.
-- Adverse media: no configured source.
-- Verification engines: 0/8 ready (document integrity/authenticity, OCR, MRZ, expiry, liveness, face match and duplicate identity).
-- Production release validation is not attested.
-
-HTTP 200 is service health, not a verified identity decision. KYC must stay fail-closed until real verification engines, fresh licensed screening sources and independent validation are complete.
-
-## Runtime / operations
-
-- Render wayones (srv-dc1eip942hec73a581n0) deploys from main and auto-deploys on changes. It is on the Free plan; no health-check path was configured in this audit.
-- The public app health endpoint returned HTTP 200. This does not prove database, custody, KYC, signing or financial workflow readiness.
-- No restore drill, complete incident-response exercise, testnet transaction lifecycle or independent custody/security review was evidenced.
-
-## Required release gates
-
-1. Isolated signing custody, independently reviewed key ceremony, recovery, backup and controlled rotation.
-2. Reconcile the 624 source migration files against the 333 production migration rows; prepare only forward-only, approved migrations.
-3. Identify and reconcile the four orphan deposit addresses; rehearse wallet/address schema changes against a schema-matched disposable DB.
-4. Complete testnet E2E for all six asset/network combinations: deposit, confirmation, withdrawal, sweep, fee/gas, duplicate handling, reorg, failure recovery and ledger reconciliation.
-5. Complete and attest production KYC document/face/liveness engines and licensed sanctions/PEP/adverse-media sources with freshness and failure-handling.
-6. Run financial/security integration suites on a disposable schema-matched database; run Playwright E2E and concurrency/failure tests.
-7. Verify backup restoration, incident response, monitoring/alerts, and function/RLS/ACL authorization.
-8. Triage five moderate dependency findings and the existing lint/security warning backlog without suppressing rules or forcing incompatible major upgrades.
-9. Obtain independent custody/security review and required compliance/legal/organizational approvals.
-
-## Final state
-
-**NOT PRODUCTION READY.** The application build and focused tests pass, but production has no wallets or ledger fixtures, no active owned deposit addresses, no HSM/KMS/MPC custody, and the KYCAML provider is not ready. The kill switch remains active; withdrawals are disabled. This isolated branch is not deployed or pushed. Do not accept, sign, sweep, broadcast or withdraw customer funds.
+**Real-money launch: not ready.** Separate wallet custody, financial database, testnet and operational release gates remain. No deposits, withdrawals, signing, sweeps or broadcasts should be enabled until independently completed.

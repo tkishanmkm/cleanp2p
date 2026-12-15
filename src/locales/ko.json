@@ -256,7 +256,8 @@
     "startSessionFailed": "인증 세션을 시작하지 못했습니다.",
     "sessionUrlMissing": "반환된 인증 세션 URL이 없습니다.",
     "unexpectedVerificationError": "예기치 않은 인증 오류가 발생했습니다.",
-    "statusFetchFailed": "인증 상태를 가져오지 못했습니다."
+    "statusFetchFailed": "인증 상태를 가져오지 못했습니다.",
+    "retryVerification": "신원 확인 다시 시도"
   },
   "merchant": {
     "title": "인증 판매자 프로그램",
@@ -3039,9 +3040,15 @@
   "kycDisabled": {
     "approved": "신원 확인이 이미 승인되었습니다.",
     "attemptsExhausted": "사용 가능한 신원 확인 시도를 모두 사용했습니다.",
-    "submissionsUnavailable": "신원 확인 신청을 일시적으로 이용할 수 없습니다.",
-    "unavailableDescription": "WAYONES는 Didit을 일시적으로 비활성화했습니다. 자체 호스팅 신원 확인 서비스는 아직 프로덕션 검증을 통과하지 못했으므로 새 신분증 문서를 수집하거나 전송하지 않습니다. 현재 계정 한도는 그대로 유지됩니다.",
-    "availabilityTitle": "무료 신원 확인 이용 가능 여부",
-    "limitsNotice": "미인증 계정에는 Tier 1 한도가 계속 적용됩니다. Didit은 비활성화되어 있으며 무료 자체 호스팅 대체 서비스는 프로덕션 사용 검증을 마치지 못했습니다. WAYONES가 대체 서비스 준비 완료를 알릴 때까지 신분증 문서를 제출하지 마세요."
+    "submissionsUnavailable": "Didit 서비스 설정이 완료되지 않아 신원 확인을 일시적으로 이용할 수 없습니다.",
+    "unavailableDescription": "WAYONES는 호스팅 신원 확인에 Didit을 사용합니다. Didit의 보안 페이지에서 신분증 확인과 라이브니스 검사를 완료하세요. WAYONES가 실제 운영 환경의 Didit 승인 결과를 검증할 때까지 계정에는 Tier 1 한도가 적용됩니다.",
+    "availabilityTitle": "Didit 신원 확인",
+    "limitsNotice": "미인증 계정에는 Tier 1 한도가 계속 적용됩니다. Didit 호스팅 흐름에서 확인을 완료하세요. WAYONES가 실제 운영 환경의 승인된 Didit 결과를 검증한 뒤에만 계정 권한이 변경됩니다.",
+    "retryVerification": "신원 확인 다시 시도",
+    "underReview": "검토 중",
+    "underReviewDescription": "Didit에서 신원 확인을 처리하고 있습니다. 잠시 후 상태를 다시 확인할 수 있습니다.",
+    "remainingAttempts": "남은 시도 횟수:",
+    "approvedDescription": "Didit에서 신원 확인을 승인했고 WAYONES가 결과를 검증했습니다. 계정 한도와 금융 기능에는 플랫폼 및 컴플라이언스 요건이 계속 적용됩니다.",
+    "submittedDescription": "신원 확인 요청이 Didit에 제출되었으며 검증된 결정을 기다리고 있습니다."
   }
 }

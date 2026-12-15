@@ -39,7 +39,7 @@ test('V2 canonical HMAC and V1 raw-body HMAC are validated independently', () =>
 
 test('webhook derives ownership from registered session and rejects payload mismatch', () => {
   assert.match(source, /Session is not registered to exactly one user/);
-  assert.match(source, /String\(payloadUserId\) !== userId/);
+  assert.match(source, /typeof payloadUserId !== 'string' || payloadUserId !== userId/);
   assert.match(source, /Unable to verify registered session ownership/);
   assert.match(source, /kycBySession\.data\.length !== 1/);
 });

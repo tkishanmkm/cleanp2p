@@ -256,7 +256,8 @@
     "startSessionFailed": "Échec du lancement de la session de vérification.",
     "sessionUrlMissing": "Aucune URL de session de vérification n'a été renvoyée.",
     "unexpectedVerificationError": "Une erreur de vérification inattendue s'est produite.",
-    "statusFetchFailed": "Impossible de récupérer le statut de vérification."
+    "statusFetchFailed": "Impossible de récupérer le statut de vérification.",
+    "retryVerification": "Réessayer la vérification"
   },
   "merchant": {
     "title": "Programme de marchands vérifiés",
@@ -3039,9 +3040,15 @@
   "kycDisabled": {
     "approved": "La vérification de votre identité est déjà approuvée.",
     "attemptsExhausted": "Vous avez utilisé toutes les tentatives de vérification d’identité disponibles.",
-    "submissionsUnavailable": "Les demandes de vérification d’identité sont temporairement indisponibles.",
-    "unavailableDescription": "WAYONES a temporairement désactivé Didit. Le service de vérification auto-hébergé n’a pas encore passé la validation de production ; aucun nouveau document d’identité ne peut donc être collecté ni envoyé. Les limites actuelles de votre compte restent inchangées.",
-    "availabilityTitle": "Disponibilité de la vérification d’identité gratuite",
-    "limitsNotice": "Les comptes non vérifiés restent soumis aux limites du niveau 1. Didit est désactivé et le remplacement auto-hébergé gratuit n’a pas été validé pour une utilisation en production. N’envoyez aucun document d’identité avant que WAYONES confirme que le service de remplacement est prêt."
+    "submissionsUnavailable": "La vérification Didit est temporairement indisponible, car la configuration du service est incomplète.",
+    "unavailableDescription": "WAYONES utilise Didit pour la vérification d’identité hébergée. Effectuez la vérification du document et de la vivacité sur la page sécurisée de Didit. Les limites du niveau 1 restent applicables jusqu’à ce que WAYONES valide une décision Didit approuvée en environnement réel.",
+    "availabilityTitle": "Vérification d’identité Didit",
+    "limitsNotice": "Les comptes non vérifiés restent soumis aux limites du niveau 1. Effectuez la vérification via le parcours hébergé de Didit ; les accès ne changent qu’après validation par WAYONES d’un résultat Didit approuvé en environnement réel.",
+    "retryVerification": "Réessayer la vérification",
+    "underReview": "En cours d’examen",
+    "underReviewDescription": "Didit traite votre vérification. Vous pourrez consulter à nouveau son état dans quelques instants.",
+    "remainingAttempts": "Tentatives restantes :",
+    "approvedDescription": "Didit a approuvé votre vérification d’identité et WAYONES a validé le résultat. Les limites du compte et les fonctionnalités financières restent soumises aux exigences de la plateforme et de conformité.",
+    "submittedDescription": "Votre vérification d’identité a été envoyée à Didit et attend une décision vérifiée."
   }
 }
