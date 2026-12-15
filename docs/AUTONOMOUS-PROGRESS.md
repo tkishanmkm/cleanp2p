@@ -2426,3 +2426,9 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Fresh Didit configuration/initiation/decision suite: 22/22 passed; it verifies invalid or absent provider configuration fails closed and does not expose credentials.
 - Fresh Playwright browser E2E suite: 15/15 passed (3.2 minutes) using its explicitly mocked local Supabase/API contracts. Coverage included public pages, login/signup, mobile/tablet/desktop layouts, accessibility, auth gates, customer wallet/marketplace/settings rendering, non-admin restrictions, language RTL/LTR and policy pages. The local server logged expected unavailable-local-Supabase/service-role/fee/balance errors because no local Supabase was provisioned; these tests do not constitute live database or chain settlement E2E.
 - Fresh `npm run build:worker`: PASS (470.7 KB); fresh `npm run typecheck`: PASS; explicit Node `.test.mjs` suite: 844 passed, 0 failed, 16 skipped. Full `npm run test:all` remains unavailable on this workstation because Bun is not installed; the single Bun-only test file was excluded from the explicit Node run.
+
+
+## Consolidated owner launch handoff added — 2026-12-15
+
+- Added `docs/production/30-production-launch-handoff-20261215.md` to the release branch and PR. It consolidates the remaining Didit application/workflow/webhook setup, chain provider and xpub input names, custody architecture requirements, worker/feature-gate sequence, readiness criteria and production migration cautions. It contains no secret values.
+- The handoff distinguishes configuration-only items from the remaining architectural proof: Vault key-name presence does not establish an HSM/KMS/MPC non-exportable signing boundary, recovery or rotation evidence.
