@@ -98,3 +98,10 @@ All work is confined to the isolated release branch and this worktree. No hosted
 - **Live-funds release:** blocked.**
 
 The correct next release gate is a dedicated disposable Supabase project replayed to the exact migration/schema version, followed by real two-account transactional tests, concurrency/idempotency checks, chain testnet E2E, key custody and recovery evidence, and a separate reviewed production migration rollout.
+
+
+## Follow-on database release evidence
+
+- Exact read-only comparison of the 625 local migration files against 333 production records: `docs/production/24-production-migration-ledger-reconciliation-20261215.md`.
+- Read-only production inspection and strengthened local preflight/postflight for internal worker-table RLS: `docs/production/25-internal-worker-table-rls-production-review-20261215.md`.
+- Neither migration was applied. The schema-matched database rehearsal gate remains open.

@@ -1,0 +1,1339 @@
+{
+  "captured_at": "2026-12-15",
+  "environment": "production-read-only-snapshot",
+  "project_ref": "eaiwgfxoiwxepinvcykg",
+  "migrations": [
+    {
+      "version": "20261011152650",
+      "name": "wallet_rpc_execute_restrictions"
+    },
+    {
+      "version": "20261011160153",
+      "name": "wallet_hardening_followup"
+    },
+    {
+      "version": "20261011160335",
+      "name": "wallet_deposit_rpc_restrictions"
+    },
+    {
+      "version": "20261011160457",
+      "name": "wallet_legacy_deposit_overload"
+    },
+    {
+      "version": "20261011161643",
+      "name": "secure_wallet_provisioning_trigger"
+    },
+    {
+      "version": "20261011161817",
+      "name": "enforce_atomic_withdrawal_limits"
+    },
+    {
+      "version": "20261011163228",
+      "name": "restrict_wallet_lock_functions"
+    },
+    {
+      "version": "20261011163807",
+      "name": "fix_wallet_transfer_search_path"
+    },
+    {
+      "version": "20261013202306",
+      "name": "restrict_sensitive_escrow_and_sweep_rpc_execution"
+    },
+    {
+      "version": "20261013202340",
+      "name": "restrict_sensitive_escrow_release_and_refund_rpcs"
+    },
+    {
+      "version": "20261013202420",
+      "name": "restrict_unauthorized_admin_status_and_escrow_rpcs"
+    },
+    {
+      "version": "20261013202555",
+      "name": "revoke_anon_access_to_p2p_trade_financial_rpcs"
+    },
+    {
+      "version": "20261013231919",
+      "name": "revoke_unverified_legacy_deposit_credit_rpcs"
+    },
+    {
+      "version": "20261013232410",
+      "name": "revoke_unverified_process_confirmed_deposit"
+    },
+    {
+      "version": "20261014022154",
+      "name": "grant_service_role_process_deposit_atomic"
+    },
+    {
+      "version": "20261014023325",
+      "name": "deposits_amount_must_be_positive"
+    },
+    {
+      "version": "20261014032736",
+      "name": "harden_process_deposit_atomic_existing_identity"
+    },
+    {
+      "version": "20261015075956",
+      "name": "ads_owner_insert_policy"
+    },
+    {
+      "version": "20261015080244",
+      "name": "revoke_unattached_p2p_ads_trigger_function"
+    },
+    {
+      "version": "20261015080421",
+      "name": "restrict_privileged_trade_rpcs"
+    },
+    {
+      "version": "20261015080715",
+      "name": "repair_trade_expiry_accounting"
+    },
+    {
+      "version": "20261015080904",
+      "name": "fail_closed_duplicate_wallet_assets"
+    },
+    {
+      "version": "20261015081007",
+      "name": "delegate_expired_trade_cancellation"
+    },
+    {
+      "version": "20261015081159",
+      "name": "fail_closed_missing_trade_asset"
+    },
+    {
+      "version": "20261015081306",
+      "name": "idempotent_trade_expiry_refunds"
+    },
+    {
+      "version": "20261015081431",
+      "name": "restrict_legacy_trade_cancellation"
+    },
+    {
+      "version": "20261015081602",
+      "name": "remove_user_metadata_admin_trust_from_trade_cancel"
+    },
+    {
+      "version": "20261015081635",
+      "name": "remove_user_metadata_admin_trust_from_escrow_release"
+    },
+    {
+      "version": "20261015081753",
+      "name": "unique_trade_settlement_ledger_refs"
+    },
+    {
+      "version": "20261015082919",
+      "name": "harden_legacy_process_trade_escrow_search_path"
+    },
+    {
+      "version": "20261015083653",
+      "name": "harden_kyc_initiation_authorization"
+    },
+    {
+      "version": "20261015084029",
+      "name": "restrict_direct_trade_trigger_function_execution"
+    },
+    {
+      "version": "20261015084120",
+      "name": "restrict_hd_wallet_index_rpc"
+    },
+    {
+      "version": "20261015084314",
+      "name": "restrict_seller_trade_stats_rpc"
+    },
+    {
+      "version": "20261015084355",
+      "name": "restrict_user_block_counts_rpc"
+    },
+    {
+      "version": "20261015084456",
+      "name": "restrict_kyc_failure_rpcs"
+    },
+    {
+      "version": "20261015084549",
+      "name": "restrict_custom_access_token_hook"
+    },
+    {
+      "version": "20261015084643",
+      "name": "restrict_handle_new_user_rpc"
+    },
+    {
+      "version": "20261015084748",
+      "name": "restrict_orphaned_user_trigger_functions"
+    },
+    {
+      "version": "20261015084929",
+      "name": "restrict_profile_status_trigger_function"
+    },
+    {
+      "version": "20261015085016",
+      "name": "restrict_trade_volume_trigger_function"
+    },
+    {
+      "version": "20261015085058",
+      "name": "restrict_unauthorized_profile_update_trigger"
+    },
+    {
+      "version": "20261015085143",
+      "name": "restrict_usd_value_trade_trigger"
+    },
+    {
+      "version": "20261015085227",
+      "name": "restrict_resolve_trade_ad_id_trigger"
+    },
+    {
+      "version": "20261015085315",
+      "name": "restrict_sync_auth_metadata_trigger"
+    },
+    {
+      "version": "20261015085342",
+      "name": "restrict_sync_trade_user_ids_trigger"
+    },
+    {
+      "version": "20261015085536",
+      "name": "restrict_generate_random_username_rpc"
+    },
+    {
+      "version": "20261015085629",
+      "name": "restrict_generate_system_username_rpc"
+    },
+    {
+      "version": "20261015085720",
+      "name": "restrict_resolve_system_alert_rpc"
+    },
+    {
+      "version": "20261015085841",
+      "name": "restrict_sync_didit_kyc_status_rpc"
+    },
+    {
+      "version": "20261015085934",
+      "name": "restrict_update_user_presence_rpc"
+    },
+    {
+      "version": "20261015090026",
+      "name": "restrict_sync_user_reputation_trigger_function"
+    },
+    {
+      "version": "20261015090116",
+      "name": "harden_custom_trade_status_lower_search_path"
+    },
+    {
+      "version": "20261015090145",
+      "name": "restrict_rls_auto_enable_event_trigger_function"
+    },
+    {
+      "version": "20261015090241",
+      "name": "restrict_sync_profile_username_trigger_function"
+    },
+    {
+      "version": "20261015090443",
+      "name": "harden_admin_update_user_role_audit_identity"
+    },
+    {
+      "version": "20261015090700",
+      "name": "restrict_profile_mutations_and_protect_privileged_columns"
+    },
+    {
+      "version": "20261015090749",
+      "name": "remove_server_managed_profile_column_updates"
+    },
+    {
+      "version": "20261015090828",
+      "name": "restrict_profile_country_and_birthdate_updates"
+    },
+    {
+      "version": "20261015090923",
+      "name": "protect_profile_kyc_status_from_public_reads"
+    },
+    {
+      "version": "20261015091019",
+      "name": "protect_profile_country_from_public_reads"
+    },
+    {
+      "version": "20261015091105",
+      "name": "restrict_public_profile_verification_flags"
+    },
+    {
+      "version": "20261015091148",
+      "name": "restrict_public_profile_last_seen_timestamp"
+    },
+    {
+      "version": "20261015091409",
+      "name": "harden_profile_update_trigger_search_path"
+    },
+    {
+      "version": "20261015091457",
+      "name": "harden_transfer_immutability_trigger_search_path"
+    },
+    {
+      "version": "20261015091849",
+      "name": "restrict_check_is_admin_rpc_to_trusted_callers"
+    },
+    {
+      "version": "20261015092011",
+      "name": "harden_emergency_admin_rpc_search_paths"
+    },
+    {
+      "version": "20261015092105",
+      "name": "harden_bulk_account_admin_rpc_search_paths"
+    },
+    {
+      "version": "20261015092153",
+      "name": "harden_admin_role_and_login_rpc_search_paths"
+    },
+    {
+      "version": "20261015092309",
+      "name": "restrict_unsafe_trade_settlement_rpcs"
+    },
+    {
+      "version": "20261015093122",
+      "name": "enforce_trade_escrow_account_eligibility"
+    },
+    {
+      "version": "20261015093442",
+      "name": "fail_closed_trade_escrow_account_status"
+    },
+    {
+      "version": "20261015100457",
+      "name": "enforce_ad_fiat_limits_and_payment_methods"
+    },
+    {
+      "version": "20261015101100",
+      "name": "fail_closed_invalid_trade_ad_price"
+    },
+    {
+      "version": "20261015102053",
+      "name": "restrict_legacy_release_seller_escrow_rpc"
+    },
+    {
+      "version": "20261015102335",
+      "name": "restrict_legacy_initiate_p2p_trade_rpc"
+    },
+    {
+      "version": "20261015102528",
+      "name": "restrict_legacy_trade_completion_rpcs"
+    },
+    {
+      "version": "20261016013222",
+      "name": "restrict_atomic_trade_cancellation_rpc"
+    },
+    {
+      "version": "20261016013259",
+      "name": "restrict_escrow_trade_rpc_anonymous_access"
+    },
+    {
+      "version": "20261016013341",
+      "name": "restrict_escrow_participant_rpcs_anonymous_access"
+    },
+    {
+      "version": "20261016013425",
+      "name": "restrict_dispute_resolution_to_trusted_backend"
+    },
+    {
+      "version": "20261101134046",
+      "name": "bind_admin_check_rpcs_to_authenticated_identity"
+    },
+    {
+      "version": "20261101134533",
+      "name": "remove_user_metadata_admin_trust"
+    },
+    {
+      "version": "20261101135755",
+      "name": "lock_platform_ledger_admin_policy"
+    },
+    {
+      "version": "20261101140717",
+      "name": "require_trusted_identity_for_financial_rpcs"
+    },
+    {
+      "version": "20261101143419",
+      "name": "require_encrypted_totp_secrets"
+    },
+    {
+      "version": "20261101144115",
+      "name": "require_encrypted_pending_totp_secrets"
+    },
+    {
+      "version": "20261101145019",
+      "name": "block_plaintext_security_answers"
+    },
+    {
+      "version": "20261101150402",
+      "name": "create_private_kyc_identity_fingerprints"
+    },
+    {
+      "version": "20261101151320",
+      "name": "restrict_admin_mutation_rpcs_to_service_role"
+    },
+    {
+      "version": "20261101151703",
+      "name": "add_kyc_webhook_event_tracking"
+    },
+    {
+      "version": "20261102195301",
+      "name": "repair_withdrawal_end_to_end_contract"
+    },
+    {
+      "version": "20261102195310",
+      "name": "repair_custodial_gas_funding_contract"
+    },
+    {
+      "version": "20261102202628",
+      "name": "guard_gas_funding_state_transitions"
+    },
+    {
+      "version": "20261102204103",
+      "name": "durable_tron_sweep_and_safe_retry"
+    },
+    {
+      "version": "20261102204313",
+      "name": "claim_signed_sweep_reconciliation"
+    },
+    {
+      "version": "20261102210901",
+      "name": "harden_utxo_reservation_lifecycle"
+    },
+    {
+      "version": "20261102211219",
+      "name": "harden_tron_resource_delegation"
+    },
+    {
+      "version": "20261102211811",
+      "name": "guard_persisted_gas_funding_material"
+    },
+    {
+      "version": "20261102212707",
+      "name": "durable_withdrawal_broadcasts"
+    },
+    {
+      "version": "20261102213519",
+      "name": "allow_ready_to_broadcast_withdrawals"
+    },
+    {
+      "version": "20261102213632",
+      "name": "fence_hash_only_legacy_withdrawals"
+    },
+    {
+      "version": "20261102215532",
+      "name": "harden_withdrawal_payload_immutability"
+    },
+    {
+      "version": "20261102220930",
+      "name": "fix_withdrawal_broadcast_lease_guard"
+    },
+    {
+      "version": "20261102221143",
+      "name": "require_durable_withdrawal_before_settlement"
+    },
+    {
+      "version": "20261102223933",
+      "name": "retire_legacy_withdrawal_rpc_paths"
+    },
+    {
+      "version": "20261102224013",
+      "name": "revoke_direct_execution_from_withdrawal_trigger_functions"
+    },
+    {
+      "version": "20261102224517",
+      "name": "lock_withdrawal_tables_to_guarded_rpcs"
+    },
+    {
+      "version": "20261103072345",
+      "name": "retire_unreferenced_legacy_custodial_withdrawal"
+    },
+    {
+      "version": "20261103072701",
+      "name": "revoke_auth_admin_execution_on_withdrawal_rpcs"
+    },
+    {
+      "version": "20261103072952",
+      "name": "preserve_subcent_usd_gas_fee_precision"
+    },
+    {
+      "version": "20261103073533",
+      "name": "align_withdrawal_admin_identity_and_audit"
+    },
+    {
+      "version": "20261103074052",
+      "name": "lock_withdrawal_emergency_control_reads"
+    },
+    {
+      "version": "20261103075052",
+      "name": "lock_gas_fee_cache_service_role_only"
+    },
+    {
+      "version": "20261103075135",
+      "name": "restrict_gas_fee_cache_privileges"
+    },
+    {
+      "version": "20261103094122",
+      "name": "restrict_public_auth_admin_grants"
+    },
+    {
+      "version": "20261103094840",
+      "name": "retire_orphaned_withdrawal_helpers_and_restrict_networks"
+    },
+    {
+      "version": "20261103095048",
+      "name": "pause_withdrawal_dispatch_when_controls_closed"
+    },
+    {
+      "version": "20261103104452",
+      "name": "restrict_public_default_privileges_for_future_objects"
+    },
+    {
+      "version": "20261103105556",
+      "name": "create_atomic_admin_wallet_asset_adjustment"
+    },
+    {
+      "version": "20261103110333",
+      "name": "retire_legacy_p2p_dispute_escrow_rpcs"
+    },
+    {
+      "version": "20261103112541",
+      "name": "restrict_trade_cancellation_and_paid_state_rpcs_to_server"
+    },
+    {
+      "version": "20261103112818",
+      "name": "bind_trade_settlement_admin_checks_to_actor_identity"
+    },
+    {
+      "version": "20261103193657",
+      "name": "bind_admin_role_and_dispute_rpcs_to_verified_actor"
+    },
+    {
+      "version": "20261103194003",
+      "name": "repair_atomic_dispute_resolution_actor_check"
+    },
+    {
+      "version": "20261103194447",
+      "name": "record_dispute_resolution_audit_atomically"
+    },
+    {
+      "version": "20261103194601",
+      "name": "replace_unsafe_admin_status_updates_with_actor_bound_rpc"
+    },
+    {
+      "version": "20261103195407",
+      "name": "restrict_unused_admin_read_rpc_access_and_harden_search_paths"
+    },
+    {
+      "version": "20261103195640",
+      "name": "retire_unused_legacy_didit_kyc_initiation_rpc"
+    },
+    {
+      "version": "20261103195718",
+      "name": "add_explicit_deny_policies_to_private_tables"
+    },
+    {
+      "version": "20261103200024",
+      "name": "restore_safe_is_admin_helper_for_authenticated_rls"
+    },
+    {
+      "version": "20261103200127",
+      "name": "optimize_rls_auth_function_initplans"
+    },
+    {
+      "version": "20261103200547",
+      "name": "index_missing_foreign_keys_and_remove_exact_duplicates"
+    },
+    {
+      "version": "20261103203045",
+      "name": "create_atomic_actor_bound_user_control_rpc"
+    },
+    {
+      "version": "20261103203912",
+      "name": "remove_redundant_rls_policies_and_lock_system_settings"
+    },
+    {
+      "version": "20261103204144",
+      "name": "tighten_remaining_rls_policy_overlaps"
+    },
+    {
+      "version": "20261103204401",
+      "name": "lock_admin_audit_logs_to_verified_server_routes"
+    },
+    {
+      "version": "20261119074350",
+      "name": "empty_wallet_provisioning_search_path"
+    },
+    {
+      "version": "20261119174139",
+      "name": "step_06_unify_wallet_index_allocator"
+    },
+    {
+      "version": "20261123121107",
+      "name": "withdrawal_confirmation_and_control_flags"
+    },
+    {
+      "version": "20261123141916",
+      "name": "trade_system_events_outside_realtime"
+    },
+    {
+      "version": "20261123141921",
+      "name": "secure_didit_kyc_session_initiation"
+    },
+    {
+      "version": "20261123153730",
+      "name": "deposit_confirmation_contract"
+    },
+    {
+      "version": "20261123153743",
+      "name": "deposit_address_registry_ownership_resolution"
+    },
+    {
+      "version": "20261123153824",
+      "name": "deposit_chain_integrity_monitor"
+    },
+    {
+      "version": "20261123154441",
+      "name": "guard_terminal_deposit_registration_replay"
+    },
+    {
+      "version": "20261123154456",
+      "name": "revoke_direct_deposit_credit_rpc_execution"
+    },
+    {
+      "version": "20261123155908",
+      "name": "harden_marketplace_rls_and_dml"
+    },
+    {
+      "version": "20261123155929",
+      "name": "atomic_buy_ad_creation"
+    },
+    {
+      "version": "20261123155955",
+      "name": "enforce_sell_ad_escrow_interlock"
+    },
+    {
+      "version": "20261123160000",
+      "name": "harden_atomic_buy_ad_creation_limits"
+    },
+    {
+      "version": "20261123161900",
+      "name": "authoritative_internal_transfer_and_escrow_fee_receipts"
+    },
+    {
+      "version": "20261123162654",
+      "name": "empty_trade_dependency_search_paths"
+    },
+    {
+      "version": "20261123163451",
+      "name": "restore_active_full_admin_actor_predicate_for_atomic_dispute"
+    },
+    {
+      "version": "20261123164014",
+      "name": "record_platform_escrow_fees_on_release_and_fix_admin_stats"
+    },
+    {
+      "version": "20261123164252",
+      "name": "repair_admin_financial_stats_sweeper_and_escrow_fee_sources"
+    },
+    {
+      "version": "20261128175449",
+      "name": "restore_2fa_rate_limit_contracts"
+    },
+    {
+      "version": "20261128175513",
+      "name": "add_restricted_user_status"
+    },
+    {
+      "version": "20261128175624",
+      "name": "restore_authenticated_presence_rpc"
+    },
+    {
+      "version": "20261128175750",
+      "name": "secure_profile_public_projection"
+    },
+    {
+      "version": "20261128175856",
+      "name": "restore_admin_mark_paid_authorized_rpc"
+    },
+    {
+      "version": "20261128180553",
+      "name": "public_profiles_projection_table"
+    },
+    {
+      "version": "20261128181923",
+      "name": "optimize_profile_owner_rls_initplans"
+    },
+    {
+      "version": "20261128182700",
+      "name": "harden_signup_wallet_index_trigger"
+    },
+    {
+      "version": "20261128183432",
+      "name": "harden_wallet_address_registry_client_grants"
+    },
+    {
+      "version": "20261128183733",
+      "name": "freeze_custody_address_identity"
+    },
+    {
+      "version": "20261128190133",
+      "name": "public_platform_control_flags_invoker"
+    },
+    {
+      "version": "20261128190302",
+      "name": "restrict_check_is_admin_to_service_role"
+    },
+    {
+      "version": "20261128191012",
+      "name": "enforce_canonical_address_owner_uniqueness"
+    },
+    {
+      "version": "20261128192214",
+      "name": "fix_pending_deposit_claim_return_row"
+    },
+    {
+      "version": "20261128202240",
+      "name": "restore_ad_offline_open_attempt_contract"
+    },
+    {
+      "version": "20261129021245",
+      "name": "withdrawal_reconciliation_canonical_aggregation"
+    },
+    {
+      "version": "20261129021252",
+      "name": "wallet_ledger_reconciliation_report"
+    },
+    {
+      "version": "20261129023237",
+      "name": "step50_financial_ledger_audit_context"
+    },
+    {
+      "version": "20261129023643",
+      "name": "retire_legacy_financial_mutation_rpcs"
+    },
+    {
+      "version": "20261129023946",
+      "name": "revoke_legacy_p2p_orders_dml"
+    },
+    {
+      "version": "20261129024207",
+      "name": "retire_legacy_admin_balance_overloads"
+    },
+    {
+      "version": "20261129035607",
+      "name": "restore_withdrawal_idempotency_replay"
+    },
+    {
+      "version": "20261129035735",
+      "name": "lock_financial_idempotency_store_to_service_role"
+    },
+    {
+      "version": "20261129053222",
+      "name": "record_evm_gas_funding_receipts"
+    },
+    {
+      "version": "20261129053233",
+      "name": "require_persisted_evm_withdrawal_receipts"
+    },
+    {
+      "version": "20261129053244",
+      "name": "record_unresolved_evm_withdrawal_nonce_incidents"
+    },
+    {
+      "version": "20261129053249",
+      "name": "record_unresolved_evm_gas_funding_nonce_incidents"
+    },
+    {
+      "version": "20261129053258",
+      "name": "harden_evm_gas_funding_receipt_finality"
+    },
+    {
+      "version": "20261129053306",
+      "name": "fence_sweeper_worker_leases_and_gas_funding_claims"
+    },
+    {
+      "version": "20261129053416",
+      "name": "restore_deposit_sweep_nonce_allocator"
+    },
+    {
+      "version": "20261129053425",
+      "name": "bind_hot_wallet_nonces_to_funding_operations"
+    },
+    {
+      "version": "20261129053433",
+      "name": "preserve_reserved_withdrawal_nonces"
+    },
+    {
+      "version": "20261129053441",
+      "name": "serialize_shared_evm_hot_wallet_nonce_stream"
+    },
+    {
+      "version": "20261129053449",
+      "name": "gate_stale_withdrawal_claims_on_nonce_state"
+    },
+    {
+      "version": "20261129053505",
+      "name": "fence_shared_evm_nonce_recovery_claims"
+    },
+    {
+      "version": "20261129053557",
+      "name": "harden_paired_withdrawal_settlement"
+    },
+    {
+      "version": "20261129053605",
+      "name": "prevent_refund_with_durable_withdrawal_state"
+    },
+    {
+      "version": "20261129053613",
+      "name": "persist_tron_withdrawal_receipt_proofs"
+    },
+    {
+      "version": "20261129053733",
+      "name": "repair_sweep_operations_ready_to_broadcast_status"
+    },
+    {
+      "version": "20261129053742",
+      "name": "harden_sweep_status_and_tron_cleanup_rpcs"
+    },
+    {
+      "version": "20261129053750",
+      "name": "revoke_direct_nonce_and_sweeper_table_writes"
+    },
+    {
+      "version": "20261129053857",
+      "name": "revoke_direct_hot_wallet_nonce_allocators"
+    },
+    {
+      "version": "20261129054712",
+      "name": "fence_withdrawal_confirmation_worker_leases"
+    },
+    {
+      "version": "20261129055223",
+      "name": "fence_withdrawal_confirmation_receipt_proofs"
+    },
+    {
+      "version": "20261129055347",
+      "name": "shorten_tron_confirmation_proof_rpc_name"
+    },
+    {
+      "version": "20261129060714",
+      "name": "bind_signed_withdrawal_bytes_to_payout_intent"
+    },
+    {
+      "version": "20261129061544",
+      "name": "require_exact_reserved_nonce_for_stale_processing_claims"
+    },
+    {
+      "version": "20261129064947",
+      "name": "require_evm_payout_event_evidence"
+    },
+    {
+      "version": "20261129065646",
+      "name": "require_utxo_withdrawal_receipt_proofs"
+    },
+    {
+      "version": "20261129070734",
+      "name": "persist_utxo_merkle_inclusion_proofs"
+    },
+    {
+      "version": "20261129073430",
+      "name": "block_utxo_broadcast_refunds_without_revert_proof"
+    },
+    {
+      "version": "20261129083444",
+      "name": "bind_evm_gas_funding_payload_to_intent"
+    },
+    {
+      "version": "20261129091918",
+      "name": "bind_evm_sweep_intent"
+    },
+    {
+      "version": "20261129091923",
+      "name": "bind_btc_ltc_sweep_intent"
+    },
+    {
+      "version": "20261129091927",
+      "name": "protect_signed_utxo_reservations"
+    },
+    {
+      "version": "20261129091931",
+      "name": "proven_utxo_conflict_resolution"
+    },
+    {
+      "version": "20261129091935",
+      "name": "bind_reserved_utxo_values"
+    },
+    {
+      "version": "20261129092426",
+      "name": "sweep_operation_transition_audit"
+    },
+    {
+      "version": "20261129092611",
+      "name": "sweep_recovery_attempt_audit"
+    },
+    {
+      "version": "20261129093044",
+      "name": "enforce_internal_transfer_participant_eligibility"
+    },
+    {
+      "version": "20261129093335",
+      "name": "internal_transfer_asset_error_code"
+    },
+    {
+      "version": "20261129093855",
+      "name": "restore_trade_creation_invariants"
+    },
+    {
+      "version": "20261129094026",
+      "name": "harden_trade_escrow_lock_identity"
+    },
+    {
+      "version": "20261129094132",
+      "name": "align_trade_ad_identity_snapshot"
+    },
+    {
+      "version": "20261129094300",
+      "name": "set_trade_asset_identity_columns"
+    },
+    {
+      "version": "20261129094805",
+      "name": "harden_trade_escrow_release_settlement"
+    },
+    {
+      "version": "20261129094926",
+      "name": "fix_release_idempotent_state_guard"
+    },
+    {
+      "version": "20261129095136",
+      "name": "harden_trade_escrow_release_settlement"
+    },
+    {
+      "version": "20261129095143",
+      "name": "fix_release_idempotent_state_guard"
+    },
+    {
+      "version": "20261129095438",
+      "name": "harden_trade_cancel_expiry_replay"
+    },
+    {
+      "version": "20261129095510",
+      "name": "fix_trade_refund_ledger_identity_cast"
+    },
+    {
+      "version": "20261129095604",
+      "name": "fix_expiry_replay_idempotency_key"
+    },
+    {
+      "version": "20261129095645",
+      "name": "verify_dispute_settlement_on_replay"
+    },
+    {
+      "version": "20261129095749",
+      "name": "retire_legacy_trade_cancel_rpc"
+    },
+    {
+      "version": "20261129100016",
+      "name": "add_trade_escrow_ledger_reconciliation"
+    },
+    {
+      "version": "20261129100455",
+      "name": "add_trade_notification_idempotency"
+    },
+    {
+      "version": "20261129100932",
+      "name": "fix_trade_files_canonical_parent_fk"
+    },
+    {
+      "version": "20261129101534",
+      "name": "harden_financial_table_grants_and_policies"
+    },
+    {
+      "version": "20261129101740",
+      "name": "bind_trade_message_sender_to_auth_identity"
+    },
+    {
+      "version": "20261129102723",
+      "name": "empty_profile_trigger_search_paths"
+    },
+    {
+      "version": "20261129102841",
+      "name": "restrict_legacy_financial_mutation_helpers"
+    },
+    {
+      "version": "20261129102917",
+      "name": "restrict_legacy_trade_kyc_helper_execution"
+    },
+    {
+      "version": "20261129102935",
+      "name": "retire_legacy_didit_kyc_status_writer"
+    },
+    {
+      "version": "20261129112153",
+      "name": "admin_audit_append_only_and_atomic_admin_audits"
+    },
+    {
+      "version": "20261129112824",
+      "name": "align_atomic_admin_role_audit"
+    },
+    {
+      "version": "20261129112924",
+      "name": "atomic_admin_settings_audit"
+    },
+    {
+      "version": "20261129113645",
+      "name": "restore_atomic_user_2fa_contracts"
+    },
+    {
+      "version": "20261129113650",
+      "name": "restore_atomic_admin_2fa_contracts"
+    },
+    {
+      "version": "20261129113848",
+      "name": "user_2fa_recovery_alias_consumption"
+    },
+    {
+      "version": "20261129115406",
+      "name": "didit_webhook_lease_retry_window"
+    },
+    {
+      "version": "20261129115729",
+      "name": "didit_webhook_lease_retry_window"
+    },
+    {
+      "version": "20261129120217",
+      "name": "admin_platform_controls_atomic"
+    },
+    {
+      "version": "20261129195105",
+      "name": "require_utxo_finality_proof"
+    },
+    {
+      "version": "20261129195108",
+      "name": "persist_tron_sweep_amount_with_signed_payload"
+    },
+    {
+      "version": "20261129195111",
+      "name": "freeze_persisted_sweep_amount"
+    },
+    {
+      "version": "20261129195113",
+      "name": "publish_owner_scoped_deposit_history_realtime"
+    },
+    {
+      "version": "20261129195245",
+      "name": "confirmed_sweep_finality_monitor"
+    },
+    {
+      "version": "20261129195550",
+      "name": "wayones_wallet_cron_readonly_runner"
+    },
+    {
+      "version": "20261129195851",
+      "name": "wayones_wallet_readonly_reconciliation_cron"
+    },
+    {
+      "version": "20261129200558",
+      "name": "quarantine_orphaned_deposit_addresses"
+    },
+    {
+      "version": "20261129200745",
+      "name": "wallet_custody_runtime_readiness"
+    },
+    {
+      "version": "20261129201342",
+      "name": "wallet_mainnet_public_provider_endpoints"
+    },
+    {
+      "version": "20261129201411",
+      "name": "wallet_provider_secret_access"
+    },
+    {
+      "version": "20261129201920",
+      "name": "update_btc_secondary_public_provider"
+    },
+    {
+      "version": "20261130082336",
+      "name": "restrict_wallet_index_sequence_privileges"
+    },
+    {
+      "version": "20261130085244",
+      "name": "retire_unsafe_wallet_signup_http_dispatch"
+    },
+    {
+      "version": "20261130090606",
+      "name": "wallet_readiness_require_financial_worker_coverage"
+    },
+    {
+      "version": "20261130095232",
+      "name": "auth_verified_registration_proof_guard"
+    },
+    {
+      "version": "20261130102415",
+      "name": "auth_first_login_legal_consent_oauth_permit"
+    },
+    {
+      "version": "20261130104029",
+      "name": "auth_gate_sensitive_rpc_until_first_login_setup"
+    },
+    {
+      "version": "20261130104451",
+      "name": "auth_require_hashed_security_answer_first_login"
+    },
+    {
+      "version": "20261130104954",
+      "name": "auth_prevent_first_login_completion_replay"
+    },
+    {
+      "version": "20261130105244",
+      "name": "auth_grant_own_legal_acceptance_metadata_read"
+    },
+    {
+      "version": "20261130112911",
+      "name": "retire_unused_legacy_withdrawal_http_dispatch"
+    },
+    {
+      "version": "20261130123020",
+      "name": "step52_shared_utxo_reservation_ownership"
+    },
+    {
+      "version": "20261130134234",
+      "name": "step53_durable_utxo_withdrawal_signed_intent"
+    },
+    {
+      "version": "20261130134406",
+      "name": "step53_allow_utxo_broadcast_status_guard_transition"
+    },
+    {
+      "version": "20261130134443",
+      "name": "step53_allow_immutable_manifest_hash_on_update"
+    },
+    {
+      "version": "20261130134826",
+      "name": "step53_reject_utxo_hash_collision_with_withdrawal_mirror"
+    },
+    {
+      "version": "20261130141745",
+      "name": "enforce_supported_ad_payment_methods"
+    },
+    {
+      "version": "20261130154321",
+      "name": "schedule_market_price_runner"
+    },
+    {
+      "version": "20261130161402",
+      "name": "enable_gated_btc_ltc_utxo_withdrawal_contract"
+    },
+    {
+      "version": "20261130190650",
+      "name": "align_kyc_tier_verification_flags"
+    },
+    {
+      "version": "20261201040122",
+      "name": "harden_active_admin_identity_for_privileged_rpcs"
+    },
+    {
+      "version": "20261201040646",
+      "name": "harden_verify_admin_login_account_eligibility"
+    },
+    {
+      "version": "20261201055134",
+      "name": "remove_automatic_kyc_retry_reset"
+    },
+    {
+      "version": "20261201055432",
+      "name": "restore_support_admin_emergency_contracts"
+    },
+    {
+      "version": "20261201055527",
+      "name": "support_admin_kyc_retry_grant_audit"
+    },
+    {
+      "version": "20261201055722",
+      "name": "serialize_support_admin_kyc_retry_grants"
+    },
+    {
+      "version": "20261201055933",
+      "name": "allow_support_admin_2fa_enrollment"
+    },
+    {
+      "version": "20261201060004",
+      "name": "audit_support_admin_2fa_enrollment"
+    },
+    {
+      "version": "20261201060253",
+      "name": "detach_expired_didit_session_on_support_kyc_retry_grant"
+    },
+    {
+      "version": "20261201060420",
+      "name": "harden_kyc_retry_counter_and_approved_identity_gate"
+    },
+    {
+      "version": "20261201060529",
+      "name": "require_active_target_for_support_kyc_retry_grant"
+    },
+    {
+      "version": "20261201060716",
+      "name": "record_before_after_support_kyc_retry_grant_state"
+    },
+    {
+      "version": "20261201061516",
+      "name": "support_admin_single_user_restriction"
+    },
+    {
+      "version": "20261201061528",
+      "name": "sync_admin_status_updates_with_restriction_flags"
+    },
+    {
+      "version": "20261201061810",
+      "name": "protect_app_metadata_admin_targets_from_support_restriction"
+    },
+    {
+      "version": "20261201102326",
+      "name": "support_admin_global_withdrawals_control"
+    },
+    {
+      "version": "20261201102739",
+      "name": "sync_admin_global_withdrawals_control_rows"
+    },
+    {
+      "version": "20261201102925",
+      "name": "support_admin_withdrawal_control_lock_order"
+    },
+    {
+      "version": "20261201103012",
+      "name": "support_admin_withdrawal_control_2fa_profile_flag"
+    },
+    {
+      "version": "20261201103152",
+      "name": "support_admin_withdrawal_actor_eligibility"
+    },
+    {
+      "version": "20261201103738",
+      "name": "require_superadmin_for_support_admin_management"
+    },
+    {
+      "version": "20261201104437",
+      "name": "support_admin_private_dispute_recommendations"
+    },
+    {
+      "version": "20261201104717",
+      "name": "support_admin_dispute_recommendation_superadmin_review"
+    },
+    {
+      "version": "20261201105010",
+      "name": "prevent_duplicate_approved_dispute_recommendations"
+    },
+    {
+      "version": "20261201105427",
+      "name": "admin_atomic_support_dispute_split_settlement"
+    },
+    {
+      "version": "20261201105609",
+      "name": "harden_admin_dispute_split_identity_and_terminal_state"
+    },
+    {
+      "version": "20261201105805",
+      "name": "require_explicit_db_gate_for_dispute_split_settlement"
+    },
+    {
+      "version": "20261201105901",
+      "name": "enforce_exact_two_decimal_dispute_split_percentages"
+    },
+    {
+      "version": "20261201110101",
+      "name": "align_dispute_split_fee_with_escrow_release"
+    },
+    {
+      "version": "20261201122631",
+      "name": "support_admin_kyc_retry_emergency_session_guard"
+    },
+    {
+      "version": "20261201123948",
+      "name": "serialize_support_admin_actor_mutations"
+    },
+    {
+      "version": "20261201124626",
+      "name": "support_admin_atomic_trade_chat_write"
+    },
+    {
+      "version": "20261201130726",
+      "name": "create_private_ad_inventory_reservation_ledger"
+    },
+    {
+      "version": "20261201132203",
+      "name": "atomic_sell_ad_creation_reservation"
+    },
+    {
+      "version": "20261201143527",
+      "name": "allow_verified_oauth_signup_without_captcha"
+    },
+    {
+      "version": "20261201152333",
+      "name": "restore_canonical_p2p_expiry_cron"
+    },
+    {
+      "version": "20261201153515",
+      "name": "allow_oauth_verified_claim_before_auth_confirmation"
+    },
+    {
+      "version": "20261202082520",
+      "name": "limit_user_device_sessions_to_three"
+    },
+    {
+      "version": "20261202083008",
+      "name": "exclude_expired_device_sessions"
+    },
+    {
+      "version": "20261202111839",
+      "name": "wayones_public_presence_freshness_and_expiry"
+    },
+    {
+      "version": "20261202171253",
+      "name": "wayones_wallet_readonly_reconciliation_every_five_minutes"
+    },
+    {
+      "version": "20261203034937",
+      "name": "harden_device_session_rpc_search_path"
+    },
+    {
+      "version": "20261203035224",
+      "name": "add_production_foreign_key_indexes"
+    },
+    {
+      "version": "20261203070832",
+      "name": "restore_atomic_admin_dispute_settlement"
+    },
+    {
+      "version": "20261203074809",
+      "name": "separate_wallet_probe_config_from_readiness"
+    },
+    {
+      "version": "20261203115634",
+      "name": "report_utxo_withdrawal_release_gate_accurately"
+    },
+    {
+      "version": "20261210171249",
+      "name": "wallet_custody_vault_secret_access"
+    },
+    {
+      "version": "20261210210802",
+      "name": "make_hot_wallet_config_chain_aware"
+    },
+    {
+      "version": "20261211034246",
+      "name": "fingerprint_bound_wallet_provisioning_20261211130000"
+    },
+    {
+      "version": "20261211171812",
+      "name": "initialize_wallet_asset_on_first_deposit"
+    },
+    {
+      "version": "20261211171824",
+      "name": "fail_closed_on_inconsistent_existing_trade_dispute"
+    },
+    {
+      "version": "20261211171833",
+      "name": "secure_deposit_confirmation_worker_dispatch"
+    },
+    {
+      "version": "20261211171839",
+      "name": "deposit_confirmation_worker_health"
+    },
+    {
+      "version": "20261211171845",
+      "name": "retire_legacy_six_argument_withdrawal_refund_overload"
+    }
+  ]
+}
