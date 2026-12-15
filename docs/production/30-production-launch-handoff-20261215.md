@@ -52,7 +52,7 @@ Publish the workflow with its ID-verification/OCR, liveness, face-match and AML/
 
 ### Chain-provider and derivation configuration
 
-Use `docs/environment-configuration.md` as the canonical variable-name inventory. Configure the chain endpoints and provider-issued credentials in their intended stores, including Ethereum, BSC, TRON, Bitcoin and Litecoin primary/secondary endpoints. Verify mainnet chain IDs and provider host allowlists. The public derivation inputs are `EVM_XPUB`, `TRON_XPUB`, `BTC_XPUB` and `LTC_XPUB`; keep `PUBLIC_XPUB_DERIVATION_ENABLED=false` until their chain bindings, fingerprints, derivation paths and independently verified output addresses all match.
+Use `docs/environment-configuration.md` as the canonical variable-name inventory. Configure the chain endpoints and provider-issued credentials in their intended stores, including Ethereum, BSC, TRON, Bitcoin and Litecoin primary/secondary endpoints. Verify mainnet chain IDs and provider host allowlists. The public derivation inputs are `EVM_XPUB`, `TRON_XPUB`, `BTC_XPUB` and `LTC_XPUB`. The live `/api/ready` endpoint currently returns HTTP 200; its implementation requires `PUBLIC_XPUB_DERIVATION_ENABLED=true` and parsable xpub values. This is configuration-only: it does not verify that the xpubs descend from the approved offline root, prove the derivation ceremony or test database connectivity/worker health. Keep this flag true only if independent fingerprints, paths and derived-address test vectors have been verified; otherwise turn it off and do not provision addresses until the ceremony is proven.
 
 Verify separately:
 

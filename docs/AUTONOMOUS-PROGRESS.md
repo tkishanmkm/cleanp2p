@@ -2432,3 +2432,18 @@ Traced all deposit-address creation and retrieval paths across three tables:
 
 - Added `docs/production/30-production-launch-handoff-20261215.md` to the release branch and PR. It consolidates the remaining Didit application/workflow/webhook setup, chain provider and xpub input names, custody architecture requirements, worker/feature-gate sequence, readiness criteria and production migration cautions. It contains no secret values.
 - The handoff distinguishes configuration-only items from the remaining architectural proof: Vault key-name presence does not establish an HSM/KMS/MPC non-exportable signing boundary, recovery or rotation evidence.
+
+
+## Live readiness endpoint semantics verified — 2026-12-15
+
+- Live `/api/health`: HTTP 200. Live `/api/ready`: HTTP 200 with `{"status":"ready"}`.
+- Read the deployed release-branch implementation of `/api/ready` and `src/lib/health/readiness.ts`: it validates Supabase URL/anon/service-role configuration plus `PUBLIC_XPUB_DERIVATION_ENABLED=true` and parseable EVM/BTC/TRON/LTC xpubs. It explicitly does not prove the approved offline root/derivation ceremony, database connectivity or worker health. This does not override the separate service-only wallet custody readiness RPC, which remains blocked.
+- Safe unauthenticated GET checks: `/api/workers/confirmations` returns 405 (POST-only); `/api/workers/withdrawal-worker` returns 401 (worker authentication required). No worker job was started.
+- Updated the launch handoff to distinguish configuration readiness from custody readiness and to require independently verified xpub fingerprints, derivation paths and address vectors before relying on public derivation for provisioning.
+
+
+## Safe finance-test boundary and final static contracts — 2026-12-15
+
+- Inspected `tests/helpers/test-supabase.ts`: financial integration suites require explicit `PAXONES_TEST_SUPABASE_URL`, `PAXONES_TEST_SUPABASE_SERVICE_ROLE_KEY` and `PAXONES_TEST_DB_ALLOW_MUTATIONS=1`; they hard-reject the production Paxones hostname and placeholder configuration. No disposable test project was configured on this workstation, so mutating P2P/penetration integration suites were not run and the guard was not bypassed.
+- Additional non-mutating TypeScript contract tests passed 6/6: withdrawal worker lease/nonce/broadcast fencing and financial-flag defaults (5), plus legacy reconciliation fail-closed behavior (1).
+- This confirms the remaining live financial E2E gap is environmental: a schema-matched disposable Supabase test database and isolated chain testnet fixtures are still required. No production test fixtures, balances or transactions were created.
