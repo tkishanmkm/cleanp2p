@@ -2474,3 +2474,13 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - The earlier Node regression suite (212 .test.mjs files, excluding the Bun-only file then unavailable): 844 passed, 0 failed, 16 skipped. Fresh Bun build now runs the same lockfile and build target as Render; it does not change the source commit.
 - Staging project tazvjyrdondcrdrkggqe is healthy but is not a schema-matched clone: only five migrations are present, no Cron jobs exist, and its two legacy tables public.platform_settings and public.hot_wallet_nonces still have RLS disabled. Do not use staging for financial integration tests or populate these exposed legacy tables; enabling RLS without reconciled access policies could break expected operations. Production's corresponding tables have RLS enabled and protected access. No staging schema or data was changed.
 - Current production live-funds gate remains blocked (read-only custody RPC): zero canonical wallet/wallet-asset fixtures, zero active owned deposit addresses, four orphaned/inactive legacy address records, zero active hot-wallet config, missing active confirmation Cron dispatch, and BTC/LTC UTXO withdrawal interlock disabled. Financial records/transactions and broadcasts remain zero. Keep the relevant worker, credit, broadcast, withdrawal and UTXO flags off.
+
+## Final Bun typecheck, webhook and migration contract results — 2026-12-15
+
+- bun run typecheck: PASS (tsc --noEmit).
+- bun run test:didit-webhook: PASS, 15/15 (raw/canonical signature, timestamp binding, bounded payload, durable event idempotency, event persistence contract, status map and redacted metadata).
+- bun run test:wallet-migration-candidates: PASS, 10/10 (forward-only candidate patch guards for first deposit and idempotent dispute).
+- bun run test:deposit-confirmation-safety: PASS, 22/22 (POST-only signed worker, HMAC/replay isolation, disabled cron state, aggregate health, pending-only ingestion, no query-string secrets).
+- Bun worker build: PASS, 470.7 KB. Exact production build: PASS, exit 0, 33 pages.
+- GitHub Actions quality-security workflow remains manual-dispatch-only by repository design to avoid consuming free Actions minutes. No CI status is attached to the draft PR; local commands and outcomes are recorded here instead.
+- Latest security advisor snapshot still contains 10 authenticated-callable SECURITY DEFINER warnings, each reviewed against source and exact ACLs; anon/PUBLIC remain denied. The generic advisor warning is intentional for user-bound marketplace/session/dispute/presence/admin operations. Separate Auth warnings remain for leaked-password protection (plan-limited) and one configured MFA factor. Do not blanket revoke the authenticated RPC grants or enable incompatible MFA methods.

@@ -152,3 +152,16 @@ The owner should not treat the green Render build as financial integration certi
 - Staging is currently not equivalent: only five migrations, no Cron jobs, and its legacy public.platform_settings and public.hot_wallet_nonces tables have RLS disabled. Production has RLS on both. Do not route finance tests to staging or populate those tables until its schema and policies are safely reconciled; enabling RLS without policies is not a complete fix.
 
 Current release disposition: source build and non-mutating contract checks pass; financial database/chain E2E, custody ceremony and Didit onboarding are still release blockers. All customer-fund movement remains disabled.
+
+## Final Bun security and deposit-worker contract verification — 2026-12-15
+
+The exact Render-compatible local checks also pass:
+
+- TypeScript: bun run typecheck.
+- Didit signed webhook/security/persistence contracts: 15/15.
+- Wallet first-deposit and dispute-migration candidate contracts: 10/10.
+- Deposit-confirmation safety, scheduler isolation, one-time HMAC dispatch and candidate-only ingress: 22/22.
+- Worker bundle: 470.7 KB.
+- Build: 33 pages generated, exit 0.
+
+The GitHub Actions quality/security workflow intentionally has only workflow_dispatch as a trigger to conserve free Actions minutes. The draft PR therefore has no automatic CI result; the above commands ran locally on its exact source tree. This does not substitute for disposable-database SQL rehearsal, live signing-provider test vectors or customer-funds E2E.
