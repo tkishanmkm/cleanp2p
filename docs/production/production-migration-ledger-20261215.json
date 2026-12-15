@@ -1,6 +1,6 @@
 {
   "captured_at": "2026-12-15",
-  "environment": "production-read-only-snapshot",
+  "environment": "production-read-only-snapshot-after-four-forward-security-migrations",
   "project_ref": "eaiwgfxoiwxepinvcykg",
   "migrations": [
     {
@@ -1334,6 +1334,22 @@
     {
       "version": "20261211171845",
       "name": "retire_legacy_six_argument_withdrawal_refund_overload"
+    },
+    {
+      "version": "20261215064453",
+      "name": "enable_rls_on_internal_worker_tables"
+    },
+    {
+      "version": "20261215070417",
+      "name": "explicit_deny_policies_for_private_service_tables"
+    },
+    {
+      "version": "20261215071752",
+      "name": "harden_legacy_postgres_only_secdef_search_paths"
+    },
+    {
+      "version": "20261215073413",
+      "name": "harden_withdrawal_admin_review_paired_identity_totals"
     }
   ]
 }

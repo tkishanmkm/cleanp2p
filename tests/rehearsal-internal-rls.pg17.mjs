@@ -40,7 +40,7 @@ function assertLocalDisposableTarget(host, port) {
   }
 }
 
-test('disposable PostgreSQL 17 rehearsal: 20261211180000_enable_rls_on_internal_worker_tables.sql', { skip: PG17_SKIP_REASON }, async () => {
+test('disposable PostgreSQL 17 rehearsal: 20261215064453_enable_rls_on_internal_worker_tables.sql', { skip: PG17_SKIP_REASON }, async () => {
   const clusterDir = mkdtempSync(join(tmpdir(), 'wayones-pg17-rls-'));
   const port = 55432 + (process.pid % 500);
   const host = '127.0.0.1';
@@ -314,7 +314,7 @@ test('disposable PostgreSQL 17 rehearsal: 20261211180000_enable_rls_on_internal_
       GRANT EXECUTE ON FUNCTION public.process_deposit_atomic_with_lease(UUID, TEXT, TEXT, TEXT, TEXT, NUMERIC, TEXT, INTEGER, BIGINT, TEXT, TEXT, INTEGER, TEXT, TEXT) TO service_role;
     `);
 
-    const migrationSql = readFileSync('supabase/migrations/20261211180000_enable_rls_on_internal_worker_tables.sql', 'utf8');
+    const migrationSql = readFileSync('supabase/migrations/20261215064453_enable_rls_on_internal_worker_tables.sql', 'utf8');
 
     // 2. Test transaction rollback: strip outer BEGIN/COMMIT to test inside our own ROLLBACK wrapper
     const innerSql = migrationSql.replace(/^\s*--.*$/gm, '').replace(/\bBEGIN;\s*/i, '').replace(/\bCOMMIT;\s*/i, '');

@@ -7,7 +7,7 @@ const migration = readFileSync(
   'utf8',
 );
 const forwardPatch = readFileSync(
-  'supabase/migrations/20261215040823_harden_withdrawal_admin_review_paired_identity_totals.sql',
+  'supabase/migrations/20261215073413_harden_withdrawal_admin_review_paired_identity_totals.sql',
   'utf8',
 );
 const forwardGuard = forwardPatch.split('v_guard text := $guard$')[1]?.split('$guard$;')[0] ?? '';

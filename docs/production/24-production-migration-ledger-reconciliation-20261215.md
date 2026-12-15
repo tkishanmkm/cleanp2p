@@ -2,18 +2,18 @@
 
 - Snapshot date: 2026-12-15
 - Project ref: eaiwgfxoiwxepinvcykg
-- Method: read-only comparison of the Supabase migration ledger with local SQL filenames.
-- No migration was applied, repaired, skipped, or deleted by this audit.
+- Method: exact source-filename versus Supabase production migration-ledger comparison, refreshed after four separately reviewed forward-only security migrations.
+- No historical/source-only migration was replayed, repaired, skipped, or deleted. The four applied forward-only security migrations are recorded below.
 
 ## Summary
 
-- Local SQL migrations: **625**
-- Production recorded migrations: **333**
-- Matching version prefixes: **333**
-- Latest production version: **20261211171845**
-- Source migrations not recorded in production: **292**
+- Local SQL migrations: **627**
+- Production recorded migrations: **337**
+- Matching version prefixes: **337**
+- Latest production version: **20261215073413**
+- Source migrations not recorded in production: **290**
 - Source-only versions at or before the latest production version: **290**
-- Source-only versions after the latest production version: **2**
+- Source-only versions after the latest production version: **0**
 - Production versions missing from source: **0**
 - Version/name mismatches: **0**
 - Duplicate/invalid records: **0**
@@ -317,8 +317,7 @@ Source-only migrations before or at the latest applied production version need a
 
 ## Source migrations newer than production
 
-- `20261211180000` — `20261211180000_enable_rls_on_internal_worker_tables.sql`
-- `20261215040823` — `20261215040823_harden_withdrawal_admin_review_paired_identity_totals.sql`
+- None
 
 ## Production versions missing from this source tree
 
@@ -337,6 +336,8 @@ Source-only migrations before or at the latest applied production version need a
 Manually classify every interleaved source-only version against migration history and actual schema state, then prepare a reviewed forward-only reconciliation plan. A clean filename comparison is not proof that the database schema matches the source.
 
 
-## Staging comparison (read-only)
+## Fourth production hardening migration applied
 
-The connected staging project `tazvjyrdondcrdrkggqe` currently records only five migrations: first `20261128175038`, latest `20261129030108`. This is not a schema-matched copy of production and was not used for mutating or migration-rehearsal operations. Production records 333 migrations through `20261211171845`.
+- `20261215073413_harden_withdrawal_admin_review_paired_identity_totals` was applied after a fresh live function/column preflight and a disposable PostgreSQL 17 rehearsal.
+- The paired legacy/canonical destination, identity, reserved-fee, total-deduction and pre-existing-broadcast guard is now present in both administrator approval and rejection RPCs.
+- The production ledger now records 337 versions through `20261215073413`. Source has 627 SQL migration files; 337 exact production versions/names match source, with 290 source-only historical/interleaved files remaining for manual disposition. No bulk replay.

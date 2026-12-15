@@ -9,13 +9,13 @@
 
 ## Executive result
 
-The isolated release branch now passes the available automated source, contract, browser-mock, build, and local SQL-rehearsal checks. It is **not certified for live customer transactions**. Real database-backed end-to-end tests remain unrun because no schema-matched disposable Supabase test project is configured. Production financial controls, balances, jobs, Vault values, and deployment were not changed.
+The isolated release branch passes the available automated source, contract, browser-mock, build, and local SQL-rehearsal checks. Four narrowly scoped forward-only security migrations have also been applied to production and catalog-postflight verified. WAYONES is **not certified for live customer transactions**: real database-backed end-to-end tests against a schema-matched disposable Supabase project remain unrun. The four migrations did not alter financial controls, balances, ledger rows, wallet keys, cron jobs, or deployment.
 
 ## Verified test results
 
 | Check | Result | Scope / qualification |
 |---|---:|---|
-| JavaScript regression inventory | **827 passed, 0 failed** | 843 reported cases; Bun-only files were run separately |
+| JavaScript regression inventory | **836 passed, 0 failed, 16 skipped** | 852 reported cases; Bun-only files were run separately |
 | TypeScript regression inventory | **478 passed, 0 failed** | 147 suites; three DB-mutating suites excluded; one Deno-only JSR test could not run in this Node environment |
 | Bun-only tests | **6/6 passed** | Wallet sequence privileges and supported ad payment methods |
 | Playwright browser tests | **15/15 passed** | Local app, mocked Supabase; does not mutate or exercise production balances |
@@ -28,7 +28,7 @@ The isolated release branch now passes the available automated source, contract,
 | Chain evidence | **38/38 passed** | EVM, TRON and UTXO deposit/withdrawal evidence tests |
 | Worker build | **Passed** | dist/worker.js approximately 470.7 KB |
 | Optimized Next.js build | **Passed** | All 33 static pages generated; lint emitted project-wide warnings but no errors |
-| Migration version check | **625 unique versions** | No duplicate migration versions |
+| Migration version check | **627 unique versions** | No duplicate migration versions |
 | git diff --check | **Passed** | No whitespace errors |
 
 The Playwright suite covers public/auth routes, unauthenticated API gates, mocked authenticated route rendering, responsive layout, transfer-fee display, ad controls, trade filters, localization and accessibility. It is a browser/UI check against a local mock service, not a transaction simulation.
@@ -40,19 +40,19 @@ A read-only production inspection found a gap between the current source intent 
 - The deployed approve_withdrawal(uuid,uuid) did not compare both mirror destination fields to the canonical payout destination and did not validate the full deducted total.
 - The deployed reject_withdrawal_pending_approval(uuid,uuid,text) validated the total but did not compare both mirror destination fields to the canonical destination.
 
-A new **forward-only candidate** was added:
+The following **forward-only production migration was applied**:
 
-supabase/migrations/20261215040823_harden_withdrawal_admin_review_paired_identity_totals.sql
+supabase/migrations/20261215073413_harden_withdrawal_admin_review_paired_identity_totals.sql
 
 It checks the exact function signatures, schema columns, owner, SECURITY DEFINER, empty search_path, and service-only execute grants before it attempts to patch either function. It compares the canonical payout destination with both legacy destination mirrors, checks user/asset/network/principal identity, compares network_fee and total_deducted against the canonical on-chain record, checks metadata totals where present, and rejects pre-existing broadcast transaction identifiers on the review path. It inserts the same guard before approval and rejection replay/mutation logic.
 
-The candidate passed an isolated PostgreSQL 17 rehearsal using synthetic tables and users:
+The migration passed an isolated PostgreSQL 17 rehearsal using synthetic tables and users:
 - valid approval and rejection records passed;
 - a valid case where legacy fee differed from reserved network_fee still passed using the authoritative network_fee;
 - destination mismatch, inconsistent metadata total and existing transaction hash were rejected with WITHDRAWAL_ADMIN_PAIR_MISMATCH;
 - both function guards installed while owner, SECURITY DEFINER, empty search_path and ACLs were retained.
 
-**This was a local synthetic-schema rehearsal, not a replay against the complete hosted production schema. The migration has not been applied to production or staging.**
+The local synthetic-schema rehearsal and live production preflight/postflight both passed. Production recorded the migration as `20261215073413`; staging was not modified.
 
 ## Other source changes in this pass
 
@@ -87,7 +87,7 @@ The current production readiness blockers still include:
 
 ## Change and deployment boundary
 
-All work is confined to the isolated release branch and this worktree. No hosted SQL migration was applied, no hosted settings or data were changed, no secret values were read or changed, no Didit session or paid check was created, no wallet signing/broadcast was attempted, and no GitHub push or Render deployment was performed.
+All source work is confined to the isolated release branch and this worktree. Four narrow security migrations were applied to production: `20261215064453_enable_rls_on_internal_worker_tables`, `20261215070417_explicit_deny_policies_for_private_service_tables`, `20261215071752_harden_legacy_postgres_only_secdef_search_paths`, and `20261215073413_harden_withdrawal_admin_review_paired_identity_totals`. No hosted settings, balances, ledger rows, wallet records, secrets, cron schedules or signing keys were changed; no Didit session or paid check was created; no wallet signing/broadcast was attempted; and no GitHub push or Render deployment was performed.
 
 ## Release decision
 
@@ -102,6 +102,54 @@ The correct next release gate is a dedicated disposable Supabase project replaye
 
 ## Follow-on database release evidence
 
-- Exact read-only comparison of the 625 local migration files against 333 production records: `docs/production/24-production-migration-ledger-reconciliation-20261215.md`.
+- Exact source-vs-production comparison of the 627 local migration files against 337 production records: `docs/production/24-production-migration-ledger-reconciliation-20261215.md`.
 - Read-only production inspection and strengthened local preflight/postflight for internal worker-table RLS: `docs/production/25-internal-worker-table-rls-production-review-20261215.md`.
-- Neither migration was applied. The schema-matched database rehearsal gate remains open.
+- The three RLS/search-path migrations and the withdrawal review guard have been applied and verified. The schema-matched full financial E2E rehearsal gate remains open.
+
+
+## Follow-on completion — internal worker-table RLS — 2026-12-15
+
+- Production migration `20261215064453_enable_rls_on_internal_worker_tables` was applied after a fresh catalog preflight and a disposable PostgreSQL 17 rehearsal.
+- Postflight verified all five internal worker tables have RLS enabled and exactly one expected restrictive deny-all policy; direct service_role/anon/authenticated/PUBLIC DML remains absent.
+- The five worker routines retained postgres ownership, SECURITY DEFINER, empty search_path, service_role EXECUTE and no anon/authenticated/PUBLIC EXECUTE.
+- PostgreSQL 17 rehearsal: 1/1 PASS under a temporary NETWORK SERVICE task. The task, ProgramData artifacts and recursive NETWORK SERVICE worktree ACL grant were removed. Full Node suite 831 pass/0 fail/16 skipped; Bun 6/6; migration filename check 625/625 unique.
+- Production migration history now records 337 versions through 20261215073413. The 290 source-only historical/interleaved versions remain unreconciled. Four narrow production security migrations were applied; no historical SQL migration was bulk-replayed.
+- Wallet provisioning, independent custody, live transaction E2E, Didit operator setup, confirmation dispatch and customer-funds release remain blocked. The global kill switch and withdrawal/UTXO controls remain closed.
+
+
+## Superseding database and security addendum — 15 December 2026
+
+The original change-boundary wording above predates the follow-on database work and is superseded for the four narrowly scoped migrations listed here. The following production migrations were applied after read-only preflight, isolated PostgreSQL 17 rehearsal and postflight:
+
+- `20261215064453_enable_rls_on_internal_worker_tables` — 5/5 internal worker tables protected.
+- `20261215070417_explicit_deny_policies_for_private_service_tables` — 24/24 private service tables now have restrictive deny-all policies; existing grants were not changed.
+- `20261215071752_harden_legacy_postgres_only_secdef_search_paths` — 8/8 legacy postgres-only SECURITY DEFINER functions pinned to `pg_catalog`; function bodies and ACLs unchanged.
+
+All four disposable PostgreSQL 17 rehearsals passed 1/1: internal worker RLS, 24 private-table policies, eight legacy function search paths and withdrawal admin review. Static migration contracts and the full Node/Bun/build checks are recorded in the final progress addendum.
+
+Fresh production ledger: 337 recorded migrations through `20261215073413`; 627 source SQL files; 337 exact production version/name matches; 290 source-only historical/interleaved candidates. No historical migration was bulk-replayed. Supabase advisor now shows 3 categories: one insufficient MFA options warning, leaked-password protection disabled, and ten intentional authenticated SECURITY DEFINER RPCs documented in `docs/production/26-production-security-advisor-triage-20261215.md`.
+
+The broader launch decision remains blocked by wallet provisioning, independent key custody, real financial E2E, Didit operator setup and deposit-confirmation dispatch. Global kill switch, withdrawals and UTXO withdrawals remain disabled. No push or Render deployment was performed.
+
+
+## Fourth production database hardening — withdrawal administrator paired records — 2026-12-15
+
+Applied `20261215073413_harden_withdrawal_admin_review_paired_identity_totals` after exact signature/column/ACL preflight and disposable PostgreSQL 17 rehearsal (1/1). The approval and rejection RPCs now reject inconsistent payout destination mirrors, user/asset/network/principal identities, authoritative reserved fees, total deductions and pre-existing transaction IDs before replay or mutation. All 23 referenced columns matched exact live types. Postflight confirmed both service-only SECURITY DEFINER functions retain owner, empty search_path and ACLs.
+
+A fresh read-only check confirmed withdrawals remain disabled, the global kill switch remains active and UTXO withdrawals remain disabled. No live payout or refund was exercised. Details: `docs/production/27-withdrawal-admin-review-paired-identity-hardening-20261215.md`.
+
+Current source/production migration reconciliation: 627 local SQL files, 337 applied production versions, 337 exact matches, 290 source-only historical/interleaved migrations for manual disposition.
+
+## Final validation refresh — 15 December 2026
+
+- JavaScript regression inventory: **836 passed, 0 failed, 16 skipped** across 852 cases (210 `.test.mjs` files; 2 Bun-only files tested separately).
+- Bun-only regression suite: **6/6 passed**.
+- Focused database migration, ledger, and withdrawal-review contracts: **21/21 passed**.
+- TypeScript compiler: **passed**.
+- Worker production bundle: **passed**, 470.7 KB.
+- Next.js optimized production build: **passed**, all 33/33 static pages generated. Existing project-wide ESLint warnings remain; no build errors.
+- Migration filename preflight: **627/627 valid and unique**.
+- `git diff --check`: **passed**.
+- Four live forward-only production security migrations applied and postflight checked, latest `20261215073413`. No historical/interleaved migration batch replayed.
+
+These results do not constitute financial end-to-end or custodial certification. The launch blockers in the executive summary remain in force.

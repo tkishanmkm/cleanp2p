@@ -4,65 +4,55 @@
 
 **Production project:** `eaiwgfxoiwxepinvcykg` (paxonesflow)
 
-**Scope:** Read-only production catalog inspection and local source hardening. No hosted DDL or data changes.
+**Applied production migration:** `20261215064453_enable_rls_on_internal_worker_tables`
 
-## Production catalog findings
+**Scope:** Read-only catalog inspection, local migration hardening, disposable PostgreSQL 17 rehearsal, and the narrowly scoped production RLS migration. No financial records or balances were changed.
 
-The five tables targeted by `20261211180000_enable_rls_on_internal_worker_tables.sql` all exist in the production `internal` schema:
+## Pre-migration production findings
 
-| Internal table | Owner | RLS enabled | Existing policies | Direct grants to app roles |
-|---|---|---:|---:|---|
-| `wallet_cron_auth` | postgres | No | 0 | None |
-| `wallet_cron_state` | postgres | No | 0 | None |
-| `wallet_cron_runs` | postgres | No | 0 | None |
-| `deposit_confirmation_worker_auth` | postgres | No | 0 | None |
-| `deposit_confirmation_worker_requests` | postgres | No | 0 | None |
+The five target tables existed in the production `internal` schema, were owned by postgres, and had no RLS enabled or policies. Their direct table ACLs already denied application roles. The `internal` schema already denied USAGE to PUBLIC, anon, authenticated and service_role.
 
-All five table ACLs currently show only the postgres owner. `internal` schema USAGE is already denied to PUBLIC, anon, authenticated, and service_role.
-
-The read-only catalog search found these five routines referencing the protected tables:
-
-- `claim_wallet_cron_lease(text,integer)`
-- `record_wallet_cron_run(text,text,jsonb,timestamptz,text)`
-- `release_wallet_cron_lease(text)`
-- `validate_wallet_cron_token(text)`
-- `verify_deposit_confirmation_worker_signature(text,uuid,text,text)`
-
-Each is postgres-owned, `SECURITY DEFINER`, configured with an empty `search_path`, executable by `service_role`, and not executable by anon or authenticated. This matches the intended access boundary for the proposed RLS hardening.
+The five worker routines were postgres-owned, `SECURITY DEFINER`, configured with an empty `search_path`, executable by service_role, and not executable by anon/authenticated/PUBLIC.
 
 ## Source migration hardening
 
-Updated the un-applied migration:
+The hardened migration is now aligned to the exact applied production version:
 
-`supabase/migrations/20261211180000_enable_rls_on_internal_worker_tables.sql`
+`supabase/migrations/20261215064453_enable_rls_on_internal_worker_tables.sql`
 
-The transaction now fails closed unless:
-
-1. All five expected internal tables exist, are postgres-owned, and are not configured with FORCE ROW LEVEL SECURITY.
-2. All five expected worker routines exist with exact signatures.
-3. Every routine remains postgres-owned, SECURITY DEFINER, and has `search_path=""`.
-4. service_role retains EXECUTE, while anon/authenticated/PUBLIC do not have EXECUTE.
-
-After revoking schema/table grants and installing the five restrictive deny-all policies, the migration verifies:
-
-- RLS is enabled on every target table and FORCE RLS is still off.
-- The expected restrictive `FOR ALL TO PUBLIC USING (false) WITH CHECK (false)` policy exists on each table.
-- service_role/anon/authenticated have no direct table access.
-- PUBLIC/anon/authenticated/service_role have no USAGE on schema `internal`.
-- The five worker routines retain the service-only EXECUTE boundary.
-
-The migration is transactional. The existing worker routines remain postgres-owned SECURITY DEFINER routines; the service role calls those routines rather than directly accessing the internal tables.
+Its transaction fails closed unless the five tables and five exact worker routines exist with the verified ownership, security and ACL boundaries. It enables RLS, installs restrictive deny-all policies, revokes direct application access, and verifies the final catalog state before commit.
 
 ## Verification
 
 - Static migration contract tests: **2/2 passed**.
-- The dedicated PostgreSQL 17 disposable-cluster rehearsal was detected but **skipped** because the connected Windows account has enabled local Administrators membership; PostgreSQL refuses to run its server under that account. No successful live rehearsal is claimed.
-- The migration is not recorded in production. Production's latest recorded migration is `20261211171845`; this RLS migration is `20261211180000`.
-- Staging records only five migrations through `20261129030108`, so it is not a schema-matched rehearsal target.
-- No production/staging migration, table, policy, grant, secret, Cron job, setting, balance, or wallet state was changed.
+- Disposable PostgreSQL 17 rehearsal: **1/1 passed** under the temporary `NETWORK SERVICE` task. This covered transaction rollback, repeatable application, denied direct table access for anon/authenticated/service_role, denied unauthorized routine execution, valid service_role calls, replay rejection and preservation of postgres-owned SECURITY DEFINER/empty-search-path routines.
+- Full Node regression suite: **831 passed, 0 failed, 16 skipped** across 847 reported cases.
+- Bun-only regression suite: **6/6 passed**.
+- Migration filename check: **625 valid, unique versions**.
+- The temporary scheduled task, test directory and temporary NETWORK SERVICE ACL grant were removed after the rehearsal.
 
-## Release decision
+## Production application and postflight
 
-**The RLS migration is better guarded in source, but is not approved for production application by this pass.** It needs a real disposable schema-matched PostgreSQL 17/Supabase rehearsal (including worker routine execution) and a reviewed migration-history reconciliation. The migration-ledger reconciliation report is `24-production-migration-ledger-reconciliation-20261215.md`.
+Supabase recorded the migration as version `20261215064453`, name `enable_rls_on_internal_worker_tables`.
 
-Do not open deposits, withdrawals, sweeps, or customer signing based on this RLS change alone.
+Post-application catalog checks confirmed all five tables now have RLS enabled, FORCE RLS remains off, and each table has exactly one expected restrictive `FOR ALL TO PUBLIC USING (false) WITH CHECK (false)` policy.
+
+| Internal table | RLS enabled | Expected deny-all policy | Direct service_role access |
+|---|---:|---:|---:|
+| `wallet_cron_auth` | Yes | 1 | None |
+| `wallet_cron_state` | Yes | 1 | None |
+| `wallet_cron_runs` | Yes | 1 | None |
+| `deposit_confirmation_worker_auth` | Yes | 1 | None |
+| `deposit_confirmation_worker_requests` | Yes | 1 | None |
+
+Public direct table DML is absent. service_role/anon/authenticated schema USAGE on `internal` remains denied. The five worker functions remain postgres-owned SECURITY DEFINER routines with empty search_path; service_role retains EXECUTE and anon/authenticated/PUBLIC do not.
+
+The migration is recorded in the production ledger and the source migration file uses that exact version. No production wallet, deposit, withdrawal, ledger, trade, balance, setting, Vault secret, Cron job or signing key was changed by this migration.
+
+## Remaining release gates
+
+The production migration ledger still has **290 source-only migrations** requiring manual disposition. The comparison establishes filename/version divergence, not the actual absence of every historical SQL effect; do not bulk-replay these migrations.
+
+The wider commercial launch is still blocked by the separately documented financial/custody gaps: wallet provisioning, active owned deposit addresses, hot-wallet configuration, independent non-exportable key custody and recovery, database-backed transaction E2E, chain testnet lifecycle evidence, and Didit workflow publication/configuration. Global withdrawal enablement remains false, the global kill switch remains active, UTXO withdrawals remain disabled, and deposit confirmation dispatch remains inactive.
+
+**Decision:** The internal worker-table RLS hardening is applied and verified in production. WAYONES is **not yet certified for commercial live-funds operation**. Do not enable deposits, withdrawals, sweeps or signing based on this one security improvement.

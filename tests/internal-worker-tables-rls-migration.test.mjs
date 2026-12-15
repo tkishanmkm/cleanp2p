@@ -7,7 +7,7 @@ const migrationPath = join(
   process.cwd(),
   'supabase',
   'migrations',
-  '20261211180000_enable_rls_on_internal_worker_tables.sql'
+  '20261215064453_enable_rls_on_internal_worker_tables.sql'
 );
 
 const INTERNAL_TABLES = [

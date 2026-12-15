@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 const migrationsDir = join(process.cwd(), 'supabase/migrations');
-const name = '20261215040823_harden_withdrawal_admin_review_paired_identity_totals.sql';
+const name = '20261215073413_harden_withdrawal_admin_review_paired_identity_totals.sql';
 const candidate = readFileSync(join(migrationsDir, name), 'utf8');
 const guard = candidate.split('v_guard text := $guard$')[1]?.split('$guard$;')[0] ?? '';
 
@@ -60,4 +60,37 @@ test('guard insertion points are before both approval and rejection replay and m
   assert.ok(rejectionAnchor > approvalExecute && rejectionExecute > rejectionAnchor);
   assert.match(candidate, /before the queued replay return or any financial state mutation/);
   assert.match(candidate, /before rejected replay, status checks,/);
+});
+test('withdrawal pair guard preflights all 23 referenced database columns and exact types', () => {
+  const required = [
+    ['withdrawals','destination_address','text'],
+    ['withdrawals','to_address','varchar'],
+    ['withdrawals','total_deducted','numeric'],
+    ['withdrawals','user_id','uuid'],
+    ['withdrawals','amount','numeric'],
+    ['withdrawals','network_fee','numeric'],
+    ['withdrawals','asset_symbol','text'],
+    ['withdrawals','asset_code','text'],
+    ['withdrawals','token_symbol','varchar'],
+    ['withdrawals','asset','text'],
+    ['withdrawals','network_code','text'],
+    ['withdrawals','network','text'],
+    ['withdrawals','chain','varchar'],
+    ['withdrawals','tx_hash','varchar'],
+    ['withdrawals','txid','text'],
+    ['onchain_withdrawals','to_address','varchar'],
+    ['onchain_withdrawals','metadata','jsonb'],
+    ['onchain_withdrawals','user_id','uuid'],
+    ['onchain_withdrawals','amount','numeric'],
+    ['onchain_withdrawals','asset_symbol','varchar'],
+    ['onchain_withdrawals','network','varchar'],
+    ['onchain_withdrawals','fee','numeric'],
+    ['onchain_withdrawals','tx_hash','varchar'],
+  ];
+  assert.equal(required.length, 23);
+  for (const [table, column, type] of required) {
+    assert.ok(candidate.includes("('" + table + "','" + column + "','" + type + "')"),
+      'missing exact type preflight for ' + table + '.' + column);
+  }
+  assert.match(candidate, /Withdrawal paired-identity guard references missing or incompatible columns/);
 });

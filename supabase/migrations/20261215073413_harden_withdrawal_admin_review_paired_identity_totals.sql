@@ -110,6 +110,43 @@ BEGIN
     RAISE EXCEPTION 'Paired withdrawal identity/total columns are missing or incompatible.';
   END IF;
 
+  -- Guard every field dereferenced by the inserted consistency predicate.
+  IF EXISTS (
+    SELECT 1
+    FROM (VALUES
+      ('withdrawals','destination_address','text'),
+      ('withdrawals','to_address','varchar'),
+      ('withdrawals','total_deducted','numeric'),
+      ('withdrawals','user_id','uuid'),
+      ('withdrawals','amount','numeric'),
+      ('withdrawals','network_fee','numeric'),
+      ('withdrawals','asset_symbol','text'),
+      ('withdrawals','asset_code','text'),
+      ('withdrawals','token_symbol','varchar'),
+      ('withdrawals','asset','text'),
+      ('withdrawals','network_code','text'),
+      ('withdrawals','network','text'),
+      ('withdrawals','chain','varchar'),
+      ('withdrawals','tx_hash','varchar'),
+      ('withdrawals','txid','text'),
+      ('onchain_withdrawals','to_address','varchar'),
+      ('onchain_withdrawals','metadata','jsonb'),
+      ('onchain_withdrawals','user_id','uuid'),
+      ('onchain_withdrawals','amount','numeric'),
+      ('onchain_withdrawals','asset_symbol','varchar'),
+      ('onchain_withdrawals','network','varchar'),
+      ('onchain_withdrawals','fee','numeric'),
+      ('onchain_withdrawals','tx_hash','varchar')
+    ) AS required(table_name,column_name,expected_udt)
+    LEFT JOIN information_schema.columns c
+      ON c.table_schema='public'
+     AND c.table_name=required.table_name
+     AND c.column_name=required.column_name
+    WHERE c.column_name IS NULL
+       OR c.udt_name IS DISTINCT FROM required.expected_udt
+  ) THEN
+    RAISE EXCEPTION 'Withdrawal paired-identity guard references missing or incompatible columns.';
+  END IF;
   -- Verify the exact currently deployed owner/security/search_path/execute contract.
   SELECT pg_catalog.pg_get_userbyid(p.proowner), p.prosecdef, p.proconfig, p.proacl
     INTO v_approve_owner_before, v_approve_definer_before, v_approve_config_before, v_approve_acl_before

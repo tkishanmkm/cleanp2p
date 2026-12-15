@@ -2313,3 +2313,51 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - npm audit --package-lock-only --audit-level=high exits 0; five moderate issues remain in the legacy ESLint 8 dependency chain. npm audit fix --force was not run because it would force a breaking ESLint 10 upgrade.
 - Didit application still has zero API keys in its metadata list. Operator must create an app-scoped key with session-creation and read:sessions permissions, publish the KYC + AML draft workflow, add the Wayones allowed domain, update the webhook destination and configure Render variables. Keep emergency KYC switch true until all steps are verified. No key/session/check/webhook update was performed.
 - This is a successful Didit-only production source build in an isolated local branch. No deployment or push. Real-money custody/financial release gates remain separate and closed.
+
+
+## Production worker-table RLS applied and verified — 2026-12-15
+
+- Read-only production preflight identified that five internal worker/cron tables had RLS disabled and zero policies, despite existing postgres-only table ACLs. Five associated worker functions were verified postgres-owned SECURITY DEFINER routines with empty search_path and service_role-only execute.
+- Hardened the source migration with fail-closed preflight/postflight checks for exact table/function signatures, ownership, RLS policy shape, schema/table ACLs and worker RPC execution boundaries.
+- PostgreSQL 17 disposable-cluster rehearsal passed 1/1. It covered rollback, idempotent re-application, direct table access denial, untrusted RPC execution denial, service-role RPC operation and preserved function security settings. Ran under a temporary NETWORK SERVICE scheduled task because the interactive Windows user is Administrator; temporary task, ProgramData artifacts and recursive worktree ACL grants were removed.
+- Applied production migration `20261215064453_enable_rls_on_internal_worker_tables` through Supabase. Postflight confirms RLS enabled on all five tables, one restrictive deny-all policy each, no direct service_role/anon/authenticated/PUBLIC table DML, no internal schema USAGE for app roles/PUBLIC, and the five worker RPC security boundaries preserved.
+- Local migration file was renamed to exact production version `supabase/migrations/20261215064453_enable_rls_on_internal_worker_tables.sql`. Production ledger snapshot refreshed to 334 entries; all 334 applied version/name pairs match source. There remain 291 source-only historical/interleaved files; do not bulk replay. Staging still has only five migrations and is not schema matched.
+- Current regression evidence: Node 831 pass/0 fail/16 skipped (847 cases), Bun 6/6, focused migration contracts 5/5, migration filename check 625 valid unique. Prior TypeScript/Playwright/build results remain as recorded in the final validation report.
+- This closes the internal worker-table RLS gap only. Wallet provisioning, hot-wallet custody/recovery, real financial transaction E2E, chain testnet lifecycle, Didit workflow/API key/domain/webhook setup, and operational/monitoring gates remain. Global kill switch, withdrawals and UTXO withdrawals remain closed; deposit confirmation dispatch remains inactive. No push or Render deployment.
+
+
+## Production RLS and postgres-only SECURITY DEFINER search-path hardening — 2026-12-15
+
+- Applied and verified three narrow production migrations after fresh catalog checks and local disposable PostgreSQL 17 rehearsals:
+  - `20261215064453_enable_rls_on_internal_worker_tables`: RLS + restrictive deny-all policy on all 5 internal worker/cron tables; verified the five postgres-owned SECURITY DEFINER worker functions remain service-role executable only with empty search_path.
+  - `20261215070417_explicit_deny_policies_for_private_service_tables`: added explicit restrictive deny-all policies to 24 already-private public-schema service tables. Preflight/postflight require owner postgres, RLS on, FORCE RLS off, no anon/authenticated/PUBLIC direct grants, and the expected BYPASSRLS roles. No grants were changed.
+  - `20261215071752_harden_legacy_postgres_only_secdef_search_paths`: pinned eight audited postgres-only legacy SECURITY DEFINER functions to `search_path=pg_catalog`; exact pre-change source MD5 fingerprints, expected prior search path, postgres owner, SECDEF and postgres-only ACL are preflighted. Postflight verifies source hashes, owner, ACL and no app/PUBLIC EXECUTE are unchanged.
+- Local PostgreSQL 17 rehearsals passed 1/1 each: internal RLS (rollback, repeatability, access/RPC denial, worker calls); 24 private-table policies (restrictive denial even with synthetic post-migration app grants, BYPASSRLS service role only where an explicit grant exists); eight legacy functions loaded from exact captured production definitions (body hashes/ACL/owner unchanged, search paths narrowed, lock/unlock pair still works).
+- Temporary NETWORK SERVICE scheduled tasks, ProgramData artifacts and recursive worktree ACL grants were removed after tests; verified no task/temp directory remains and repo root ACL is restricted to SYSTEM, Administrators and the current user.
+- Production migration ledger snapshot now contains 336 migrations through `20261215071752`. Local source has 627 SQL files; all 336 production-applied versions/names match source; 291 source-only historical/interleaved candidates remain. No bulk replay was performed. The staging project still records only five migrations and is not schema matched.
+- Current Supabase security advisor categories after policy changes: insufficient MFA options; leaked-password protection disabled; ten authenticated SECURITY DEFINER RPCs. The ten RPCs were reviewed as intentional self-bound app operations (auth.uid()/auth.role()/ownership/admin gates), not anon/PUBLIC executable. Their current execute grants remain intentionally in place. The RLS-enabled/no-policy category is no longer listed.
+- Reports: `docs/production/24-production-migration-ledger-reconciliation-20261215.md`, `25-internal-worker-table-rls-production-review-20261215.md`, and `26-production-security-advisor-triage-20261215.md`. Migration source for every applied change is in `supabase/migrations/` with the exact recorded production version.
+- This does not close commercial live-funds gates: wallets/address registry/hot-wallet provisioning absent, no independent HSM/KMS/MPC custody or recovery evidence, no full DB-backed financial E2E/testnet cycle, Didit KYC+AML workflow and operator setup unpublished/unconfigured, deposit confirmation dispatch inactive. Global kill switch active; withdrawals and UTXO withdrawals remain disabled. No push or Render deployment.
+
+
+## Withdrawal admin review paired-identity guard applied — 2026-12-15
+
+- Strengthened the forward-only guard candidate with a fail-closed type preflight for all 23 columns dereferenced by the pair guard (UUID/numeric/text/varchar/jsonb).
+- Added a reusable local PostgreSQL 17 rehearsal: valid approval/rejection passes; mismatched legacy destination is rejected on both paths; inconsistent metadata total is rejected; existing canonical/legacy broadcast IDs are rejected; reserved network_fee=2 is used even when the unrelated legacy fee alias=99; service-only RPC grants, postgres owner, SECURITY DEFINER and empty search_path are preserved.
+- Rehearsal passed 1/1 after correcting an explicit text/varchar cast in the synthetic fixture; no production data was used. Temporary scheduled task, ProgramData directory and recursive NETWORK SERVICE worktree ACL grant were removed. Final root ACL was verified limited to SYSTEM, Administrators and current user.
+- Applied production migration `20261215073413_harden_withdrawal_admin_review_paired_identity_totals`. Live postflight verifies both approval/rejection RPCs contain the guard marker, remain postgres-owned SECURITY DEFINER, keep empty search_path and service_role-only EXECUTE (anon/authenticated/PUBLIC remain denied).
+- Refreshed live settings read-only: withdrawals_enabled=false, global_kill_switch_active=true, utxo_withdrawals_enabled=false. No withdrawal/refund/sign/broadcast was executed.
+- Migration ledger snapshot refreshed: 337 production migrations through 20261215073413. Source has 627 SQL migrations, 337 exact production matches, 290 source-only historical/interleaved candidates. No bulk replay.
+- Report: `docs/production/27-withdrawal-admin-review-paired-identity-hardening-20261215.md`.
+
+## Final source/build validation after fourth production migration — 2026-12-15
+
+- Full Node regression suite: 836 passed, 0 failed, 16 skipped (852 cases across 210 `.test.mjs` files).
+- Bun-only suite: 6/6 passed.
+- Focused migration/ledger/withdrawal tests: 21/21 passed.
+- `npm run typecheck`: passed.
+- `bun run build:worker`: passed, 470.7 KB.
+- `npm run build`: passed; all 33/33 pages generated. Existing lint warnings remain, no build error.
+- `node scripts/check-migration-versions.mjs`: 627 valid unique migration versions.
+- `git diff --check`: passed.
+- Four narrowly scoped production hardenings are applied and postflight verified. No push/deploy was performed. Live customer funds remain blocked by the release gates above.

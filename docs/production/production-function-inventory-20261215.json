@@ -1,0 +1,2928 @@
+{
+  "captured_at": "2026-12-15",
+  "project_ref": "eaiwgfxoiwxepinvcykg",
+  "method": "Read-only pg_proc catalog metadata; no function source bodies or secrets",
+  "function_count": 365,
+  "functions": [
+    {
+      "name": "acquire_hot_wallet_lock",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "acquire_support_admin_actor_lock",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_actor_id uuid"
+    },
+    {
+      "name": "acquire_withdrawal_worker_lock",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": false,
+      "identity_arguments": ""
+    },
+    {
+      "name": "activate_support_admin_emergency",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_support_admin_id uuid, p_two_factor_verified_at timestamp with time zone"
+    },
+    {
+      "name": "admin_adjust_balance",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_email character varying, p_target_user_id uuid, p_currency character varying, p_action character varying, p_amount numeric, p_reason text"
+    },
+    {
+      "name": "admin_adjust_balance",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_email text, p_user_id uuid, p_currency character varying, p_type character varying, p_amount numeric"
+    },
+    {
+      "name": "admin_adjust_balance",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_email text, p_user_id uuid, p_currency text, p_type text, p_amount numeric"
+    },
+    {
+      "name": "admin_adjust_balance",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_target_user_id uuid, p_asset text, p_action text, p_amount numeric, p_reason text"
+    },
+    {
+      "name": "admin_adjust_wallet_asset_balance",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_target_user_id uuid, p_asset_symbol text, p_action text, p_amount numeric, p_reason text, p_idempotency_key text"
+    },
+    {
+      "name": "admin_freeze_user",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_target_user_id uuid, p_reason text"
+    },
+    {
+      "name": "admin_mark_trade_paid_authorized",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_actor_id uuid, p_actor_email text, p_reason text"
+    },
+    {
+      "name": "admin_refund_escrow",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_email character varying, p_trade_id uuid, p_reason text"
+    },
+    {
+      "name": "admin_reject_queued_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_email text, p_withdrawal_id uuid, p_reason text"
+    },
+    {
+      "name": "admin_release_escrow",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_email character varying, p_trade_id uuid, p_reason text"
+    },
+    {
+      "name": "admin_resolve_dispute",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_admin_id uuid, p_resolution text, p_notes text"
+    },
+    {
+      "name": "admin_resolve_trade_dispute_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_dispute_id uuid, p_trade_id uuid, p_winner_id uuid, p_actor_id uuid, p_actor_email text, p_resolution text"
+    },
+    {
+      "name": "admin_review_support_dispute_recommendation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_superadmin_id uuid, p_recommendation_id uuid, p_decision text, p_buyer_percent numeric, p_review_note text"
+    },
+    {
+      "name": "admin_set_emergency_mode",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_enabled boolean, p_reason text"
+    },
+    {
+      "name": "admin_set_emergency_mode_authorized",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_enabled boolean, p_reason text, p_actor_id uuid, p_actor_email text"
+    },
+    {
+      "name": "admin_set_platform_controls_authorized",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_updates jsonb, p_reason text, p_actor_id uuid, p_actor_email text"
+    },
+    {
+      "name": "admin_settle_support_dispute_split_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_superadmin_id uuid, p_recommendation_id uuid, p_reason text"
+    },
+    {
+      "name": "admin_unblock_user_block_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_block_id uuid, p_blocker_id uuid, p_blocked_id uuid, p_admin_id uuid"
+    },
+    {
+      "name": "admin_unfreeze_user",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_target_user_id uuid, p_reason text"
+    },
+    {
+      "name": "admin_update_app_settings_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_platform_fee_percent numeric, p_escrow_fee_percent numeric, p_min_trade_amount numeric"
+    },
+    {
+      "name": "admin_update_user_control",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_target_user_id uuid, p_action text, p_reason text, p_locked boolean"
+    },
+    {
+      "name": "admin_update_user_role",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_target_user_id uuid, p_new_role text"
+    },
+    {
+      "name": "admin_update_user_status",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_email text, p_target_user_id uuid, p_status user_status_enum, p_ban_reason text, p_ban_policy ban_withdrawal_policy_enum"
+    },
+    {
+      "name": "admin_update_user_status_secure",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_target_user_id uuid, p_status user_status_enum, p_ban_reason text, p_ban_policy ban_withdrawal_policy_enum"
+    },
+    {
+      "name": "admin_update_withdrawal_governance_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_max_single_withdrawal_usd numeric, p_approval_threshold_usd numeric, p_daily_withdrawal_limit_usd numeric, p_password_change_withdrawal_hold_hours numeric, p_withdrawal_fee_multiplier numeric"
+    },
+    {
+      "name": "allocate_deposit_address_nonce",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_onchain_nonce bigint"
+    },
+    {
+      "name": "allocate_gas_funding_nonce",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_network text, p_wallet_address text, p_onchain_pending_nonce bigint"
+    },
+    {
+      "name": "allocate_hot_wallet_nonce",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_chain_id integer"
+    },
+    {
+      "name": "allocate_hot_wallet_nonce",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_network text, p_wallet_address text, p_onchain_pending_nonce bigint"
+    },
+    {
+      "name": "allocate_onchain_withdrawal_nonce",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_worker_id text, p_network text, p_wallet_address text, p_onchain_pending_nonce bigint"
+    },
+    {
+      "name": "apply_didit_webhook_state",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_session_id text, p_event_key text, p_payload_digest text, p_lease_token uuid, p_profile_patch jsonb, p_verification_status kyc_status_enum, p_decision jsonb, p_vendor_data jsonb"
+    },
+    {
+      "name": "approve_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_admin_id uuid"
+    },
+    {
+      "name": "assert_sell_ad_inventory_reservation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "attach_ledger_audit_context",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_metadata jsonb, p_actor_type text, p_actor_id text, p_reason_code text, p_reason text, p_reference_type text, p_reference_id text, p_idempotency_key text"
+    },
+    {
+      "name": "auto_cancel_expired_p2p_trades",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_timeout_minutes integer"
+    },
+    {
+      "name": "cancel_custodial_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_reason text"
+    },
+    {
+      "name": "cancel_expired_p2p_trades",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "cancel_expired_trades",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "cancel_p2p_trade",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_caller_id uuid, p_reason text"
+    },
+    {
+      "name": "cancel_p2p_trade_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_user_id uuid, p_reason text"
+    },
+    {
+      "name": "cancel_trade_and_release_escrow",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_reason text"
+    },
+    {
+      "name": "cascade_trade_file_parent_delete",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "check_admin_2fa_rate_limit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid"
+    },
+    {
+      "name": "check_gas_funding_eligibility",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_deposit_address text, p_network text, p_amount_allocated numeric, p_cooldown_seconds integer, p_daily_limit numeric, p_daily_max_operations integer"
+    },
+    {
+      "name": "check_is_admin",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, user_uuid uuid"
+    },
+    {
+      "name": "check_kyc_review_timeout",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "check_trade_block_restriction",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "check_user_2fa_rate_limit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "check_user_withdrawal_velocity",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_new_amount numeric, p_daily_limit numeric"
+    },
+    {
+      "name": "check_username_change_limit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "check_withdrawal_idempotency",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_network text, p_to_address text, p_amount numeric, p_fee numeric, p_asset text, p_usd_equivalent numeric, p_idempotency_key text"
+    },
+    {
+      "name": "claim_confirmed_sweep_finality_check",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_worker_id text, p_lease_seconds integer"
+    },
+    {
+      "name": "claim_deposit_integrity_checks",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_owner_token text, p_limit integer, p_lease_seconds integer"
+    },
+    {
+      "name": "claim_didit_webhook_event",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_session_id text, p_event_key text, p_payload_digest text"
+    },
+    {
+      "name": "claim_gas_funding_operation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_deposit_address text, p_network text, p_amount_allocated numeric, p_worker_id text"
+    },
+    {
+      "name": "claim_next_deposit_sweep",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_worker_id text, p_lease_duration_seconds integer"
+    },
+    {
+      "name": "claim_next_pending_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "claim_next_sweep_reconciliation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_worker_id text, p_lease_duration_seconds integer"
+    },
+    {
+      "name": "claim_next_wallet_index",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "claim_or_initialize_resource_delegation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_pool_address text, p_receiver_address text, p_delegated_amount_sun bigint, p_delegated_energy bigint"
+    },
+    {
+      "name": "claim_pending_deposit_confirmations",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_owner_token text, p_limit integer, p_lease_seconds integer"
+    },
+    {
+      "name": "claim_pending_withdrawal_confirmations",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_worker_id text, p_limit integer, p_lease_seconds integer"
+    },
+    {
+      "name": "claim_pending_withdrawals",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_limit integer"
+    },
+    {
+      "name": "claim_pending_withdrawals",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_limit integer, p_worker_id text"
+    },
+    {
+      "name": "claim_wallet_cron_lease",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_worker_id text, p_lease_seconds integer"
+    },
+    {
+      "name": "complete_custodial_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_tx_hash text"
+    },
+    {
+      "name": "complete_deposit_integrity_check",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_deposit_id uuid, p_owner_token text, p_outcome text, p_observed_block_hash text, p_provider text, p_evidence jsonb, p_next_check_seconds integer"
+    },
+    {
+      "name": "complete_first_login_profile",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_full_name text, p_date_of_birth date, p_security_question text, p_security_answer_hash text, p_country text, p_terms_version text, p_privacy_policy_version text, p_auth_provider text"
+    },
+    {
+      "name": "complete_onchain_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_tx_hash text, p_actual_gas_amount numeric, p_gas_asset text"
+    },
+    {
+      "name": "complete_onchain_withdrawal_with_confirmation_lease",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_tx_hash text, p_actual_gas_amount numeric, p_gas_asset text, p_confirmation_worker_id text"
+    },
+    {
+      "name": "complete_p2p_trade",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_seller_id uuid"
+    },
+    {
+      "name": "complete_trade",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid"
+    },
+    {
+      "name": "complete_trade_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid"
+    },
+    {
+      "name": "complete_user_onboarding",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_full_name text, p_dob date, p_security_question text, p_security_answer text"
+    },
+    {
+      "name": "compute_withdrawal_payout_intent_hash",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid"
+    },
+    {
+      "name": "configure_support_admin",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_admin_id uuid, p_enable boolean, p_add_emergency_uses integer"
+    },
+    {
+      "name": "confirm_resource_undelegated",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_undelegation_tx_hash text"
+    },
+    {
+      "name": "consume_user_2fa_recovery_code_with_audit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_code_hash text, p_context text, p_legacy_code_hash text"
+    },
+    {
+      "name": "count_estimate",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "create_buy_ad_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_public_ad_id text, p_asset text, p_fiat text, p_price numeric, p_min_amount numeric, p_max_amount numeric, p_pricing_type text, p_margin numeric, p_payment_methods text[], p_payment_window integer, p_terms text, p_offer_label text, p_auto_reply text, p_tags text[], p_targeted_countries text[], p_blocked_countries text[], p_min_completed_trades integer, p_require_full_name_verified boolean, p_require_verified_users boolean"
+    },
+    {
+      "name": "create_p2p_trade",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_ad_id text, p_buyer_id uuid, p_seller_id uuid, p_fiat_amount numeric, p_crypto_amount numeric, p_fiat_symbol character varying, p_asset_symbol character varying"
+    },
+    {
+      "name": "create_sell_ad_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_public_ad_id text, p_asset text, p_fiat text, p_price numeric, p_min_amount numeric, p_max_amount numeric, p_pricing_type text, p_margin numeric, p_payment_methods text[], p_payment_window integer, p_terms text, p_offer_label text, p_auto_reply text, p_tags text[], p_targeted_countries text[], p_blocked_countries text[], p_min_completed_trades integer, p_require_full_name_verified boolean, p_require_verified_users boolean"
+    },
+    {
+      "name": "create_sell_advertisement",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_crypto_currency character varying, p_fiat_currency character varying, p_min_limit numeric, p_max_limit numeric, p_price numeric"
+    },
+    {
+      "name": "create_sell_advertisement",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_crypto_currency text, p_fiat_currency text, p_min_limit numeric, p_max_limit numeric, p_price numeric"
+    },
+    {
+      "name": "credit_confirmed_deposit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": false,
+      "identity_arguments": "p_tx_hash character varying, p_log_index integer, p_network character varying, p_user_id uuid, p_asset character varying, p_amount numeric"
+    },
+    {
+      "name": "credit_deposit_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_crypto text, p_network text, p_address text, p_txid text, p_amount numeric, p_confirmations integer, p_required_confirmations integer"
+    },
+    {
+      "name": "credit_onchain_deposit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_tx_hash text, p_address text, p_amount numeric, p_asset_code text, p_network_code text"
+    },
+    {
+      "name": "credit_user_balance",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "target_user_id uuid, target_asset text, target_network text, credit_amount numeric"
+    },
+    {
+      "name": "custom_access_token_hook",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "event jsonb"
+    },
+    {
+      "name": "disable_admin_2fa_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_expected_encrypted_secret text, p_admin_email text, p_now timestamp with time zone"
+    },
+    {
+      "name": "disable_user_2fa_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_recovery_code_hash text, p_method text, p_legacy_code_hash text"
+    },
+    {
+      "name": "enable_admin_2fa_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_expected_encrypted_secret text, p_admin_email text, p_recovery_hash text, p_now timestamp with time zone"
+    },
+    {
+      "name": "enable_user_2fa_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_encrypted_secret text, p_recovery_code_hashes jsonb, p_is_rotation boolean"
+    },
+    {
+      "name": "enforce_and_list_device_sessions",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "enforce_canonical_deposit_address_owner",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "enforce_platform_ledger_audit_context",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "enforce_trade_creation_invariants",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "enforce_trade_files_parent_exists",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "enforce_verified_registration_before_auth_user_insert",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "enqueue_confirmed_sweep_finality_monitor",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "ensure_user_balance_wallet",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_asset text"
+    },
+    {
+      "name": "evm_hot_wallet_nonce_recovery_allowed",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_network text, p_wallet_address text, p_nonce bigint, p_withdrawal_id uuid, p_gas_funding_operation_id uuid"
+    },
+    {
+      "name": "execute_bulk_ban_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_admin_email text, p_reason text"
+    },
+    {
+      "name": "execute_bulk_restrict_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_admin_email text, p_reason text"
+    },
+    {
+      "name": "execute_bulk_unban_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_admin_email text"
+    },
+    {
+      "name": "execute_bulk_unrestrict_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_admin_email text"
+    },
+    {
+      "name": "execute_final_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_currency character varying, p_network character varying, p_destination_address text, p_amount numeric"
+    },
+    {
+      "name": "execute_final_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_currency text, p_network text, p_address text, p_gas_fee numeric"
+    },
+    {
+      "name": "execute_internal_transfer",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sender_id uuid, p_recipient_username text, p_asset text, p_gross_amount numeric, p_idempotency_key text"
+    },
+    {
+      "name": "execute_wallet_transfer",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": false,
+      "identity_arguments": "p_sender_id uuid, p_recipient_id uuid, p_asset text, p_amount numeric, p_fee numeric, p_public_id text"
+    },
+    {
+      "name": "expire_p2p_trade",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid"
+    },
+    {
+      "name": "expire_unpaid_p2p_trades",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_expiry_minutes integer"
+    },
+    {
+      "name": "extend_sweep_lease",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_extend_seconds integer"
+    },
+    {
+      "name": "fail_and_refund_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_reason text"
+    },
+    {
+      "name": "finalize_p2p_release",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_seller_id uuid, p_amount numeric, p_tx_hash text"
+    },
+    {
+      "name": "finish_didit_webhook_event",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_session_id text, p_event_key text, p_payload_digest text, p_lease_token uuid, p_success boolean"
+    },
+    {
+      "name": "fn_generate_unique_user_id",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "fn_protect_escrow_ledger_immutability",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "fn_sync_trade_status_timestamps",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": false,
+      "identity_arguments": ""
+    },
+    {
+      "name": "fn_update_user_trade_metrics",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "format_display_name",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "raw_name text, visibility text, fallback_username text"
+    },
+    {
+      "name": "generate_12_char_id",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "generate_alphanumeric_id",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "generate_alphanumeric_trade_id",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "generate_pax_id",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": false,
+      "identity_arguments": "prefix character varying, length integer"
+    },
+    {
+      "name": "generate_pax_id",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": false,
+      "identity_arguments": "prefix text, length integer"
+    },
+    {
+      "name": "generate_random_username",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "generate_system_username",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "generate_transfer_public_id",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": false,
+      "identity_arguments": ""
+    },
+    {
+      "name": "generate_unique_user_id",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "generate_unique_username",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "generate_unique_username",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "email_input text"
+    },
+    {
+      "name": "get_ad_by_id",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_ad_id text"
+    },
+    {
+      "name": "get_admin_financial_stats",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "get_admin_security_status",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid"
+    },
+    {
+      "name": "get_block_relationship",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "user_a uuid, user_b uuid"
+    },
+    {
+      "name": "get_deposit_confirmation_worker_health",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "get_emergency_mode",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "get_my_kyc_info",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "get_next_hd_index",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_crypto text, p_network text"
+    },
+    {
+      "name": "get_p2p_ads",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_type text"
+    },
+    {
+      "name": "get_private_account_summary",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "user_id_param uuid"
+    },
+    {
+      "name": "get_profile_by_handle_or_id",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "identifier text"
+    },
+    {
+      "name": "get_public_platform_control_flags",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "get_seller_trade_stats",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "target_user_id uuid"
+    },
+    {
+      "name": "get_sweep_operation_audit_events",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_limit integer"
+    },
+    {
+      "name": "get_trade_chat_display_name",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_full_name text, p_username text, p_privacy text"
+    },
+    {
+      "name": "get_user_2fa_status",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "get_user_block_counts",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "target_user_id uuid"
+    },
+    {
+      "name": "get_user_block_stats",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "get_user_cumulative_buy_volume",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "get_user_kyc_tier",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "get_user_presence_status",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_last_seen timestamp with time zone"
+    },
+    {
+      "name": "get_user_remaining_buy_allowance",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "get_user_trade_metrics",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "get_wallet_custody_runtime_readiness",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "get_wallet_custody_vault_secret",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_secret_name text"
+    },
+    {
+      "name": "get_wallet_ledger_reconciliation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_asset_symbol text"
+    },
+    {
+      "name": "get_wallet_provider_probe_configuration",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "get_wallet_tron_provider_api_key",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "get_withdrawal_idempotency_replay",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_network text, p_to_address text, p_amount numeric, p_asset text, p_idempotency_key text"
+    },
+    {
+      "name": "get_withdrawal_reconciliation_totals",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_asset_symbol text"
+    },
+    {
+      "name": "grant_support_admin_kyc_retries",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_support_admin_id uuid, p_emergency_session_id uuid, p_target_user_id uuid, p_request_id uuid, p_reason text"
+    },
+    {
+      "name": "guard_gas_funding_signed_material",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "guard_onchain_withdrawal_broadcast_record",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "guard_onchain_withdrawal_nonce_reservation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "guard_onchain_withdrawal_payout_intent_immutable",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "guard_supported_ad_payment_methods",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "guard_sweep_amount_swept_immutability",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "guard_trade_seller_online",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "guard_tron_withdrawal_terminal_receipt_proof",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "guard_utxo_withdrawal_terminal_receipt_proof",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "guard_withdrawal_payout_intent_immutable",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "handle_new_user",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "handle_new_user_profile",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "handle_new_user_username",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "handle_new_user_wallet_init",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "handle_new_user_wallets",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "handle_p2p_ad_creation_debug",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "handle_profile_status_operation_ownership",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "handle_trade_status_sync",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "handle_trade_volume_update",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "has_pending_withdrawal_approval",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "ingest_and_credit_deposit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": false,
+      "identity_arguments": "p_tx_hash text, p_log_index integer, p_network text, p_to_address text, p_amount numeric, p_asset_symbol text, p_confirmations integer"
+    },
+    {
+      "name": "initialize_resource_delegation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_pool_address text, p_receiver_address text, p_delegated_amount_sun bigint, p_delegated_energy bigint"
+    },
+    {
+      "name": "initiate_didit_kyc",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_session_id text"
+    },
+    {
+      "name": "initiate_didit_kyc_secure",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_session_id text, p_actor_id uuid"
+    },
+    {
+      "name": "initiate_p2p_trade",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_ad_id uuid, p_buyer_id uuid, p_seller_id uuid, p_crypto_amount numeric, p_crypto_symbol text, p_rate numeric, p_fiat_amount numeric, p_fiat_currency text, p_payment_method text"
+    },
+    {
+      "name": "initiate_trade_with_escrow",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_ad_id text, p_crypto_amount numeric, p_fiat_amount numeric, p_fiat_currency text, p_price numeric, p_payment_method text, p_trade_ref text, p_idempotency_key text, p_caller_id uuid"
+    },
+    {
+      "name": "invalidate_evm_withdrawal_receipt_proof",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_network text, p_tx_hash text, p_reason text"
+    },
+    {
+      "name": "invalidate_evm_withdrawal_receipt_proof_with_confirmation_lease",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_network text, p_tx_hash text, p_reason text, p_confirmation_worker_id text"
+    },
+    {
+      "name": "invalidate_tron_withdrawal_receipt_proof",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_tx_hash text, p_reason text"
+    },
+    {
+      "name": "invalidate_tron_withdrawal_receipt_proof_lease",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_tx_hash text, p_reason text, p_confirmation_worker_id text"
+    },
+    {
+      "name": "invalidate_utxo_withdrawal_receipt_proof_lease",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_network text, p_tx_hash text, p_reason text, p_confirmation_worker_id text"
+    },
+    {
+      "name": "is_active_admin_identity",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "is_active_full_admin_actor",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "is_active_superadmin_identity",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "is_admin",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "is_first_login_ready",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "issue_oauth_registration_permit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_email_hash text"
+    },
+    {
+      "name": "issue_registration_proof",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_proof_hash text, p_email text, p_full_name text, p_date_of_birth date"
+    },
+    {
+      "name": "list_open_confirmed_sweep_finality_incidents",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_limit integer"
+    },
+    {
+      "name": "lock_escrow",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_seller_id uuid, p_asset_symbol character varying, p_amount numeric"
+    },
+    {
+      "name": "lock_escrow_funds",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "target_user_id uuid, asset character varying, net chain_network, lock_amount numeric"
+    },
+    {
+      "name": "lock_p2p_escrow",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_seller_id uuid, p_amount numeric"
+    },
+    {
+      "name": "lower",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "t trade_status"
+    },
+    {
+      "name": "mark_evm_gas_funding_receipt_recovery_required",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_tx_hash text, p_error_message text"
+    },
+    {
+      "name": "mark_gas_funded",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_gas_tx_hash text"
+    },
+    {
+      "name": "mark_p2p_trade_paid",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_caller_id uuid, p_payment_method text"
+    },
+    {
+      "name": "mark_swept",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_sweep_tx_hash text"
+    },
+    {
+      "name": "mark_withdrawal_ambiguous_broadcast",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_tx_hash text, p_error_reason text"
+    },
+    {
+      "name": "mark_withdrawal_ambiguous_broadcast",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_worker_id text, p_tx_hash text, p_error_reason text"
+    },
+    {
+      "name": "normalize_custody_address_key",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_address text"
+    },
+    {
+      "name": "p2p_ads_insert_trigger",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "persist_signed_btc_ltc_transaction",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_expected_status text, p_signed_tx_hex text, p_sweep_tx_hash text, p_signed_utxo_intent jsonb, p_extend_lease_seconds integer"
+    },
+    {
+      "name": "persist_signed_delegation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_signed_delegation_hex text, p_delegation_tx_hash text"
+    },
+    {
+      "name": "persist_signed_evm_transaction",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_expected_status text, p_nonce bigint, p_signed_tx_hex text, p_sweep_tx_hash text, p_asset_code text, p_token_contract text, p_recipient text, p_amount_raw numeric, p_chain_id bigint, p_extend_lease_seconds integer"
+    },
+    {
+      "name": "persist_signed_gas_funding",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_signed_tx_hex text, p_tx_hash text, p_nonce bigint, p_funding_tx_fee numeric, p_child_sweep_fee numeric"
+    },
+    {
+      "name": "persist_signed_onchain_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_worker_id text, p_network text, p_signed_tx text, p_tx_hash text, p_nonce bigint, p_signer_address text"
+    },
+    {
+      "name": "persist_signed_tron_sweep_transaction",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_expected_status text, p_signed_tx_json text, p_sweep_tx_hash text, p_extend_lease_seconds integer"
+    },
+    {
+      "name": "persist_signed_tron_sweep_transaction_with_amount",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_expected_status text, p_signed_tx_json text, p_sweep_tx_hash text, p_amount_swept numeric, p_extend_lease_seconds integer"
+    },
+    {
+      "name": "persist_signed_undelegation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_signed_undelegation_hex text, p_undelegation_tx_hash text"
+    },
+    {
+      "name": "persist_signed_utxo_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_worker_id text, p_network text, p_signed_tx text, p_tx_hash text, p_signed_utxo_intent jsonb"
+    },
+    {
+      "name": "prevent_admin_audit_log_mutation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "prevent_custody_address_identity_mutation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "prevent_locked_kyc_updates",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "prevent_signed_sweep_intent_mutation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "prevent_signed_utxo_sweep_failure",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "prevent_support_admin_kyc_retry_grant_mutation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "prevent_sweep_operation_audit_mutation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "prevent_transfer_immutability_update",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "prevent_unauthorized_profile_updates",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "prevent_usd_value_at_trade_update",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "process_confirmed_deposit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_deposit_id uuid"
+    },
+    {
+      "name": "process_deposit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_asset_symbol character varying, p_amount numeric, p_tx_hash character varying"
+    },
+    {
+      "name": "process_deposit_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": false,
+      "identity_arguments": "p_destination_address text, p_asset_symbol text, p_network_code text, p_amount numeric, p_tx_hash text, p_output_index integer, p_block_number bigint, p_from_address text, p_token_contract text, p_confirmations integer, p_provider text"
+    },
+    {
+      "name": "process_deposit_atomic_with_lease",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_deposit_id uuid, p_lease_token text, p_destination_address text, p_asset_symbol text, p_network_code text, p_amount numeric, p_tx_hash text, p_output_index integer, p_block_number bigint, p_from_address text, p_token_contract text, p_confirmations integer, p_provider text, p_block_hash text"
+    },
+    {
+      "name": "process_external_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_asset text, p_destination text, p_amount numeric"
+    },
+    {
+      "name": "process_failed_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_error_reason text, p_actual_gas_amount numeric, p_gas_asset text, p_is_verified_unbroadcast boolean"
+    },
+    {
+      "name": "process_failed_withdrawal_with_confirmation_lease",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_tx_hash text, p_error_reason text, p_actual_gas_amount numeric, p_gas_asset text, p_is_verified_unbroadcast boolean, p_confirmation_worker_id text"
+    },
+    {
+      "name": "process_failed_withdrawal_with_dispatch_lease",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_worker_id text, p_error_reason text, p_actual_gas_amount numeric, p_gas_asset text, p_is_verified_unbroadcast boolean"
+    },
+    {
+      "name": "process_incoming_deposit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_to_address text, p_asset text, p_network text, p_amount numeric, p_txid text, p_output_index integer"
+    },
+    {
+      "name": "process_trade_escrow",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "process_user_deposit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": false,
+      "identity_arguments": "p_user_id uuid, p_address text, p_asset text, p_chain text, p_amount numeric, p_tx_hash text"
+    },
+    {
+      "name": "process_user_deposit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": false,
+      "identity_arguments": "p_user_id uuid, p_asset text, p_amount numeric, p_tx_hash text, p_chain text, p_from_address text, p_to_address text"
+    },
+    {
+      "name": "process_user_deposit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_chain text, p_tx_hash text, p_amount numeric"
+    },
+    {
+      "name": "process_user_deposit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_wallet_id uuid, p_chain text, p_asset text, p_amount numeric, p_tx_hash text, p_address text, p_confirmations integer"
+    },
+    {
+      "name": "protect_profile_legal_acceptance_fields",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "protect_signed_utxo_reservation_lifecycle",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "provision_user_wallets_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_wallet_index integer, p_evm_address text, p_tron_address text, p_btc_address text, p_ltc_address text"
+    },
+    {
+      "name": "provision_user_wallets_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_wallet_index integer, p_evm_address text, p_tron_address text, p_btc_address text, p_ltc_address text, p_evm_xpub_fingerprint text, p_tron_xpub_fingerprint text, p_btc_xpub_fingerprint text, p_ltc_xpub_fingerprint text"
+    },
+    {
+      "name": "raise_trade_dispute",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_user_id uuid, p_reason text"
+    },
+    {
+      "name": "recalculate_feedback_reputation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "reconcile_trade_escrow_ledger",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid"
+    },
+    {
+      "name": "record_ad_offline_open_attempt",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_ad_id text, p_idempotency_key text"
+    },
+    {
+      "name": "record_confirmed_sweep_finality_observation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_tx_hash text, p_observation_status text, p_block_hash text, p_block_number bigint, p_confirmations integer, p_execution_status text, p_reason_code text, p_details jsonb"
+    },
+    {
+      "name": "record_evm_gas_funding_nonce_incident",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_network text, p_wallet_address text, p_expected_nonce bigint, p_expected_tx_hash text, p_observed_latest_nonce bigint, p_observed_pending_nonce bigint, p_reason text"
+    },
+    {
+      "name": "record_evm_gas_funding_receipt",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_tx_hash text, p_receipt_status smallint, p_confirmations integer, p_gas_used numeric, p_effective_gas_price numeric, p_block_number bigint, p_block_hash text"
+    },
+    {
+      "name": "record_evm_withdrawal_nonce_incident",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_network text, p_wallet_address text, p_expected_nonce bigint, p_expected_tx_hash text, p_observed_latest_nonce bigint, p_observed_pending_nonce bigint, p_reason text"
+    },
+    {
+      "name": "record_evm_withdrawal_nonce_incident_with_confirmation_lease",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_network text, p_wallet_address text, p_expected_nonce bigint, p_expected_tx_hash text, p_observed_latest_nonce bigint, p_observed_pending_nonce bigint, p_reason text, p_confirmation_worker_id text"
+    },
+    {
+      "name": "record_evm_withdrawal_receipt_proof",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_network text, p_tx_hash text, p_receipt_status smallint, p_chain_id integer, p_transaction_nonce bigint, p_signer_address text, p_block_number bigint, p_block_hash text, p_confirmations integer, p_gas_used numeric, p_effective_gas_price numeric"
+    },
+    {
+      "name": "record_evm_withdrawal_receipt_proof_with_confirmation_lease",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_network text, p_tx_hash text, p_receipt_status smallint, p_chain_id integer, p_transaction_nonce bigint, p_signer_address text, p_block_number bigint, p_block_hash text, p_confirmations integer, p_gas_used numeric, p_effective_gas_price numeric, p_confirmation_worker_id text, p_payout_kind text, p_payout_from_address text, p_payout_to_address text, p_payout_amount_units numeric, p_payout_token_contract_address text, p_payout_event_index integer"
+    },
+    {
+      "name": "record_kyc_failure",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_session_id text, p_is_resubmit boolean"
+    },
+    {
+      "name": "record_kyc_failure",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_status kyc_status_enum, p_session_id text, p_decision_reason text, p_nodes_to_resubmit jsonb"
+    },
+    {
+      "name": "record_onchain_withdrawal_broadcast",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_tx_hash text"
+    },
+    {
+      "name": "record_onchain_withdrawal_broadcast",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_worker_id text, p_tx_hash text"
+    },
+    {
+      "name": "record_platform_ledger_entry",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_entry_type text, p_asset_code text, p_amount numeric, p_direction text, p_related_user_id uuid, p_ref_table text, p_ref_id text, p_network_code text, p_tx_hash text, p_idempotency_key text, p_metadata jsonb"
+    },
+    {
+      "name": "record_sweep_operation_audit_event",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "record_sweep_recovery_attempt",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_reason text"
+    },
+    {
+      "name": "record_tron_withdrawal_receipt_proof",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_tx_hash text, p_receipt_result text, p_block_number bigint, p_block_hash text, p_confirmations integer, p_actual_gas_amount numeric, p_gas_asset text, p_payout_event_index integer, p_payout_token_contract_hex text, p_payout_from_hex text, p_payout_to_address text, p_payout_to_hex text, p_payout_amount_units numeric, p_payout_call_data text"
+    },
+    {
+      "name": "record_tron_withdrawal_receipt_proof_with_confirmation_lease",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_tx_hash text, p_receipt_result text, p_block_number bigint, p_block_hash text, p_confirmations integer, p_actual_gas_amount numeric, p_gas_asset text, p_payout_event_index integer, p_payout_token_contract_hex text, p_payout_from_hex text, p_payout_to_address text, p_payout_to_hex text, p_payout_amount_units numeric, p_payout_call_data text, p_confirmation_worker_id text"
+    },
+    {
+      "name": "record_utxo_sweep_conflict_proofs",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_proofs jsonb"
+    },
+    {
+      "name": "record_utxo_sweep_finality_proof",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_tx_hash text, p_block_hash text, p_block_height bigint, p_primary_tip_height bigint, p_secondary_tip_height bigint, p_primary_source text, p_secondary_source text"
+    },
+    {
+      "name": "record_utxo_withdrawal_receipt_proof_lease",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_network text, p_tx_hash text, p_block_height bigint, p_block_hash text, p_confirmations integer, p_destination_address text, p_output_index integer, p_amount_units numeric, p_fee_units numeric, p_confirmation_worker_id text, p_block_header_hex text, p_merkle_root text, p_merkle_branch jsonb, p_merkle_position integer"
+    },
+    {
+      "name": "record_wallet_cron_run",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_job_name text, p_status text, p_summary jsonb, p_started_at timestamp with time zone, p_failure_code text"
+    },
+    {
+      "name": "recover_admin_2fa_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_expected_recovery_hash text, p_admin_email text, p_now timestamp with time zone"
+    },
+    {
+      "name": "refund_custodial_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_reason text"
+    },
+    {
+      "name": "refund_disputed_escrow",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "seller_user_id uuid, asset character varying, net chain_network, refund_amount numeric"
+    },
+    {
+      "name": "refund_p2p_escrow",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_seller_id uuid, p_amount numeric, p_asset text"
+    },
+    {
+      "name": "refund_reverted_custodial_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_tx_hash text, p_error_reason text"
+    },
+    {
+      "name": "refund_trade_escrow_to_seller",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_admin_id uuid, p_reason text"
+    },
+    {
+      "name": "register_pending_deposit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_destination_address text, p_asset_symbol text, p_network_code text, p_amount numeric, p_tx_hash text, p_output_index integer, p_block_number bigint, p_from_address text, p_token_contract text, p_confirmations integer, p_provider text"
+    },
+    {
+      "name": "reject_ad_inventory_event_mutation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "reject_withdrawal_pending_approval",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_admin_id uuid, p_reason text"
+    },
+    {
+      "name": "release_escrow",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_seller_id uuid, p_buyer_id uuid, p_asset_symbol character varying, p_amount numeric"
+    },
+    {
+      "name": "release_escrow",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_caller_id uuid"
+    },
+    {
+      "name": "release_escrow_funds",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "buyer_user_id uuid, asset character varying, net chain_network, release_amount numeric"
+    },
+    {
+      "name": "release_escrow_to_buyer",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid"
+    },
+    {
+      "name": "release_hot_wallet_lock",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "release_pending_deposit_confirmation_claim",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_deposit_id uuid, p_owner_token text"
+    },
+    {
+      "name": "release_proven_conflicted_utxo_reservations",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "release_seller_escrow",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_seller_id uuid, p_buyer_id uuid, p_crypto_amount numeric, p_escrow_fee numeric"
+    },
+    {
+      "name": "release_trade_escrow",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_caller_id uuid"
+    },
+    {
+      "name": "release_unbroadcast_sweep_for_retry",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_error_message text"
+    },
+    {
+      "name": "release_wallet_cron_lease",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_worker_id text"
+    },
+    {
+      "name": "release_withdrawal_worker_lock",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": false,
+      "identity_arguments": ""
+    },
+    {
+      "name": "request_custodial_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_network text, p_asset_symbol text, p_to_address text, p_amount numeric, p_fee numeric, p_idempotency_key text"
+    },
+    {
+      "name": "request_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_network text, p_to_address text, p_amount numeric, p_fee numeric, p_asset text, p_usd_equivalent numeric"
+    },
+    {
+      "name": "request_withdrawal_idempotent",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_network text, p_to_address text, p_amount numeric, p_fee numeric, p_asset text, p_usd_equivalent numeric, p_idempotency_key text"
+    },
+    {
+      "name": "require_evm_tron_sweep_finality_baseline_before_confirmation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "require_signed_utxo_values_match_reservations",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "require_utxo_sweep_finality_before_confirmation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "reserve_utxos_for_sweep",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": false,
+      "identity_arguments": "p_sweep_id uuid, p_network text, p_utxos jsonb, p_lease_seconds integer"
+    },
+    {
+      "name": "reserve_utxos_for_sweep",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_network text, p_utxos jsonb, p_lease_seconds integer"
+    },
+    {
+      "name": "reserve_utxos_for_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_worker_id text, p_network text, p_utxos jsonb, p_lease_seconds integer"
+    },
+    {
+      "name": "reset_admin_2fa_rate_limit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid"
+    },
+    {
+      "name": "reset_user_2fa_rate_limit",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "resolve_evm_gas_funding_nonce_incident_from_receipt",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "resolve_system_alert",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_alert_id uuid, p_admin_id uuid"
+    },
+    {
+      "name": "resolve_trade_ad_id",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "resolve_trade_dispute",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_dispute_id uuid, p_resolution text, p_winner_id uuid, p_caller_id uuid"
+    },
+    {
+      "name": "resolve_trade_user_uuids",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "revoke_device_session",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_session_id uuid"
+    },
+    {
+      "name": "revoke_support_admin_emergency",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_support_admin_id uuid, p_session_id uuid, p_admin_id uuid, p_reason text"
+    },
+    {
+      "name": "rls_auto_enable",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "rotate_admin_2fa_recovery_atomic",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_admin_id uuid, p_expected_recovery_hash text, p_new_recovery_hash text, p_admin_email text, p_now timestamp with time zone"
+    },
+    {
+      "name": "sanitize_and_compute_trade",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "schedule_withdrawal_confirmation_check",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_withdrawal_id uuid, p_tx_hash text, p_next_check_at timestamp with time zone"
+    },
+    {
+      "name": "seed_sweep_finality_baseline_before_confirmation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_tx_hash text, p_block_hash text, p_block_number bigint, p_confirmations integer, p_execution_status text"
+    },
+    {
+      "name": "set_ad_public_id",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": false,
+      "identity_arguments": ""
+    },
+    {
+      "name": "set_default_trade_fiat_amount",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "set_my_presence",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_is_online boolean"
+    },
+    {
+      "name": "set_trade_public_id",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "snapshot_trade_display_names",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "strip_sensitive_user_metadata",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "submit_trade_feedback",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_trade_id uuid, p_to_user uuid, p_rating text, p_comment text"
+    },
+    {
+      "name": "support_admin_restrict_user",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_support_admin_id uuid, p_target_user_id uuid, p_emergency_session_id uuid, p_reason text"
+    },
+    {
+      "name": "support_admin_set_global_withdrawals",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_support_admin_id uuid, p_emergency_session_id uuid, p_enabled boolean, p_reason text"
+    },
+    {
+      "name": "support_admin_submit_dispute_recommendation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_support_admin_id uuid, p_emergency_session_id uuid, p_dispute_id uuid, p_buyer_percent numeric, p_reason text"
+    },
+    {
+      "name": "support_admin_trade_chat_write",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_support_admin_id uuid, p_emergency_session_id uuid, p_trade_id uuid, p_action text, p_message text"
+    },
+    {
+      "name": "sync_auth_metadata_from_profile",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "sync_deposit_addresses_to_profile",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": false,
+      "identity_arguments": ""
+    },
+    {
+      "name": "sync_didit_kyc_status",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid, p_status text, p_session_id text, p_decision jsonb"
+    },
+    {
+      "name": "sync_onchain_withdrawal_broadcast_state",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "sync_profile_username",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "sync_public_profile_presence_freshness",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "sync_public_profile_projection",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "sync_trade_amount",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "sync_trade_usd_amount",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "sync_trade_user_ids",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "sync_user_deposit_addresses_to_profile",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": false,
+      "identity_arguments": ""
+    },
+    {
+      "name": "sync_user_reputation",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "sync_utxo_reservation_status_from_sweep",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "sync_utxo_reservation_status_from_withdrawal",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "sync_wallet_locked_reserved_balances",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": false,
+      "identity_arguments": ""
+    },
+    {
+      "name": "toggle_user_block",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_target_user_id uuid, p_active_trade_id uuid"
+    },
+    {
+      "name": "touch_user_presence",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "try_cast_uuid",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_val text"
+    },
+    {
+      "name": "update_delegation_status",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_expected_status text, p_new_status text, p_error_message text"
+    },
+    {
+      "name": "update_gas_funding_operation_status",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_new_status text, p_error_message text, p_tx_hash text"
+    },
+    {
+      "name": "update_sweep_operation_status",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_expected_status text, p_new_status text, p_tx_hash text, p_amount_swept numeric, p_error_message text, p_extend_lease_seconds integer"
+    },
+    {
+      "name": "update_user_last_active",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "user_id uuid"
+    },
+    {
+      "name": "update_user_presence",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "user_id uuid"
+    },
+    {
+      "name": "user_activity_heartbeat",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_id uuid"
+    },
+    {
+      "name": "validate_internal_transfer_participants",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sender_id uuid, p_recipient_identifier text, p_asset text"
+    },
+    {
+      "name": "validate_wallet_cron_token",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_token text"
+    },
+    {
+      "name": "verify_admin_login",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_user_uuid uuid, user_uuid uuid"
+    },
+    {
+      "name": "verify_and_lock_pre_broadcast_cleanup",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text"
+    },
+    {
+      "name": "verify_deposit_confirmation_worker_signature",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_timestamp text, p_request_id uuid, p_task text, p_signature text"
+    },
+    {
+      "name": "verify_sweep_ownership",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_sweep_id uuid, p_worker_id text, p_expected_status text"
+    },
+    {
+      "name": "verify_utxo_merkle_inclusion_proof",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": true,
+      "empty_search_path": true,
+      "identity_arguments": "p_tx_hash text, p_block_hash text, p_block_header_hex text, p_merkle_root text, p_merkle_branch jsonb, p_merkle_position integer"
+    }
+  ]
+}
