@@ -2384,3 +2384,23 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Migration version check: 628 valid and unique; `git diff --check` passed.
 - Five production migrations are applied and postflight verified; latest `20261215080607`. Production ledger: 338 exact source matches, 290 source-only historical/interleaved migrations still manually gated.
 - Branch remains isolated; no push or Render deployment. Customer funds remain disabled by production controls and outstanding custody/E2E/operator gates.
+
+## Remaining nine authenticated SECURITY DEFINER RPCs reviewed — 2026-12-15
+
+- Re-read all nine remaining functions from the live production catalog; captured exact source fingerprints, postgres owner, SECURITY DEFINER, empty search_path, ACL and per-role execute privileges.
+- Confirmed none is executable by anon/PUBLIC. Authenticated grants are bound to auth.uid(), current session, buyer/seller participant status or canonical active-admin checks. Four intended RPCs additionally expose service_role execution; other five remain authenticated-only.
+- BUY/SELL ad creation checks first-login, status, banned/restricted/suspended/on-hold/emergency-frozen/minor-restricted, ad limits and (SELL) atomic KYC/inventory reservation.
+- Device session routines bind to auth.uid()/JWT session ID and operate only on the caller's sessions; revoke forbids revoking the active session. Presence updates only the caller's own profile.
+- Dispute creation binds the caller to a participant or active admin, locks the trade and requires a non-terminal locked/paid escrow; offline-ad attempt flow is caller-bound and uses locked/advisory-serialized state.
+- Admin checks and login verification use the canonical active-admin helper; authenticated identity parameters must match auth.uid().
+- Added `tests/authenticated-security-definer-remaining-rpc-authorization.test.mjs`, static contracts **5/5 passed**. Live snapshot: `docs/production/nine-authenticated-rpc-live-snapshot-20261215.json`; review: `docs/production/29-authenticated-rpc-review-remaining-nine-20261215.md`.
+- No further production SQL changes were justified. The generic advisor warning remains because authenticated EXECUTE is intentional; do not revoke working user APIs merely to suppress it.
+
+## Expanded security regression completion after nine-RPC review — 2026-12-15
+
+- Full Node regression suite: 844 passed, 0 failed, 16 skipped (860 cases across 212 `.test.mjs` files).
+- Bun-only suite: 6/6 passed.
+- Focused database/security authorization contract suite: 29/29 passed, including 5 new remaining-RPC catalog/source/grant assertions.
+- The five new assertions pin nine current production function source MD5s, postgres ownership, SECURITY DEFINER, empty search_path, exact ACLs and no anon/PUBLIC execution. Additional assertions cover BUY/SELL account eligibility, session ownership/current-session protection, dispute participant/admin gates, offline-ad replay ownership, presence self-update and canonical admin login identity.
+- No further production database changes were warranted; all authenticated EXECUTE grants remain as reviewed. The Supabase advisor generic warning persists intentionally. Report 29 and live snapshot `nine-authenticated-rpc-live-snapshot-20261215.json`.
+- Migration version check: 628 valid unique versions. `git diff --check` passed. The prior production build remains current because only tests and documentation changed after it.

@@ -15,7 +15,7 @@ The isolated release branch passes the available automated source, contract, bro
 
 | Check | Result | Scope / qualification |
 |---|---:|---|
-| JavaScript regression inventory | **839 passed, 0 failed, 16 skipped** | 855 reported cases; Bun-only files were run separately |
+| JavaScript regression inventory | **844 passed, 0 failed, 16 skipped** | 860 reported cases; Bun-only files were run separately |
 | TypeScript regression inventory | **478 passed, 0 failed** | 147 suites; three DB-mutating suites excluded; one Deno-only JSR test could not run in this Node environment |
 | Bun-only tests | **6/6 passed** | Wallet sequence privileges and supported ad payment methods |
 | Playwright browser tests | **15/15 passed** | Local app, mocked Supabase; does not mutate or exercise production balances |
@@ -142,9 +142,9 @@ Current source/production migration reconciliation: 628 local SQL files, 338 app
 
 ## Final validation refresh — 15 December 2026
 
-- JavaScript regression inventory: **839 passed, 0 failed, 16 skipped** across 855 cases (211 `.test.mjs` files; 2 Bun-only files tested separately).
+- JavaScript regression inventory: **844 passed, 0 failed, 16 skipped** across 860 cases (212 `.test.mjs` files; 2 Bun-only files tested separately).
 - Bun-only regression suite: **6/6 passed**.
-- Focused database migration, ledger, withdrawal-review and trade-authorization contracts: **24/24 passed**.
+- Focused database migration, ledger, withdrawal-review and trade-authorization contracts: **29/29 passed**.
 - TypeScript compiler: **passed**.
 - Worker production bundle: **passed**, 470.7 KB.
 - Next.js optimized production build: **passed**, all 33/33 static pages generated. Existing project-wide ESLint warnings remain; no build errors.
@@ -156,15 +156,15 @@ These results do not constitute financial end-to-end or custodial certification.
 
 ## Fifth production security hardening — P2P active-admin and account-hold gates — 2026-12-15
 
-Applied `20261215080607_harden_trade_admin_identity_and_account_hold` after exact function/helper fingerprint, ownership, security-setting and ACL preflight. The forward patch replaces the legacy maintenance-mode admin flag shortcut with `is_active_admin_identity` and adds explicit `is_on_hold` plus active `profiles.status` checks for both trade participants. Disposable PG17 rehearsal: 1/1; static contracts: 3/3. Production postflight verified the guard markers and unchanged RPC grants/owner/search path. See `docs/production/28-trade-admin-identity-account-hold-hardening-20261215.md`.
+Applied `20261215080607_harden_trade_admin_identity_and_account_hold` after exact function/helper fingerprint, ownership, security-setting and ACL preflight. The forward patch replaces the legacy maintenance-mode admin flag shortcut with `is_active_admin_identity` and adds explicit `is_on_hold` plus active `profiles.status` checks for both trade participants. Disposable PG17 rehearsal: 1/1; static contracts: 3/3. Production postflight verified the guard markers and unchanged RPC grants/owner/search path. See `docs/production/28-trade-admin-identity-account-hold-hardening-20261215.md`. The remaining nine authenticated SECURITY DEFINER RPCs were also reviewed from live production definitions and exact ACLs; findings and new contracts are in `docs/production/29-authenticated-rpc-review-remaining-nine-20261215.md`.
 
 Fresh migration reconciliation: **628** local SQL files, **338** production records, **338** exact version/name matches and **290** source-only historical/interleaved candidates. No historical SQL batch was replayed.
 
 ## Final validation refresh after fifth production migration — 15 December 2026
 
-- JavaScript regression inventory: **839 passed, 0 failed, 16 skipped** across 855 cases (211 Node `.test.mjs` files).
+- JavaScript regression inventory: **844 passed, 0 failed, 16 skipped** across 860 cases (211 Node `.test.mjs` files).
 - Bun-only regression suite: **6/6 passed**.
-- Focused security migration, ledger and authorization contracts: **24/24 passed**.
+- Focused security migration, ledger and authorization contracts: **29/29 passed**.
 - TypeScript compiler: **passed**.
 - Worker production bundle: **passed**, 470.7 KB.
 - Optimized Next.js production build: **passed**, 33/33 static pages generated. Existing project-wide ESLint warnings remain; no build errors.
@@ -174,3 +174,12 @@ Fresh migration reconciliation: **628** local SQL files, **338** production reco
 - The fifth migration fixes P2P maintenance admin identity and caller/counterparty hold/status checks. Exact-source disposable PostgreSQL 17 rehearsal 1/1 and static contracts 3/3; production postflight preserves function owner, SECURITY DEFINER, empty search_path and grants.
 
 Commercial funds certification remains blocked by independent custody, provisioning, Didit operator setup and full schema-matched transactional/testnet evidence. No push or deployment was performed.
+## Final review completion — remaining authenticated RPCs — 15 December 2026
+
+- Nine remaining authenticated SECURITY DEFINER RPCs were captured directly from the live production catalog and reviewed for caller binding, participant/session ownership, account holds/status, active-admin identity, owner/search_path and exact role ACLs.
+- No further authorization defect or privilege change was justified. None is executable by anon/PUBLIC; authenticated EXECUTE is intentional and source-bound. Four of the nine also retain service_role EXECUTE for trusted internal flows.
+- New regression file: `tests/authenticated-security-definer-remaining-rpc-authorization.test.mjs`; **5/5 passed**.
+- Expanded full Node suite: **844 passed, 0 failed, 16 skipped** across 860 cases (212 `.test.mjs` files). Bun 6/6. Focused security/migration contracts 29/29. Migration version check 628 unique. `git diff --check` passed.
+- Evidence: `docs/production/nine-authenticated-rpc-live-snapshot-20261215.json` and `docs/production/29-authenticated-rpc-review-remaining-nine-20261215.md`.
+
+The remaining generic Supabase advisor warning persists because authenticated EXECUTE is intentionally required for those user-facing RPCs; do not remove the permissions merely to hide the warning.

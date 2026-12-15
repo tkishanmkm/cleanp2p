@@ -24,7 +24,7 @@ The five migrations did not provision wallets, create deposits, mutate balances,
 
 ## Supabase advisor results after hardening
 
-The current security advisor still returns three issue categories:
+The current security advisor still returns three issue categories; all ten authenticated SECURITY DEFINER functions have now been reviewed individually:
 
 1. **Insufficient MFA options** — Supabase reports only one MFA factor/method enabled. The existing application supports TOTP/2FA. Additional provider-specific MFA should not be turned on without a compatible enrollment and recovery flow.
 2. **Leaked password protection disabled** — Supabase Auth reports compromised-password screening is off. This is a plan-level feature in the current project setup; do not imply it is enabled. It remains an Auth configuration requirement.
@@ -80,3 +80,10 @@ The separate migration `20261215073413_harden_withdrawal_admin_review_paired_ide
 `20261215080607_harden_trade_admin_identity_and_account_hold` now routes maintenance-mode P2P admin bypass through the canonical active-admin helper and rejects held or non-active caller/counterparty profiles. Exact-source PG17 rehearsal passed and production function postflight preserved owner/security/ACL. Details: `docs/production/28-trade-admin-identity-account-hold-hardening-20261215.md`.
 
 The latest production ledger has 338 entries through `20261215080607`; 628 source migration files and 290 historical source-only entries remain. Do not bulk-replay.
+
+
+## Final source review of all ten authenticated SECURITY DEFINER RPCs
+
+The nine remaining functions were re-read from the current production catalog after the P2P trade hardening. All nine remain postgres-owned SECURITY DEFINER with empty search_path, authenticated EXECUTE, and no anon/PUBLIC EXECUTE. Their exact source MD5 fingerprints and ACLs are captured in `docs/production/nine-authenticated-rpc-live-snapshot-20261215.json` and pinned by `tests/authenticated-security-definer-remaining-rpc-authorization.test.mjs` (5/5 passed).
+
+The review confirmed the ad create, device-session, dispute, offline-ad attempt, presence, admin-helper and admin-login RPCs are appropriately caller-bound or service-only. No further permission change was justified; the generic Supabase advisor finding remains because authenticated EXECUTE is intentional. Trade initiation was the one concrete gap; it was fixed separately in migration `20261215080607`. Full findings are in `docs/production/29-authenticated-rpc-review-remaining-nine-20261215.md`.
