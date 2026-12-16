@@ -245,3 +245,14 @@ test('internal balance transfers and withdrawal approvals require source-control
   assert.ok(enableGate >= 0 && enableRpc > enableGate);
   assert.match(globalControls, /canEnable:\s*fundsReleaseReady/);
 });
+
+
+test('admin balance adjustment service cannot be activated by its legacy environment flag', () => {
+  const adjustment = read('src/lib/admin-balance-adjustment.ts');
+  const gate = adjustment.indexOf('isProductionFundsMovementReleased()');
+  const legacyEnvGate = adjustment.indexOf("process.env.PAXONES_ATOMIC_ADMIN_BALANCE_ENABLED");
+  const adminClient = adjustment.indexOf('getSupabaseAdminClient()');
+  const adjustmentRpc = adjustment.indexOf("rpc('admin_adjust_wallet_asset_balance'");
+  assert.ok(gate >= 0 && legacyEnvGate > gate && adminClient > legacyEnvGate && adjustmentRpc > adminClient);
+  assert.match(adjustment, /PRODUCTION_ADMIN_BALANCE_ADJUSTMENT_DISABLED/);
+});

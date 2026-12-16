@@ -57,11 +57,11 @@ Extended `tests/p2p-expiry-and-legacy-financial-entrypoint-gates.test.mjs` to as
 - withdrawal approval and the review `APPROVE` branch are gated while rejection/refund remains available;
 - support-admin global withdrawal enable cannot override the source interlock and reports the blocked state.
 
-Consolidated `bun run test:production-hardening`: **46 passed / 0 failed**:
+Consolidated `bun run test:production-hardening`: **47 passed / 0 failed**:
 - custody/Vault and worker configuration: 19/19
 - AML copy and deposit confirmation/Cron: 11/11
 - production funds-readiness contracts: 3/3
-- financial ingress, P2P, ledger, withdrawal-approval and release-gate contracts: 13/13
+- financial ingress, P2P, ledger, withdrawal-approval and release-gate contracts: 14/14
 
 ## Build verification
 
@@ -77,3 +77,15 @@ These are local source, static regression, type-check and build results. They do
 No production balances, wallet rows, withdrawal rows, dispute rows, migration state, Cron schedules, chain transactions, Render secret values, or production signing material were accessed or changed. No deploy or merge was triggered. The live Render service continues to run the old `main` commit until a future deployment; the new release interlocks in this branch are not live until approved and deployed.
 
 Customer-funds launch remains blocked until non-exportable signing, on-chain risk screening, production KYC/webhook verification, canonical production wallet/network configuration, schema-equivalent financial integration tests, required Auth settings, and commercial operations readiness are all independently complete. Do not remove these release interlocks or enable customer-funds features to work around missing dependencies.
+
+
+## Additional service-layer finding: admin balance adjustment
+
+A follow-up review of the admin user-detail API found that `src/lib/admin-balance-adjustment.ts` could be enabled by its legacy environment toggle alone. The source-controlled production funds interlock is now checked at the beginning of this shared service, before identifier processing, privileged Supabase client creation, or `admin_adjust_wallet_asset_balance`. The legacy atomic-migration flag remains a second independent requirement. The regression suite now verifies that the source interlock precedes that environment flag, the privileged client, and the RPC.
+
+
+## Browser regression rerun
+
+- `bun run test:e2e`: **15 passed / 0 failed** in 3m 26s.
+- Coverage included accessibility, public routes, login/signup forms, unauthenticated API denial, authenticated customer routes, non-admin access denial for privileged admin APIs, mobile/tablet/desktop layout, wallet/transfer/trade/ad UI behavior, RTL/LTR localization and legal-page responsiveness.
+- Playwright used local mocked Supabase/API contracts. The local server logged expected unavailable-platform-control and missing service-role configuration warnings. This is not production Supabase connectivity or live financial workflow verification.
