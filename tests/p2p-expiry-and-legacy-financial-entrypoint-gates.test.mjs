@@ -110,3 +110,19 @@ test('retired duplicate scheduler registers no timers and cannot start financial
   assert.doesNotMatch(scheduler, /runDepositSweeper|processExpiredP2PTrades|processAllPendingWithdrawals|runDepositIngestion/);
   assert.ok(scheduler.includes('src/worker.ts'));
 });
+
+
+test('legacy deposit worker/listener endpoints require the shared ingestion opt-in after worker auth', () => {
+  for (const relative of [
+    'src/app/api/workers/deposit-worker/route.ts',
+    'src/app/api/workers/deposit-listener/route.ts',
+  ]) {
+    const route = read(relative);
+    const auth = route.indexOf('if (!auth.authorized)');
+    const gate = route.indexOf('resolveWorkerFeatureFlags(process.env).depositIngestion');
+    const ingestion = route.indexOf('runDepositIngestion()');
+    assert.ok(auth >= 0 && gate > auth && ingestion > gate, relative);
+    assert.match(route, /DEPOSIT_INGESTION_DISABLED/);
+    assert.match(route, /status:\s*423/);
+  }
+});
