@@ -1,5 +1,6 @@
 import { createClient, getSupabaseAdminClient } from '@/utils/supabase/server';
 import { NextResponse } from 'next/server';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 export const dynamic = 'force-dynamic';
 
@@ -74,6 +75,17 @@ export async function POST(request: Request) {
 
     // Use the service-role RPC only after this route has verified the caller is a participant.
     // The RPC remains authoritative for atomic accounting and state transitions.
+    if (!isProductionFundsMovementReleased()) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+          error: 'P2P escrow reservation and settlement are disabled until production custody and on-chain screening are independently released.',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
+    }
+
     const adminClient = getSupabaseAdminClient();
     const { data, error } = await adminClient.rpc('cancel_p2p_trade', {
       p_trade_id: trade.id,

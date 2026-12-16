@@ -10,6 +10,7 @@ import { getPlatformFeeSettings } from '@/lib/platform-fees';
 import { resolveDepositAddressOwner } from '@/lib/wallet/deposit-address-owner.server';
 import { DepositAddressOwnershipConflictError } from '@/lib/wallet/deposit-address-owner';
 import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 function parseTransferAmount(value: unknown): { decimal: string; numeric: number } | null {
   const parsed = parseStrictDecimalAmount(value, {
@@ -35,6 +36,16 @@ export async function POST(req: NextRequest) {
         error: 'Your previous withdrawal is awaiting administrator approval. You cannot initiate transfers until it is approved or rejected.',
         code: 'WITHDRAWAL_APPROVAL_PENDING',
       }, { status: 403 });
+    }
+
+    if (!isProductionFundsMovementReleased()) {
+      return NextResponse.json(
+        {
+          error: 'Internal transfers are disabled until production custody and on-chain screening are independently released.',
+          code: 'PRODUCTION_INTERNAL_TRANSFER_DISABLED',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
     }
 
     // Platform Guard Check

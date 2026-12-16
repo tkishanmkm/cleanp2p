@@ -2,6 +2,7 @@ import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +17,14 @@ export async function POST(req: NextRequest) {
         { success: false, error: 'Support administrators cannot approve withdrawals.' },
         { status: 403 }
       );
+    }
+
+    if (!isProductionFundsMovementReleased()) {
+      return NextResponse.json({
+        success: false,
+        code: 'PRODUCTION_WITHDRAWAL_APPROVAL_DISABLED',
+        error: 'Withdrawal approvals are disabled until production custody and on-chain screening are independently released. Rejection and refund review remain available.',
+      }, { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } });
     }
 
     const callerId = auth.adminId;

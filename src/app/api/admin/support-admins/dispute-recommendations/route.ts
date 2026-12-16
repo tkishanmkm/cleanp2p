@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { isProductionFundsMovementReleased } from "@/lib/security/production-funds-readiness";
 
 export const dynamic = "force-dynamic";
 const noStore = { "Cache-Control": "no-store, max-age=0" };
@@ -66,6 +67,14 @@ export async function POST(req: NextRequest) {
   if (!uuid.test(body.recommendationId) || reviewNote.length < 10 || reviewNote.length > 2000 ||
       (body.decision === "approve" && (typeof buyerPercent !== "number" || !Number.isFinite(buyerPercent) || buyerPercent < 0 || buyerPercent > 100 || Math.abs(buyerPercent * 100 - Math.round(buyerPercent * 100)) > 1e-7))) {
     return NextResponse.json({ success: false, error: "The review note, recommendation ID or final percentage is invalid." }, { status: 400, headers: noStore });
+  }
+
+  if (body.decision === "settle" && !isProductionFundsMovementReleased()) {
+    return NextResponse.json({
+      success: false,
+      error: "Split settlement is disabled until production custody and on-chain screening are independently released.",
+      code: "PRODUCTION_DISPUTE_SETTLEMENT_DISABLED",
+    }, { status: 423, headers: noStore });
   }
 
   const db = getSupabaseAdminClient();

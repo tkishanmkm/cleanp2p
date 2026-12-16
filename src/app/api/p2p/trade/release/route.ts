@@ -1,6 +1,7 @@
 import { createClient, getSupabaseAdminClient } from '@/utils/supabase/server';
 import { NextResponse } from 'next/server';
 import { verifyUserTotpForSensitiveAction } from '@/lib/2fa';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,6 +44,17 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { success: false, error: 'Valid tradeId is required' },
         { status: 400 }
+      );
+    }
+
+    if (!isProductionFundsMovementReleased()) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+          error: 'P2P escrow reservation and settlement are disabled until production custody and on-chain screening are independently released.',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
       );
     }
 

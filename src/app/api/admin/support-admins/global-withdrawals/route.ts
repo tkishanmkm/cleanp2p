@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { isProductionFundsMovementReleased } from "@/lib/security/production-funds-readiness";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ export async function GET(req: NextRequest) {
     return auth.response || NextResponse.json({ success: false, error: "Administrator access required." }, { status: 403, headers: noStore });
   }
 
+  const fundsReleaseReady = isProductionFundsMovementReleased();
   const db = getSupabaseAdminClient();
   const [systemResult, platformResult, emergencyResult] = await Promise.all([
     db.from("system_settings").select("value, updated_at").eq("key", "prevent_withdrawals").maybeSingle(),
@@ -38,12 +40,13 @@ export async function GET(req: NextRequest) {
   const blockedByEmergencyMode = emergencyResult.data.value;
   return NextResponse.json({
     success: true,
-    withdrawalsEnabled: withdrawalsEnabled && !preventWithdrawals && !blockedByKillSwitch && !blockedByEmergencyMode,
+    withdrawalsEnabled: fundsReleaseReady && withdrawalsEnabled && !preventWithdrawals && !blockedByKillSwitch && !blockedByEmergencyMode,
     configuredEnabled: withdrawalsEnabled && !preventWithdrawals,
+    fundsReleaseReady,
     preventWithdrawals,
     globalKillSwitchActive: blockedByKillSwitch,
     emergencyModeActive: blockedByEmergencyMode,
-    canEnable: !blockedByKillSwitch && !blockedByEmergencyMode,
+    canEnable: fundsReleaseReady && !blockedByKillSwitch && !blockedByEmergencyMode,
     updatedAt: platformResult.data.updated_at || systemResult.data.updated_at || null,
     supportReadOnly: auth.supportReadOnly === true,
   }, { headers: noStore });
@@ -73,6 +76,14 @@ export async function POST(req: NextRequest) {
   const reason = body.reason.trim();
   if (reason.length < 10 || reason.length > 2000) {
     return NextResponse.json({ success: false, error: "Reason must be between 10 and 2000 characters." }, { status: 400, headers: noStore });
+  }
+
+  if (body.enabled === true && !isProductionFundsMovementReleased()) {
+    return NextResponse.json({
+      success: false,
+      error: "Global withdrawals cannot be enabled until production custody and on-chain screening are independently released.",
+      code: "PRODUCTION_WITHDRAWALS_RELEASE_DISABLED",
+    }, { status: 423, headers: noStore });
   }
 
   const db = getSupabaseAdminClient();

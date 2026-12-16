@@ -9,6 +9,7 @@ import { checkAdOwnerAvailability } from '@/lib/ad-owner-availability';
 import { checkNewTradeEligibility } from '@/lib/account-action-guard';
 import { validateAdFiatLimits } from '@/lib/trade-ad-limits';
 import { formatStrictDecimalAmount, parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 export const dynamic = 'force-dynamic';
 
@@ -301,6 +302,17 @@ export async function POST(req: NextRequest) {
     if (availabilityResponse) return availabilityResponse;
 
     // 8. Execute Atomic Escrow Lock & Trade Creation via Canonical Database RPC
+    if (!isProductionFundsMovementReleased()) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+          error: 'P2P escrow reservation and settlement are disabled until production custody and on-chain screening are independently released.',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
+    }
+
     const { data: rpcResult, error: rpcError } = await supabase.rpc('initiate_trade_with_escrow', {
       p_ad_id: adIdentifier,
       p_crypto_amount: cryptoDecimal,

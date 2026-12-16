@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/utils/supabase/server';
 import { insertPaxonesSystemMessage } from '@/lib/trade-system-messages';
 import { verifyUserTotpForSensitiveAction } from '@/lib/2fa';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 export const dynamic = 'force-dynamic';
 
@@ -379,6 +380,17 @@ export async function POST(
       }
 
       // Canonical RPC call
+      if (!isProductionFundsMovementReleased()) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+            error: 'P2P escrow reservation and settlement are disabled until production custody and on-chain screening are independently released.',
+          },
+          { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+        );
+      }
+
       const { data: rpcData, error: rpcError } = await adminClient.rpc('release_trade_escrow', {
         p_trade_id: actualTradeId,
         p_caller_id: user.id,
@@ -441,6 +453,17 @@ export async function POST(
       const now = new Date().toISOString();
 
       // Canonical RPC call
+      if (!isProductionFundsMovementReleased()) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+            error: 'P2P escrow reservation and settlement are disabled until production custody and on-chain screening are independently released.',
+          },
+          { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+        );
+      }
+
       const { data: rpcData, error: rpcError } = await adminClient.rpc('cancel_p2p_trade', {
         p_trade_id: actualTradeId,
         p_caller_id: user.id,

@@ -1,0 +1,79 @@
+# WAYONES P2P and ledger release interlocks — 16 December 2026
+
+Repository: tkishanmkm/cleanp2p  
+Release branch: wayones/production-hardening-20261215
+
+## Scope and finding
+
+A focused server-side audit of financial RPC callers found additional ledger movement paths outside the daemon and chain-worker routes. These included P2P escrow reservation, participant escrow release/cancellation, administrator dispute settlement, internal wallet transfers, withdrawal approval, and the support-admin global withdrawal enable control.
+
+All new interlocks use the source-controlled `isProductionFundsMovementReleased()` capability check. In production it remains false until both non-exportable custody signing and on-chain screening are implemented and independently released. Environment variables alone cannot override these source attestations.
+
+## Changes applied
+
+### P2P escrow reservation and settlement
+
+Added a 423 fail-closed response (`PRODUCTION_P2P_SETTLEMENT_DISABLED`) before the financial RPC or helper operation in:
+
+- `src/app/api/trades/route.ts`
+- `src/app/api/trades/create/route.ts`
+- `src/app/api/trades/initiate/route.ts`
+- `src/app/api/p2p/orders/create/route.ts`
+- `src/app/api/p2p/trades/[tradeId]/release/route.ts`
+- `src/app/api/p2p/trade/release/route.ts`
+- `src/app/api/p2p/trades/[tradeId]/cancel/route.ts`
+- `src/app/api/p2p/trade/cancel/route.ts`
+- `src/app/api/trades/[tradeId]/actions/route.ts` (both release and cancel branches)
+- `src/lib/p2p/escrowService.ts` (legacy escrow lock helper)
+- `src/lib/supabase/db.ts` (legacy `complete_trade` helper)
+
+This covers direct calls to `initiate_trade_with_escrow`, `release_trade_escrow`, `cancel_p2p_trade`, `lock_p2p_escrow`, and `complete_trade` through the audited application entrypoints.
+
+### Dispute settlement
+
+- `src/lib/admin-dispute-settlement.ts` now checks the production funds interlock before the atomic admin dispute RPC.
+- `src/app/api/admin/support-admins/dispute-recommendations/route.ts` now checks the interlock before split-dispute settlement. Recommendation review/approval without settlement remains available; an actual split settlement is blocked.
+
+### Internal wallet transfers
+
+- `src/app/api/wallet/transfer/route.ts` now refuses ledger transfer execution with 423 (`PRODUCTION_INTERNAL_TRANSFER_DISABLED`) before the privileged transfer client/RPC path.
+
+### Withdrawal approvals and controls
+
+- `src/app/api/admin/withdrawals/approve/route.ts` blocks approval before privileged DB access and before `approve_withdrawal`.
+- `src/app/api/admin/withdrawals/review/route.ts` blocks only the `APPROVE` branch before `approve_withdrawal`. The `REJECT` branch remains available so administrators can safely unwind pending withdrawal reservations through the canonical refund RPC.
+- `src/app/api/admin/support-admins/global-withdrawals/route.ts` now reports `fundsReleaseReady`, returns `canEnable=false` and an ineffective `withdrawalsEnabled=false` state until release, and refuses attempts to enable the global withdrawal control while the interlock is closed. Disabling remains available.
+
+The legacy admin trade-intervention route was already returning 503 before its release/refund RPC and remains disabled. Manual admin balance adjustment was already disabled pending an atomic ledger implementation. Read-only wallet balance, history, and reconciliation APIs were not changed.
+
+## Regression coverage
+
+Extended `tests/p2p-expiry-and-legacy-financial-entrypoint-gates.test.mjs` to assert:
+
+- all four trade-creation routes gate before escrow reservation RPCs;
+- both direct release routes, both participant-cancel routes, and the combined trade action release/cancel branches gate before their settlement RPCs;
+- legacy escrow lock/completion helpers and both administrator dispute settlement boundaries check the production capability;
+- internal transfer checks the interlock before privileged client and `execute_internal_transfer`;
+- withdrawal approval and the review `APPROVE` branch are gated while rejection/refund remains available;
+- support-admin global withdrawal enable cannot override the source interlock and reports the blocked state.
+
+Consolidated `bun run test:production-hardening`: **46 passed / 0 failed**:
+- custody/Vault and worker configuration: 19/19
+- AML copy and deposit confirmation/Cron: 11/11
+- production funds-readiness contracts: 3/3
+- financial ingress, P2P, ledger, withdrawal-approval and release-gate contracts: 13/13
+
+## Build verification
+
+- `bun run typecheck`: passed.
+- `bun run build:worker`: passed (472.5 KB).
+- `bun run build`: passed; Next.js compiled and generated all 33 static pages.
+- Existing repository advisory lint warnings remain (object-injection and unsafe-regex heuristics, React hook dependency warnings, and raw-image optimization notices). They did not fail the build and are not represented as resolved.
+
+These are local source, static regression, type-check and build results. They do not replace schema-matched PostgreSQL replay/concurrency testing, live wallet lifecycle checks, testnet transactions, or third-party custody and screening evidence.
+
+## Operational safety
+
+No production balances, wallet rows, withdrawal rows, dispute rows, migration state, Cron schedules, chain transactions, Render secret values, or production signing material were accessed or changed. No deploy or merge was triggered. The live Render service continues to run the old `main` commit until a future deployment; the new release interlocks in this branch are not live until approved and deployed.
+
+Customer-funds launch remains blocked until non-exportable signing, on-chain risk screening, production KYC/webhook verification, canonical production wallet/network configuration, schema-equivalent financial integration tests, required Auth settings, and commercial operations readiness are all independently complete. Do not remove these release interlocks or enable customer-funds features to work around missing dependencies.

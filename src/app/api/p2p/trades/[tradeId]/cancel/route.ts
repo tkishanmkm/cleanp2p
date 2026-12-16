@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 export async function POST(
   req: NextRequest,
@@ -55,6 +56,17 @@ export async function POST(
     }
     if (trade.buyer_id !== user.id && trade.seller_id !== user.id) {
       return NextResponse.json({ error: 'Only trade participants can cancel this trade.' }, { status: 403 });
+    }
+
+    if (!isProductionFundsMovementReleased()) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+          error: 'P2P escrow reservation and settlement are disabled until production custody and on-chain screening are independently released.',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
     }
 
     const adminClient = getSupabaseAdminClient();

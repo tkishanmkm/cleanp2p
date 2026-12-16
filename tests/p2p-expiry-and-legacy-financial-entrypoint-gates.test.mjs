@@ -170,3 +170,78 @@ test('all authenticated deposit registration webhooks and the wallet registratio
   const pluralWebhookAlias = read('src/app/api/webhooks/deposits/route.ts');
   assert.match(pluralWebhookAlias, /from '\.\.\/deposit\/route'/);
 });
+
+
+test('all P2P escrow reservation, release, cancellation and dispute-settlement paths require the production funds interlock', () => {
+  const contracts = [
+    { file: 'src/app/api/trades/route.ts', rpc: "rpc('initiate_trade_with_escrow'" },
+    { file: 'src/app/api/trades/create/route.ts', rpc: "rpc('initiate_trade_with_escrow'" },
+    { file: 'src/app/api/trades/initiate/route.ts', rpc: "rpc('initiate_trade_with_escrow'" },
+    { file: 'src/app/api/p2p/orders/create/route.ts', rpc: "rpc('initiate_trade_with_escrow'" },
+    { file: 'src/app/api/p2p/trades/[tradeId]/release/route.ts', rpc: "rpc('release_trade_escrow'" },
+    { file: 'src/app/api/p2p/trade/release/route.ts', rpc: "rpc('release_trade_escrow'" },
+    { file: 'src/app/api/p2p/trades/[tradeId]/cancel/route.ts', rpc: "rpc('cancel_p2p_trade'" },
+    { file: 'src/app/api/p2p/trade/cancel/route.ts', rpc: "rpc('cancel_p2p_trade'" },
+  ];
+
+  for (const contract of contracts) {
+    const source = read(contract.file);
+    const gate = source.indexOf('isProductionFundsMovementReleased()');
+    const rpc = source.indexOf(contract.rpc);
+    assert.ok(gate >= 0 && rpc > gate, contract.file + ': production funds gate must precede settlement RPC');
+    assert.match(source, /PRODUCTION_P2P_SETTLEMENT_DISABLED/);
+    assert.match(source, /status:\s*423/);
+  }
+
+  const actions = read('src/app/api/trades/[tradeId]/actions/route.ts');
+  const releaseGate = actions.indexOf('isProductionFundsMovementReleased()');
+  const releaseRpc = actions.indexOf("rpc('release_trade_escrow'");
+  const cancelGate = actions.indexOf('isProductionFundsMovementReleased()', releaseGate + 1);
+  const cancelRpc = actions.indexOf("rpc('cancel_p2p_trade'");
+  assert.ok(releaseGate >= 0 && releaseRpc > releaseGate);
+  assert.ok(cancelGate > releaseGate && cancelRpc > cancelGate);
+
+  const helper = read('src/lib/p2p/escrowService.ts');
+  assert.ok(helper.indexOf('isProductionFundsMovementReleased()') < helper.indexOf("rpc('lock_p2p_escrow'"));
+
+  const dispute = read('src/lib/admin-dispute-settlement.ts');
+  assert.ok(dispute.indexOf('isProductionFundsMovementReleased()') < dispute.indexOf("rpc('admin_resolve_trade_dispute_atomic'"));
+
+  const splitDispute = read('src/app/api/admin/support-admins/dispute-recommendations/route.ts');
+  assert.ok(splitDispute.indexOf('isProductionFundsMovementReleased()') < splitDispute.indexOf('rpc("admin_settle_support_dispute_split_atomic"'));
+
+  const legacyComplete = read('src/lib/supabase/db.ts');
+  assert.ok(legacyComplete.indexOf('isProductionFundsMovementReleased()') < legacyComplete.indexOf("rpc('complete_trade'"));
+});
+
+
+test('internal balance transfers and withdrawal approvals require source-controlled production funds release', () => {
+  const internalTransfer = read('src/app/api/wallet/transfer/route.ts');
+  const transferGate = internalTransfer.indexOf('isProductionFundsMovementReleased()');
+  const transferAdminClient = internalTransfer.indexOf('getSupabaseAdminClient()', transferGate);
+  const transferRpc = internalTransfer.indexOf("rpc('execute_internal_transfer'", transferGate);
+  assert.ok(transferGate >= 0 && transferAdminClient > transferGate && transferRpc > transferAdminClient);
+  assert.match(internalTransfer, /PRODUCTION_INTERNAL_TRANSFER_DISABLED/);
+  assert.match(internalTransfer, /status:\s*423/);
+
+  const approval = read('src/app/api/admin/withdrawals/approve/route.ts');
+  const approvalGate = approval.indexOf('isProductionFundsMovementReleased()');
+  const approvalAdminClient = approval.indexOf('getSupabaseAdminClient()', approvalGate);
+  const approvalRpc = approval.indexOf("rpc('approve_withdrawal'", approvalGate);
+  assert.ok(approvalGate >= 0 && approvalAdminClient > approvalGate && approvalRpc > approvalAdminClient);
+  assert.match(approval, /PRODUCTION_WITHDRAWAL_APPROVAL_DISABLED/);
+
+  const review = read('src/app/api/admin/withdrawals/review/route.ts');
+  const approveBranch = review.indexOf("if (action === 'APPROVE')");
+  const reviewGate = review.indexOf('isProductionFundsMovementReleased()', approveBranch);
+  const reviewApprovalRpc = review.indexOf("rpc('approve_withdrawal'", reviewGate);
+  const reviewRefundRpc = review.indexOf("rpc('reject_withdrawal_pending_approval'");
+  assert.ok(approveBranch >= 0 && reviewGate > approveBranch && reviewApprovalRpc > reviewGate);
+  assert.ok(reviewRefundRpc > reviewApprovalRpc, 'safe reject/refund remains available to unwind reserved funds');
+
+  const globalControls = read('src/app/api/admin/support-admins/global-withdrawals/route.ts');
+  const enableGate = globalControls.indexOf('if (body.enabled === true && !isProductionFundsMovementReleased())');
+  const enableRpc = globalControls.indexOf('rpc("support_admin_set_global_withdrawals"', enableGate);
+  assert.ok(enableGate >= 0 && enableRpc > enableGate);
+  assert.match(globalControls, /canEnable:\s*fundsReleaseReady/);
+});
