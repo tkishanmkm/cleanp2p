@@ -2,6 +2,7 @@ import { safeErrorLabel } from '@/lib/security/safe-log';
 import "server-only";
 
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
+import { isProductionFundsMovementReleased } from "@/lib/security/production-funds-readiness";
 
 export type PlatformControlKey =
   | "emergency_mode"
@@ -209,6 +210,16 @@ export async function setPlatformControls(
       return { success: false, error: "Only allowlisted platform controls with boolean values may be changed." };
     }
     normalized[key as PlatformControlKey] = value;
+  }
+
+  if (
+    !isProductionFundsMovementReleased() &&
+    (normalized.prevent_withdrawals === false || normalized.prevent_transfers === false)
+  ) {
+    return {
+      success: false,
+      error: "Withdrawal and transfer protections cannot be cleared until production custody and on-chain screening are independently released.",
+    };
   }
 
   try {

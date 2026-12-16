@@ -256,3 +256,72 @@ test('admin balance adjustment service cannot be activated by its legacy environ
   assert.ok(gate >= 0 && legacyEnvGate > gate && adminClient > legacyEnvGate && adjustmentRpc > adminClient);
   assert.match(adjustment, /PRODUCTION_ADMIN_BALANCE_ADJUSTMENT_DISABLED/);
 });
+
+
+test('administrator cannot unlock a user withdrawal restriction before production funds release', () => {
+  const userAdmin = read('src/app/api/admin/users/[userId]/route.ts');
+  const unlockBranch = userAdmin.indexOf('action === "toggle_withdrawal"');
+  const unlockRpc = userAdmin.indexOf('"admin_update_user_control"', unlockBranch);
+  const adminClient = userAdmin.indexOf('getSupabaseAdminClient()', unlockBranch);
+  assert.ok(unlockBranch >= 0 && adminClient > unlockBranch && unlockRpc > adminClient);
+  assert.match(userAdmin, /PRODUCTION_USER_WITHDRAWAL_UNLOCK_DISABLED/);
+  assert.match(userAdmin, /status:\s*423/);
+  assert.ok(userAdmin.indexOf('isProductionFundsMovementReleased()', unlockBranch) < adminClient);
+});
+
+
+test('shared wallet provisioning and legacy escrow services cannot bypass production funds release with env flags', () => {
+  const hd = read('src/lib/hd-derivation-engine.ts');
+  const provisionFlag = hd.slice(
+    hd.indexOf('export function isDepositAddressProvisioningEnabled'),
+    hd.indexOf('function fingerprintAccountNode'),
+  );
+  assert.ok(provisionFlag.indexOf('isProductionFundsMovementReleased(env)') >= 0);
+  assert.ok(
+    provisionFlag.indexOf('isProductionFundsMovementReleased(env)') <
+      provisionFlag.indexOf('WAYONES_ENABLE_DEPOSIT_ADDRESS_PROVISIONING'),
+  );
+
+  const provisionService = hd.slice(
+    hd.indexOf('export async function getOrDeriveUserDepositAddresses'),
+  );
+  assert.ok(
+    provisionService.indexOf('isDepositAddressProvisioningEnabled()') <
+      provisionService.indexOf('getAdminClient()'),
+  );
+  assert.ok(
+    provisionService.indexOf('isDepositAddressProvisioningEnabled()') <
+      provisionService.indexOf("rpc('provision_user_wallets_atomic'"),
+  );
+
+  const escrow = read('src/lib/services/escrowService.ts');
+  const escrowGate = escrow.indexOf('isProductionFundsMovementReleased()');
+  const escrowAdminClient = escrow.indexOf('getSupabaseAdminClient()', escrowGate);
+  const escrowRpc = escrow.indexOf("rpc('initiate_trade_with_escrow'", escrowGate);
+  assert.ok(escrowGate >= 0 && escrowAdminClient > escrowGate && escrowRpc > escrowAdminClient);
+  assert.match(escrow, /PRODUCTION_P2P_SETTLEMENT_DISABLED/);
+});
+
+
+test('platform settings APIs cannot clear withdrawal/transfer protections and report the forced effective state', () => {
+  const service = read('src/lib/platform-settings.ts');
+  const serviceGate = service.indexOf('!isProductionFundsMovementReleased()');
+  const serviceClient = service.indexOf('getSupabaseAdminClient()', serviceGate);
+  const serviceRpc = service.indexOf('rpc("admin_set_platform_controls_authorized"', serviceGate);
+  assert.ok(serviceGate >= 0 && serviceClient > serviceGate && serviceRpc > serviceClient);
+
+  const route = read('src/app/api/admin/platform-settings/route.ts');
+  const postGate = route.indexOf('!isProductionFundsMovementReleased()');
+  const routeClient = route.indexOf('getSupabaseAdminClient()', postGate);
+  const routeRpc = route.indexOf('"admin_set_platform_controls_authorized"', postGate);
+  assert.ok(postGate >= 0 && routeClient > postGate && routeRpc > routeClient);
+  assert.match(route, /PRODUCTION_FUNDS_CONTROLS_CANNOT_BE_CLEARED/);
+
+  const effectiveState = route.slice(
+    route.indexOf('function getEffectivePlatformSettings'),
+    route.indexOf('const ALLOWED_KEYS'),
+  );
+  assert.match(effectiveState, /prevent_withdrawals:\s*settings\.prevent_withdrawals \|\| !fundsReleaseReady/);
+  assert.match(effectiveState, /prevent_transfers:\s*settings\.prevent_transfers \|\| !fundsReleaseReady/);
+  assert.match(effectiveState, /funds_release_ready:\s*fundsReleaseReady/);
+});

@@ -3,6 +3,7 @@ import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
 import { fetchAllSupabaseRows } from "@/lib/supabase/fetch-all-pages";
 import { normalizePrimaryWalletAssetBalance } from "@/lib/wallet-balance-normalization";
+import { isProductionFundsMovementReleased } from "@/lib/security/production-funds-readiness";
 
 export const dynamic = "force-dynamic";
 
@@ -289,7 +290,6 @@ export async function POST(
     // Authoritatively resolve admin identity from verified server session
     const requestedControlReason = typeof reason === "string" ? reason.trim() : "";
     const adminId = auth.adminId;
-    const supabase = getSupabaseAdminClient();
 
     if (!adminId) {
       return NextResponse.json(
@@ -297,6 +297,23 @@ export async function POST(
         { status: 403 }
       );
     }
+
+    if (
+      action === "toggle_withdrawal" &&
+      body.locked === false &&
+      !isProductionFundsMovementReleased()
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "PRODUCTION_USER_WITHDRAWAL_UNLOCK_DISABLED",
+          error: "User withdrawals cannot be unlocked until production custody and on-chain screening are independently released.",
+        },
+        { status: 423, headers: { "Cache-Control": "no-store, max-age=0" } }
+      );
+    }
+
+    const supabase = getSupabaseAdminClient();
 
     if (action === "update_status") {
       const targetStatus = typeof status === "string" ? status.trim().toLowerCase() : "active";

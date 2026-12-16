@@ -2,8 +2,22 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { getPlatformSettings, type PlatformControlKey } from "@/lib/platform-settings";
+import { isProductionFundsMovementReleased } from "@/lib/security/production-funds-readiness";
 
 export const dynamic = "force-dynamic";
+
+function getEffectivePlatformSettings<T extends {
+  prevent_withdrawals: boolean;
+  prevent_transfers: boolean;
+}>(settings: T) {
+  const fundsReleaseReady = isProductionFundsMovementReleased();
+  return {
+    ...settings,
+    prevent_withdrawals: settings.prevent_withdrawals || !fundsReleaseReady,
+    prevent_transfers: settings.prevent_transfers || !fundsReleaseReady,
+    funds_release_ready: fundsReleaseReady,
+  };
+}
 
 const ALLOWED_KEYS: readonly PlatformControlKey[] = [
   "emergency_mode",
@@ -19,6 +33,7 @@ const ALLOWED_KEYS: readonly PlatformControlKey[] = [
 export async function GET(req: NextRequest) {
   try {
     const platformSettings = await getPlatformSettings(true);
+    const effectiveSettings = getEffectivePlatformSettings(platformSettings);
 
     const auth = await verifyServerAdmin(req, { allowSupportReadOnly: true });
     const canReadFullAdminSettings = auth.authorized && auth.supportAdmin !== true && auth.supportReadOnly !== true;
@@ -28,19 +43,20 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         emergency_mode: platformSettings.emergency_mode,
         prevent_new_trades: platformSettings.prevent_new_trades,
-        prevent_withdrawals: platformSettings.prevent_withdrawals,
-        prevent_transfers: platformSettings.prevent_transfers,
+        prevent_withdrawals: effectiveSettings.prevent_withdrawals,
+        prevent_transfers: effectiveSettings.prevent_transfers,
         prevent_new_ads: platformSettings.prevent_new_ads,
         prevent_user_login: platformSettings.prevent_user_login,
         prevent_new_signups: platformSettings.prevent_new_signups,
-        maintenance_mode: platformSettings.maintenance_mode,
-        updated_at: platformSettings.updated_at,
+        maintenance_mode: effectiveSettings.maintenance_mode,
+        updated_at: effectiveSettings.updated_at,
+        funds_release_ready: effectiveSettings.funds_release_ready,
       });
     }
 
     return NextResponse.json({
       success: true,
-      settings: platformSettings,
+      settings: effectiveSettings,
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
@@ -113,6 +129,20 @@ export async function POST(req: NextRequest) {
     }
 
     const updates = Object.fromEntries(bodyKeys.map((key) => [key, body[key]]));
+    if (
+      !isProductionFundsMovementReleased() &&
+      (updates.prevent_withdrawals === false || updates.prevent_transfers === false)
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "PRODUCTION_FUNDS_CONTROLS_CANNOT_BE_CLEARED",
+          error: "Withdrawal and transfer protections cannot be cleared until production custody and on-chain screening are independently released.",
+        },
+        { status: 423, headers: { "Cache-Control": "no-store, max-age=0" } }
+      );
+    }
+
     const adminClient = getSupabaseAdminClient();
     const { data: updateResult, error: updateError } = await adminClient.rpc(
       "admin_set_platform_controls_authorized",
@@ -150,7 +180,7 @@ export async function POST(req: NextRequest) {
       success: true,
       message: "Global platform controls updated successfully.",
       updated,
-      settings: current,
+      settings: current ? getEffectivePlatformSettings(current) : null,
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });

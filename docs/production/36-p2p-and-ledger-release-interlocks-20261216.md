@@ -89,3 +89,35 @@ A follow-up review of the admin user-detail API found that `src/lib/admin-balanc
 - `bun run test:e2e`: **15 passed / 0 failed** in 3m 26s.
 - Coverage included accessibility, public routes, login/signup forms, unauthenticated API denial, authenticated customer routes, non-admin access denial for privileged admin APIs, mobile/tablet/desktop layout, wallet/transfer/trade/ad UI behavior, RTL/LTR localization and legal-page responsiveness.
 - Playwright used local mocked Supabase/API contracts. The local server logged expected unavailable-platform-control and missing service-role configuration warnings. This is not production Supabase connectivity or live financial workflow verification.
+
+
+## Shared helper release-gate coverage
+
+The service-layer sweep added two more independent checks:
+
+- `src/lib/services/escrowService.ts` now requires the source-controlled funds release before authenticating/creating the privileged client or calling `initiate_trade_with_escrow`.
+- `src/lib/hd-derivation-engine.ts` now makes `isDepositAddressProvisioningEnabled` require both the independent provisioning flag and the source-controlled production funds release. This protects the canonical atomic address/wallet provisioning function for all callers, including user, internal and queued provisioning routes, even if the environment flag is changed to true.
+
+The admin user detail API at `src/app/api/admin/users/[userId]/route.ts` also blocks removal of an individual withdrawal lock before `admin_update_user_control`; administrators can still apply or retain the lock while global withdrawal capability is closed.
+
+New regression assertions cover all three cases, including the ordering of checks before privileged client creation and financial RPC execution.
+
+
+## Final administrator control-plane audit and validation — 16 December 2026
+
+The administrator platform-settings service and direct HTTP route now independently prevent clearing `prevent_withdrawals` or `prevent_transfers` until the source-controlled production funds release is satisfied. The route returns HTTP 423 before creating the privileged database client or invoking the settings RPC. The settings read API reports both protections as effectively enabled and includes `funds_release_ready`, even if a legacy/stale database value is permissive. This prevents a misleading admin UI state; the financial service interlocks remain the actual movement protection.
+
+The support-admin global-withdrawal switch, full-admin platform control API and shared settings service are thus all blocked from reopening financial operations while the production release capabilities remain false. Emergency activation and restrictions remain available.
+
+The admin user-detail route also checks withdrawal-lock removal before privileged DB client creation; user restrictions can still be applied. The shared bulk ban/unban and restrict/unrestrict migrations were source-reviewed: they restore profile account status only and do not directly change wallet balances or bypass the withdrawal service gate.
+
+Final consolidated validation after these changes:
+
+- `bun run test:production-hardening`: **50 passed / 0 failed** (19 Vault/custody/worker config + 11 AML/confirmation + 3 release capability + 17 ingress/P2P/ledger/admin control contracts).
+- `bun run typecheck`: passed.
+- `bun run build:worker`: passed (472.5 KB).
+- `bun run build`: passed; compiled, linted and generated all 33/33 static pages. Existing advisory object-injection, unsafe-regex, React hook dependency and image-optimization warnings remain; no warning was waived or represented as resolved.
+- `bun run test:e2e`: 15/15 passed on the immediately preceding hardened state; local mocked Supabase/API coverage, not a live financial integration test.
+- Localization/layout: 62/62 passed.
+
+The final read-only source scan found no direct inserts, updates, upserts, or deletes against wallet/balance/transaction/deposit/withdrawal tables in the API/service layer. Remaining financial RPC call sites were classified as source-gated fund movements, default-off pending deposit registration, or state-only actions. No production DB operation or chain movement was performed.
