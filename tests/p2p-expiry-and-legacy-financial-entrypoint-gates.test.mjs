@@ -126,3 +126,47 @@ test('legacy deposit worker/listener endpoints require the shared ingestion opt-
     assert.match(route, /status:\s*423/);
   }
 });
+
+
+test('all authenticated deposit registration webhooks and the wallet registration endpoint share the ingestion release gate', () => {
+  const contracts = [
+    {
+      file: 'src/app/api/webhooks/deposit/route.ts',
+      auth: 'if (!isDirectHeaderValid)',
+    },
+    {
+      file: 'src/app/api/webhooks/alchemy/route.ts',
+      auth: 'if (!signature || !verifySignature(rawBody, signature, SYSTEM_CONFIG.secrets.webhook))',
+    },
+    {
+      file: 'src/app/api/webhooks/blockcypher/route.ts',
+      auth: 'if (!auth.authorized)',
+    },
+    {
+      file: 'src/app/api/webhooks/litecoin/route.ts',
+      auth: 'if (!auth.authorized)',
+    },
+    {
+      file: 'src/app/api/wallet/deposit/route.ts',
+      auth: 'if (!auth.authorized)',
+    },
+  ];
+
+  for (const contract of contracts) {
+    const route = read(contract.file);
+    const auth = route.indexOf(contract.auth);
+    const gate = route.indexOf('resolveWorkerFeatureFlags(process.env).depositIngestion');
+    const adminClient = route.indexOf('getSupabaseAdminClient()', Math.max(gate, 0));
+    const pendingRegistration = route.indexOf("rpc('register_pending_deposit'", Math.max(gate, 0));
+
+    assert.match(route, /resolveWorkerFeatureFlags/);
+    assert.ok(auth >= 0 && gate > auth, contract.file + ': authenticate before feature gate');
+    assert.ok(adminClient > gate, contract.file + ': gate before privileged DB client');
+    assert.ok(pendingRegistration > gate, contract.file + ': gate before pending deposit registration');
+    assert.match(route, /DEPOSIT_INGESTION_DISABLED/);
+    assert.match(route, /status:\s*423/);
+  }
+
+  const pluralWebhookAlias = read('src/app/api/webhooks/deposits/route.ts');
+  assert.match(pluralWebhookAlias, /from '\.\.\/deposit\/route'/);
+});

@@ -8,6 +8,7 @@ import { resolveUniqueEvmTransferEvidence } from '@/lib/blockchain/resolve-evm-t
 import crypto from 'crypto';
 import { ethers } from 'ethers';
 import { parseDepositRpcResult } from '@/lib/deposit-rpc-result';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 import {
   isSuppliedTokenContractValid,
   isValidDestinationForNetwork,
@@ -73,6 +74,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
     if (!signature || !verifySignature(rawBody, signature, SYSTEM_CONFIG.secrets.webhook)) {
       return NextResponse.json({ error: 'Invalid HMAC signature' }, { status: 401 });
+    }
+
+    if (!resolveWorkerFeatureFlags(process.env).depositIngestion) {
+      return NextResponse.json(
+        { success: false, code: 'DEPOSIT_INGESTION_DISABLED', error: 'Deposit candidate registration is disabled until the ingestion worker is explicitly enabled.' },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
     }
 
     let payload: any;
