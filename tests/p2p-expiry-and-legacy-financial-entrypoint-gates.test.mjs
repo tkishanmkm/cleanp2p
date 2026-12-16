@@ -325,3 +325,27 @@ test('platform settings APIs cannot clear withdrawal/transfer protections and re
   assert.match(effectiveState, /prevent_transfers:\s*settings\.prevent_transfers \|\| !fundsReleaseReady/);
   assert.match(effectiveState, /funds_release_ready:\s*fundsReleaseReady/);
 });
+
+
+test('ad server action and legacy admin trade intervention cannot bypass the P2P funds-release interlock', () => {
+  const adActions = read('src/app/ad/actions.ts');
+  const createAction = adActions.slice(
+    adActions.indexOf('export async function createTradeOrderWithEscrow'),
+  );
+  const actionGate = createAction.indexOf('isProductionFundsMovementReleased()');
+  const userClient = createAction.indexOf('await createClient()', actionGate);
+  const adminClient = createAction.indexOf('getSupabaseAdminClient()', actionGate);
+  const escrowRpc = createAction.indexOf("rpc('initiate_trade_with_escrow'", actionGate);
+  assert.ok(actionGate >= 0 && userClient > actionGate && adminClient > userClient && escrowRpc > adminClient);
+  assert.match(createAction, /PRODUCTION_P2P_SETTLEMENT_DISABLED/);
+
+  const adminTrade = read('src/app/api/admin/trades/[tradeId]/route.ts');
+  const interveneBranch = adminTrade.indexOf('if (action === "intervene")');
+  const interveneGate = adminTrade.indexOf('isProductionFundsMovementReleased()', interveneBranch);
+  const releaseRpc = adminTrade.indexOf('rpc("release_trade_escrow"', interveneGate);
+  const refundRpc = adminTrade.indexOf('rpc("cancel_p2p_trade"', interveneGate);
+  assert.ok(interveneBranch >= 0 && interveneGate > interveneBranch);
+  assert.ok(releaseRpc > interveneGate && refundRpc > interveneGate);
+  assert.match(adminTrade, /PRODUCTION_P2P_SETTLEMENT_DISABLED/);
+  assert.match(adminTrade, /status:\s*423/);
+});

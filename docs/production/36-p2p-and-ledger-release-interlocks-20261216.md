@@ -121,3 +121,35 @@ Final consolidated validation after these changes:
 - Localization/layout: 62/62 passed.
 
 The final read-only source scan found no direct inserts, updates, upserts, or deletes against wallet/balance/transaction/deposit/withdrawal tables in the API/service layer. Remaining financial RPC call sites were classified as source-gated fund movements, default-off pending deposit registration, or state-only actions. No production DB operation or chain movement was performed.
+
+
+## Repository-wide RPC caller inventory — additional entrypoints closed
+
+The complete source inventory of critical deposit, provisioning, escrow, transfer, withdrawal and dispute RPCs identified two additional fund-movement entrypoints:
+
+- `src/app/ad/actions.ts::createTradeOrderWithEscrow` called `initiate_trade_with_escrow` directly, bypassing the guarded HTTP routes and legacy escrow service. It now checks the source-controlled production funds release at the start of the server action, before creating either user or privileged Supabase clients.
+- `src/app/api/admin/trades/[tradeId]/route.ts` supported moderator `intervene` actions that directly call `release_trade_escrow` or `cancel_p2p_trade`. The branch now returns HTTP 423 with `PRODUCTION_P2P_SETTLEMENT_DISABLED` before either settlement RPC. Moderator chat participation and messaging remain unchanged.
+
+The dedicated Superadmin dispute resolver uses the already-guarded `resolveDisputeAtomically` service. Split dispute resolution independently checks the production release interlock. Alternate non-atomic admin dispute and legacy P2P dispute endpoints return 503 before any financial RPC.
+
+The full caller inventory also confirmed the canonical pending-deposit RPC only has callers in the shared chain-ingestion job and the guarded webhook/internal registration routes; canonical wallet provisioning only calls `provision_user_wallets_atomic` through the guarded HD derivation service.
+
+Regression coverage was extended for both additional entrypoints, including guard ordering before client creation and settlement RPC execution.
+
+
+## Latest caller-inventory regression and build — 16 December 2026
+
+- Critical source RPC caller inventory was repeated after adding the ad server action and admin trade intervention guards.
+- `bun run test:production-hardening`: **51 passed / 0 failed**. The financial entrypoint suite is now 18/18, including direct ad server action trade creation and the admin moderator escrow release/refund branch.
+- `bun run typecheck`: passed.
+- `bun run build:worker`: passed (472.5 KB).
+- `bun run build`: passed; Next.js optimized production compilation, lint/type checks and all 33/33 page generation succeeded.
+- Existing advisory lint warnings remain; see the preceding validation record.
+- Browser E2E is being rerun against this exact source state; the earlier 15/15 run predates the latest server action and admin route guards.
+
+
+## Browser E2E on the final caller-inventory state
+
+- `bun run test:e2e`: **15 passed / 0 failed** in 3m 16s on the source state containing the final ad server-action and admin moderator-intervention release gates.
+- The run covered accessibility; public routes and login/signup; unauthenticated API denial; authenticated customer routes and responsive wallet/marketplace/settings layouts; non-admin admin-API denial; signup validation; wallet/transfer/trade UI; Arabic RTL, Spanish LTR and language persistence; legal responsive layout; and public smoke checks.
+- The test runner logged the expected local service-role/platform-control unavailable warnings and Windows drive-root watcher errors. It ran against local mocked Supabase/API data and did not perform live settlement, on-chain transfers, or customer money operations.

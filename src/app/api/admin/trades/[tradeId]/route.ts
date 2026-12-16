@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { isProductionFundsMovementReleased } from "@/lib/security/production-funds-readiness";
 
 export const dynamic = "force-dynamic";
 
@@ -573,6 +574,17 @@ export async function POST(
 
     // 3. Moderator Escrow Intervention (Release or Refund)
     if (action === "intervene") {
+      if (!isProductionFundsMovementReleased()) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: "PRODUCTION_P2P_SETTLEMENT_DISABLED",
+            error: "Administrative escrow release/refund is disabled until production custody and on-chain screening are independently released.",
+          },
+          { status: 423, headers: { "Cache-Control": "no-store, max-age=0" } }
+        );
+      }
+
       const isRelease = interveneAction === "release";
       const cryptoAsset = (trade.crypto || trade.crypto_currency || "USDT").toUpperCase();
       const cryptoAmount = parseFloat(trade.amount || trade.crypto_amount) || 0;

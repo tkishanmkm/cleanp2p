@@ -10,6 +10,7 @@ import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { assertPlatformControlAllowed } from '@/lib/platform-guard';
 import { checkAdOwnerAvailability } from '@/lib/ad-owner-availability';
 import { isTier2User } from '@/lib/kyc';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 export interface ActionResponse<T> {
   data: T | null;
@@ -388,6 +389,16 @@ export async function createTradeOrderWithEscrow(input: {
   tradeRef?: string;
 }): Promise<ActionResponse<{ orderId: string }>> {
   try {
+    if (!isProductionFundsMovementReleased()) {
+      return {
+        data: null,
+        error: {
+          message: 'Trade escrow creation is disabled until production custody and on-chain screening are independently released.',
+          code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+        },
+      };
+    }
+
     const supabase = await createClient();
     const adminClient = getSupabaseAdminClient();
 
