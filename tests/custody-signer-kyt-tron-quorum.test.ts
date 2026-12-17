@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import Module from 'node:module';
 import test from 'node:test';
 
@@ -12,9 +13,12 @@ test('custody signer policy validates canonical intents and rejects tampered/spo
   const {
     computeCanonicalSigningIntentDigest,
     RemoteKmsSignerAdapter,
+    verifyReconstructedSignedEnvelope,
     verifySigningIntentPolicy,
   } = await import('../src/lib/custody/non-exportable-signer');
 
+  const tronRawDataHex = 'deadbeef00112233';
+  const tronRawDataDigest = createHash('sha256').update(Buffer.from(tronRawDataHex, 'hex')).digest('hex');
   const intent = {
     operationId: 'wd-op-12345678',
     operationType: 'WITHDRAWAL' as const,
@@ -25,15 +29,32 @@ test('custody signer policy validates canonical intents and rejects tampered/spo
     destinationAddress: 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE',
     amountBaseUnits: '10000000',
     maxFeeBaseUnits: '5000000',
-    nonceOrUtxoDigest: 'a'.repeat(64),
+    nonceOrUtxoDigest: tronRawDataDigest,
     approvalDigest: 'b'.repeat(64),
     expiresAtIso: new Date(Date.now() + 600_000).toISOString(),
+    policyContext: {
+      kytDecision: 'APPROVED' as const,
+      kytScreeningId: 'kyt-tron-test-1',
+      tronRawDataHex,
+    },
   };
 
   const digest = computeCanonicalSigningIntentDigest(intent);
   const ok = verifySigningIntentPolicy(intent, digest);
   assert.equal(ok.valid, true);
   assert.equal(ok.intentDigest, digest);
+  assert.equal(verifySigningIntentPolicy({ ...intent, policyContext: undefined }).reason, 'SIGNING_POLICY_CONTEXT_REQUIRED');
+  const noContextIntent = { ...intent, policyContext: undefined };
+  assert.equal(verifyReconstructedSignedEnvelope(noContextIntent, {
+    signerProvider: 'test', keyId: 'test',
+    intentDigest: computeCanonicalSigningIntentDigest(noContextIntent),
+    rawSignedTxHex: '00'.repeat(65), txHash: tronRawDataDigest,
+    attestedAtIso: new Date().toISOString(),
+  }).reason, 'ENVELOPE_INTENT_POLICY_REJECTED:SIGNING_POLICY_CONTEXT_REQUIRED');
+  assert.equal(
+    verifySigningIntentPolicy({ ...intent, policyContext: { ...intent.policyContext, kytScreeningId: 'different-screening' } }, digest).reason,
+    'SIGNING_INTENT_TAMPERED',
+  );
 
   const tampered = { ...intent, destinationAddress: 'TNUZ8A5BaFrjJQj4hskp5Gcc6F2ZRXGcjK' };
   assert.equal(verifySigningIntentPolicy(tampered, digest).reason, 'SIGNING_INTENT_TAMPERED');

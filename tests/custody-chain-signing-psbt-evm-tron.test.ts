@@ -161,7 +161,10 @@ test('Custody policy enforces dual non-support 2FA quorum, KYT, spend limits, al
     verifySigningIntentPolicy({
       ...baseIntent,
       destinationAddress: atkSigner.expectedAddress,
-      policyContext: { ...baseIntent.policyContext, calldataHex: undefined },
+      policyContext: {
+        ...baseIntent.policyContext,
+        calldataHex: iface.encodeFunctionData('transfer', [atkSigner.expectedAddress, 50_000_000n]),
+      },
     }).reason,
     'SIGNING_DESTINATION_NOT_ALLOWLISTED',
   );
@@ -247,9 +250,9 @@ test('BTC and LTC BIP174 PSBT signing via abstract digest signer enforces P2WPKH
       'SIGNING_UTXO_UNAUTHORIZED_CHANGE_ADDRESS',
     );
 
-    // Tamper check 2: reject if signed transaction bytes have an extra output or swapped destination
+    // Tamper check 2: reject an output changed to an attacker-controlled address.
     const badTx = bitcoin.Transaction.fromHex(res.rawTxHex);
-    badTx.addOutput(bitcoin.address.toOutputScript(atkSigner.expectedAddress, netParams), 1000);
+    badTx.outs[1].script = bitcoin.address.toOutputScript(atkSigner.expectedAddress, netParams);
     const tamperedEnv = verifyReconstructedSignedEnvelope(intent, {
       signerProvider: 'test',
       keyId: 'k1',
@@ -258,7 +261,20 @@ test('BTC and LTC BIP174 PSBT signing via abstract digest signer enforces P2WPKH
       txHash: badTx.getId(),
       attestedAtIso: new Date().toISOString(),
     });
-    assert.equal(tamperedEnv.reason, 'ENVELOPE_UTXO_UNAUTHORIZED_OUTPUT');
+    assert.equal(tamperedEnv.reason, 'ENVELOPE_UTXO_OUTPUT_OR_CHANGE_MISMATCH');
+
+    // Tamper check 3: reject a different input outpoint even when outputs are unchanged.
+    const badInputTx = bitcoin.Transaction.fromHex(res.rawTxHex);
+    badInputTx.ins[0].hash = Buffer.alloc(32, 0xbb);
+    const badInputEnvelope = verifyReconstructedSignedEnvelope(intent, {
+      signerProvider: 'test',
+      keyId: 'k1',
+      intentDigest: computeCanonicalSigningIntentDigest(intent),
+      rawSignedTxHex: badInputTx.toHex(),
+      txHash: badInputTx.getId(),
+      attestedAtIso: new Date().toISOString(),
+    });
+    assert.equal(badInputEnvelope.reason, 'ENVELOPE_UTXO_INPUT_SET_MISMATCH');
 
     // Tamper check 3: cross-network BTC address on LTC must throw
     const otherNetAddr = createEphemeralTestSecp256k1Signer({
@@ -312,6 +328,12 @@ test('EVM (ETH, USDT_ERC20, USDT_BEP20) signing via digest signer verifies EIP-1
     nonceOrUtxoDigest: 'a'.repeat(64),
     approvalDigest: 'b'.repeat(64),
     expiresAtIso: new Date(Date.now() + 300_000).toISOString(),
+    policyContext: {
+      kytDecision: 'APPROVED',
+      kytScreeningId: 'kyt-evm-test-1',
+      calldataHex: new ethers.Interface(['function transfer(address to, uint256 value)'])
+        .encodeFunctionData('transfer', [dst.expectedAddress, 25_000_000n]),
+    },
   };
 
   const erc20Signed = await buildAndSignEvmTxWithDigestSigner({
@@ -427,6 +449,47 @@ test('TRON USDT TRC20 signs raw protobuf SHA-256 digest into 65-byte r||s||v and
   assert.equal(signedTx.signature.length, 1);
   assert.equal(signedTx.signature[0].length, 130);
   assert.equal(recoverTronAddressFromProtobufDigest(canonicalTxID, signedTx.signature[0]).recoveredAddress, signer.expectedAddress);
+
+  const tronIntent: SigningIntentContract = {
+    operationId: 'tron_envelope_001',
+    operationType: 'WITHDRAWAL',
+    asset: 'USDT',
+    networkCode: 'TRC20',
+    tokenContract: contract,
+    sourceHotWalletAddress: signer.expectedAddress,
+    destinationAddress: dst.expectedAddress,
+    amountBaseUnits: amountUnits.toString(),
+    maxFeeBaseUnits: '50000000',
+    nonceOrUtxoDigest: canonicalTxID,
+    approvalDigest: 'f'.repeat(64),
+    expiresAtIso: new Date(now + 60_000).toISOString(),
+    policyContext: {
+      kytDecision: 'APPROVED',
+      kytScreeningId: 'kyt-tron-envelope-1',
+      tronRawDataHex: canonicalRawDataHex,
+    },
+  };
+  assert.equal(verifySigningIntentPolicy(tronIntent).valid, true);
+  const tronEnvelope = {
+    signerProvider: 'test-tron-signer',
+    keyId: 'test-tron-key',
+    intentDigest: computeCanonicalSigningIntentDigest(tronIntent),
+    rawSignedTxHex: signedTx.signature[0],
+    txHash: canonicalTxID,
+    attestedAtIso: new Date().toISOString(),
+  };
+  assert.equal(verifyReconstructedSignedEnvelope(tronIntent, tronEnvelope).valid, true);
+  assert.equal(
+    verifyReconstructedSignedEnvelope(tronIntent, { ...tronEnvelope, txHash: 'a'.repeat(64) }).reason,
+    'ENVELOPE_TRON_TX_HASH_MISMATCH',
+  );
+  const attacker = createEphemeralTestSecp256k1Signer({ network: 'TRC20', privateKeyHex: ATTACKER_KEY });
+  const attackerParts = await attacker.signDigest(Buffer.from(canonicalTxID, 'hex'));
+  const attackerSignature = attackerParts.rHex + attackerParts.sHex + (attackerParts.recoveryId + 27).toString(16).padStart(2, '0');
+  assert.equal(
+    verifyReconstructedSignedEnvelope(tronIntent, { ...tronEnvelope, rawSignedTxHex: attackerSignature }).reason,
+    'ENVELOPE_TRON_SIGNER_MISMATCH',
+  );
 
   // Reject expired TRON transaction
   await assert.rejects(

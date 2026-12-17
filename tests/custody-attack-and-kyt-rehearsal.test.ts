@@ -42,12 +42,15 @@ test('Bybit/WazirX/Ronin custodial attack vector defense matrix: blind-sign, cal
     approvalDigest: 'b'.repeat(64),
     expiresAtIso: new Date(Date.now() + 60_000).toISOString(),
     policyContext: {
+      kytDecision: 'APPROVED',
+      kytScreeningId: 'kyt-native-test-1',
       calldataHex: '0xa9059cbb00000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000000000000000001',
     },
   };
   assert.equal(verifySigningIntentPolicy(nativeIntent).reason, 'SIGNING_NATIVE_EVM_CANNOT_HAVE_CALLDATA');
 
   // 2. Compromised remote signer gateway swaps destination in returned tx -> REJECTED before broadcast
+  const cleanCalldata = '0xa9059cbb' + goodDst.slice(2).padStart(64, '0') + BigInt('100000000').toString(16).padStart(64, '0');
   const cleanIntent: SigningIntentContract = {
     operationId: 'atk_wazirx_02',
     operationType: 'WITHDRAWAL',
@@ -62,8 +65,17 @@ test('Bybit/WazirX/Ronin custodial attack vector defense matrix: blind-sign, cal
     nonceOrUtxoDigest: 'a'.repeat(64),
     approvalDigest: 'b'.repeat(64),
     expiresAtIso: new Date(Date.now() + 60_000).toISOString(),
+    policyContext: {
+      kytDecision: 'APPROVED',
+      kytScreeningId: 'kyt-attack-test-1',
+      calldataHex: cleanCalldata,
+    },
   };
   const digest = computeCanonicalSigningIntentDigest(cleanIntent);
+  assert.equal(
+    verifySigningIntentPolicy({ ...cleanIntent, policyContext: { ...cleanIntent.policyContext, kytScreeningId: 'substituted-screening' } }, digest).reason,
+    'SIGNING_INTENT_TAMPERED',
+  );
   assert.equal(
     verifySigningIntentPolicy({ ...cleanIntent, destinationAddress: evilDst }, digest).reason,
     'SIGNING_INTENT_TAMPERED',
