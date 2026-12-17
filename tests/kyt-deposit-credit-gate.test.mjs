@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const confirmations = readFileSync('src/jobs/confirmationsWorker.ts', 'utf8');
+const sweeper = readFileSync('src/jobs/sweeperWorker.ts', 'utf8');
+const withdrawal = readFileSync('src/lib/services/withdrawalService.ts', 'utf8');
+const migration = readFileSync(
+  'supabase/migrations/20261217130000_publicaml_kyt_audit_and_deposit_credit_gate.sql',
+  'utf8',
+);
+
+test('deposit source wallets are screened and audit is persisted before the canonical credit RPC', () => {
+  const screenAt = confirmations.indexOf('screenOnchainOperation({');
+  const auditAt = confirmations.indexOf("from('onchain_kyt_screenings').insert({", screenAt);
+  const creditAt = confirmations.indexOf("rpc('process_deposit_atomic_with_lease'", screenAt);
+  assert.ok(screenAt >= 0, 'deposit KYT call missing');
+  assert.ok(auditAt > screenAt, 'deposit KYT audit must follow screening');
+  assert.ok(creditAt > auditAt, 'deposit credit must follow persisted KYT audit');
+  assert.match(confirmations, /if \(kytResult\.decision !== 'APPROVED'\)/);
+  assert.match(confirmations, /no credit attempted/);
+});
+
+test('sweeper re-screens source wallets and records its decision before signing/broadcasting', () => {
+  const screenAt = sweeper.indexOf('const sweepKytResult = await screenOnchainOperation({');
+  const auditAt = sweeper.indexOf("from('onchain_kyt_screenings').insert({", screenAt);
+  const sweepAt = sweeper.indexOf('sweepUserDepositAddress(', screenAt);
+  assert.ok(screenAt >= 0, 'pre-sweep KYT call missing');
+  assert.ok(auditAt > screenAt, 'pre-sweep audit write missing');
+  assert.ok(sweepAt > auditAt, 'sweep must follow a persisted screening result');
+  assert.match(sweeper, /sweepKytResult\.decision !== 'APPROVED'/);
+});
+
+test('withdrawal KYT audit is persisted before the idempotent balance reservation RPC', () => {
+  const screenAt = withdrawal.indexOf('const kytResult = await screenOnchainOperation({');
+  const auditAt = withdrawal.indexOf("from('onchain_kyt_screenings')", screenAt);
+  const reserveAt = withdrawal.indexOf("rpc('request_withdrawal_idempotent'", screenAt);
+  assert.ok(screenAt >= 0);
+  assert.ok(auditAt > screenAt);
+  assert.ok(reserveAt > auditAt);
+  assert.match(withdrawal, /WITHDRAWAL_KYT_AUDIT_UNAVAILABLE/);
+});
+
+test('database trigger requires fresh matching PublicAML approval for a deposit credit', () => {
+  assert.match(migration, /guard_onchain_deposit_credit_requires_kyt/);
+  assert.match(migration, /screening\.decision = 'APPROVED'/);
+  assert.match(migration, /screening\.provider_name = 'publicaml'/);
+  assert.match(migration, /screening\.tx_hash/);
+  assert.match(migration, /INTERVAL '15 minutes'/);
+  assert.match(migration, /BEFORE INSERT OR UPDATE OF status/);
+  assert.match(migration, /REVOKE ALL ON TABLE public\.onchain_kyt_screenings FROM PUBLIC, anon, authenticated/);
+});
