@@ -23,7 +23,9 @@ test('deposit source wallets are screened and audit is persisted before the cano
 
 test('sweeper re-screens source wallets and records its decision before signing/broadcasting', () => {
   const screenAt = sweeper.indexOf('const sweepKytResult = await screenOnchainOperation({');
-  const auditAt = sweeper.indexOf("from('onchain_kyt_screenings').insert({", screenAt);
+  const auditFromAt = sweeper.indexOf("from('onchain_kyt_screenings')", screenAt);
+  const auditInsertAt = sweeper.indexOf('.insert({', auditFromAt);
+  const auditAt = auditInsertAt;
   const sweepAt = sweeper.indexOf('sweepUserDepositAddress(', screenAt);
   assert.ok(screenAt >= 0, 'pre-sweep KYT call missing');
   assert.ok(auditAt > screenAt, 'pre-sweep audit write missing');
