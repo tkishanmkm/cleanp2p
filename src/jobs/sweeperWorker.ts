@@ -11,6 +11,7 @@ import * as ecc from 'tiny-secp256k1';
 import bs58 from 'bs58';
 import { getTronTransactionConfirmations, TRON_CONFIG, parseUnitsTron } from '@/lib/blockchain/tron';
 import { verifyTronSignedWithdrawalPayload, verifyTronWithdrawalEvidence } from '@/lib/blockchain/verify-tron-withdrawal';
+import { screenOnchainOperation } from '@/lib/compliance/onchain-kyt-screening';
 import { normalizeAndValidateDepositMnemonic } from '@/lib/crypto/mnemonic-validation';
 import {
   getDepositHdMnemonic,
@@ -5331,6 +5332,97 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
     const assetSymbol = claim.asset_symbol || 'USDT';
 
     if (!depositAddress) continue;
+
+    // Re-screen the exact source-wallet set immediately before consolidating
+    // customer funds into a shared hot wallet. A missing prior audit record or
+    // an unavailable/negative re-screen is a hard stop; no signing/broadcast.
+    const depositId = typeof claim.deposit_id === 'string' ? claim.deposit_id : '';
+    if (!depositId) {
+      await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'FAILED', {
+        errorMessage: 'KYT pre-sweep check cannot resolve the originating deposit record.',
+      });
+      continue;
+    }
+
+    const { data: depositForKyt, error: depositForKytError } = await supabaseAdmin
+      .from('onchain_deposits')
+      .select('id, user_id, tx_hash, network, asset_symbol, amount')
+      .eq('id', depositId)
+      .maybeSingle();
+    const { data: previousKyt, error: previousKytError } = await supabaseAdmin
+      .from('onchain_kyt_screenings')
+      .select('counterparty_addresses')
+      .eq('operation_type', 'deposit')
+      .eq('operation_id', depositId)
+      .eq('decision', 'APPROVED')
+      .order('evaluated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const priorSourceAddresses = Array.isArray(previousKyt?.counterparty_addresses)
+      ? previousKyt.counterparty_addresses.filter((value: unknown): value is string =>
+          typeof value === 'string' && value.trim().length > 0
+        )
+      : [];
+    if (
+      depositForKytError ||
+      previousKytError ||
+      !depositForKyt?.user_id ||
+      !depositForKyt.tx_hash ||
+      priorSourceAddresses.length === 0 ||
+      priorSourceAddresses.length > 100
+    ) {
+      await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'FAILED', {
+        errorMessage: 'KYT pre-sweep evidence is incomplete; no funds were swept.',
+      });
+      continue;
+    }
+
+    const rawSweepNetwork = String(depositForKyt.network || network || '').toUpperCase().trim();
+    const kytSweepNetwork = rawSweepNetwork === 'ETHEREUM'
+      ? 'ETH'
+      : rawSweepNetwork === 'BINANCE' || rawSweepNetwork === 'BSC'
+        ? 'BEP20'
+        : rawSweepNetwork === 'TRON'
+          ? 'TRC20'
+          : rawSweepNetwork;
+    const kytSweepAsset = String(depositForKyt.asset_symbol || assetSymbol || 'USDT').toUpperCase().trim();
+    const sweepKytResult = await screenOnchainOperation({
+      direction: 'deposit',
+      asset: kytSweepAsset as 'BTC' | 'LTC' | 'ETH' | 'USDT',
+      networkCode: kytSweepNetwork as 'BTC' | 'LTC' | 'ETH' | 'ERC20' | 'BEP20' | 'BSC' | 'TRC20' | 'TRON',
+      address: priorSourceAddresses[0],
+      addresses: priorSourceAddresses,
+      txHash: String(depositForKyt.tx_hash),
+      amountUsd: kytSweepAsset === 'USDT' ? Number(depositForKyt.amount) : 0,
+      userId: String(depositForKyt.user_id),
+    });
+
+    const { error: sweepKytAuditError } = await supabaseAdmin
+      .from('onchain_kyt_screenings')
+      .insert({
+        operation_type: 'deposit',
+        operation_id: depositId,
+        user_id: depositForKyt.user_id,
+        direction: 'deposit',
+        network_code: kytSweepNetwork,
+        asset_code: kytSweepAsset,
+        counterparty_addresses: priorSourceAddresses,
+        tx_hash: depositForKyt.tx_hash,
+        provider_name: sweepKytResult.providerName,
+        decision: sweepKytResult.decision,
+        risk_score: sweepKytResult.riskScore,
+        reason_codes: sweepKytResult.reasonCodes,
+        screening_reference: sweepKytResult.screeningId,
+        evaluated_at: sweepKytResult.evaluatedAtIso,
+      });
+
+    if (sweepKytAuditError || sweepKytResult.decision !== 'APPROVED') {
+      await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'FAILED', {
+        errorMessage: 'KYT pre-sweep screening did not approve the deposit; no funds were swept.',
+      });
+      continue;
+    }
 
     // Resolve derivation index
     let derivationIndex: number | null = claim.derivation_index && claim.derivation_index > 0 ? claim.derivation_index : null;
