@@ -93,3 +93,43 @@ Test limitations:
 
 - `npm audit --omit=dev --audit-level=moderate`: PASS; 0 production dependency vulnerabilities.
 - Full dev-inclusive audit reports 5 moderate findings in the ESLint/file-entry-cache/flat-cache/rimraf/glob chain; no high/critical findings. npm's suggested automatic remediation would force a breaking ESLint 10 upgrade. That major toolchain change was not applied automatically; schedule a separate controlled lint-toolchain upgrade.
+
+
+## Fresh live production recheck — 2026-12-17
+
+### Supabase production: read-only recheck
+- Project `eaiwgfxoiwxepinvcykg` is `ACTIVE_HEALTHY`, PostgreSQL `17.6.1.166`.
+- Production migration history: 339 rows, latest version `20261217080216`.
+- Local `supabase/migrations`: 641 timestamped files. Exact version-set comparison: 302 local versions are absent from production; 0 production-applied versions are missing locally. Do NOT blindly apply these 302 migrations. The production baseline is significantly behind the local codebase; create a migration-by-migration rollout/reconciliation plan and rehearse the complete path against schema-matched disposable PG17 before any production DDL.
+- Local release migrations not applied to production include:
+  `20261216090000`, `20261216091000`, `20261216092000`, `20261216100000`, `20261216101000`, `20261216102000`, `20261216103000`, `20261217090000`, `20261217091000`, `20261217092000`, `20261217100000`, `20261217130000`.
+- Production lacks `public.asset_networks` and `public.onchain_kyt_screenings`.
+- Financial row counts are zero in `wallets`, `wallet_assets`, `onchain_deposits`, `ledger_entries`, and `gas_funding_operations`; `user_deposit_addresses`, `user_wallets`, `wallet_balances`, and `hot_wallet_config` also have zero rows.
+- `deposit_addresses` contains four rows; distribution only was inspected (no addresses or user IDs): one each BTC, ETH, LTC and TRC20 USDT; all are `status=orphaned`, `is_active=false`. These are quarantined and must not be used as deposit instructions.
+- Supabase cron jobs 17/18/19 remain inactive.
+- Financial controls remain closed: `withdrawals_enabled=false`, `utxo_withdrawals_enabled=false`, `global_kill_switch_active=true`; system settings `prevent_transfers`, `prevent_withdrawals`, `prevent_new_trades`, `prevent_new_ads` are all true.
+- Supabase security advisor currently reports warnings for insufficient MFA options, leaked-password protection disabled, 10 authenticated-callable SECURITY DEFINER functions and 14 multiple permissive SELECT policy groups. The 10 flagged functions were inspected read-only: all have empty search_path and reference auth.uid(); the grants appear to support deliberate authenticated APIs such as ad creation, admin checks, dispute initiation and session/presence functions. The 14 SELECT policy groups consist of owner/admin or public-active ads read combinations. Do not blanket-revoke or collapse these policies without a targeted authorization and PG17 regression test.
+
+### Render production: read-only recheck
+- Service `wayones` still tracks `main`, auto-deploy enabled, plan `free`, one instance, region Singapore, no configured health-check path.
+- Latest live deployment is still SHA `445458fd1e053df2b6eb1213ad93d636576ac539` (2026-12-12). Candidate `be1a343d` is not deployed.
+- Render workspace service inventory currently shows WAYONES as a web service only; no separate WAYONES background worker or cron service appears in the listing.
+- Render environment inspection returned variable NAMES only. It includes legacy exportable-key material variable names for BTC/EVM/LTC/TRON hot-wallet private keys and a deposit HD mnemonic, plus xpubs; it does not include `CUSTODY_SIGNER_ENDPOINT`, `CUSTODY_SIGNER_HMAC_SECRET`, or `CUSTODY_SIGNER_KEY_ID`. It also lacks `KYT_SCREENING_API_KEY` and `TRON_SECONDARY_RPC_URL`. No variable values were accessed.
+- Treat legacy secret presence as a high-priority key-migration risk. Do not delete or rotate the legacy variables until all assets are inventoried, moved/secured under the approved signer, on-chain balances and sweep/recovery states reconciled, and a tested rollback/recovery plan is complete. Removing a key without this sequence could strand assets.
+
+### DIDIT live KYC: read-only recheck
+- Organization and live application remain named `Gogoanim`; app UUID `fe1fdfcb-38fb-4e8b-8798-db32206225dc`.
+- Website URL, login URI, redirect URIs, Terms URL and Privacy URL remain empty.
+- Live identity and transaction products are enabled at vendor level; WAYONES must continue to use DIDIT only for identity verification/KYC and its own KYT provider for on-chain risk screening. Do not treat DIDIT transactions/Travel Rule product as a replacement for required KYT.
+- Existing WAYONES webhook UUID `cf2358b5-58df-4b31-a346-fb79b750803a` remains disabled, configured for `status.updated` and `data.updated`, with zero deliveries and zero failures.
+- Compliance profile lookup returns `no_profile`. Do not create one by guessing the operating jurisdiction or legal entity.
+
+### Current release disposition
+- Candidate commit `be1a343dae5bec01e5a889a90e30128852736d4b` is pushed to PR #112.
+- Local technical quality gate 5/5 PASS; Didit contract suites 22/22 and webhook suites 15/15; worker build PASS; production npm dependency audit reports zero vulnerabilities.
+- Current `bun run test:all` still skips 9 PG17 rehearsals under the elevated Windows token and skips the separate Supabase financial integration suite. Separate prior PG17 log evidence exists but is not a live production migration rollout.
+- No production migrations, deployment, webhook changes, Render env changes, Supabase financial setting changes or customer-fund operations were performed.
+- Source release capabilities remain `nonExportableSigner=false` and `onchainScreening=false`.
+- Status remains: TECHNICALLY VERIFIED PRODUCTION CANDIDATE — EXTERNAL RELEASE CONDITIONS REMAIN. Not approved for commercial customer-fund handling.
+
+- DIDIT workflow read-only verification: stable workflow `5558747f-8c69-4ade-8313-79de853de022` remains live/published (version 5, UUID `8b367c38-5d67-4839-9f54-b724bb45ec64`), default for the Gogoanim live app, KYC workflow, OCR + LIVENESS + FACE_MATCH + AML + IP_ANALYSIS, listed price USD 0.65, sessions in last 30 days = 0. This does not resolve empty application metadata, missing compliance profile or disabled webhook.
