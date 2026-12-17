@@ -6,8 +6,10 @@ export type KytRiskDecision = 'APPROVED' | 'MANUAL_REVIEW' | 'REJECTED' | 'SCREE
 export interface KytScreeningRequest {
   direction: KytDirection;
   asset: 'BTC' | 'LTC' | 'ETH' | 'USDT';
-  networkCode: 'BTC' | 'LTC' | 'ERC20' | 'BEP20' | 'TRC20';
+  networkCode: 'BTC' | 'LTC' | 'ETH' | 'ERC20' | 'BEP20' | 'BSC' | 'TRC20' | 'TRON';
   address: string;
+  /** All independently verified input/source addresses for multi-input UTXO transactions. */
+  addresses?: string[];
   txHash?: string;
   amountUsd: number;
   userId: string;
@@ -71,6 +73,7 @@ const HIGH_RISK_CATEGORIES = new Set([
   'illicit_actor',
   'phishing',
   'hack',
+  'issuer-freeze-unattributed',
 ]);
 
 const PUBLICAML_BASE_URL = 'https://intelapi.publicaml.org/v2/enrich';
@@ -89,9 +92,12 @@ function unavailable(providerName: string, reason: string): KytScreeningEvaluati
 function publicAmlChain(networkCode: KytScreeningRequest['networkCode']): string | null {
   switch (networkCode) {
     case 'BTC': return 'BTC';
+    case 'ETH':
     case 'ERC20': return 'ETH';
-    case 'BEP20': return 'BSC';
-    case 'TRC20': return 'TRON';
+    case 'BEP20':
+    case 'BSC': return 'BSC';
+    case 'TRC20':
+    case 'TRON': return 'TRON';
     // PublicAML does not currently document Litecoin graph coverage.
     case 'LTC': return null;
     default: return null;
@@ -151,8 +157,8 @@ export function normalizePublicAmlResponse(
   ].filter((value): value is string => typeof value === 'string').map((value) => value.toUpperCase());
 
   const issuerFreezeSignal = controlCategory === 'issuer-freeze' || issuers.length > 0 || frozenAssets.length > 0;
-  const issuerFrozenForAsset = asset === 'USDT' && issuerFreezeSignal &&
-    (controlCategory === 'issuer-freeze' || issuers.includes('tether') || frozenAssets.includes('USDT'));
+  const issuerFrozenForAsset = asset === 'USDT' &&
+    (issuers.includes('tether') || frozenAssets.includes('USDT'));
 
   const categories = isRecord(risk.breakdown) && Array.isArray(risk.breakdown.propagated_sources)
     ? risk.breakdown.propagated_sources
@@ -166,7 +172,9 @@ export function normalizePublicAmlResponse(
     riskScored: risk.scored,
     sanctioned: SANCTIONS_CATEGORIES.has(legalCategory),
     issuerFrozen: issuerFrozenForAsset,
-    categories: [...categories, ...(controlCategory === 'issuer-freeze' ? ['issuer-freeze'] : [])],
+    categories: [...categories, ...(controlCategory === 'issuer-freeze'
+      ? [issuerFrozenForAsset ? 'issuer-freeze' : 'issuer-freeze-unattributed']
+      : [])],
     screeningId: typeof body.request_id === 'string' ? body.request_id : undefined,
   };
 }
@@ -287,6 +295,16 @@ export async function screenOnchainOperation(
     return unavailable(providerName, 'KYT_INVALID_REQUEST');
   }
 
+  const addresses = Array.from(new Set(
+    (request.addresses?.length ? request.addresses : [request.address])
+      .filter((address): address is string => typeof address === 'string')
+      .map((address) => address.trim())
+      .filter(Boolean),
+  ));
+  if (addresses.length === 0 || addresses.length > 100 || addresses.some((address) => address.length > 256)) {
+    return unavailable(providerName, 'KYT_INVALID_ADDRESS_BATCH');
+  }
+
   const chain = publicAmlChain(request.networkCode);
   if (!chain) {
     return unavailable(providerName, 'KYT_PROVIDER_UNSUPPORTED_NETWORK');
@@ -319,10 +337,12 @@ export async function screenOnchainOperation(
       method: 'POST',
       headers,
       body: JSON.stringify({
-        addresses: [{ wallet_address: request.address.trim(), chain }],
+        addresses: addresses.map((wallet_address) => ({ wallet_address, chain })),
         include: ['risk', 'axes'],
       }),
       signal: AbortSignal.timeout(8_000),
+      cache: 'no-store',
+      redirect: 'error',
     });
 
     if (!response.ok) {
@@ -330,9 +350,38 @@ export async function screenOnchainOperation(
     }
 
     const body: unknown = await response.json();
-    const normalized = normalizePublicAmlResponse(body, request.address.trim(), chain, request.asset);
-    if (!normalized) return unavailable(providerName, 'KYT_ADDRESS_NOT_FOUND_IN_PROVIDER_GRAPH');
-    return evaluateKytRiskPolicy(normalized, providerName);
+    const normalizedResults = addresses.map((address) =>
+      normalizePublicAmlResponse(body, address, chain, request.asset),
+    );
+    // A partial batch response is not a clean result: every transaction input
+    // must have a scored entity before any deposit can be credited.
+    if (normalizedResults.some((item) => item === null)) {
+      return unavailable(providerName, 'KYT_ADDRESS_NOT_FOUND_IN_PROVIDER_GRAPH');
+    }
+
+    const evaluations = normalizedResults.map((item) => evaluateKytRiskPolicy(item, providerName));
+    const decisions = evaluations.map((item) => item.decision);
+    const decision: KytRiskDecision = decisions.includes('REJECTED')
+      ? 'REJECTED'
+      : decisions.includes('MANUAL_REVIEW')
+        ? 'MANUAL_REVIEW'
+        : decisions.includes('SCREENING_UNAVAILABLE')
+          ? 'SCREENING_UNAVAILABLE'
+          : 'APPROVED';
+    const scores = evaluations
+      .map((item) => item.riskScore)
+      .filter((score): score is number => typeof score === 'number' && Number.isFinite(score));
+    const bodyRecord = isRecord(body) ? body : {};
+    const requestId = typeof bodyRecord.request_id === 'string' ? bodyRecord.request_id.trim().slice(0, 128) : null;
+
+    return {
+      decision,
+      reasonCodes: Array.from(new Set(evaluations.flatMap((item) => item.reasonCodes))),
+      screeningId: requestId || evaluations.find((item) => item.screeningId)?.screeningId || null,
+      riskScore: scores.length ? Math.max(...scores) : null,
+      providerName,
+      evaluatedAtIso: new Date().toISOString(),
+    };
   } catch {
     return unavailable(providerName, 'KYT_TIMEOUT_OR_NETWORK_ERROR');
   }
