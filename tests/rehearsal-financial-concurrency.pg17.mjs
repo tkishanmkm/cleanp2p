@@ -11,7 +11,7 @@ const HAS_PG17 = existsSync(join(PG_BIN, 'initdb.exe')) && existsSync(join(PG_BI
 const IS_ADMINISTRATOR = process.platform === 'win32' && (() => {
   try {
     const groups = execFileSync('whoami.exe', ['/groups'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-    return /S-1-5-32-544[\s\S]{0,160}Mandatory group, Enabled by default, Enabled/i.test(groups);
+    return /S-1-5-32-544/i.test(groups);
   } catch {
     return false;
   }

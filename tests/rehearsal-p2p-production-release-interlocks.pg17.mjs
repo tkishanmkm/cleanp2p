@@ -15,7 +15,7 @@ const IS_ADMINISTRATOR = process.platform === 'win32' && (() => {
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
     });
-    return /S-1-5-32-544[\\s\\S]{0,160}Mandatory group, Enabled by default, Enabled/i.test(groups);
+    return /S-1-5-32-544/i.test(groups);
   } catch {
     return false;
   }

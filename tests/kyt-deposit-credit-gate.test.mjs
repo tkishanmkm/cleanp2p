@@ -59,11 +59,18 @@ test('database trigger requires fresh matching PublicAML approval for a deposit 
   assert.match(migration, /screening\.provider_name = 'publicaml'/);
   assert.match(migration, /screening\.tx_hash/);
   assert.match(migration, /screening\.transaction_screening_reference IS NOT NULL/);
+  assert.match(migration, /pg_catalog\.btrim\(screening\.transaction_screening_reference\) <> ''/);
+  assert.match(migration, /screening\.transaction_risk_score IS NOT NULL/);
   assert.match(migration, /screening\.transaction_decision = 'allow'/);
   assert.match(migration, /screening\.transaction_block_number = NEW\.block_number/);
   assert.match(migration, /screening\.transaction_focus_address/);
   assert.match(migration, /FROM public\.deposits AS credited_deposit/);
   assert.match(migration, /credited_deposit\.from_address/);
+  assert.match(migration, /credited_deposit\.amount = NEW\.amount/);
+  assert.match(migration, /credited_deposit\.asset\) = upper\(NEW\.asset\)/);
+  assert.match(migration, /credited_deposit\.token_symbol\) = upper\(NEW\.asset_symbol\)/);
+  assert.match(migration, /credited_deposit\.to_address/);
+  assert.match(migration, /upper\(NEW\.network\) IN \('BTC', 'LTC'\)/);
   assert.doesNotMatch(migration, /NEW\.from_address/);
   assert.match(migration, /INTERVAL '15 minutes'/);
   assert.match(migration, /BEFORE INSERT OR UPDATE OF status/);

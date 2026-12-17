@@ -33,12 +33,12 @@ CREATE TABLE IF NOT EXISTS public.onchain_kyt_screenings (
   risk_score NUMERIC(5,2) CHECK (risk_score IS NULL OR (risk_score >= 0 AND risk_score <= 100)),
   reason_codes TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
   screening_reference TEXT CHECK (screening_reference IS NULL OR length(screening_reference) <= 128),
-  transaction_screening_reference TEXT CHECK (transaction_screening_reference IS NULL OR length(transaction_screening_reference) <= 128),
+  transaction_screening_reference TEXT CHECK (transaction_screening_reference IS NULL OR length(pg_catalog.btrim(transaction_screening_reference)) BETWEEN 1 AND 128),
   transaction_risk_score NUMERIC(5,2) CHECK (transaction_risk_score IS NULL OR (transaction_risk_score >= 0 AND transaction_risk_score <= 100)),
   transaction_risk_level TEXT CHECK (transaction_risk_level IS NULL OR transaction_risk_level IN ('low', 'medium', 'high', 'critical', 'none')),
   transaction_decision TEXT CHECK (transaction_decision IS NULL OR transaction_decision IN ('allow', 'review', 'block')),
   transaction_block_number BIGINT CHECK (transaction_block_number IS NULL OR transaction_block_number > 0),
-  transaction_focus_address TEXT CHECK (transaction_focus_address IS NULL OR length(transaction_focus_address) BETWEEN 1 AND 256),
+  transaction_focus_address TEXT CHECK (transaction_focus_address IS NULL OR length(pg_catalog.btrim(transaction_focus_address)) BETWEEN 1 AND 256),
   evaluated_at TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   CONSTRAINT onchain_kyt_screening_direction_matches_operation
@@ -101,6 +101,8 @@ BEGIN
        AND screening.provider_name = 'publicaml'
        AND screening.decision = 'APPROVED'
        AND screening.transaction_screening_reference IS NOT NULL
+       AND pg_catalog.btrim(screening.transaction_screening_reference) <> ''
+       AND screening.transaction_risk_score IS NOT NULL
        AND screening.transaction_decision = 'allow'
        AND screening.transaction_block_number = NEW.block_number
        AND lower(screening.transaction_focus_address) = lower(NEW.to_address)
@@ -112,12 +114,31 @@ BEGIN
           WHERE credited_deposit.user_id = NEW.user_id
             AND lower(credited_deposit.tx_hash) = lower(NEW.tx_hash)
             AND upper(credited_deposit.chain) = upper(NEW.network)
+            AND upper(credited_deposit.token_symbol) = upper(NEW.asset_symbol)
+            AND upper(credited_deposit.asset) = upper(NEW.asset)
+            AND credited_deposit.amount = NEW.amount
+            AND (CASE
+                   WHEN upper(NEW.network) IN ('ETH', 'ERC20', 'BEP20')
+                   THEN lower(pg_catalog.btrim(credited_deposit.to_address))
+                   ELSE pg_catalog.btrim(credited_deposit.to_address)
+                 END) = (CASE
+                   WHEN upper(NEW.network) IN ('ETH', 'ERC20', 'BEP20')
+                   THEN lower(pg_catalog.btrim(NEW.to_address))
+                   ELSE pg_catalog.btrim(NEW.to_address)
+                 END)
             AND credited_deposit.output_index = NEW.output_index
             AND credited_deposit.block_number = NEW.block_number
-            AND EXISTS (
-              SELECT 1
-                FROM pg_catalog.unnest(screening.counterparty_addresses) AS source(address)
-               WHERE lower(source.address) = lower(credited_deposit.from_address)
+            -- UTXO inputs can have multiple source addresses; the legacy
+            -- deposits.from_address column is intentionally empty for them.
+            -- Their full independently verified sender set is retained in the
+            -- append-only KYT audit row and must be non-empty by table constraint.
+            AND (
+              upper(NEW.network) IN ('BTC', 'LTC')
+              OR EXISTS (
+                SELECT 1
+                  FROM pg_catalog.unnest(screening.counterparty_addresses) AS source(address)
+                 WHERE lower(pg_catalog.btrim(source.address)) = lower(pg_catalog.btrim(credited_deposit.from_address))
+              )
             )
        )
   )
