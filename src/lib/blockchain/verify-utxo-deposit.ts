@@ -69,7 +69,7 @@ export async function verifyUtxoDepositOutput(
   if (inputs.length === 0 || inputs.length > 100 || inputs.some((input: any) =>
     typeof input?.prevout?.scriptpubkey_address !== 'string' || !input.prevout.scriptpubkey_address.trim()
   )) return null;
-  const fromAddresses = Array.from(new Set(inputs.map((input: any) =>
+  const fromAddresses: string[] = Array.from(new Set<string>(inputs.map((input: any) =>
     String(input.prevout.scriptpubkey_address).trim()
   )));
   if (fromAddresses.length === 0 || fromAddresses.length > 100) return null;
