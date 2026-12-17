@@ -1,5 +1,19 @@
 BEGIN;
 
+-- Litecoin is explicitly outside the selected PublicAML coverage. Disable it
+-- in the canonical registry so no new WAYONES deposit/withdrawal flow is
+-- advertised or accepted until a KYT provider with LTC coverage is approved.
+UPDATE public.asset_networks
+   SET is_enabled = FALSE,
+       is_deposit_enabled = FALSE,
+       is_withdrawal_enabled = FALSE,
+       updated_at = pg_catalog.clock_timestamp()
+ WHERE upper(network_code) = 'LTC';
+
+UPDATE public.assets
+   SET is_enabled = FALSE
+ WHERE upper(code) = 'LTC';
+
 -- Private service-to-service audit log for every on-chain KYT decision.
 -- No customer-facing role can read or alter this table.
 CREATE TABLE IF NOT EXISTS public.onchain_kyt_screenings (
