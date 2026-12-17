@@ -99,6 +99,82 @@ test('PublicAML adapter sends only address and chain, uses optional API key, and
   assert.equal(result.decision, 'APPROVED');
 });
 
+
+test('PublicAML batch screening requires a scored response for every BTC input address', async () => {
+  const secondAddress = 'bc1q36u3e3rlsw6d75dejm4xyvvre7trfkcu2nxv5p';
+  let capturedBody: Record<string, unknown> | null = null;
+  const entities = [address, secondAddress].map((wallet_address) => ({
+    wallet_address,
+    chain: 'BTC',
+    risk: { score: 8, level: 'LOW', scored: true, breakdown: { propagated_sources: [] } },
+    axes: { legal_status: null, asset_control: null },
+  }));
+
+  const approved = await screenOnchainOperation(
+    {
+      direction: 'deposit',
+      asset: 'BTC',
+      networkCode: 'BTC',
+      address,
+      addresses: [address, secondAddress],
+      txHash: 'a'.repeat(64),
+      amountUsd: 0,
+      userId: 'user-btc',
+    },
+    { NODE_ENV: 'test' },
+    async (_input, init) => {
+      capturedBody = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ request_id: 'btc-batch', entities, not_found: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  );
+  assert.equal(approved.decision, 'APPROVED');
+  assert.deepEqual(capturedBody, {
+    addresses: [
+      { wallet_address: address, chain: 'BTC' },
+      { wallet_address: secondAddress, chain: 'BTC' },
+    ],
+    include: ['risk', 'axes'],
+  });
+
+  const partial = await screenOnchainOperation(
+    {
+      direction: 'deposit',
+      asset: 'BTC',
+      networkCode: 'BTC',
+      address,
+      addresses: [address, secondAddress],
+      amountUsd: 0,
+      userId: 'user-btc',
+    },
+    { NODE_ENV: 'test' },
+    async () => new Response(JSON.stringify({
+      request_id: 'btc-partial',
+      entities: [entities[0]],
+      not_found: [{ wallet_address: secondAddress, chain: 'BTC', reason: 'not_found' }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+  );
+  assert.equal(partial.decision, 'SCREENING_UNAVAILABLE');
+  assert.ok(partial.reasonCodes.includes('KYT_ADDRESS_NOT_FOUND_IN_PROVIDER_GRAPH'));
+});
+
+test('issuer freeze for another stablecoin is not incorrectly treated as a Tether USDT freeze', () => {
+  const normalized = normalizePublicAmlResponse(
+    response({
+      risk: { score: 5, level: 'LOW', scored: true, breakdown: { frozen_direct: { issuers: ['circle'], tokens: ['USDC'] } } },
+      axes: { legal_status: null, asset_control: { category: 'issuer-freeze', issuers: ['circle'], assets: ['USDC'] } },
+    }),
+    address,
+    'TRON',
+    'USDT',
+  );
+  const decision = evaluateKytRiskPolicy(normalized, 'publicaml');
+  assert.equal(decision.decision, 'MANUAL_REVIEW');
+  assert.equal(decision.reasonCodes.includes('TOKEN_ISSUER_FREEZE_MATCH'), false);
+});
+
 test('PublicAML unsupported Litecoin coverage and provider outages fail closed', async () => {
   let called = false;
   const unsupported = await screenOnchainOperation(
