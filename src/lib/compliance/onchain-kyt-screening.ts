@@ -156,7 +156,6 @@ export function normalizePublicAmlResponse(
     ...(Array.isArray(frozenDirect?.tokens) ? frozenDirect.tokens : []),
   ].filter((value): value is string => typeof value === 'string').map((value) => value.toUpperCase());
 
-  const issuerFreezeSignal = controlCategory === 'issuer-freeze' || issuers.length > 0 || frozenAssets.length > 0;
   const issuerFrozenForAsset = asset === 'USDT' &&
     (issuers.includes('tether') || frozenAssets.includes('USDT'));
 
