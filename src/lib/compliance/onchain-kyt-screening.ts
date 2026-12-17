@@ -151,8 +151,8 @@ export function normalizePublicAmlResponse(
   ].filter((value): value is string => typeof value === 'string').map((value) => value.toUpperCase());
 
   const issuerFreezeSignal = controlCategory === 'issuer-freeze' || issuers.length > 0 || frozenAssets.length > 0;
-  const issuerFrozenForAsset = issuerFreezeSignal &&
-    (asset !== 'USDT' || issuers.includes('tether') || frozenAssets.includes('USDT'));
+  const issuerFrozenForAsset = asset === 'USDT' && issuerFreezeSignal &&
+    (controlCategory === 'issuer-freeze' || issuers.includes('tether') || frozenAssets.includes('USDT'));
 
   const categories = isRecord(risk.breakdown) && Array.isArray(risk.breakdown.propagated_sources)
     ? risk.breakdown.propagated_sources
