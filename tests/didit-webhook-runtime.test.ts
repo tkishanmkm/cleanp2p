@@ -231,13 +231,33 @@ test('Didit runtime webhook & KYC data minimisation suite', async (t) => {
     };
   });
 
-  await t.test('emergency kill switch rejects even test-webhook headers with HTTP 410 and zero DB calls', async () => {
+  await t.test('KYC disabled still acknowledges valid signed Didit test events but rejects real events before KYC DB access', async () => {
     process.env.WAYONES_DISABLE_DIDIT_KYC = 'true';
     const ts = Math.floor(Date.now() / 1000);
-    const req = buildSignedRequest(buildApprovedPayload(ts), { tsHeader: ts, testWebhookHeader: 'true' });
-    const res = await POST(req);
-    assert.equal(res.status, 410);
+
+    const validTest = await POST(buildSignedRequest(buildApprovedPayload(ts), {
+      tsHeader: ts,
+      testWebhookHeader: 'true',
+    }));
+    assert.equal(validTest.status, 200);
+    assert.deepEqual(await validTest.json(), { received: true, test_webhook: true });
+    assert.equal(dbCalls.length, 0, 'signed provider test events must not query or mutate KYC state');
+
+    const invalidTest = await POST(buildSignedRequest(buildApprovedPayload(ts), {
+      tsHeader: ts,
+      badSig: true,
+      testWebhookHeader: 'true',
+    }));
+    assert.equal(invalidTest.status, 401, 'KYC disabled must not bypass test-event signature verification');
     assert.equal(dbCalls.length, 0);
+
+    const realEvent = await POST(buildSignedRequest(buildApprovedPayload(ts), { tsHeader: ts }));
+    assert.equal(realEvent.status, 410, 'ordinary provider events remain disabled');
+    assert.deepEqual(await realEvent.json(), {
+      error: 'KYC_PROVIDER_DISABLED',
+      message: 'Didit webhook processing is disabled for WAYONES.',
+    });
+    assert.equal(dbCalls.length, 0, 'ordinary events must be blocked before KYC session lookups or mutations');
   });
 
   await t.test('valid signed X-Didit-Test-Webhook: true returns HTTP 200 without DB lookups or mutations (V2 & V1)', async () => {

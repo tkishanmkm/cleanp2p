@@ -6,6 +6,12 @@
 
 BEGIN;
 
+-- Internal counters are stored outside PostgREST's exposed API schema. The
+-- trade-insert trigger must count both participants while the JWT actor is
+-- only allowed to inspect their own public capacity RPC.
+CREATE SCHEMA IF NOT EXISTS private;
+REVOKE ALL ON SCHEMA private FROM PUBLIC, anon, authenticated, service_role;
+
 ALTER TABLE public.ads
   ADD COLUMN IF NOT EXISTS pause_reason text,
   ADD COLUMN IF NOT EXISTS paused_by_system boolean NOT NULL DEFAULT false,

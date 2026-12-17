@@ -127,13 +127,6 @@ function safeProviderText(value: unknown, maxLength: number): string {
 }
 
 export async function POST(req: NextRequest) {
-  if (process.env.WAYONES_DISABLE_DIDIT_KYC?.trim().toLowerCase() === 'true') {
-    return NextResponse.json(
-      { error: 'KYC_PROVIDER_DISABLED', message: 'Didit webhook processing is disabled for WAYONES.' },
-      { status: 410, headers: { 'Cache-Control': 'no-store' } },
-    );
-  }
-
   const rateLimited = await enforceApiRateLimit(req, {
     scope: 'webhook:didit',
     maxRequests: 120,
@@ -278,12 +271,21 @@ export async function POST(req: NextRequest) {
     }
 
     // Acknowledge validly signed Didit Console test deliveries only after timestamp,
-    // HMAC signature, application, workflow, and environment checks pass — before any
-    // DB connection, session ownership lookup, event claim, or state mutation.
+    // HMAC signature, application, workflow, and environment checks pass. This path
+    // intentionally works while real KYC processing is disabled and exits before
+    // session ownership lookup, event claim, or KYC state mutation.
     if (req.headers.get('x-didit-test-webhook') === 'true') {
       return NextResponse.json(
         { received: true, test_webhook: true },
         { status: 200, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+
+    // Real provider events stay disabled until WAYONES explicitly releases KYC.
+    if (process.env.WAYONES_DISABLE_DIDIT_KYC?.trim().toLowerCase() === 'true') {
+      return NextResponse.json(
+        { error: 'KYC_PROVIDER_DISABLED', message: 'Didit webhook processing is disabled for WAYONES.' },
+        { status: 410, headers: { 'Cache-Control': 'no-store' } },
       );
     }
 

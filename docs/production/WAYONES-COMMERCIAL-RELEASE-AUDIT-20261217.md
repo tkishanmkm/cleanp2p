@@ -34,8 +34,9 @@ The current database has zero rows in the main wallet, wallet asset, on-chain de
 
 ### Didit and KYC
 - Canonical webhook route validates signature/HMAC, timestamp freshness, application, workflow and environment before processing.
-- Signed `X-Didit-Test-Webhook: true` acknowledgements are designed to happen before DB/session/event-claim work; invalid or unsigned test events do not bypass signature validation.
-- HMAC-SHA256 keyed document fingerprint support is in `src/lib/security/kyc-fingerprint.ts` with new forward-only migration `20261217100000_kyc_identity_fingerprint_minimisation.sql`.
+- A validly signed `X-Didit-Test-Webhook: true` event is acknowledged with KYC disabled, after authentication checks and before KYC session ownership/event-claim/state mutation; malformed or invalid signatures are rejected and ordinary provider events return 410 before KYC DB lookups.
+- Runtime regression tests for this split pass 9/9; Didit config/decision tests 22/22 and webhook security/persistence contracts 15/15.
+- HMAC-SHA256 keyed document fingerprint support is in `src/lib/security/kyc-fingerprint.ts` with forward-only migration `20261217100000_kyc_identity_fingerprint_minimisation.sql`.
 - Raw government document identifiers and street address are excluded from the new webhook profile patch and vendor-data persistence path.
 - KYC remains disabled. The Didit live webhook remains disabled pending deployment and signed test delivery.
 - A cryptographically generated `KYC_DOCUMENT_FINGERPRINT_SECRET` was saved to Render without deployment. The value is intentionally not stored in this repository or report.
@@ -43,8 +44,7 @@ The current database has zero rows in the main wallet, wallet asset, on-chain de
 ### P2P and fraud protection
 - Three-active-trade policy, capacity ad auto-hide/restore, responsibility strikes, cancellation attribution, 30-day advertiser reputation, appeals, advertisement spam controls and payment-reference deduplication are implemented in new code/migrations.
 - Bounded chat scam detection now caps scanned input at 4,096 characters and uses literal phrase matching rather than the earlier complex regular expressions.
-- New database migration `20261217110000_database_p2p_production_release_interlocks.sql` adds a private DBA-only release gate, default false, to block direct trade INSERTs and active ad publication/republication until both the private gate and canonical platform control rows are released.
-- The new private gate migration has **not** been applied to production. It has a static migration-contract suite; disposable PostgreSQL execution remains outstanding.
+- Applied to production and recorded by Supabase as migration version `20261217080216` (`database_p2p_production_release_interlocks`). Live verification confirms the private gate row is default-false, RLS is enabled, anon/authenticated/service_role cannot use the private schema, read the gate, or execute its helper, and BEFORE INSERT trade plus BEFORE INSERT/UPDATE active-ad triggers are enabled on `trades`, `ads` and `p2p_ads`. The isolated PG17 direct-insert/republication rehearsal passed 1/1; the integrated eight-migration PG17 batch passed 8/8. Live financial controls remain separately locked.
 
 ### Render
 The following were saved with `deploy=false` so no new build was started:
@@ -89,7 +89,7 @@ The current Render process has not loaded these environment changes. Render stil
 - Do not enable deposit credits, sweeps, withdrawals, P2P escrow or transfers until those services are independently provisioned and tested.
 
 ### Supabase and recovery
-- Latest observed production migration: `20261215080607`; Dec 16/17 candidate migrations have not been applied.
+- Latest observed production migration: `20261217080216` (`database_p2p_production_release_interlocks`). Other Dec 16/17 candidate migrations remain unapplied; a full replay of the complete 640-migration history and PostgREST/Auth integration is still required.
 - `asset_networks` was absent in the live schema audit.
 - Deposit sweeper, withdrawal dispatch and deposit confirmation Cron jobs remain inactive.
 - Auth warnings remain for insufficient MFA options and leaked-password protection.

@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const migrationPath = path.join(
   process.cwd(),
-  'supabase/migrations/20261217110000_database_p2p_production_release_interlocks.sql',
+  'supabase/migrations/20261217080216_database_p2p_production_release_interlocks.sql',
 );
 const sql = fs.readFileSync(migrationPath, 'utf8');
 

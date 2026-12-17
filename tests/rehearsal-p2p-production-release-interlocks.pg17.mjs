@@ -26,7 +26,7 @@ const SKIP_REASON = !HAS_PG17
     ? 'Run under a standard non-admin Windows identity.'
     : false;
 
-const MIGRATION = 'supabase/migrations/20261217110000_database_p2p_production_release_interlocks.sql';
+const MIGRATION = 'supabase/migrations/20261217080216_database_p2p_production_release_interlocks.sql';
 
 test('disposable PG17 production P2P interlocks block direct trade inserts and active ad publication until DBA release', { skip: SKIP_REASON }, async () => {
   const clusterDir = mkdtempSync(join(tmpdir(), 'wayones-p2p-release-gate-pg17-'));
