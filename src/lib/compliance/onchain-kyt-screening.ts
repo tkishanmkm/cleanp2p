@@ -150,7 +150,8 @@ export function normalizePublicAmlResponse(
     ...(Array.isArray(frozenDirect?.tokens) ? frozenDirect.tokens : []),
   ].filter((value): value is string => typeof value === 'string').map((value) => value.toUpperCase());
 
-  const issuerFrozenForAsset = controlCategory === 'issuer-freeze' &&
+  const issuerFreezeSignal = controlCategory === 'issuer-freeze' || issuers.length > 0 || frozenAssets.length > 0;
+  const issuerFrozenForAsset = issuerFreezeSignal &&
     (asset !== 'USDT' || issuers.includes('tether') || frozenAssets.includes('USDT'));
 
   const categories = isRecord(risk.breakdown) && Array.isArray(risk.breakdown.propagated_sources)
