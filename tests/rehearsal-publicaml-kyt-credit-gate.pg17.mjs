@@ -84,7 +84,7 @@ test('disposable PostgreSQL 17: PublicAML KYT audit permissions, deposit credit 
       'CREATE TABLE public.assets (code text PRIMARY KEY, is_enabled boolean NOT NULL DEFAULT true);',
       'CREATE TABLE public.asset_networks (asset_code text NOT NULL, network_code text NOT NULL, is_enabled boolean NOT NULL DEFAULT true, is_deposit_enabled boolean NOT NULL DEFAULT false, is_withdrawal_enabled boolean NOT NULL DEFAULT false, updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (asset_code, network_code));',
       'CREATE TABLE public.onchain_deposits (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), tx_hash text NOT NULL, network text NOT NULL, asset_symbol text NOT NULL, from_address text, status text NOT NULL DEFAULT \'PENDING\');',
-    ].join('\\n'));
+    ].join('\n'));
 
     await pool.query("INSERT INTO auth.users(id) VALUES ($1), ($2)", [userA, userB]);
     await pool.query("INSERT INTO public.assets(code,is_enabled) VALUES ('LTC', true), ('BTC', true)");
