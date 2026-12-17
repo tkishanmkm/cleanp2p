@@ -541,6 +541,8 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             // from chain data separately. USDT is approximately USD-parity here.
             amountUsd: assetSymbol === 'USDT' ? Number(deposit.amount) : 0,
             userId: deposit.user_id,
+            transactionFocusAddress: destinationAddress,
+            blockNumber: typeof blockNumber === 'number' ? blockNumber : Number.NaN,
           });
 
           const { error: kytAuditError } = await supabaseAdmin.from('onchain_kyt_screenings').insert({
@@ -557,6 +559,12 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             risk_score: kytResult.riskScore,
             reason_codes: kytResult.reasonCodes,
             screening_reference: kytResult.screeningId,
+            transaction_screening_reference: kytResult.transactionScreeningReference ?? null,
+            transaction_risk_score: kytResult.transactionRiskScore ?? null,
+            transaction_risk_level: kytResult.transactionRiskLevel ?? null,
+            transaction_decision: kytResult.transactionDecision ?? null,
+            transaction_block_number: kytResult.transactionBlockNumber ?? null,
+            transaction_focus_address: kytResult.transactionFocusAddress ?? null,
             evaluated_at: kytResult.evaluatedAtIso,
           });
 

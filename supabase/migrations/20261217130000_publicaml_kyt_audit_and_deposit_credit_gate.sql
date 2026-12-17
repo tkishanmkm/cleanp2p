@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS public.onchain_kyt_screenings (
   risk_score NUMERIC(5,2) CHECK (risk_score IS NULL OR (risk_score >= 0 AND risk_score <= 100)),
   reason_codes TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
   screening_reference TEXT CHECK (screening_reference IS NULL OR length(screening_reference) <= 128),
+  transaction_screening_reference TEXT CHECK (transaction_screening_reference IS NULL OR length(transaction_screening_reference) <= 128),
+  transaction_risk_score NUMERIC(5,2) CHECK (transaction_risk_score IS NULL OR (transaction_risk_score >= 0 AND transaction_risk_score <= 100)),
+  transaction_risk_level TEXT CHECK (transaction_risk_level IS NULL OR transaction_risk_level IN ('low', 'medium', 'high', 'critical', 'none')),
+  transaction_decision TEXT CHECK (transaction_decision IS NULL OR transaction_decision IN ('allow', 'review', 'block')),
+  transaction_block_number BIGINT CHECK (transaction_block_number IS NULL OR transaction_block_number > 0),
+  transaction_focus_address TEXT CHECK (transaction_focus_address IS NULL OR length(transaction_focus_address) BETWEEN 1 AND 256),
   evaluated_at TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   CONSTRAINT onchain_kyt_screening_direction_matches_operation
@@ -55,7 +61,7 @@ CREATE INDEX IF NOT EXISTS idx_onchain_kyt_screenings_tx_latest
   WHERE tx_hash IS NOT NULL;
 
 COMMENT ON TABLE public.onchain_kyt_screenings IS
-  'Append-only service-role KYT decision audit. Public/client roles have no access; screening rows do not themselves credit funds.';
+  'Append-only service-role KYT decision audit. Deposit credit requires address and transaction-level PublicAML approval; public/client roles have no access.';
 
 -- The canonical deposit credit RPC updates onchain_deposits from PENDING to
 -- CONFIRMED in the same transaction as the wallet/ledger credit. This trigger
@@ -94,6 +100,10 @@ BEGIN
        AND lower(screening.tx_hash) = lower(NEW.tx_hash)
        AND screening.provider_name = 'publicaml'
        AND screening.decision = 'APPROVED'
+       AND screening.transaction_screening_reference IS NOT NULL
+       AND screening.transaction_decision = 'allow'
+       AND screening.transaction_block_number = NEW.block_number
+       AND lower(screening.transaction_focus_address) = lower(NEW.to_address)
        AND screening.evaluated_at >= pg_catalog.clock_timestamp() - INTERVAL '15 minutes'
        AND screening.evaluated_at <= pg_catalog.clock_timestamp() + INTERVAL '2 minutes'
        AND EXISTS (
@@ -113,7 +123,7 @@ BEGIN
   INTO v_has_approval;
 
   IF NOT v_has_approval THEN
-    RAISE EXCEPTION 'ONCHAIN_KYT_APPROVAL_REQUIRED: deposit credit requires a recent matching PublicAML approval.'
+    RAISE EXCEPTION 'ONCHAIN_KYT_APPROVAL_REQUIRED: deposit credit requires recent matching PublicAML address and transaction approvals.'
       USING ERRCODE = '23514';
   END IF;
 

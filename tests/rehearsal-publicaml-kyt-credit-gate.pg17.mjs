@@ -49,6 +49,7 @@ test('disposable PostgreSQL 17: PublicAML KYT audit permissions, deposit credit 
   const depositA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const depositB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   const depositC = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const depositD = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
   const txA = '0x' + 'a'.repeat(64);
   const txB = '0x' + 'b'.repeat(64);
   const sourceA = 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE';
@@ -83,17 +84,17 @@ test('disposable PostgreSQL 17: PublicAML KYT audit permissions, deposit credit 
       'CREATE TABLE auth.users (id uuid PRIMARY KEY);',
       'CREATE TABLE public.assets (code text PRIMARY KEY, name text NOT NULL, decimals integer NOT NULL, is_enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());',
       'CREATE TABLE public.deposits (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), chain text NOT NULL, token_symbol text NOT NULL, tx_hash text NOT NULL, amount numeric NOT NULL, from_address text NOT NULL, to_address text, status text, output_index integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now());',
-      'CREATE TABLE public.onchain_deposits (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), tx_hash text NOT NULL, network text NOT NULL, asset_symbol text NOT NULL, address text NOT NULL, amount numeric NOT NULL, status text NOT NULL DEFAULT \'PENDING\', output_index integer NOT NULL DEFAULT 0, to_address text);',
+      'CREATE TABLE public.onchain_deposits (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), tx_hash text NOT NULL, network text NOT NULL, asset_symbol text NOT NULL, address text NOT NULL, amount numeric NOT NULL, status text NOT NULL DEFAULT \'PENDING\', output_index integer NOT NULL DEFAULT 0, to_address text, block_number bigint);',
     ].join('\n'));
 
     await pool.query("INSERT INTO auth.users(id) VALUES ($1), ($2)", [userA, userB]);
     await pool.query(
-      "INSERT INTO public.onchain_deposits(id,user_id,tx_hash,network,asset_symbol,address,amount,status,output_index,to_address) VALUES ($1,$2,$3,'TRC20','USDT','T-DEST-A',25,'PENDING',0,'T-DEST-A'),($4,$2,$5,'TRC20','USDT','T-DEST-B',25,'PENDING',0,'T-DEST-B'),($6,$2,$5,'TRC20','USDT','T-DEST-C',25,'PENDING',0,'T-DEST-C')",
-      [depositA, userA, txA, depositB, txB, depositC],
+      "INSERT INTO public.onchain_deposits(id,user_id,tx_hash,network,asset_symbol,address,amount,status,output_index,to_address,block_number) VALUES ($1,$2,$3,'TRC20','USDT','T-DEST-A',25,'PENDING',0,'T-DEST-A',82896095),($4,$2,$5,'TRC20','USDT','T-DEST-B',25,'PENDING',0,'T-DEST-B',82896095),($6,$2,$5,'TRC20','USDT','T-DEST-C',25,'PENDING',0,'T-DEST-C',82896095),($7,$2,$8,'TRC20','USDT','T-DEST-D',25,'PENDING',0,'T-DEST-D',82896095)",
+      [depositA, userA, txA, depositB, txB, depositC, depositD, '0x' + 'd'.repeat(64)],
     );
     await pool.query(
-      "INSERT INTO public.deposits(id,user_id,chain,token_symbol,tx_hash,amount,from_address,to_address,status,output_index) VALUES ($1,$2,'TRC20','USDT',$3,25,$4,'T-DEST-A','PENDING',0),($5,$2,'TRC20','USDT',$6,25,$4,'T-DEST-B','PENDING',0),($7,$2,'TRC20','USDT',$6,25,$4,'T-DEST-C','PENDING',0)",
-      [depositA, userA, txA, sourceA, depositB, txB, depositC],
+      "INSERT INTO public.deposits(id,user_id,chain,token_symbol,tx_hash,amount,from_address,to_address,status,output_index) VALUES ($1,$2,'TRC20','USDT',$3,25,$4,'T-DEST-A','PENDING',0),($5,$2,'TRC20','USDT',$6,25,$4,'T-DEST-B','PENDING',0),($7,$2,'TRC20','USDT',$6,25,$4,'T-DEST-C','PENDING',0),($8,$2,'TRC20','USDT',$9,25,$4,'T-DEST-D','PENDING',0)",
+      [depositA, userA, txA, sourceA, depositB, txB, depositC, depositD, '0x' + 'd'.repeat(64)],
     );
 
     const registryMigration = readFileSync('supabase/migrations/20261216100000_create_asset_networks_canonical_registry.sql', 'utf8');
@@ -142,7 +143,7 @@ test('disposable PostgreSQL 17: PublicAML KYT audit permissions, deposit credit 
 
       // An approved row for the correct transaction but the wrong sender cannot authorize a credit.
       await withRole(client, 'service_role', '', () => client.query(
-        "INSERT INTO public.onchain_kyt_screenings(operation_type,operation_id,user_id,direction,network_code,asset_code,counterparty_addresses,tx_hash,provider_name,decision,evaluated_at) VALUES ('deposit',$1,$2,'deposit','TRC20','USDT',ARRAY[$3],$4,'publicaml','APPROVED',now())",
+        "INSERT INTO public.onchain_kyt_screenings(operation_type,operation_id,user_id,direction,network_code,asset_code,counterparty_addresses,tx_hash,provider_name,decision,transaction_screening_reference,transaction_decision,transaction_block_number,transaction_focus_address,evaluated_at) VALUES ('deposit',$1,$2,'deposit','TRC20','USDT',ARRAY[$3],$4,'publicaml','APPROVED','req-tx-b','allow',82896095,'T-DEST-B',now())",
         [depositB,userA,'TWrongSender1111111111111111111111111111',txB],
       ));
       await assert.rejects(
@@ -160,9 +161,19 @@ test('disposable PostgreSQL 17: PublicAML KYT audit permissions, deposit credit 
         /ONCHAIN_KYT_APPROVAL_REQUIRED/,
       );
 
+      // Address-only KYT is insufficient: the database requires a transaction verdict.
+      await withRole(client, 'service_role', '', () => client.query(
+        "INSERT INTO public.onchain_kyt_screenings(operation_type,operation_id,user_id,direction,network_code,asset_code,counterparty_addresses,tx_hash,provider_name,decision,reason_codes,screening_reference,evaluated_at) VALUES ('deposit',$1,$2,'deposit','TRC20','USDT',ARRAY[$3],$4,'publicaml','APPROVED',ARRAY['KYT_CLEAR'],'req-address-only',now())",
+        [depositD,userA,sourceA,'0x' + 'd'.repeat(64)],
+      ));
+      await assert.rejects(
+        client.query("UPDATE public.onchain_deposits SET status='CONFIRMED' WHERE id=$1", [depositD]),
+        /ONCHAIN_KYT_APPROVAL_REQUIRED/,
+      );
+
       // The exact, recent, approved decision permits this pending deposit only.
       await withRole(client, 'service_role', '', () => client.query(
-        "INSERT INTO public.onchain_kyt_screenings(operation_type,operation_id,user_id,direction,network_code,asset_code,counterparty_addresses,tx_hash,provider_name,decision,reason_codes,screening_reference,evaluated_at) VALUES ('deposit',$1,$2,'deposit','TRC20','USDT',ARRAY[$3],$4,'publicaml','APPROVED',ARRAY['KYT_CLEAR'],'req-test-1',now())",
+        "INSERT INTO public.onchain_kyt_screenings(operation_type,operation_id,user_id,direction,network_code,asset_code,counterparty_addresses,tx_hash,provider_name,decision,reason_codes,screening_reference,transaction_screening_reference,transaction_risk_score,transaction_risk_level,transaction_decision,transaction_block_number,transaction_focus_address,evaluated_at) VALUES ('deposit',$1,$2,'deposit','TRC20','USDT',ARRAY[$3],$4,'publicaml','APPROVED',ARRAY['KYT_CLEAR'],'req-test-1','req-tx-1',0,'low','allow',82896095,'T-DEST-A',now())",
         [depositA,userA,sourceA,txA],
       ));
       await client.query("UPDATE public.onchain_deposits SET status='CONFIRMED' WHERE id=$1", [depositA]);

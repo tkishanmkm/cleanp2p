@@ -5346,7 +5346,7 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
 
     const { data: depositForKyt, error: depositForKytError } = await supabaseAdmin
       .from('onchain_deposits')
-      .select('id, user_id, tx_hash, network, asset_symbol, amount')
+      .select('id, user_id, tx_hash, network, asset_symbol, amount, block_number, to_address')
       .eq('id', depositId)
       .maybeSingle();
     const { data: previousKyt, error: previousKytError } = await supabaseAdmin
@@ -5369,6 +5369,8 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
       previousKytError ||
       !depositForKyt?.user_id ||
       !depositForKyt.tx_hash ||
+      !depositForKyt.to_address ||
+      !Number.isSafeInteger(Number(depositForKyt.block_number)) ||
       priorSourceAddresses.length === 0 ||
       priorSourceAddresses.length > 100
     ) {
@@ -5396,6 +5398,8 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
       txHash: String(depositForKyt.tx_hash),
       amountUsd: kytSweepAsset === 'USDT' ? Number(depositForKyt.amount) : 0,
       userId: String(depositForKyt.user_id),
+      transactionFocusAddress: String(depositForKyt.to_address),
+      blockNumber: Number(depositForKyt.block_number),
     });
 
     const { error: sweepKytAuditError } = await supabaseAdmin
@@ -5414,6 +5418,12 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
         risk_score: sweepKytResult.riskScore,
         reason_codes: sweepKytResult.reasonCodes,
         screening_reference: sweepKytResult.screeningId,
+        transaction_screening_reference: sweepKytResult.transactionScreeningReference ?? null,
+        transaction_risk_score: sweepKytResult.transactionRiskScore ?? null,
+        transaction_risk_level: sweepKytResult.transactionRiskLevel ?? null,
+        transaction_decision: sweepKytResult.transactionDecision ?? null,
+        transaction_block_number: sweepKytResult.transactionBlockNumber ?? null,
+        transaction_focus_address: sweepKytResult.transactionFocusAddress ?? null,
         evaluated_at: sweepKytResult.evaluatedAtIso,
       });
 

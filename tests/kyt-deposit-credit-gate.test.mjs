@@ -18,6 +18,9 @@ test('deposit source wallets are screened and audit is persisted before the cano
   assert.ok(auditAt > screenAt, 'deposit KYT audit must follow screening');
   assert.ok(creditAt > auditAt, 'deposit credit must follow persisted KYT audit');
   assert.match(confirmations, /if \(kytResult\.decision !== 'APPROVED'\)/);
+  assert.match(confirmations, /transactionFocusAddress: destinationAddress/);
+  assert.match(confirmations, /blockNumber: typeof blockNumber === 'number'/);
+  assert.match(confirmations, /transaction_screening_reference: kytResult\.transactionScreeningReference/);
   assert.match(confirmations, /no credit attempted/);
 });
 
@@ -30,6 +33,9 @@ test('sweeper re-screens source wallets and records its decision before signing/
   assert.ok(screenAt >= 0, 'pre-sweep KYT call missing');
   assert.ok(auditAt > screenAt, 'pre-sweep audit write missing');
   assert.ok(sweepAt > auditAt, 'sweep must follow a persisted screening result');
+  assert.match(sweeper, /transactionFocusAddress: String\(depositForKyt\.to_address\)/);
+  assert.match(sweeper, /blockNumber: Number\(depositForKyt\.block_number\)/);
+  assert.match(sweeper, /transaction_screening_reference: sweepKytResult\.transactionScreeningReference/);
   assert.match(sweeper, /sweepKytResult\.decision !== 'APPROVED'/);
 });
 
@@ -48,6 +54,10 @@ test('database trigger requires fresh matching PublicAML approval for a deposit 
   assert.match(migration, /screening\.decision = 'APPROVED'/);
   assert.match(migration, /screening\.provider_name = 'publicaml'/);
   assert.match(migration, /screening\.tx_hash/);
+  assert.match(migration, /screening\.transaction_screening_reference IS NOT NULL/);
+  assert.match(migration, /screening\.transaction_decision = 'allow'/);
+  assert.match(migration, /screening\.transaction_block_number = NEW\.block_number/);
+  assert.match(migration, /screening\.transaction_focus_address/);
   assert.match(migration, /FROM public\.deposits AS credited_deposit/);
   assert.match(migration, /credited_deposit\.from_address/);
   assert.doesNotMatch(migration, /NEW\.from_address/);
