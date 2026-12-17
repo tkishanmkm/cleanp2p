@@ -48,6 +48,9 @@ test('database trigger requires fresh matching PublicAML approval for a deposit 
   assert.match(migration, /screening\.decision = 'APPROVED'/);
   assert.match(migration, /screening\.provider_name = 'publicaml'/);
   assert.match(migration, /screening\.tx_hash/);
+  assert.match(migration, /FROM public\.deposits AS credited_deposit/);
+  assert.match(migration, /credited_deposit\.from_address/);
+  assert.doesNotMatch(migration, /NEW\.from_address/);
   assert.match(migration, /INTERVAL '15 minutes'/);
   assert.match(migration, /BEFORE INSERT OR UPDATE OF status/);
   assert.match(migration, /REVOKE ALL ON TABLE public\.onchain_kyt_screenings FROM PUBLIC, anon, authenticated/);

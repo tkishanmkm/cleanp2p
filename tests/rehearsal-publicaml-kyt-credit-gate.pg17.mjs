@@ -81,19 +81,23 @@ test('disposable PostgreSQL 17: PublicAML KYT audit permissions, deposit credit 
       'CREATE SCHEMA auth;',
       'GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;',
       'CREATE TABLE auth.users (id uuid PRIMARY KEY);',
-      'CREATE TABLE public.assets (code text PRIMARY KEY, is_enabled boolean NOT NULL DEFAULT true);',
-      'CREATE TABLE public.asset_networks (asset_code text NOT NULL, network_code text NOT NULL, is_enabled boolean NOT NULL DEFAULT true, is_deposit_enabled boolean NOT NULL DEFAULT false, is_withdrawal_enabled boolean NOT NULL DEFAULT false, updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (asset_code, network_code));',
-      'CREATE TABLE public.onchain_deposits (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), tx_hash text NOT NULL, network text NOT NULL, asset_symbol text NOT NULL, from_address text, status text NOT NULL DEFAULT \'PENDING\');',
+      'CREATE TABLE public.assets (code text PRIMARY KEY, name text NOT NULL, decimals integer NOT NULL, is_enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());',
+      'CREATE TABLE public.deposits (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), chain text NOT NULL, token_symbol text NOT NULL, tx_hash text NOT NULL, amount numeric NOT NULL, from_address text NOT NULL, to_address text, status text, output_index integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now());',
+      'CREATE TABLE public.onchain_deposits (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), tx_hash text NOT NULL, network text NOT NULL, asset_symbol text NOT NULL, address text NOT NULL, amount numeric NOT NULL, status text NOT NULL DEFAULT \'PENDING\', output_index integer NOT NULL DEFAULT 0, to_address text);',
     ].join('\n'));
 
     await pool.query("INSERT INTO auth.users(id) VALUES ($1), ($2)", [userA, userB]);
-    await pool.query("INSERT INTO public.assets(code,is_enabled) VALUES ('LTC', true), ('BTC', true)");
-    await pool.query("INSERT INTO public.asset_networks(asset_code,network_code,is_enabled,is_deposit_enabled,is_withdrawal_enabled) VALUES ('LTC','LTC',true,true,true), ('BTC','BTC',true,false,false)");
     await pool.query(
-      "INSERT INTO public.onchain_deposits(id,user_id,tx_hash,network,asset_symbol,from_address) VALUES ($1,$2,$3,'TRC20','USDT',$4),($5,$2,$6,'TRC20','USDT',$4),($7,$2,$6,'TRC20','USDT',$4)",
+      "INSERT INTO public.onchain_deposits(id,user_id,tx_hash,network,asset_symbol,address,amount,status,output_index,to_address) VALUES ($1,$2,$3,'TRC20','USDT','T-DEST-A',25,'PENDING',0,'T-DEST-A'),($4,$2,$5,'TRC20','USDT','T-DEST-B',25,'PENDING',0,'T-DEST-B'),($6,$2,$5,'TRC20','USDT','T-DEST-C',25,'PENDING',0,'T-DEST-C')",
+      [depositA, userA, txA, depositB, txB, depositC],
+    );
+    await pool.query(
+      "INSERT INTO public.deposits(id,user_id,chain,token_symbol,tx_hash,amount,from_address,to_address,status,output_index) VALUES ($1,$2,'TRC20','USDT',$3,25,$4,'T-DEST-A','PENDING',0),($5,$2,'TRC20','USDT',$6,25,$4,'T-DEST-B','PENDING',0),($7,$2,'TRC20','USDT',$6,25,$4,'T-DEST-C','PENDING',0)",
       [depositA, userA, txA, sourceA, depositB, txB, depositC],
     );
 
+    const registryMigration = readFileSync('supabase/migrations/20261216100000_create_asset_networks_canonical_registry.sql', 'utf8');
+    await pool.query(registryMigration);
     const migration = readFileSync('supabase/migrations/20261217130000_publicaml_kyt_audit_and_deposit_credit_gate.sql', 'utf8');
     await pool.query(migration);
 
@@ -136,10 +140,10 @@ test('disposable PostgreSQL 17: PublicAML KYT audit permissions, deposit credit 
         /ONCHAIN_KYT_APPROVAL_REQUIRED/,
       );
 
-      // An approved row with the wrong transaction hash cannot authorize a credit.
+      // An approved row for the correct transaction but the wrong sender cannot authorize a credit.
       await withRole(client, 'service_role', '', () => client.query(
         "INSERT INTO public.onchain_kyt_screenings(operation_type,operation_id,user_id,direction,network_code,asset_code,counterparty_addresses,tx_hash,provider_name,decision,evaluated_at) VALUES ('deposit',$1,$2,'deposit','TRC20','USDT',ARRAY[$3],$4,'publicaml','APPROVED',now())",
-        [depositB,userA,sourceA,txA],
+        [depositB,userA,'TWrongSender1111111111111111111111111111',txB],
       ));
       await assert.rejects(
         client.query("UPDATE public.onchain_deposits SET status='CONFIRMED' WHERE id=$1", [depositB]),

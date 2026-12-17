@@ -96,13 +96,18 @@ BEGIN
        AND screening.decision = 'APPROVED'
        AND screening.evaluated_at >= pg_catalog.clock_timestamp() - INTERVAL '15 minutes'
        AND screening.evaluated_at <= pg_catalog.clock_timestamp() + INTERVAL '2 minutes'
-       AND (
-         NULLIF(pg_catalog.btrim(coalesce(NEW.from_address, '')), '') IS NULL
-         OR EXISTS (
-           SELECT 1
-             FROM pg_catalog.unnest(screening.counterparty_addresses) AS source(address)
-            WHERE lower(source.address) = lower(NEW.from_address)
-         )
+       AND EXISTS (
+         SELECT 1
+           FROM public.deposits AS credited_deposit
+          WHERE credited_deposit.user_id = NEW.user_id
+            AND lower(credited_deposit.tx_hash) = lower(NEW.tx_hash)
+            AND upper(credited_deposit.chain) = upper(NEW.network)
+            AND credited_deposit.output_index = NEW.output_index
+            AND EXISTS (
+              SELECT 1
+                FROM pg_catalog.unnest(screening.counterparty_addresses) AS source(address)
+               WHERE lower(source.address) = lower(credited_deposit.from_address)
+            )
        )
   )
   INTO v_has_approval;
