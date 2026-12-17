@@ -113,6 +113,7 @@ BEGIN
             AND lower(credited_deposit.tx_hash) = lower(NEW.tx_hash)
             AND upper(credited_deposit.chain) = upper(NEW.network)
             AND credited_deposit.output_index = NEW.output_index
+            AND credited_deposit.block_number = NEW.block_number
             AND EXISTS (
               SELECT 1
                 FROM pg_catalog.unnest(screening.counterparty_addresses) AS source(address)

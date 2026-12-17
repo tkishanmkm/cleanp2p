@@ -21,6 +21,10 @@ test('deposit source wallets are screened and audit is persisted before the cano
   assert.match(confirmations, /transactionFocusAddress: destinationAddress/);
   assert.match(confirmations, /blockNumber: typeof blockNumber === 'number'/);
   assert.match(confirmations, /transaction_screening_reference: kytResult\.transactionScreeningReference/);
+  assert.match(confirmations, /sameTransactionScreening/);
+  assert.match(confirmations, /previousKyt\.transaction_decision === 'allow'/);
+  assert.match(confirmations, /Number\(previousKyt\.transaction_block_number\) === blockNumber/);
+  assert.match(confirmations, /previousKyt\.transaction_focus_address/);
   assert.match(confirmations, /no credit attempted/);
 });
 

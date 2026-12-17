@@ -449,7 +449,7 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
 
         const { data: previousKyt, error: previousKytError } = await supabaseAdmin
           .from('onchain_kyt_screenings')
-          .select('counterparty_addresses, tx_hash, network_code, asset_code, decision, evaluated_at')
+          .select('counterparty_addresses, tx_hash, network_code, asset_code, decision, evaluated_at, transaction_screening_reference, transaction_decision, transaction_block_number, transaction_focus_address')
           .eq('operation_type', 'deposit')
           .eq('operation_id', deposit.id)
           .order('evaluated_at', { ascending: false })
@@ -500,8 +500,17 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
           continue;
         }
 
+        const sameTransactionScreening = Boolean(
+          previousKyt &&
+          typeof previousKyt.transaction_screening_reference === 'string' &&
+          previousKyt.transaction_screening_reference.length > 0 &&
+          previousKyt.transaction_decision === 'allow' &&
+          Number(previousKyt.transaction_block_number) === blockNumber &&
+          String(previousKyt.transaction_focus_address || '') === destinationAddress,
+        );
         let kytApproved = Boolean(
           sameScreeningIdentity &&
+          sameTransactionScreening &&
           previousKyt.decision === 'APPROVED' &&
           previousAgeMs >= 0 &&
           previousAgeMs <= 15 * 60 * 1000,
