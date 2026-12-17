@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { isProductionCapabilityReleased } from '@/lib/security/production-funds-readiness';
 
 export type KytDirection = 'deposit' | 'withdrawal';
@@ -18,6 +17,8 @@ export interface KytProviderRawResponse {
   riskLevel?: unknown;
   riskScore?: unknown;
   sanctioned?: unknown;
+  issuerFrozen?: unknown;
+  riskScored?: unknown;
   categories?: unknown;
   screeningId?: unknown;
 }
@@ -31,9 +32,30 @@ export interface KytScreeningEvaluation {
   evaluatedAtIso: string;
 }
 
+interface PublicAmlEntity {
+  wallet_address?: unknown;
+  chain?: unknown;
+  risk?: {
+    score?: unknown;
+    level?: unknown;
+    scored?: unknown;
+    breakdown?: {
+      propagated_sources?: Array<{ category?: unknown }>;
+      frozen_direct?: { issuers?: unknown; tokens?: unknown };
+    };
+  };
+  axes?: {
+    legal_status?: { category?: unknown } | null;
+    asset_control?: { category?: unknown; issuers?: unknown; assets?: unknown } | null;
+  };
+  label?: unknown;
+}
+
 const SANCTIONS_CATEGORIES = new Set([
+  'sanction',
   'sanctions',
   'ofac',
+  'terrorism',
   'terrorist_financing',
   'csam',
   'stolen_funds',
@@ -47,34 +69,128 @@ const HIGH_RISK_CATEGORIES = new Set([
   'fraud',
   'scam',
   'illicit_actor',
+  'phishing',
+  'hack',
 ]);
 
+const PUBLICAML_BASE_URL = 'https://intelapi.publicaml.org/v2/enrich';
+
+function unavailable(providerName: string, reason: string): KytScreeningEvaluation {
+  return {
+    decision: 'SCREENING_UNAVAILABLE',
+    reasonCodes: [reason],
+    screeningId: null,
+    riskScore: null,
+    providerName,
+    evaluatedAtIso: new Date().toISOString(),
+  };
+}
+
+function publicAmlChain(networkCode: KytScreeningRequest['networkCode']): string | null {
+  switch (networkCode) {
+    case 'BTC': return 'BTC';
+    case 'ERC20': return 'ETH';
+    case 'BEP20': return 'BSC';
+    case 'TRC20': return 'TRON';
+    // PublicAML does not currently document Litecoin graph coverage.
+    case 'LTC': return null;
+    default: return null;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 /**
- * Evaluates raw KYT vendor risk output using WAYONES's fail-closed compliance policy:
- * - Sanctioned / stolen / critical risk -> REJECTED
- * - High risk score (>= 70) or elevated category -> MANUAL_REVIEW
- * - Missing, NaN, malformed, or unrecognized response -> SCREENING_UNAVAILABLE
+ * Converts PublicAML's documented /v2/enrich response into the provider-neutral
+ * policy contract. An address absent from entities is NOT a clean result.
+ */
+export function normalizePublicAmlResponse(
+  body: unknown,
+  address: string,
+  chain: string,
+  asset: KytScreeningRequest['asset'],
+): KytProviderRawResponse | null {
+  if (!isRecord(body) || !Array.isArray(body.entities)) return null;
+
+  const entities = body.entities.filter(isRecord) as PublicAmlEntity[];
+  const entity = entities.find((item) =>
+    typeof item.wallet_address === 'string' &&
+    item.wallet_address.toLowerCase() === address.toLowerCase() &&
+    typeof item.chain === 'string' &&
+    item.chain.toUpperCase() === chain,
+  );
+  if (!entity || !isRecord(entity.risk)) return null;
+
+  const risk = entity.risk;
+  if (risk.scored === false || typeof risk.score !== 'number' || !Number.isFinite(risk.score)) {
+    return { riskScored: false };
+  }
+
+  const axes = isRecord(entity.axes) ? entity.axes : {};
+  const legalStatus = isRecord(axes.legal_status) ? axes.legal_status : null;
+  const assetControl = isRecord(axes.asset_control) ? axes.asset_control : null;
+  const legalCategory = typeof legalStatus?.category === 'string'
+    ? legalStatus.category.toLowerCase()
+    : '';
+  const controlCategory = typeof assetControl?.category === 'string'
+    ? assetControl.category.toLowerCase()
+    : '';
+
+  const frozenDirect = isRecord(risk.breakdown) && isRecord(risk.breakdown.frozen_direct)
+    ? risk.breakdown.frozen_direct
+    : null;
+  const issuers = [
+    ...(Array.isArray(assetControl?.issuers) ? assetControl.issuers : []),
+    ...(Array.isArray(frozenDirect?.issuers) ? frozenDirect.issuers : []),
+  ].filter((value): value is string => typeof value === 'string').map((value) => value.toLowerCase());
+  const frozenAssets = [
+    ...(Array.isArray(assetControl?.assets) ? assetControl.assets : []),
+    ...(Array.isArray(frozenDirect?.tokens) ? frozenDirect.tokens : []),
+  ].filter((value): value is string => typeof value === 'string').map((value) => value.toUpperCase());
+
+  const issuerFrozenForAsset = controlCategory === 'issuer-freeze' &&
+    (asset !== 'USDT' || issuers.includes('tether') || frozenAssets.includes('USDT'));
+
+  const categories = isRecord(risk.breakdown) && Array.isArray(risk.breakdown.propagated_sources)
+    ? risk.breakdown.propagated_sources
+        .map((source) => isRecord(source) && typeof source.category === 'string' ? source.category : null)
+        .filter((value): value is string => Boolean(value))
+    : [];
+
+  return {
+    riskLevel: typeof risk.level === 'string' ? risk.level : undefined,
+    riskScore: risk.score,
+    riskScored: risk.scored,
+    sanctioned: SANCTIONS_CATEGORIES.has(legalCategory),
+    issuerFrozen: issuerFrozenForAsset,
+    categories: [...categories, ...(controlCategory === 'issuer-freeze' ? ['issuer-freeze'] : [])],
+    screeningId: typeof body.request_id === 'string' ? body.request_id : undefined,
+  };
+}
+
+/**
+ * Evaluates provider output using WAYONES's fail-closed policy.
+ * Missing graph coverage, unscored results and malformed responses never mean clean.
  */
 export function evaluateKytRiskPolicy(
   raw: unknown,
   providerName = 'kyt_policy_engine',
 ): KytScreeningEvaluation {
   const evaluatedAtIso = new Date().toISOString();
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return {
-      decision: 'SCREENING_UNAVAILABLE',
-      reasonCodes: ['KYT_MALFORMED_RESPONSE'],
-      screeningId: null,
-      riskScore: null,
-      providerName,
-      evaluatedAtIso,
-    };
+  if (!isRecord(raw)) {
+    return unavailable(providerName, 'KYT_MALFORMED_RESPONSE');
   }
 
   const record = raw as KytProviderRawResponse;
   const screeningId = typeof record.screeningId === 'string' && record.screeningId.trim()
     ? record.screeningId.trim().slice(0, 128)
     : null;
+  if (record.riskScored === false) {
+    return unavailable(providerName, 'KYT_RISK_UNSCORABLE');
+  }
+
   const hasProvidedScore = record.riskScore !== undefined && record.riskScore !== null;
   const riskScore =
     typeof record.riskScore === 'number' && Number.isFinite(record.riskScore) && record.riskScore >= 0 && record.riskScore <= 100
@@ -83,25 +199,20 @@ export function evaluateKytRiskPolicy(
   const hasMalformedScore = hasProvidedScore && riskScore === null;
   const riskLevel = typeof record.riskLevel === 'string' ? record.riskLevel.trim().toLowerCase() : '';
   const sanctioned = record.sanctioned === true;
+  const issuerFrozen = record.issuerFrozen === true;
   const categories = Array.isArray(record.categories)
     ? record.categories
         .filter((item): item is string => typeof item === 'string')
         .map((item) => item.trim().toLowerCase())
     : [];
 
-  if (!screeningId || (!riskLevel && riskScore === null)) {
-    return {
-      decision: 'SCREENING_UNAVAILABLE',
-      reasonCodes: ['KYT_INCOMPLETE_EVIDENCE'],
-      screeningId,
-      riskScore,
-      providerName,
-      evaluatedAtIso,
-    };
+  if (!riskLevel && riskScore === null) {
+    return unavailable(providerName, 'KYT_INCOMPLETE_EVIDENCE');
   }
 
   if (
     sanctioned ||
+    issuerFrozen ||
     riskLevel === 'severe' ||
     riskLevel === 'critical' ||
     categories.some((category) => SANCTIONS_CATEGORIES.has(category)) ||
@@ -109,7 +220,11 @@ export function evaluateKytRiskPolicy(
   ) {
     return {
       decision: 'REJECTED',
-      reasonCodes: sanctioned ? ['SANCTIONS_MATCH'] : ['SEVERE_ILLICIT_EXPOSURE'],
+      reasonCodes: [
+        ...(sanctioned ? ['SANCTIONS_MATCH'] : []),
+        ...(issuerFrozen ? ['TOKEN_ISSUER_FREEZE_MATCH'] : []),
+        ...(!sanctioned && !issuerFrozen ? ['SEVERE_ILLICIT_EXPOSURE'] : []),
+      ],
       screeningId,
       riskScore,
       providerName,
@@ -118,14 +233,7 @@ export function evaluateKytRiskPolicy(
   }
 
   if (hasMalformedScore) {
-    return {
-      decision: 'SCREENING_UNAVAILABLE',
-      reasonCodes: ['KYT_MALFORMED_RISK_SCORE'],
-      screeningId,
-      riskScore: null,
-      providerName,
-      evaluatedAtIso,
-    };
+    return unavailable(providerName, 'KYT_MALFORMED_RISK_SCORE');
   }
 
   if (
@@ -155,134 +263,76 @@ export function evaluateKytRiskPolicy(
     };
   }
 
-  return {
-    decision: 'SCREENING_UNAVAILABLE',
-    reasonCodes: ['KYT_UNRECOGNIZED_RISK_LEVEL'],
-    screeningId,
-    riskScore,
-    providerName,
-    evaluatedAtIso,
-  };
+  return unavailable(providerName, 'KYT_UNRECOGNIZED_RISK_LEVEL');
 }
 
 /**
- * External HTTP KYT vendor adapter (fail closed on timeout, missing capability, or invalid data).
+ * PublicAML address-risk adapter. The free public /v2/enrich endpoint does not
+ * require credentials; an optional X-API-Key raises the provider's rate limit.
+ * This screens the supplied wallet address, not the transaction hash itself.
  */
 export async function screenOnchainOperation(
   request: KytScreeningRequest,
   env: Readonly<Record<string, string | undefined>> = process.env,
   fetchImpl: typeof fetch = fetch,
 ): Promise<KytScreeningEvaluation> {
-  const providerName = env.KYT_PROVIDER_NAME?.trim() || 'unconfigured_kyt_provider';
+  const providerName = env.KYT_PROVIDER_NAME?.trim() || 'publicaml';
 
   if (!isProductionCapabilityReleased('onchainScreening', env)) {
-    return {
-      decision: 'SCREENING_UNAVAILABLE',
-      reasonCodes: ['ONCHAIN_SCREENING_RELEASE_DISABLED'],
-      screeningId: null,
-      riskScore: null,
-      providerName,
-      evaluatedAtIso: new Date().toISOString(),
-    };
+    return unavailable(providerName, 'ONCHAIN_SCREENING_RELEASE_DISABLED');
   }
 
-  const endpointRaw = env.KYT_SCREENING_API_URL?.trim() || '';
-  const apiKey = env.KYT_SCREENING_API_KEY?.trim() || '';
-  if (!endpointRaw || !apiKey) {
-    return {
-      decision: 'SCREENING_UNAVAILABLE',
-      reasonCodes: ['KYT_CREDENTIALS_MISSING'],
-      screeningId: null,
-      riskScore: null,
-      providerName,
-      evaluatedAtIso: new Date().toISOString(),
-    };
+  if (!request.address?.trim() || !Number.isFinite(request.amountUsd) || request.amountUsd < 0) {
+    return unavailable(providerName, 'KYT_INVALID_REQUEST');
   }
 
+  const chain = publicAmlChain(request.networkCode);
+  if (!chain) {
+    return unavailable(providerName, 'KYT_PROVIDER_UNSUPPORTED_NETWORK');
+  }
+
+  const endpointRaw = env.KYT_SCREENING_API_URL?.trim() || PUBLICAML_BASE_URL;
   let endpoint: URL;
   try {
     endpoint = new URL(endpointRaw);
   } catch {
-    return {
-      decision: 'SCREENING_UNAVAILABLE',
-      reasonCodes: ['KYT_ENDPOINT_INVALID'],
-      screeningId: null,
-      riskScore: null,
-      providerName,
-      evaluatedAtIso: new Date().toISOString(),
-    };
-  }
-  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) {
-    return {
-      decision: 'SCREENING_UNAVAILABLE',
-      reasonCodes: ['KYT_INSECURE_ENDPOINT'],
-      screeningId: null,
-      riskScore: null,
-      providerName,
-      evaluatedAtIso: new Date().toISOString(),
-    };
+    return unavailable(providerName, 'KYT_ENDPOINT_INVALID');
   }
 
-  if (!request.address?.trim() || !Number.isFinite(request.amountUsd) || request.amountUsd < 0) {
-    return {
-      decision: 'SCREENING_UNAVAILABLE',
-      reasonCodes: ['KYT_INVALID_REQUEST'],
-      screeningId: null,
-      riskScore: null,
-      providerName,
-      evaluatedAtIso: new Date().toISOString(),
-    };
+  if (
+    endpoint.protocol !== 'https:' ||
+    endpoint.hostname !== 'intelapi.publicaml.org' ||
+    endpoint.pathname !== '/v2/enrich' ||
+    endpoint.username ||
+    endpoint.password
+  ) {
+    return unavailable(providerName, 'KYT_PUBLICAML_ENDPOINT_NOT_ALLOWED');
   }
 
-  const payload = JSON.stringify({
-    direction: request.direction,
-    asset: request.asset,
-    networkCode: request.networkCode,
-    address: request.address.trim(),
-    txHash: request.txHash?.trim() || null,
-    amountUsd: request.amountUsd,
-    userId: request.userId,
-  });
-
-  const timestamp = String(Math.floor(Date.now() / 1000));
-  const requestSignature = createHmac('sha256', apiKey)
-    .update(`${timestamp}.${payload}`)
-    .digest('hex');
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const apiKey = env.KYT_SCREENING_API_KEY?.trim();
+  if (apiKey) headers['X-API-Key'] = apiKey;
 
   try {
     const response = await fetchImpl(endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-        'X-Wayones-Kyt-Timestamp': timestamp,
-        'X-Wayones-Kyt-Signature': requestSignature,
-      },
-      body: payload,
+      headers,
+      body: JSON.stringify({
+        addresses: [{ wallet_address: request.address.trim(), chain }],
+        include: ['risk', 'axes'],
+      }),
       signal: AbortSignal.timeout(8_000),
     });
 
     if (!response.ok) {
-      return {
-        decision: 'SCREENING_UNAVAILABLE',
-        reasonCodes: [`KYT_HTTP_ERROR_${response.status}`],
-        screeningId: null,
-        riskScore: null,
-        providerName,
-        evaluatedAtIso: new Date().toISOString(),
-      };
+      return unavailable(providerName, `KYT_HTTP_ERROR_${response.status}`);
     }
 
-    const body = await response.json();
-    return evaluateKytRiskPolicy(body, providerName);
+    const body: unknown = await response.json();
+    const normalized = normalizePublicAmlResponse(body, request.address.trim(), chain, request.asset);
+    if (!normalized) return unavailable(providerName, 'KYT_ADDRESS_NOT_FOUND_IN_PROVIDER_GRAPH');
+    return evaluateKytRiskPolicy(normalized, providerName);
   } catch {
-    return {
-      decision: 'SCREENING_UNAVAILABLE',
-      reasonCodes: ['KYT_TIMEOUT_OR_NETWORK_ERROR'],
-      screeningId: null,
-      riskScore: null,
-      providerName,
-      evaluatedAtIso: new Date().toISOString(),
-    };
+    return unavailable(providerName, 'KYT_TIMEOUT_OR_NETWORK_ERROR');
   }
 }
