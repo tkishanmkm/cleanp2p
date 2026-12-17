@@ -2563,3 +2563,12 @@ Work completed in this continuation:
 - Earlier same-day agentic quality gate passed 5/5 (TypeScript, ESLint, Playwright 23/23, Next.js build, High/Critical dependency audit). Latest full rerun is in progress and must be read before release evidence is final.
 
 Not completed: schema-matched PostgreSQL 17 rehearsal (the local harness safely skips under the elevated Windows identity), disposable Supabase financial integration tests, Didit live signed webhook verification, provider compliance/legal/data minimisation tasks, non-exportable custody signer, independent on-chain KYT, commercial backup/PITR restore proof, merge/deployment and production migration application.
+
+
+## 17 December 2026 — integrated PostgreSQL rehearsal completion
+
+- Added `test:pg17` to `package.json` and included it at the end of `test:all`. It uses Node 24 with the `tsx` loader and serializes the disposable PG17 rehearsal set; all scripts retain the non-elevated Windows identity guard.
+- Ran the integrated `bun run test:all` under a limited scheduled-task token. Exit code 0. The eight isolated PostgreSQL 17 rehearsals passed 8/8: Dec 16 infrastructure/rate limits, Dec 16 chat/block/feedback RLS, full custodial lifecycle, escrow/dispute races, financial concurrency, KYC fingerprint minimisation, P2P safety/reputation, and database P2P production release interlocks.
+- The financial-integration sub-gate remains explicitly skipped because no separate disposable Supabase URL/service-role key/mutation opt-in is configured. No tests used production DB credentials or changed production rows.
+- New PG17 rehearsal `tests/rehearsal-p2p-production-release-interlocks.pg17.mjs` validates database-level fail-closed trade/ad triggers, role/ACL restrictions, unchanged existing-trade updates and ad deactivation, platform-control backstops, and reset-to-closed behavior on migration replay.
+- This closes the targeted PG17 rehearsal gap. It does not certify a full replay of all 640 production migrations, Supabase Auth/PostgREST integration, actual HSM/KMS/MPC signing, on-chain KYT, Didit live webhook delivery or backup/restore.

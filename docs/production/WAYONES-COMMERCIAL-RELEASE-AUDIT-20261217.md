@@ -62,14 +62,14 @@ The current Render process has not loaded these environment changes. Render stil
 - P2P anti-spam and fraud controls after bounded detector fix: 11/11 PASS
 - New database P2P release-gate contract: 5/5 PASS
 - Migration prefix validation: 640 files, 640 unique valid prefixes
-- `bun run test:all`: PASS on the previous full batch; the financial integration sub-gate explicitly SKIPPED because a separate disposable Supabase URL, service-role key and mutation opt-in are not configured
+- `bun run test:all`: PASS on the integrated run with `bun run test:pg17` now included; the isolated Supabase financial-integration sub-gate explicitly SKIPPED because a separate disposable Supabase URL, service-role key and mutation opt-in are not configured; the PG17 sub-suite passed 8/8
 - `bun run test:production-hardening`: PASS, including custody-vault, worker flag, funds interlock and legacy financial-entrypoint checks
 - `bun run build:worker`: PASS
 - `bun run build`: PASS
 - `git diff --check`: PASS (Git reports CRLF-normalisation warnings only)
-- Latest full release verification: `bun run test:all` PASS (financial-integration sub-gate SKIPPED for lack of a separate disposable Supabase target); `bun run test:production-hardening` PASS; `bun run build:worker` PASS; `.\scripts\agentic-quality-gate.ps1` PASS 5/5 (TypeScript, ESLint, Playwright 23/23, Next.js production build, High/Critical dependency audit); `git diff --check` PASS. The new P2P database-gate contract test is 5/5, P2P safety tests 11/11, and migration version scan 640/640. This still does not replace the skipped disposable PostgreSQL 17 rehearsals or financial integration tests.
+- Latest full release verification: `bun run test:all` PASS (financial-integration sub-gate SKIPPED for lack of a separate disposable Supabase target); `bun run test:production-hardening` PASS; `bun run build:worker` PASS; `.\scripts\agentic-quality-gate.ps1` PASS 5/5 (TypeScript, ESLint, Playwright 23/23, Next.js production build, High/Critical dependency audit); `git diff --check` PASS. The new P2P database-gate contract test is 5/5, P2P safety tests 11/11, and migration version scan 640/640. The final disposable PG17 batch passed 8/8 (see `bun run test:pg17`); isolated Supabase/PostgREST/Auth financial integration and full replay of all 640 migrations remain outstanding.
 
-**Skipped and not claimed as passing:** the disposable PG17 migration rehearsals skip on the connected elevated Windows administrator session; they were not bypassed. The remote financial integration suite is skipped without a separately configured disposable Supabase target. Local browser tests are UI/mocked-API coverage; their test server logged missing service-role configuration and platform emergency-control fetch errors. No billable Didit session or real-chain transaction was sent.
+**Still skipped / not claimed as passing:** the remote financial integration suite remains skipped without a separately configured disposable Supabase target and explicit mutation opt-in. Local browser tests are UI/mocked-API coverage; their test server logged missing service-role configuration and platform emergency-control fetch errors. The 8/8 PG17 rehearsals used disposable local clusters, not production Supabase, and do not constitute a full replay of all 640 production migrations. No billable Didit session or real-chain transaction was sent.
 
 ## Live provider / database blockers
 
@@ -95,12 +95,12 @@ The current Render process has not loaded these environment changes. Render stil
 - Auth warnings remain for insufficient MFA options and leaked-password protection.
 - Security advisors still report callable SECURITY DEFINER functions and overlapping permissive RLS policies requiring function-by-function review.
 - Paid backup/PITR and verified restore drill are not evidenced.
-- Migration replay against a disposable schema-matched PG17 database is still required.
+- Eight targeted migration/financial-safety PG17 rehearsals pass, but a full replay of the complete 640-migration production history and isolated Supabase/PostgREST/Auth integration tests remain outstanding.
 
 ## Release sequencing
 
 1. Complete the current local quality gate and review every changed file.
-2. Run the new and existing migrations on a disposable schema-matched PostgreSQL 17 target as a non-admin runner. Verify RLS, triggers, idempotency, rollback and concurrency.
+2. The eight targeted PG17 rehearsals now pass. Complete a full replay of the complete migration history on a schema-matched disposable database, verify RLS/PostgREST/Auth integration, backup/restore and rollback, then obtain independent migration review before production application.
 3. Review and push the complete candidate to the existing release branch; run GitHub CI and obtain independent financial/security review.
 4. Provision and test the non-exportable signer and separate on-chain KYT provider.
 5. Complete Didit compliance, legal metadata and returned-data minimisation; deploy the correct webhook route to an isolated/staging target and receive a valid signed test event.
