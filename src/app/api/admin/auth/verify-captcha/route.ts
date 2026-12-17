@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,6 +38,13 @@ async function readBoundedBody(req: Request): Promise<string | null> {
 
 export async function POST(req: NextRequest) {
   try {
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'admin:verify_captcha',
+      maxRequests: 20,
+      windowSeconds: 60,
+    });
+    if (rateLimited) return rateLimited;
+
     const contentLength = Number(req.headers.get('content-length') || 0);
     if (Number.isFinite(contentLength) && contentLength > MAX_CAPTCHA_BODY_BYTES) {
       return NextResponse.json({ success: false, error: 'Security verification request is too large.' }, { status: 413 });

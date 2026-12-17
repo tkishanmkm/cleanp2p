@@ -1,0 +1,95 @@
+# WAYONES Production Engineering Worklog and Release Blockers
+
+Updated: 2026-12-17 (Asia/Kolkata)
+Repository: tkishanmkm/cleanp2p
+Worktree: C:\Users\theki\wayones-release-audit-20261215
+Branch: wayones/production-hardening-20261215
+Starting base: 9fcdaa118dbc187b44c4e7e8b3755d56805fdd11
+
+## Current disposition
+
+TECHNICALLY VERIFIED PRODUCTION CANDIDATE — EXTERNAL RELEASE CONDITIONS REMAIN.
+This is not commercial approval for customer funds. The production source-controlled financial release gates remain closed:
+- nonExportableSigner = false
+- onchainScreening = false
+
+No production database migrations, financial setting changes, customer-fund operations, production deployment, PR merge or live provider activation were performed in this work session.
+
+## Current worktree changes
+
+Code and test changes in this worktree are uncommitted at the time of this log:
+- Non-exportable signer support expanded for BNB/TRX and TRON resource delegation operations, derivation context, low-S UTXO signature checks and request-ID replay protection.
+- Withdrawal worker uses the shared signer boundary and canonical signing intents across the supported network dispatch paths.
+- Sweeper worker uses the shared signer boundary for EVM/TRON gas funding, TRON resource delegation/undelegation, and TRON/BTC/LTC/EVM sweeps and recovery.
+- UTXO Mempool tip-height regex corrected.
+- API error handling redacted in selected routes; username/CAPTCHA rate limit and username validation hardened.
+- Trade file access strengthened with UUID, account-restriction and canonical-admin checks.
+- P2P order creation resolves canonical ads safely and fails closed on lookup failure.
+- Added worker signer-boundary and API-route regression tests.
+- Hardened 14 PostgreSQL 17 rehearsal scripts to avoid Windows elevated-token detection false positives.
+
+No new SQL migration was added in this work batch.
+
+## Verification evidence
+
+### Current rerun in this session
+- `bun run test:all`: exit code 0.
+- The configured run's 9 PostgreSQL 17 rehearsal tests were skipped because this connected Windows process is running with an administrator identity. These skips are not passes.
+- Financial integration sub-suite was skipped because a separate disposable Supabase project and mutation opt-in were not configured.
+- The configured production-hardening suite executed as part of `test:all`; its tests passed, including the new worker signer-boundary test (mocked provider/RPC; no real vendor endpoint).
+- Current `scripts/agentic-quality-gate.ps1` rerun: TypeScript PASS; ESLint PASS. Playwright, build and npm audit are still running at time of writing; final results to be appended.
+
+### Previous isolated PG17 evidence in local audit logs
+- `local-audit-logs/pg17-final-suite-20261217-132048.log`: 8 PG17 rehearsal files passed, exit code 0.
+- `local-audit-logs/integrated-test-all-20261217-132512.log`: 8 PG17 rehearsal files passed, exit code 0; integrated test batch exit 0.
+- An earlier rehearsal attempt had a transient SQL syntax error (`local-audit-logs/pg17-p2p-release-gate-20261217-131915.log`) and an earlier direct Node invocation had an alias-resolution failure. Later final PG17 logs show the 8-file final suite passing.
+- The uploaded audit reports 14/14 PG17 rehearsal files passing on disposable local PostgreSQL 17.12. The 9 files in the current `bun run test:pg17` invocation skip under the currently elevated Windows token, so do not represent the current invocation as 14/14.
+
+### Earlier quality-gate evidence in uploaded audit
+The attached 2026-12-17 audit reports a previous local agentic quality gate with typecheck, ESLint, Playwright 23/23, Next.js production build and npm high/critical audit passing. This previous result is distinct from the current rerun, whose Playwright/build/audit completion is pending.
+
+## Production and external release blockers
+
+1. Real non-exportable custody vendor: provision a genuine HSM/KMS/MPC provider, confirm documented request/response protocol, supported BIP-32/EVM/TRON/PSBT operations, authenticate, attest non-exportability and complete key ceremony, rotation and recovery drills. The code adapter and mocked test signer do not prove a vendor is deployed.
+2. Commercial KYT: obtain contractual commercial permission, supported-chain coverage and adequate quota/SLA; validate live address and transaction screening responses including all supported networks. PublicAML adapter tests are mocked/contract tests, not live commercial acceptance. Litecoin support remains a known gap for the current PublicAML setup.
+3. Production database: back up and test restore/PITR before schema changes. Apply reviewed forward migrations only after replaying them against a schema-matched disposable PostgreSQL 17/Supabase environment. Production schema previously lacked asset_networks and onchain_kyt_screenings. Staging project has historically been schema-incompatible with production.
+4. Supabase Auth: configure and verify leaked-password protection and supported MFA options. Do not claim hosted Auth hardening based on source tests.
+5. Didit: live app metadata, verified domain/redirects/terms/privacy, correct workflow/application IDs, privacy/data minimisation and compliance configuration need completion. The existing webhook must remain disabled until the exact live callback is configured and a signed test event is received. Do not guess legal jurisdiction/profile.
+6. Independent TRON RPC quorum and backup UTXO providers need real provider configuration and endpoint independence verification.
+7. Hosting/operations: commercial hosting plan/topology, health checks, worker topology, monitoring/alerting, capacity/load testing, incident response, backup/restore and recovery drills remain unverified. Current production URL previously served old main commit 445458fd1e053df2b6eb1213ad93d636576ac539.
+8. Legal/compliance: qualified counsel must verify the operating entity, jurisdictions, applicable VDA/custody rules and actual licence/registration evidence. Owner's statement of a licence is not independent verification.
+
+## Operating constraints
+
+- Keep customer deposits/credits, withdrawals, sweeps, internal transfers and escrow/P2P settlement disabled until all required source-controlled and external release gates pass.
+- Do not change production release constants to true simply to make a test or deployment pass.
+- Do not apply migrations to production without verified backup and restore and a reviewed rehearsal.
+- Do not enable Didit webhook or make legal/compliance assumptions.
+- Do not expose or commit secrets, mnemonics, private keys, credentials or customer data.
+- Tests with mock signers, mocked RPCs and mocked KYT do not count as live commercial-provider verification.
+
+
+## Final local verification update — 2026-12-17 23:10 IST
+
+The current rerun of `scripts/agentic-quality-gate.ps1` completed with exit code 0 and 5/5 PASS:
+- TypeScript typecheck: PASS.
+- ESLint: PASS (warnings remain; command did not fail).
+- Playwright browser tests: 23 passed, 0 failed.
+- Next.js production build: PASS.
+- `npm audit --audit-level=high`: PASS (no high/critical findings; lower-severity findings, if any, are below this command's threshold and must not be described as zero total vulnerabilities).
+
+Additional current-run checks:
+- `bun run test:didit`: 22 passed, 0 failed, 0 skipped (contract/unit tests; no live Didit API call).
+- `bun run test:didit-webhook`: 15 passed, 0 failed, 0 skipped (signature/persistence contract tests; no live webhook delivery).
+- `bun run build:worker`: PASS; `dist/worker.js` built at 587.1 KB.
+- `git diff --check`: PASS.
+- `bun run test:all`: exit 0, but the nine PostgreSQL 17 rehearsals within this invocation skipped under the current elevated Windows identity; the financial integration sub-suite also skipped because a separate disposable Supabase test project and explicit mutation opt-in are absent.
+- The attached audit and prior local logs report PG17 rehearsals passing (including the final 8-file suite 8/8 and the full 14-file audit claim). This is separate earlier evidence, not a pass count for the current `test:all` invocation.
+
+Test limitations:
+- Playwright uses an isolated local development server and dummy frontend Supabase configuration. Several server log lines reported failure to fetch platform emergency-control state; the 23 browser tests passed but this is not a live Supabase integration result.
+- Signer positive-path coverage uses injected/mock signer and RPC/chain providers; no real HSM/KMS/MPC vendor endpoint or attestation was exercised.
+- Didit suites use contracts/fixtures; no live provider session or signed production webhook delivery occurred.
+
+- `npm audit --omit=dev --audit-level=moderate`: PASS; 0 production dependency vulnerabilities.
+- Full dev-inclusive audit reports 5 moderate findings in the ESLint/file-entry-cache/flat-cache/rimraf/glob chain; no high/critical findings. npm's suggested automatic remediation would force a breaking ESLint 10 upgrade. That major toolchain change was not applied automatically; schedule a separate controlled lint-toolchain upgrade.

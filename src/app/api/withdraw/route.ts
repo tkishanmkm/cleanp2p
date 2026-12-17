@@ -99,9 +99,9 @@ export async function POST(request: Request) {
       totalDebited: result.totalDebited,
       message: result.message,
     });
-  } catch (err: any) {
+  } catch {
     return NextResponse.json(
-      { error: err.message || 'Internal server error' },
+      { error: 'Internal server error' },
       { status: 500 }
     );
   }

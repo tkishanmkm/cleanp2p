@@ -293,7 +293,7 @@ async function fetchProviderUtxos(
   ]);
   if (!tipResponse.ok) throw new Error('UTXO provider tip-height lookup failed.');
   const tipText = (await readBoundedResponseText(tipResponse, 32)).trim();
-  if (!/^\\d+$/.test(tipText)) throw new Error('UTXO provider returned an invalid tip height.');
+  if (!/^\d+$/.test(tipText)) throw new Error('UTXO provider returned an invalid tip height.');
   return normalizeMempoolUtxos(await readJson(response), Number(tipText));
 }
 

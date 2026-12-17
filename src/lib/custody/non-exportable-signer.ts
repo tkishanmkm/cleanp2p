@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import * as bitcoin from 'bitcoinjs-lib';
 import { ethers } from 'ethers';
 import { TronWeb } from 'tronweb';
@@ -9,7 +9,13 @@ import { isProductionCapabilityReleased } from '@/lib/security/production-funds-
 bitcoin.initEccLib(ecc);
 
 export type SupportedCustodyNetwork = 'BTC' | 'LTC' | 'ERC20' | 'BEP20' | 'TRC20';
-export type SupportedCustodyAsset = 'BTC' | 'LTC' | 'ETH' | 'USDT';
+export type SupportedCustodyAsset = 'BTC' | 'LTC' | 'ETH' | 'BNB' | 'TRX' | 'USDT';
+export type SigningOperationType =
+  | 'WITHDRAWAL'
+  | 'SWEEP'
+  | 'GAS_FUNDING'
+  | 'RESOURCE_DELEGATION'
+  | 'RESOURCE_UNDELEGATION';
 
 export const SECP256K1_ORDER =
   0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
@@ -29,6 +35,8 @@ export const CANONICAL_CHAIN_CONTRACTS: Readonly<Record<string, string | null>> 
     'BTC:BTC': null,
     'LTC:LTC': null,
     'ETH:ERC20': null,
+    'BNB:BEP20': null,
+    'TRX:TRC20': null,
     'USDT:ERC20': '0xdAC17F958D2ee523a2206206994597C13D831ec7',
     'USDT:BEP20': '0x55d398326f99059fF775485246999027B3197955',
     'USDT:TRC20': 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
@@ -82,12 +90,19 @@ export interface CustodySigningPolicyContext {
   utxoInputs?: CustodyUtxoInputSpec[];
   utxoOutputs?: CustodyUtxoOutputSpec[];
   tronRawDataHex?: string;
+  tronContractType?:
+    | 'TriggerSmartContract'
+    | 'TransferContract'
+    | 'DelegateResourceContract'
+    | 'UnDelegateResourceContract';
+  derivationIndex?: number;
+  derivationPath?: string;
   expectedSignerPublicKeyHex?: string;
 }
 
 export interface SigningIntentContract {
   operationId: string;
-  operationType: 'WITHDRAWAL' | 'SWEEP' | 'GAS_FUNDING';
+  operationType: SigningOperationType;
   asset: SupportedCustodyAsset;
   networkCode: SupportedCustodyNetwork;
   chainId?: number;
@@ -198,6 +213,9 @@ export function computeCanonicalSigningIntentDigest(intent: SigningIntentContrac
     typeof ctx.tronRawDataHex === 'string'
       ? ctx.tronRawDataHex.replace(/^0x/i, '').trim().toLowerCase()
       : null,
+    ctx.tronContractType ?? null,
+    ctx.derivationIndex ?? null,
+    typeof ctx.derivationPath === 'string' ? ctx.derivationPath.trim() : null,
     typeof ctx.expectedSignerPublicKeyHex === 'string'
       ? ctx.expectedSignerPublicKeyHex.replace(/^0x/i, '').trim().toLowerCase()
       : null,
@@ -221,6 +239,44 @@ export function computeCanonicalSigningIntentDigest(intent: SigningIntentContrac
     canonicalPolicyContext,
   ]);
   return createHash('sha256').update(canonicalPayload).digest('hex');
+}
+
+export function canonicalSweepDerivationPath(
+  networkCode: SupportedCustodyNetwork,
+  derivationIndex: number,
+): string {
+  if (!Number.isSafeInteger(derivationIndex) || derivationIndex < 1 || derivationIndex > 0x7fffffff) {
+    throw new Error('SIGNING_DERIVATION_INDEX_INVALID');
+  }
+  switch (networkCode) {
+    case 'BTC':
+      return `m/84'/0'/0'/0/${derivationIndex}`;
+    case 'LTC':
+      return `m/84'/2'/0'/0/${derivationIndex}`;
+    case 'TRC20':
+      return `m/44'/195'/0'/0/${derivationIndex}`;
+    case 'ERC20':
+    case 'BEP20':
+      return `m/44'/60'/0'/0/${derivationIndex}`;
+  }
+}
+
+function isOperationPairSupported(
+  operationType: SigningOperationType,
+  pairKey: string,
+): boolean {
+  switch (operationType) {
+    case 'WITHDRAWAL':
+    case 'SWEEP':
+      return ['BTC:BTC', 'LTC:LTC', 'ETH:ERC20', 'USDT:ERC20', 'USDT:BEP20', 'USDT:TRC20'].includes(pairKey);
+    case 'GAS_FUNDING':
+      return ['ETH:ERC20', 'BNB:BEP20', 'TRX:TRC20'].includes(pairKey);
+    case 'RESOURCE_DELEGATION':
+    case 'RESOURCE_UNDELEGATION':
+      return pairKey === 'TRX:TRC20';
+    default:
+      return false;
+  }
 }
 
 function validatePolicyContext(
@@ -425,6 +481,38 @@ function validatePolicyContext(
     if (computedTxId !== intent.nonceOrUtxoDigest.trim().toLowerCase()) {
       return { valid: false, reason: 'SIGNING_TRON_RAW_DATA_DIGEST_MISMATCH' };
     }
+    if (ctx.tronContractType !== undefined) {
+      const expectedTypes =
+        intent.operationType === 'GAS_FUNDING'
+          ? ['TransferContract']
+          : intent.operationType === 'RESOURCE_DELEGATION'
+            ? ['DelegateResourceContract']
+            : intent.operationType === 'RESOURCE_UNDELEGATION'
+              ? ['UnDelegateResourceContract']
+              : ['TriggerSmartContract'];
+      if (!expectedTypes.includes(ctx.tronContractType)) {
+        return { valid: false, reason: 'SIGNING_TRON_CONTRACT_TYPE_MISMATCH' };
+      }
+    }
+  }
+
+  // 8. HD child derivation path verification (deposit sweeps only; hot-wallet ops never derive child keys)
+  if (ctx.derivationIndex !== undefined || ctx.derivationPath !== undefined) {
+    if (intent.operationType !== 'SWEEP') {
+      return { valid: false, reason: 'SIGNING_DERIVATION_ONLY_ALLOWED_FOR_SWEEPS' };
+    }
+    if (
+      typeof ctx.derivationIndex !== 'number' ||
+      !Number.isSafeInteger(ctx.derivationIndex) ||
+      ctx.derivationIndex < 1 ||
+      ctx.derivationIndex > 0x7fffffff
+    ) {
+      return { valid: false, reason: 'SIGNING_DERIVATION_INDEX_INVALID' };
+    }
+    const expectedPath = canonicalSweepDerivationPath(intent.networkCode, ctx.derivationIndex);
+    if (typeof ctx.derivationPath !== 'string' || ctx.derivationPath.trim() !== expectedPath) {
+      return { valid: false, reason: 'SIGNING_DERIVATION_PATH_MISMATCH' };
+    }
   }
 
   return { valid: true };
@@ -463,7 +551,7 @@ export function verifySigningIntentPolicy(
 
   const pairKey = `${intent.asset}:${intent.networkCode}`;
   const canonicalContract = getOwnRecordValue(CANONICAL_CHAIN_CONTRACTS, pairKey);
-  if (canonicalContract === undefined) {
+  if (canonicalContract === undefined || !isOperationPairSupported(intent.operationType, pairKey)) {
     return { valid: false, reason: 'SIGNING_PAIR_UNSUPPORTED' };
   }
 
@@ -648,6 +736,18 @@ export function verifyReconstructedSignedEnvelope(
       if (actualFee <= 0n || actualFee > BigInt(intent.maxFeeBaseUnits)) {
         return { valid: false, reason: 'ENVELOPE_UTXO_FEE_OUT_OF_BOUNDS' };
       }
+      for (const inp of tx.ins) {
+        const derSig = inp.witness?.[0];
+        if (!derSig || derSig.length < 9) {
+          return { valid: false, reason: 'ENVELOPE_UTXO_WITNESS_SIGNATURE_MISSING' };
+        }
+        const decodedSig = bitcoin.script.signature.decode(derSig);
+        const rHex = Buffer.from(decodedSig.signature.subarray(0, 32)).toString('hex');
+        const sHex = Buffer.from(decodedSig.signature.subarray(32, 64)).toString('hex');
+        if (!isCanonicalLowSEcdsa(rHex, sHex)) {
+          return { valid: false, reason: 'ENVELOPE_UTXO_SIGNATURE_NOT_LOW_S' };
+        }
+      }
       return { valid: true, intentDigest: expectedDigest };
     } catch {
       return { valid: false, reason: 'ENVELOPE_UTXO_PARSE_FAILED' };
@@ -749,20 +849,23 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       throw new Error(`CUSTODY_SIGNING_POLICY_REJECTED: ${policyCheck.reason}`);
     }
 
+    const requestId = randomUUID();
     const bodyJson = JSON.stringify({
+      requestId,
       keyId,
       intentDigest: policyCheck.intentDigest,
       intent,
     });
     const timestamp = String(Math.floor(Date.now() / 1000));
     const signature = createHmac('sha256', hmacKey)
-      .update(`${timestamp}.${policyCheck.intentDigest}.${bodyJson}`)
+      .update(`${timestamp}.${requestId}.${policyCheck.intentDigest}.${bodyJson}`)
       .digest('hex');
 
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'X-Wayones-Signer-Request-Id': requestId,
         'X-Wayones-Signer-Timestamp': timestamp,
         'X-Wayones-Signer-Signature': signature,
       },
@@ -801,5 +904,57 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
     }
 
     return normalizedEnvelope;
+  }
+}
+
+/**
+ * Resolves the authoritative non-exportable custody signer boundary.
+ *
+ * - An explicit injected provider (isolated test harness) is always honored.
+ * - In production (NODE_ENV === 'production') OR whenever CUSTODY_SIGNER_ENDPOINT
+ *   is configured, this always returns RemoteKmsSignerAdapter (which fails closed
+ *   unless nonExportableSigner is released in source and HTTPS+HMAC+KeyId config
+ *   is complete). Production workers must NEVER fall back to exportable Vault keys
+ *   or master mnemonics.
+ * - Only in isolated non-production development/test without CUSTODY_SIGNER_ENDPOINT
+ *   does this return null so unit suites can exercise local test-only keys.
+ */
+export function resolveNonExportableSigner(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  override?: NonExportableSignerProvider,
+): NonExportableSignerProvider | null {
+  if (override) {
+    return override;
+  }
+  if (env.NODE_ENV === 'production' || Boolean(env.CUSTODY_SIGNER_ENDPOINT?.trim())) {
+    return new RemoteKmsSignerAdapter(env);
+  }
+  return null;
+}
+
+/**
+ * Fail-closed preflight check before allocating nonces or reserving UTXOs when
+ * a non-exportable signer is required.
+ */
+export function assertNonExportableSignerAvailable(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  override?: NonExportableSignerProvider,
+): void {
+  const signer = resolveNonExportableSigner(env, override);
+  if (!signer) return;
+  if (signer instanceof RemoteKmsSignerAdapter) {
+    if (!isProductionCapabilityReleased('nonExportableSigner', env)) {
+      throw new Error(
+        'CUSTODY_SIGNER_NOT_PROVISIONED: Non-exportable HSM/KMS signer capability is disabled in source release gates.',
+      );
+    }
+    const endpointRaw = env.CUSTODY_SIGNER_ENDPOINT?.trim() || '';
+    const hmacKey = env.CUSTODY_SIGNER_HMAC_SECRET?.trim() || '';
+    const keyId = env.CUSTODY_SIGNER_KEY_ID?.trim() || '';
+    if (!endpointRaw || !hmacKey || !keyId) {
+      throw new Error(
+        'CUSTODY_SIGNER_CONFIG_MISSING: Remote HSM/KMS gateway endpoint or key configuration is incomplete.',
+      );
+    }
   }
 }

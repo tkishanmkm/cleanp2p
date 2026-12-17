@@ -10,12 +10,12 @@ const PG_BIN = 'C:\\Program Files\\PostgreSQL\\17\\bin';
 const HAS_PG17 = existsSync(join(PG_BIN, 'initdb.exe')) && existsSync(join(PG_BIN, 'pg_isready.exe'));
 const IS_ADMINISTRATOR = process.platform === 'win32' && (() => {
   try {
-    const groups = execFileSync('whoami.exe', ['/groups'], {
+    const groups = execFileSync('whoami.exe', ['/groups', '/fo', 'csv'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
     });
-    return /S-1-5-32-544/i.test(groups);
+    return groups.split(/\r?\n/).some((line) => /S-1-5-32-544/i.test(line) && !/deny only/i.test(line) && /Enabled group/i.test(line));
   } catch {
     return false;
   }

@@ -1,8 +1,9 @@
 import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 
-const RESERVED_USERNAMES = ['admin', 'support', 'help', 'system', 'official', 'security', 'p2p'];
+const RESERVED_USERNAMES = ['admin', 'support', 'help', 'system', 'official', 'security', 'p2p', 'wayones', 'moderator'];
 
 export async function POST(req: Request) {
   try {
@@ -12,6 +13,14 @@ export async function POST(req: Request) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'user:username_update',
+      userId: user.id,
+      maxRequests: 10,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
     if (!boundedJsonBody.ok) {
@@ -89,7 +98,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       success: true,
       username: normalized,
-      remainingChanges: profile.username_changes_remaining - 1,
+      remainingChanges: 0,
     });
   } catch (err) {
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

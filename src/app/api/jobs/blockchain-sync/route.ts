@@ -81,11 +81,11 @@ async function handleSync(req: NextRequest) {
       { status: withdrawalSync.error ? 503 : 200 }
     );
   } catch (err: any) {
-    console.error('[Blockchain Sync Cron] Unhandled error during sync cycle:', err);
+    console.error('[Blockchain Sync Cron] Unhandled error during sync cycle:', err instanceof Error ? err.name : 'UnknownError');
     return NextResponse.json(
       {
         success: false,
-        error: err.message || 'Internal error during blockchain synchronization',
+        error: 'Internal error during blockchain synchronization',
         durationMs: Date.now() - startTime,
       },
       { status: 500 }

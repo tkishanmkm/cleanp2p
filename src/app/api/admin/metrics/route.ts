@@ -180,9 +180,9 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (err: any) {
-    console.error('[Admin Metrics API] Unhandled error:', err);
+    console.error('[Admin Metrics API] Unhandled error:', err instanceof Error ? err.name : 'UnknownError');
     return NextResponse.json(
-      { error: err.message || 'Internal server error while fetching admin metrics' },
+      { error: 'Internal server error while fetching admin metrics' },
       { status: 500 }
     );
   }

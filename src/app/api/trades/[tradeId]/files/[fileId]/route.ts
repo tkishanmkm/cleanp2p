@@ -12,6 +12,10 @@ export async function GET(
   try {
     const rawParams = await Promise.resolve(context.params);
     const { tradeId, fileId } = rawParams;
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!uuidPattern.test(tradeId || '') || !uuidPattern.test(fileId || '')) {
+      return NextResponse.json({ error: 'Invalid trade or file identifier.' }, { status: 400 });
+    }
 
     const supabase = await createClient();
     const {
@@ -45,19 +49,47 @@ export async function GET(
       return NextResponse.json({ error: 'Trade not found' }, { status: 404 });
     }
 
-    // 2. Fetch requester's profile role
+    // 2. Fetch requester's profile role & verify canonical admin status
     // Profile role fields are server-managed and not readable to client roles.
     const { data: profile, error: profileError } = await adminSupabase
       .from('profiles')
-      .select('role, is_banned, is_suspended, is_on_hold')
+      .select('role, status, account_status, is_banned, is_suspended, is_restricted, is_on_hold, is_emergency_frozen, is_minor_restricted')
       .eq('id', userId)
       .maybeSingle();
-    if (profileError || !profile || profile.is_banned || profile.is_suspended || profile.is_on_hold) {
+    if (profileError || !profile) {
       return NextResponse.json({ error: 'Unable to verify attachment access' }, { status: 503 });
     }
 
+    const accountStatus = String(profile.account_status || '').toLowerCase();
+    const accountBlocked =
+      profile.is_banned === true ||
+      profile.is_suspended === true ||
+      profile.is_restricted === true ||
+      profile.is_on_hold === true ||
+      profile.is_emergency_frozen === true ||
+      profile.is_minor_restricted === true ||
+      String(profile.status || '').toLowerCase() !== 'active' ||
+      ['banned', 'suspended', 'restricted', 'frozen', 'blocked', 'inactive', 'deleted', 'closed', 'on_hold', 'hold', 'deletion_pending'].includes(accountStatus);
+
+    if (accountBlocked) {
+      return NextResponse.json({ error: '403 Forbidden: Account restricted' }, { status: 403 });
+    }
+
+    let isVerifiedAdmin = false;
+    if (profile.role === 'admin') {
+      const { data: adminRows, error: adminVerificationError } = await adminSupabase.rpc(
+        'verify_admin_login',
+        { user_uuid: userId },
+      );
+      if (adminVerificationError) {
+        return NextResponse.json({ error: 'Unable to verify administrator attachment access' }, { status: 503 });
+      }
+      const adminVerification = Array.isArray(adminRows) ? adminRows[0] : null;
+      isVerifiedAdmin = adminVerification?.is_valid === true && adminVerification?.suspended_val !== true;
+    }
+
     const isParticipant = trade.buyer_id === userId || trade.seller_id === userId;
-    const isAdmin = profile?.role === 'admin' || profile?.role === 'moderator';
+    const isAdmin = isVerifiedAdmin || profile.role === 'moderator';
 
     if (!isParticipant && !isAdmin) {
       return NextResponse.json({ error: '403 Forbidden: Access denied' }, { status: 403 });
