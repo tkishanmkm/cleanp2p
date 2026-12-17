@@ -4,6 +4,8 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import zlib from 'zlib';
 import { decryptPrivateB2Data, encryptPrivateB2Data } from './private-b2-encryption';
+import { detectSafeRasterImageMime, validateTradeAttachmentBytes } from './trade-attachment-validation';
+export { detectSafeRasterImageMime, validateTradeAttachmentBytes } from './trade-attachment-validation';
 export { decryptPrivateB2Data, encryptPrivateB2Data, isEncryptedPrivateB2Data } from './private-b2-encryption';
 
 /**
@@ -105,22 +107,36 @@ export const B2_BUCKET = process.env.B2_BUCKET_NAME || '';
  * Compresses and resizes Display Pictures (DP / Avatars)
  * Converts to ultra-efficient WebP, 75% quality, max 256x256 resolution (approx 10-25 KB).
  */
+
+
+/**
+ * Avatar processing accepts only verified raster formats and always requires
+ * a real decoder. Invalid/truncated images or unavailable image processing
+ * fail closed; the server never relabels arbitrary bytes as JPEG.
+ */
 export async function compressAvatar(buffer: Buffer): Promise<{
   buffer: Buffer;
   contentType: string;
   extension: string;
 }> {
-  try {
-    const sharp = await getSharpInstance();
-    if (!sharp) {
-      return {
-        buffer,
-        contentType: 'image/jpeg',
-        extension: 'jpg',
-      };
-    }
+  const detectedMime = detectSafeRasterImageMime(buffer);
+  if (!detectedMime || detectedMime === 'image/gif') {
+    throw new Error('Avatar must be a valid JPEG, PNG, or WebP image.');
+  }
 
-    const compressed = await sharp(buffer)
+  const sharp = await getSharpInstance();
+  if (!sharp) {
+    throw new Error('Secure avatar image processing is unavailable.');
+  }
+
+  try {
+    const image = sharp(buffer, { limitInputPixels: 40_000_000, failOn: 'error' });
+    const metadata = await image.metadata();
+    const expectedFormat = detectedMime === 'image/jpeg' ? 'jpeg' : detectedMime.slice('image/'.length);
+    if (metadata.format !== expectedFormat || !metadata.width || !metadata.height) {
+      throw new Error('Avatar image signature and decoded format do not match.');
+    }
+    const compressed = await image
       .resize(256, 256, {
         fit: 'cover',
         withoutEnlargement: true,
@@ -128,18 +144,16 @@ export async function compressAvatar(buffer: Buffer): Promise<{
       .webp({ quality: 75, effort: 6 })
       .toBuffer();
 
+    if (compressed.length === 0 || compressed.length > 2 * 1024 * 1024) {
+      throw new Error('Processed avatar exceeds the permitted size.');
+    }
     return {
       buffer: compressed,
       contentType: 'image/webp',
       extension: 'webp',
     };
-  } catch (err) {
-    console.warn('Sharp avatar compression failed, falling back to original buffer:', err);
-    return {
-      buffer,
-      contentType: 'image/jpeg',
-      extension: 'jpg',
-    };
+  } catch {
+    throw new Error('Avatar is not a valid supported raster image.');
   }
 }
 
@@ -155,29 +169,40 @@ export async function compressTradeMedia(
   contentType: string;
   fileName: string;
   isCompressed: boolean;
+  contentEncoding?: string;
 }> {
-  // If image: compress via sharp
-  if (mimeType.startsWith('image/')) {
+  const validated = validateTradeAttachmentBytes(buffer, mimeType, fileName);
+  if (!validated) {
+    throw new Error('Trade attachment type, extension, or binary signature is invalid or unsupported.');
+  }
+  mimeType = validated.contentType;
+
+  // MIME headers are caller-controlled; image uploads must match their
+  // actual binary signature before the proxy can ever serve them inline.
+  if (validated.mediaType === 'image') {
+    const detectedMime = detectSafeRasterImageMime(buffer);
+    if (!detectedMime || detectedMime !== mimeType) {
+      throw new Error('Image content does not match a supported raster image signature.');
+    }
+
+    const sharp = await getSharpInstance();
+    if (!sharp) {
+      return { buffer, contentType: detectedMime, fileName, isCompressed: false };
+    }
+
     try {
-      const sharp = await getSharpInstance();
-      if (!sharp) {
-        return { buffer, contentType: mimeType, fileName, isCompressed: false };
+      const image = sharp(buffer, { limitInputPixels: 40_000_000, failOn: 'error' });
+      const metadata = await image.metadata();
+      const expectedFormat = detectedMime === 'image/jpeg' ? 'jpeg' : detectedMime.slice('image/'.length);
+      if (metadata.format !== expectedFormat || !metadata.width || !metadata.height) {
+        throw new Error('Image signature and decoded format do not match.');
       }
-
-      const metadata = await sharp(buffer).metadata();
       const isAnimated = (metadata.pages || 1) > 1;
-
-      // If animated gif or webp with multiple frames, optimize without breaking animation
       if (isAnimated) {
-        return {
-          buffer,
-          contentType: mimeType,
-          fileName,
-          isCompressed: false,
-        };
+        return { buffer, contentType: detectedMime, fileName, isCompressed: false };
       }
 
-      const compressed = await sharp(buffer)
+      const compressed = await image
         .resize({
           width: 1920,
           height: 1920,
@@ -194,9 +219,8 @@ export async function compressTradeMedia(
         fileName: `${baseName}.webp`,
         isCompressed: true,
       };
-    } catch (sharpErr) {
-      console.warn('Trade image compression failed, using original:', sharpErr);
-      return { buffer, contentType: mimeType, fileName, isCompressed: false };
+    } catch {
+      throw new Error('Image could not be decoded safely.');
     }
   }
 
@@ -217,6 +241,7 @@ export async function compressTradeMedia(
         contentType: mimeType,
         fileName,
         isCompressed: true,
+        contentEncoding: 'gzip',
       };
     } catch (gzipErr) {
       console.warn('Document compression fallback:', gzipErr);

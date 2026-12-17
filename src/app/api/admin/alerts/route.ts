@@ -1,3 +1,4 @@
+import { readBoundedRequestBody } from '@/lib/security/read-bounded-request-body';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
@@ -52,12 +53,13 @@ export async function POST(req: NextRequest) {
 
     const adminUserId = auth.adminId;
 
-    const contentLength = Number(req.headers.get('content-length') || 0);
-    if (Number.isFinite(contentLength) && contentLength > 4 * 1024) {
-      return NextResponse.json({ success: false, error: 'Alert request is too large.' }, { status: 413 });
+    let rawBody: string | null;
+    try {
+      rawBody = await readBoundedRequestBody(req, 4 * 1024);
+    } catch {
+      return NextResponse.json({ success: false, error: 'Malformed alert request.' }, { status: 400 });
     }
-    const rawBody = await req.text();
-    if (new TextEncoder().encode(rawBody).byteLength > 4 * 1024) {
+    if (rawBody === null) {
       return NextResponse.json({ success: false, error: 'Alert request is too large.' }, { status: 413 });
     }
     let body: unknown;

@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
@@ -201,15 +202,23 @@ export async function POST(
       return NextResponse.json({ success: false, error: "A valid trade ID is required" }, { status: 400 });
     }
 
-    const body = await req.json().catch(() => null);
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ success: false, error: "A valid JSON object is required" }, { status: 400 });
     }
     // Note: adminEmail and adminId are NEVER read from body; strictly authoritative from server auth
-    const { action, message, reason, interveneAction } = body;
-    if (!["join", "message", "intervene", "mark_paid"].includes(action)) {
+    const actionCandidate = body.action;
+    if (typeof actionCandidate !== "string" || !["join", "message", "intervene", "mark_paid"].includes(actionCandidate)) {
       return NextResponse.json({ success: false, error: "Unsupported moderator action" }, { status: 400 });
     }
+    const action = actionCandidate as "join" | "message" | "intervene" | "mark_paid";
+    const message = typeof body.message === "string" ? body.message : "";
+    const reason = typeof body.reason === "string" ? body.reason : "";
+    const interveneAction = typeof body.interveneAction === "string" ? body.interveneAction : "";
     if (auth.supportAdmin === true &&
         (!auth.emergencySessionId || auth.supportReadOnly === true || !["join", "message"].includes(action))) {
       return NextResponse.json(

@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { FileText, MessageSquare } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/context/i18n-context';
+import { P2PSafetyBanner } from '@/components/p2p/P2PSafetyBanner';
 
 export default function TradePage() {
   const params = useParams();
@@ -291,6 +292,9 @@ export default function TradePage() {
   return (
     <OnboardingGuard>
       <div className="flex-1 min-h-0 flex flex-col h-full overflow-hidden bg-background text-foreground">
+        <div className="px-3 sm:px-4 pt-2 max-w-7xl mx-auto w-full shrink-0 max-h-48 overflow-y-auto">
+          <P2PSafetyBanner showPaymentReleaseRules tradeId={trade?.id} />
+        </div>
         {/* Desktop View: Dual-pane side-by-side filling height with independent scrolling */}
         <div className="hidden lg:flex flex-1 min-h-0 p-4 max-w-7xl mx-auto w-full">
           <div className="w-full h-full grid grid-cols-12 border border-border/80 rounded-2xl overflow-hidden bg-card shadow-sm min-h-0">

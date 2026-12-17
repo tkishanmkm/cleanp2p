@@ -1,4 +1,6 @@
 import { safeErrorLabel } from '@/lib/security/safe-log';
+import { getRpcUrlForNetwork } from '@/lib/blockchain/rpc-url';
+import { isValidHexBytes, MAX_UTXO_TRANSACTION_HEX_LENGTH, readBoundedResponseText } from '@/lib/security/bounded-hex';
 import { resolveWorkerFeatureFlags } from './worker-config';
 import { createHash, randomUUID } from 'node:crypto';
 import { ethers } from 'ethers';
@@ -51,10 +53,28 @@ async function requireLitecoinHotWalletAddress(): Promise<string> {
 
 // A child deposit address is not gas-funded or swept until its confirmed balance is worth at least $5 USD.
 const MIN_SWEEP_VALUE_USD = 5.0;
+const SWEEP_BINANCE_SYMBOLS: Readonly<Record<string, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, string>, {
+    BTC: 'BTCUSDT',
+    ETH: 'ETHUSDT',
+    LTC: 'LTCUSDT',
+  }),
+);
+const SWEEP_COINGECKO_IDS: Readonly<Record<string, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, string>, {
+    BTC: 'bitcoin',
+    ETH: 'ethereum',
+    LTC: 'litecoin',
+  }),
+);
 
 async function getFreshSweepUsdPrice(assetSymbol: string): Promise<number> {
   const asset = assetSymbol.toUpperCase().trim();
   if (asset === 'USDT' || asset === 'USDC') return 1.0;
+  if (!Object.hasOwn(SWEEP_BINANCE_SYMBOLS, asset) || !Object.hasOwn(SWEEP_COINGECKO_IDS, asset)) {
+    throw new Error(`No approved fresh USD price source is configured for ${asset}; sweep refused.`);
+  }
+  const geckoAssetId = SWEEP_COINGECKO_IDS[asset];
 
   const { data, error } = await supabaseAdmin
     .from('crypto_market_prices')
@@ -69,12 +89,10 @@ async function getFreshSweepUsdPrice(assetSymbol: string): Promise<number> {
     return dbPrice;
   }
 
-  const binanceSymbol: Record<string, string> = { BTC: 'BTCUSDT', ETH: 'ETHUSDT', LTC: 'LTCUSDT' };
-  const geckoId: Record<string, string> = { BTC: 'bitcoin', ETH: 'ethereum', LTC: 'litecoin' };
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
   try {
-    const response = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${binanceSymbol[asset] || `${asset}USDT`}`, { cache: 'no-store', signal: controller.signal });
+    const response = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${SWEEP_BINANCE_SYMBOLS[asset]}`, { cache: 'no-store', signal: controller.signal });
     if (response.ok) {
       const body = await response.json();
       const price = Number(body?.price);
@@ -89,10 +107,10 @@ async function getFreshSweepUsdPrice(assetSymbol: string): Promise<number> {
   const fallbackController = new AbortController();
   const fallbackTimeout = setTimeout(() => fallbackController.abort(), 5000);
   try {
-    const response = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${geckoId[asset] || 'tether'}&vs_currencies=usd`, { cache: 'no-store', signal: fallbackController.signal });
+    const response = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${geckoAssetId}&vs_currencies=usd`, { cache: 'no-store', signal: fallbackController.signal });
     if (response.ok) {
       const body = await response.json();
-      const price = Number(body?.[geckoId[asset] || 'tether']?.usd);
+      const price = Number(body?.[geckoAssetId]?.usd);
       if (Number.isFinite(price) && price > 0) return price;
     }
   } catch {
@@ -317,23 +335,7 @@ export interface SweepResult {
   nonceAllocated?: boolean;
 }
 
-export function getRpcUrlForNetwork(network: string): string {
-  switch (network.toUpperCase()) {
-    case 'ERC20':
-    case 'ETH':
-    case 'ETHEREUM':
-      return process.env.ETH_RPC_URL || process.env.EVM_RPC_URL || 'https://cloudflare-eth.com';
-    case 'BEP20':
-    case 'BSC':
-    case 'BINANCE':
-      return process.env.BSC_RPC_URL || 'https://bsc-dataseed.binance.org';
-    case 'TRC20':
-    case 'TRON':
-      return process.env.TRON_RPC_URL || 'https://api.trongrid.io';
-    default:
-      return process.env.ETH_RPC_URL || process.env.EVM_RPC_URL || 'https://cloudflare-eth.com';
-  }
-}
+
 
 /**
  * Derives only the EVM child signer required by this EVM sweep.
@@ -2304,8 +2306,8 @@ async function verifyUtxoPrevouts(
         throw new Error(`${network} previous transaction lookup failed for ${txid}`);
       }
 
-      const rawHex = (await rawResponse.text()).trim();
-      if (!/^(?:[0-9a-fA-F]{2})+$/.test(rawHex)) {
+      const rawHex = (await readBoundedResponseText(rawResponse, MAX_UTXO_TRANSACTION_HEX_LENGTH)).trim();
+      if (!isValidHexBytes(rawHex, MAX_UTXO_TRANSACTION_HEX_LENGTH)) {
         throw new Error(`${network} previous transaction endpoint returned invalid raw hex for ${txid}`);
       }
 
@@ -2569,11 +2571,14 @@ export async function sweepBtcDepositAddress(
     });
 
     const psbt = new bitcoin.Psbt({ network: bitcoin.networks.bitcoin });
+    psbt.setVersion(2);
+    psbt.setLocktime(0);
 
     for (const utxo of utxos) {
       psbt.addInput({
         hash: utxo.txid,
         index: utxo.vout,
+        sequence: 0xfffffffd,
         witnessUtxo: {
           script: p2wpkh.output!,
           value: utxo.value,
@@ -2592,6 +2597,10 @@ export async function sweepBtcDepositAddress(
     };
 
     psbt.signAllInputs(btcSigner);
+    if (!psbt.validateSignaturesOfAllInputs((publicKey, messageHash, signature) =>
+      ecc.verify(messageHash, publicKey, signature))) {
+      throw new Error('BTC sweep PSBT signature validation failed');
+    }
     psbt.finalizeAllInputs();
 
     const txObj = psbt.extractTransaction();
@@ -2842,11 +2851,14 @@ export async function sweepLtcDepositAddress(
     });
 
     const psbt = new bitcoin.Psbt({ network: LTC_NETWORK as any });
+    psbt.setVersion(2);
+    psbt.setLocktime(0);
 
     for (const utxo of utxos) {
       psbt.addInput({
         hash: utxo.txid,
         index: utxo.vout,
+        sequence: 0xfffffffd,
         witnessUtxo: {
           script: p2wpkh.output!,
           value: utxo.value,
@@ -2865,6 +2877,10 @@ export async function sweepLtcDepositAddress(
     };
 
     psbt.signAllInputs(ltcSigner);
+    if (!psbt.validateSignaturesOfAllInputs((publicKey, messageHash, signature) =>
+      ecc.verify(messageHash, publicKey, signature))) {
+      throw new Error('LTC sweep PSBT signature validation failed');
+    }
     psbt.finalizeAllInputs();
 
     const txObj = psbt.extractTransaction();
@@ -3529,8 +3545,8 @@ async function collectConfirmedUtxoConflictProofs(
     if (!detailsResponse.ok || !rawResponse.ok) return null;
 
     const details: any = await detailsResponse.json();
-    const rawHex = (await rawResponse.text()).trim();
-    if (!/^(?:[0-9a-fA-F]{2})+$/.test(rawHex)) return null;
+    const rawHex = (await readBoundedResponseText(rawResponse, MAX_UTXO_TRANSACTION_HEX_LENGTH)).trim();
+    if (!isValidHexBytes(rawHex, MAX_UTXO_TRANSACTION_HEX_LENGTH)) return null;
     const spendingTx = bitcoin.Transaction.fromHex(rawHex);
     if (spendingTx.getId().toLowerCase() !== spendingTxid) return null;
 
@@ -3672,11 +3688,11 @@ async function isUtxoSweepCanonicallyConfirmed(
 
     const tipHeight = Number((await tipResponse.text()).trim());
     const details: any = await detailResponse.json();
-    const rawHex = (await rawResponse.text()).trim();
+    const rawHex = (await readBoundedResponseText(rawResponse, MAX_UTXO_TRANSACTION_HEX_LENGTH)).trim();
     if (
       !Number.isSafeInteger(tipHeight) ||
       tipHeight <= 0 ||
-      !/^(?:[0-9a-fA-F]{2})+$/.test(rawHex)
+      !isValidHexBytes(rawHex, MAX_UTXO_TRANSACTION_HEX_LENGTH)
     ) return null;
 
     const parsed = bitcoin.Transaction.fromHex(rawHex);

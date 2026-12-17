@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient, createBearerClient, getSupabaseAdminClient } from '@/utils/supabase/server';
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 
 export const dynamic = 'force-dynamic';
 
@@ -128,14 +129,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
     }
 
-    const body = await req.json().catch(() => null);
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: 'A valid JSON object is required.' }, { status: 400 });
+    const parsedBody = await readBoundedJsonObject(req, 8192);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
     }
+    const body = parsedBody.data;
 
     const tradeId = body.tradeId;
     const rating = body.rating;
-    const comment = typeof body.comment === 'string' ? body.comment.trim() : '';
+    const comment = typeof body.comment === 'string'
+      ? body.comment
+          .replace(/\u0000/g, '')
+          .replace(/[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+          .trim()
+      : '';
     if (!validTradeId(tradeId)) {
       return NextResponse.json({ error: 'A valid tradeId is required.' }, { status: 400 });
     }

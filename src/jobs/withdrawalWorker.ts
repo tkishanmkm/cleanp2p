@@ -1,4 +1,5 @@
 import { safeErrorLabel } from '@/lib/security/safe-log';
+import { isValidHexBytes } from '@/lib/security/bounded-hex';
 import { createHash, randomUUID } from 'node:crypto';
 import { ethers } from 'ethers';
 import {
@@ -253,8 +254,7 @@ async function verifyDurableUtxoWithdrawalPayload(
       normalizeNetworkCode(String(durable.network || '')) !== network ||
       !['READY_TO_BROADCAST', 'RECOVERY_REQUIRED', 'BROADCASTED'].includes(String(durable.status || '').toUpperCase()) ||
       !/^[0-9a-f]{64}$/.test(txid) ||
-      !/^[0-9a-f]+$/.test(rawTransactionHex) ||
-      rawTransactionHex.length % 2 !== 0 ||
+      !isValidHexBytes(rawTransactionHex, 8_000_000) ||
       !/^[0-9a-f]{64}$/.test(String(durable.signed_tx_sha256 || '').toLowerCase()) ||
       !/^[0-9a-f]{64}$/.test(String(durable.payout_intent_hash || '').toLowerCase()) ||
       !/^[0-9a-f]{64}$/.test(String(durable.signed_utxo_intent_sha256 || '').toLowerCase())
@@ -360,7 +360,7 @@ function verifyPersistedEvmWithdrawalPayload(input: {
       return { verified: false, reason: 'PERSISTED_EVM_WITHDRAWAL_IDENTITY_MISSING' };
     }
 
-    if (!/^0x(?:[0-9a-f]{2})+$/i.test(signedBytes)) {
+    if (!signedBytes.startsWith('0x') || !isValidHexBytes(signedBytes.slice(2), 131_072)) {
       return { verified: false, reason: 'PERSISTED_EVM_SIGNED_BYTES_INVALID' };
     }
     const computedSignedTxSha256 = createHash('sha256')

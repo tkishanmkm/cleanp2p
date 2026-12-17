@@ -11,6 +11,7 @@ test('production release capability constants keep signer and on-chain screening
   assert.match(source, /nonExportableSigner:\s*false/);
   assert.match(source, /onchainScreening:\s*false/);
   assert.match(source, /env\.NODE_ENV !== 'production'/);
+  assert.match(source, /getOwnRecordValue\(PRODUCTION_FUNDS_CAPABILITIES, capability\)/);
 });
 
 test('withdrawal API service blocks before privileged database access and any reservation', () => {

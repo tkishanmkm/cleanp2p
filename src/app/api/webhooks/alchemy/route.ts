@@ -14,6 +14,7 @@ import {
   isValidDestinationForNetwork,
   parsePositiveBlockNumber,
 } from '@/lib/deposit-webhook-validation';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 const MAX_ALCHEMY_WEBHOOK_BYTES = 2 * 1024 * 1024;
 
@@ -61,6 +62,13 @@ function verifySignature(body: string, signature: string, secret: string): boole
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'webhook:alchemy',
+      maxRequests: 120,
+      windowSeconds: 60,
+    });
+    if (rateLimited) return rateLimited;
+
     const rawBody = await readBoundedBody(req);
     if (rawBody === null) {
       return NextResponse.json({ error: 'Webhook payload is too large.' }, { status: 413 });

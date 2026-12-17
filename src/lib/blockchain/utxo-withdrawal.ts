@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { parsePlainDecimalParts } from '@/lib/security/bounded-amount';
+import { isValidHexBytes, MAX_UTXO_TRANSACTION_HEX_LENGTH, readBoundedResponseText } from '@/lib/security/bounded-hex';
 import { createHash } from 'node:crypto';
 import * as bitcoin from 'bitcoinjs-lib';
 import { ECPairFactory } from 'ecpair';
@@ -177,8 +179,10 @@ async function readJson(response: Response, maxBytes = 1_000_000): Promise<unkno
   if (Number.isFinite(declared) && declared > maxBytes) {
     throw new Error('UTXO provider response exceeds the configured size limit.');
   }
-  const raw = await response.text();
-  if (new TextEncoder().encode(raw).byteLength > maxBytes) {
+  let raw: string;
+  try {
+    raw = await readBoundedResponseText(response, maxBytes);
+  } catch {
     throw new Error('UTXO provider response exceeds the configured size limit.');
   }
   try {
@@ -282,7 +286,7 @@ async function fetchProviderUtxos(
     }),
   ]);
   if (!tipResponse.ok) throw new Error('UTXO provider tip-height lookup failed.');
-  const tipText = (await tipResponse.text()).trim();
+  const tipText = (await readBoundedResponseText(tipResponse, 32)).trim();
   if (!/^\\d+$/.test(tipText)) throw new Error('UTXO provider returned an invalid tip height.');
   return normalizeMempoolUtxos(await readJson(response), Number(tipText));
 }
@@ -308,8 +312,8 @@ async function fetchRawTransaction(
     { headers: { accept: 'text/plain' } },
   );
   if (!response.ok) throw new Error('UTXO parent transaction lookup failed with HTTP ' + response.status + '.');
-  const raw = (await response.text()).trim().toLowerCase();
-  if (raw.length > 8_000_000) throw new Error('UTXO parent transaction exceeds the configured size limit.');
+  const raw = (await readBoundedResponseText(response, MAX_UTXO_TRANSACTION_HEX_LENGTH)).trim().toLowerCase();
+  if (!isValidHexBytes(raw, MAX_UTXO_TRANSACTION_HEX_LENGTH)) throw new Error('UTXO parent transaction exceeds the configured size limit.');
   return raw;
 }
 
@@ -333,15 +337,12 @@ async function fetchFeeRate(provider: UtxoProvider): Promise<number> {
 }
 
 export function decimalToSatoshis(value: string): bigint {
-  if (
-    typeof value !== 'string' ||
-    value !== value.trim() ||
-    !/^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,8})?$/.test(value)
-  ) {
+  if (typeof value !== 'string' || value !== value.trim()) {
     throw new Error('BTC/LTC amount must be an exact decimal string with at most eight places.');
   }
-  const [whole, fraction = ''] = value.split('.');
-  const satoshis = BigInt(whole) * 100_000_000n + BigInt(fraction.padEnd(8, '0'));
+  const parts = parsePlainDecimalParts(value, { maxLength: 128, maxDecimals: 8, canonicalWhole: true });
+  if (!parts) throw new Error('BTC/LTC amount must be an exact decimal string with at most eight places.');
+  const satoshis = BigInt(parts.whole) * 100_000_000n + BigInt(parts.fraction.padEnd(8, '0'));
   if (satoshis <= 0n) throw new Error('BTC/LTC amount must be positive.');
   return satoshis;
 }
@@ -396,9 +397,7 @@ function verifyParentOutput(
   if (
     typeof rawTransactionHex !== 'string' ||
     rawTransactionHex.length < 20 ||
-    rawTransactionHex.length > 8_000_000 ||
-    rawTransactionHex.length % 2 !== 0 ||
-    !/^[0-9a-f]+$/.test(rawTransactionHex)
+    !isValidHexBytes(rawTransactionHex, MAX_UTXO_TRANSACTION_HEX_LENGTH)
   ) {
     throw new Error('UTXO parent transaction bytes are malformed.');
   }
@@ -718,7 +717,7 @@ export async function broadcastSignedUtxoWithdrawal(params: {
   rawTransactionHex: string;
   expectedTxid: string;
 }): Promise<{ txid: string; provider: string }> {
-  if (!/^[0-9a-f]+$/.test(params.rawTransactionHex) ||
+  if (!isValidHexBytes(params.rawTransactionHex, MAX_UTXO_TRANSACTION_HEX_LENGTH) ||
       !/^[0-9a-f]{64}$/.test(params.expectedTxid)) {
     throw new Error('Durable signed UTXO bytes or expected txid are malformed.');
   }
@@ -754,7 +753,7 @@ export async function broadcastSignedUtxoWithdrawal(params: {
           body: params.rawTransactionHex,
         });
         if (!response.ok) throw new Error('UTXO broadcast returned HTTP ' + response.status + '.');
-        returnedTxid = (await response.text()).trim().toLowerCase();
+        returnedTxid = (await readBoundedResponseText(response, 128)).trim().toLowerCase();
       }
       if (returnedTxid !== params.expectedTxid) {
         throw new Error('UTXO provider returned a different transaction ID.');
@@ -770,7 +769,7 @@ export async function broadcastSignedUtxoWithdrawal(params: {
 
 /** Hash bytes, not the hexadecimal representation; matches the database trigger. */
 export function hashSignedUtxoBytes(rawTransactionHex: string): string {
-  if (!/^[0-9a-f]+$/.test(rawTransactionHex) || rawTransactionHex.length % 2 !== 0) {
+  if (!isValidHexBytes(rawTransactionHex, MAX_UTXO_TRANSACTION_HEX_LENGTH)) {
     throw new Error('Signed UTXO byte representation is malformed.');
   }
   return createHash('sha256').update(Buffer.from(rawTransactionHex, 'hex')).digest('hex');

@@ -8,11 +8,7 @@ export const maxDuration = 30;
 
 function isAuthorized(req: NextRequest): boolean {
   const result = verifyWorkerAuth(req, {
-    allowedSecrets: [
-      process.env.CRON_SECRET_KEY,
-      process.env.CRON_SECRET,
-      process.env.DEPOSIT_WORKER_SECRET,
-    ],
+    allowedSecrets: [process.env.DEPOSIT_WORKER_SECRET],
     customHeaderNames: ['x-service-key', 'x-worker-secret'],
   });
 

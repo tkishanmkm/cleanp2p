@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { createClient } from '@/utils/supabase/server';
 import { NextResponse, type NextRequest } from 'next/server';
 
@@ -9,7 +10,11 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const body = await request.json().catch(() => ({}));
+  const boundedJsonBody = await readBoundedJsonObject(request, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
   const rawUsername = body.newUsername;
 
   if (!rawUsername || typeof rawUsername !== 'string') {

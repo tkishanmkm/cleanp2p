@@ -9,10 +9,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: Request) {
   try {
     const auth = verifyWorkerAuth(req, {
-      allowedSecrets: [
-        process.env.WITHDRAWAL_WORKER_SECRET,
-        process.env.WORKER_SECRET,
-      ],
+      allowedSecrets: [process.env.WITHDRAWAL_WORKER_SECRET],
       customHeaderNames: ['x-withdrawal-worker-secret', 'x-worker-secret'],
     });
 

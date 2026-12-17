@@ -1,6 +1,7 @@
 import { createClient, createBearerClient, getSupabaseAdminClient } from '@/utils/supabase/server';
 import { NextResponse, type NextRequest } from 'next/server';
 import { insertPaxonesSystemMessage } from '@/lib/trade-system-messages';
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,15 +36,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const contentLength = Number(request.headers.get('content-length') || 0);
-    if (contentLength > 4096) {
-      return NextResponse.json({ error: 'Request body too large' }, { status: 413 });
+    const parsedBody = await readBoundedJsonObject(request, 4096);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
     }
-    const body = await request.json().catch(() => null);
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-    const { targetUserId, action, activeTradeId } = body;
+    const { targetUserId, action, activeTradeId } = parsedBody.data;
 
     if (typeof targetUserId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetUserId)) {
       return NextResponse.json({ error: 'A valid target user ID is required' }, { status: 400 });
@@ -60,12 +57,20 @@ export async function POST(request: NextRequest) {
     if (action === 'BLOCK') {
       const { data: targetProfile, error: targetError } = await admin
         .from('profiles')
-        .select('id, is_admin_account')
+        .select('id, role, is_admin, is_admin_account')
         .eq('id', targetUserId)
         .maybeSingle();
-      if (targetError) return NextResponse.json({ error: 'Unable to validate target user' }, { status: 500 });
+      if (targetError) return NextResponse.json({ error: 'Unable to validate target user' }, { status: 503 });
       if (!targetProfile) return NextResponse.json({ error: 'Target user not found' }, { status: 404 });
-      if (targetProfile.is_admin_account) return NextResponse.json({ error: 'Admin accounts cannot be blocked here' }, { status: 403 });
+      const targetRole = String(targetProfile.role || '').toLowerCase();
+      if (
+        targetProfile.is_admin === true ||
+        targetProfile.is_admin_account === true ||
+        targetRole === 'admin' ||
+        targetRole === 'superadmin'
+      ) {
+        return NextResponse.json({ error: 'Administrator accounts cannot be blocked here' }, { status: 403 });
+      }
     }
 
     // Get and validate the current user's account state before any block mutation.
@@ -93,37 +98,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Restricted accounts cannot block other users.' }, { status: 403 });
     }
 
-    const currentBlocked: string[] = Array.isArray(blockerProfile?.blocked_users)
-      ? blockerProfile.blocked_users
-      : [];
+    // The database function owns both the normalized relationship and the
+    // compatibility array in one transaction under row/advisory locks.
+    const { data: blockResult, error: blockError } = await supabase.rpc('set_user_block_atomic', {
+      p_target_user_id: targetUserId,
+      p_action: action,
+    });
+    if (blockError || !blockResult || blockResult.success !== true) {
+      const code = blockError?.code || 'UNKNOWN';
+      const status = code === '42501' ? 403 : code === '22023' ? 400 : code === 'P0002' ? 404 : 503;
+      console.error('[USER_BLOCK] Atomic relationship change failed:', code);
+      return NextResponse.json({ error: 'Unable to complete the block operation safely.', code }, { status });
+    }
 
     if (action === 'BLOCK') {
-      // 1. Sync user_blocks table
-      try {
-        const { data: existingBlock } = await admin
-          .from('user_blocks')
-          .select('id')
-          .eq('blocker_id', user.id)
-          .eq('blocked_id', targetUserId)
-          .maybeSingle();
-
-        if (!existingBlock) {
-          await admin
-            .from('user_blocks')
-            .insert({ blocker_id: user.id, blocked_id: targetUserId });
-        }
-      } catch (e) {
-        console.warn('user_blocks table insert notice:', e);
-      }
-
-      // 2. Sync profiles.blocked_users array (ensure unique)
-      const updatedBlocked = Array.from(new Set([...currentBlocked, targetUserId]));
-      await admin
-        .from('profiles')
-        .update({ blocked_users: updatedBlocked, updated_at: new Date().toISOString() })
-        .eq('id', user.id);
-
-      // 3. Post System Message in Active Trade Chat if currently running
+      // Post a system notice only when the supplied active trade is the
+      // participant's actual current trade with the blocked counterparty.
       if (activeTradeId) {
         try {
           // A user may only emit a block notice in a trade they participate in,
@@ -168,30 +158,12 @@ export async function POST(request: NextRequest) {
 
       return NextResponse.json({ success: true, message: 'User blocked.' });
     } else if (action === 'UNBLOCK') {
-      // 1. Sync user_blocks table
-      try {
-        await admin
-          .from('user_blocks')
-          .delete()
-          .eq('blocker_id', user.id)
-          .eq('blocked_id', targetUserId);
-      } catch (e) {
-        console.warn('user_blocks table delete notice:', e);
-      }
-
-      // 2. Sync profiles.blocked_users array
-      const updatedBlocked = currentBlocked.filter((id) => id !== targetUserId);
-      await admin
-        .from('profiles')
-        .update({ blocked_users: updatedBlocked, updated_at: new Date().toISOString() })
-        .eq('id', user.id);
-
       return NextResponse.json({ success: true, message: 'User unblocked.' });
     }
 
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
-  } catch (error: any) {
-    console.error('Error in /api/user/block:', error);
-    return NextResponse.json({ error: error?.message || 'Failed to process block request' }, { status: 500 });
+  } catch (error) {
+    console.error('[USER_BLOCK] Unexpected failure:', error instanceof Error ? error.name : 'unknown');
+    return NextResponse.json({ error: 'Unable to complete the block request safely.' }, { status: 500 });
   }
 }

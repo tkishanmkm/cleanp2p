@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
 import { hashSecurityAnswer, verifySecurityAnswer } from '@/lib/security-answer';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 import { getURL } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -58,6 +59,13 @@ function getTrustedRecoveryOrigin(): string {
 
 export async function POST(req: Request) {
   try {
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'auth:forgot_password',
+      maxRequests: 10,
+      windowSeconds: 900,
+    });
+    if (rateLimited) return rateLimited;
+
     const contentLength = Number(req.headers.get('content-length') || 0);
     if (Number.isFinite(contentLength) && contentLength > MAX_RECOVERY_BODY_BYTES) {
       return NextResponse.json({ error: 'Request body is too large.' }, { status: 413 });

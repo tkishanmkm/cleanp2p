@@ -6,6 +6,8 @@ import { updateAdContentAtomically } from '@/lib/ad-content';
 import { checkNewTradeEligibility } from '@/lib/account-action-guard';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { normalizeAdPaymentMethods } from '@/lib/payment-method-catalog';
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -151,6 +153,14 @@ export async function PATCH(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const patchAliasLimited = await enforceApiRateLimit(request, {
+      scope: 'p2p:ad_alias_edit',
+      userId: user.id,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (patchAliasLimited) return patchAliasLimited;
+
     try {
       const { assertUserNotEmergencyFrozen } = await import('@/lib/user-freeze');
       await assertUserNotEmergencyFrozen(user.id);
@@ -180,10 +190,11 @@ export async function PATCH(
       return NextResponse.json({ error: 'Forbidden. You do not own this advertisement.' }, { status: 403 });
     }
 
-    const rawBody = await request.json();
-    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
-      return NextResponse.json({ error: 'A valid advertisement update object is required.' }, { status: 400 });
+    const boundedBody = await readBoundedJsonObject(request, 16 * 1024);
+    if (!boundedBody.ok) {
+      return NextResponse.json({ error: boundedBody.error }, { status: boundedBody.status });
     }
+    const rawBody = boundedBody.data;
 
     // Sanitize payload data types
     const body: Record<string, any> = { ...rawBody };
@@ -545,6 +556,14 @@ export async function DELETE(
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const patchAliasLimited = await enforceApiRateLimit(request, {
+      scope: 'p2p:ad_alias_edit',
+      userId: user.id,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (patchAliasLimited) return patchAliasLimited;
 
     // Resolve ad across ads / p2p_ads using universal resolver
     const resolved = await findAdById(id);

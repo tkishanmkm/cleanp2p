@@ -7,12 +7,7 @@ export const dynamic = 'force-dynamic';
 
 function isAuthorized(req: NextRequest): boolean {
   const result = verifyWorkerAuth(req, {
-    allowedSecrets: [
-      process.env.WITHDRAWAL_WORKER_SECRET,
-      process.env.WORKER_SECRET,
-      process.env.CRON_SECRET_KEY,
-      process.env.CRON_SECRET,
-    ],
+    allowedSecrets: [process.env.WITHDRAWAL_WORKER_SECRET],
     customHeaderNames: ['x-service-key', 'x-worker-secret', 'x-withdrawal-worker-secret'],
   });
 

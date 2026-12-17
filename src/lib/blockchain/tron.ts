@@ -1,12 +1,17 @@
+import { createHash } from 'node:crypto';
+import { parsePlainDecimalParts } from '@/lib/security/bounded-amount';
 import { TronWeb } from 'tronweb';
 import {
   getTronHotWalletAddress,
   getTronHotWalletCredentials,
   getTronProviderApiKey,
 } from '@/lib/security/custody-vault';
+import { recoverTronAddressFromProtobufDigest } from '@/lib/blockchain/tron-protobuf-signer';
+import { verifyTronSignedWithdrawalPayload } from '@/lib/blockchain/verify-tron-withdrawal';
 
 export interface TronConfig {
   fullHost: string;
+  secondaryFullHost: string | null;
   usdtContract: string;
   usdtDecimals: number;
   requiredConfirmations: number;
@@ -14,6 +19,7 @@ export interface TronConfig {
 
 export const TRON_CONFIG: TronConfig = {
   fullHost: process.env.TRON_RPC_URL || 'https://api.trongrid.io',
+  secondaryFullHost: process.env.TRON_BACKUP_RPC_URL?.trim() || process.env.TRON_SECONDARY_RPC_URL?.trim() || null,
   // TRON mainnet USDT contract is fixed to prevent counterfeit-token payouts.
   usdtContract: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
   usdtDecimals: 6,
@@ -101,13 +107,13 @@ export function parseUnitsTron(amount: string | number, decimals: number = 6): b
   }
 
   const text = String(amount).trim();
-  const match = /^(\d+)(?:\.(\d+))?$/.exec(text);
-  if (!match) {
+  const parts = parsePlainDecimalParts(text, { maxLength: 128, maxDecimals: 18 });
+  if (!parts) {
     throw new Error('Amount must be a plain positive decimal number');
   }
 
-  const whole = match[1];
-  const fraction = match[2] ?? '';
+  const whole = parts.whole;
+  const fraction = parts.fraction;
   if (fraction.length > decimals) {
     throw new Error(`Amount exceeds supported precision of ${decimals} decimal places`);
   }
@@ -177,8 +183,46 @@ export async function prepareSignedTrc20Transfer(params: {
   if (!/^[a-f0-9]{64}$/.test(txHash)) {
     throw new Error('Signed TRON transaction has an invalid transaction ID');
   }
-  if (!Array.isArray((signedTransaction as any)?.signature) || (signedTransaction as any).signature.length === 0) {
-    throw new Error('TRON transaction signing did not produce a signature');
+  const signatures = (signedTransaction as any)?.signature;
+  if (!Array.isArray(signatures) || signatures.length !== 1 || typeof signatures[0] !== 'string') {
+    throw new Error('TRON transaction signing did not produce a canonical single signature');
+  }
+
+  // Independent protobuf hash & secp256k1 65-byte low-S signer recovery verification
+  const txUtils = (tronWeb as any).utils?.transaction;
+  if (
+    typeof txUtils?.txJsonToPb !== 'function' ||
+    typeof txUtils?.txPbToRawDataHex !== 'function' ||
+    typeof txUtils?.txPbToTxID !== 'function'
+  ) {
+    throw new Error('TRON transaction protobuf verifier is unavailable; refusing unsigned/unverified transaction');
+  }
+  const pb = txUtils.txJsonToPb(signedTransaction);
+  const canonicalRawDataHex = String(txUtils.txPbToRawDataHex(pb) || '').replace(/^0x/i, '').toLowerCase();
+  const canonicalTxHash = String(txUtils.txPbToTxID(pb) || '').replace(/^0x/i, '').toLowerCase();
+  const suppliedRawDataHex = String((signedTransaction as any)?.raw_data_hex || '').replace(/^0x/i, '').toLowerCase();
+  const shaDigest = canonicalRawDataHex
+    ? createHash('sha256').update(Buffer.from(canonicalRawDataHex, 'hex')).digest('hex').toLowerCase()
+    : '';
+  if (!canonicalRawDataHex || canonicalRawDataHex !== suppliedRawDataHex || canonicalTxHash !== txHash || shaDigest !== txHash) {
+    throw new Error('TRON signed protobuf raw_data_hex or txID does not match SHA-256 protobuf digest');
+  }
+
+  const recovered = recoverTronAddressFromProtobufDigest(shaDigest, signatures[0]);
+  if (recovered.recoveredAddress !== signerAddress) {
+    throw new Error('TRON 65-byte ECDSA signature recovery failed to match configured hot wallet');
+  }
+
+  const payloadCheck = verifyTronSignedWithdrawalPayload({
+    signedTransaction,
+    txHash,
+    expectedSenderHex: tronWeb.address.toHex(signerAddress),
+    expectedDestinationHex: tronWeb.address.toHex(toAddress),
+    expectedTokenContractHex: tronWeb.address.toHex(TRON_CONFIG.usdtContract),
+    expectedAmountUnits: rawAmount,
+  });
+  if (!payloadCheck.verified) {
+    throw new Error(`TRON signed payload failed independent policy verification: ${payloadCheck.reason}`);
   }
 
   return {
@@ -341,5 +385,173 @@ export async function getTronTransactionConfirmations(txHash: string, tronWebOve
   } catch (err) {
     // RPC errors are indeterminate, not proof of an on-chain failure.
     return { confirmations: 0, isConfirmed: false, success: undefined };
+  }
+}
+
+export interface TronQuorumResult {
+  status: 'QUORUM_CONFIRMED' | 'PROVIDER_DIVERGENCE' | 'SINGLE_SOURCE_ONLY' | 'INDETERMINATE';
+  confirmations: number;
+  blockNumber?: number;
+  blockHash?: string;
+  success?: boolean;
+  reason?: string;
+}
+
+async function fetchTronSolidifiedBlockHeight(
+  hostUrl: string,
+  apiKey: string | undefined,
+  fetchImpl: typeof fetch = fetch,
+): Promise<number | null> {
+  try {
+    const parsed = new URL(hostUrl);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiKey) headers['TRON-PRO-API-KEY'] = apiKey;
+    const response = await fetchImpl(new URL('/walletsolidity/getnowblock', parsed.origin), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ visible: true }),
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { block_header?: { raw_data?: { number?: unknown } } };
+    const height = body.block_header?.raw_data?.number;
+    return typeof height === 'number' && Number.isSafeInteger(height) && height > 0 ? height : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Compares primary and independent secondary TRON FullNode/Solidity providers to
+ * fail closed on single-provider spoofing, stale nodes, or chain divergence.
+ */
+export async function probeAndVerifyTronQuorum(
+  txHash: string,
+  options?: {
+    primaryHost?: string;
+    secondaryHost?: string | null;
+    primaryTronWeb?: any;
+    secondaryTronWeb?: any;
+    fetchImpl?: typeof fetch;
+    maxTipHeightDelta?: number;
+  },
+): Promise<TronQuorumResult> {
+  const primaryHost = (options?.primaryHost ?? TRON_CONFIG.fullHost).trim();
+  const secondaryHost = (options?.secondaryHost ?? TRON_CONFIG.secondaryFullHost ?? '').trim();
+  const maxDelta = options?.maxTipHeightDelta ?? 5;
+
+  if (!secondaryHost) {
+    return {
+      status: 'SINGLE_SOURCE_ONLY',
+      confirmations: 0,
+      reason: 'TRON_SECONDARY_RPC_URL_MISSING',
+    };
+  }
+
+  let primaryOrigin: string;
+  let secondaryOrigin: string;
+  try {
+    primaryOrigin = new URL(primaryHost).origin;
+    secondaryOrigin = new URL(secondaryHost).origin;
+  } catch {
+    return { status: 'INDETERMINATE', confirmations: 0, reason: 'TRON_RPC_URL_INVALID' };
+  }
+
+  if (primaryOrigin.toLowerCase() === secondaryOrigin.toLowerCase()) {
+    return {
+      status: 'SINGLE_SOURCE_ONLY',
+      confirmations: 0,
+      reason: 'TRON_PROVIDERS_NOT_INDEPENDENT',
+    };
+  }
+
+  const apiKey = await getTronProviderApiKey();
+  const secondaryInstance =
+    options?.secondaryTronWeb ||
+    new TronWeb({ fullHost: secondaryOrigin });
+
+  const [primaryObs, secondaryObs, primaryHeight, secondaryHeight, primaryGenesis, secondaryGenesis] = await Promise.all([
+    getTronTransactionConfirmations(txHash, options?.primaryTronWeb),
+    getTronTransactionConfirmations(txHash, secondaryInstance),
+    options?.primaryTronWeb ? Promise.resolve(primaryObsFallbackHeight(options.primaryTronWeb)) : fetchTronSolidifiedBlockHeight(primaryOrigin, apiKey, options?.fetchImpl),
+    options?.secondaryTronWeb ? Promise.resolve(primaryObsFallbackHeight(options.secondaryTronWeb)) : fetchTronSolidifiedBlockHeight(secondaryOrigin, undefined, options?.fetchImpl),
+    fetchTronGenesisBlockId(options?.primaryTronWeb),
+    fetchTronGenesisBlockId(secondaryInstance),
+  ]);
+
+  if (primaryGenesis && secondaryGenesis && primaryGenesis !== secondaryGenesis) {
+    return {
+      status: 'PROVIDER_DIVERGENCE',
+      confirmations: 0,
+      reason: 'TRON_GENESIS_NETWORK_MISMATCH',
+    };
+  }
+
+  if (primaryHeight === null || secondaryHeight === null) {
+    return {
+      status: 'INDETERMINATE',
+      confirmations: 0,
+      reason: 'TRON_BLOCK_HEIGHT_UNAVAILABLE',
+    };
+  }
+
+  if (Math.abs(primaryHeight - secondaryHeight) > maxDelta) {
+    return {
+      status: 'PROVIDER_DIVERGENCE',
+      confirmations: 0,
+      reason: 'TRON_TIP_HEIGHT_DIVERGENCE',
+    };
+  }
+
+  if (!primaryObs.isConfirmed || !secondaryObs.isConfirmed) {
+    return {
+      status: 'INDETERMINATE',
+      confirmations: Math.min(primaryObs.confirmations, secondaryObs.confirmations),
+      blockNumber: primaryObs.blockNumber ?? secondaryObs.blockNumber,
+      blockHash: primaryObs.blockHash ?? secondaryObs.blockHash,
+      success: primaryObs.success === secondaryObs.success ? primaryObs.success : undefined,
+      reason: 'TRON_CONFIRMATIONS_NOT_FINAL',
+    };
+  }
+
+  if (
+    primaryObs.blockNumber !== secondaryObs.blockNumber ||
+    primaryObs.blockHash !== secondaryObs.blockHash ||
+    primaryObs.success !== secondaryObs.success
+  ) {
+    return {
+      status: 'PROVIDER_DIVERGENCE',
+      confirmations: 0,
+      reason: 'TRON_TRANSACTION_EVIDENCE_MISMATCH',
+    };
+  }
+
+  return {
+    status: 'QUORUM_CONFIRMED',
+    confirmations: Math.min(primaryObs.confirmations, secondaryObs.confirmations),
+    blockNumber: primaryObs.blockNumber,
+    blockHash: primaryObs.blockHash,
+    success: primaryObs.success,
+  };
+}
+
+async function primaryObsFallbackHeight(instance: any): Promise<number | null> {
+  try {
+    const b = await instance?.trx?.getCurrentBlock?.();
+    const n = b?.block_header?.raw_data?.number;
+    return typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchTronGenesisBlockId(instance: any): Promise<string | null> {
+  try {
+    const genesis = await instance?.trx?.getBlockByNumber?.(0);
+    const id = String(genesis?.blockID || '').trim().toLowerCase();
+    return /^[0-9a-f]{64}$/.test(id) ? id : null;
+  } catch {
+    return null;
   }
 }

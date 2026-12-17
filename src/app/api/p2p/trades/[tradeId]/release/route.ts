@@ -1,8 +1,10 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { verifyUserTotpForSensitiveAction } from '@/lib/2fa';
 import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export async function POST(
   req: NextRequest,
@@ -13,7 +15,11 @@ export async function POST(
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tradeId)) {
       return NextResponse.json({ error: 'A valid trade ID is required.' }, { status: 400 });
     }
-    const body = await req.json().catch(() => null);
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ error: 'A valid JSON object is required.' }, { status: 400 });
     }
@@ -38,6 +44,13 @@ export async function POST(
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'p2p:trades_release_alias',
+      userId: user.id,
+      maxRequests: 25,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
     // Keep administrative identity claims out of the participant release endpoint;
     // dispute settlement must go through the dedicated verified-admin workflow.
     if (user.app_metadata?.role === 'admin' || user.user_metadata?.role === 'admin') {

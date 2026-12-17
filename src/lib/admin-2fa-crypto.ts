@@ -25,10 +25,10 @@ function getAdminEncryptionKey(): Buffer {
   } else if (cleanKey.length === 32) {
     // 32-character raw string (32 bytes)
     keyBuffer = Buffer.from(cleanKey, 'utf8');
-  } else if (/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(cleanKey)) {
-    // Strict standard Base64; Buffer.from alone accepts malformed input.
+  } else if (cleanKey.length === 44) {
+    // A canonical Base64 encoding of 32 bytes is exactly 44 characters.
     keyBuffer = Buffer.from(cleanKey, 'base64');
-    if (keyBuffer.toString('base64') !== cleanKey) {
+    if (keyBuffer.length !== 32 || keyBuffer.toString('base64') !== cleanKey) {
       throw new Error('ADMIN_2FA_ENCRYPTION_KEY must be canonical Base64.');
     }
   } else {
@@ -123,6 +123,20 @@ export function decryptAdminTOTPSecret(encryptedOrPlainSecret: string | null | u
   }
 }
 
+function isBoundedCiphertextHex(value: string): boolean {
+  // TOTP inputs are limited to 128 Base32 characters plus up to six padding
+  // characters, so AES-GCM ciphertext is at most 134 bytes / 268 hex chars.
+  if (value.length === 0 || value.length > 268 || value.length % 2 !== 0) return false;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    const isDigit = code >= 48 && code <= 57;
+    const isLowerHex = code >= 97 && code <= 102;
+    const isUpperHex = code >= 65 && code <= 70;
+    if (!isDigit && !isLowerHex && !isUpperHex) return false;
+  }
+  return true;
+}
+
 /**
  * Checks if a string is in versioned AES-256-GCM encrypted format.
  */
@@ -134,7 +148,7 @@ export function isEncryptedAdminTOTPSecret(value: string | null | undefined): bo
     && parts[1] === 'enc'
     && /^[0-9a-f]{24}$/i.test(parts[2])
     && /^[0-9a-f]{32}$/i.test(parts[3])
-    && /^(?:[0-9a-f]{2})+$/i.test(parts[4]);
+    && isBoundedCiphertextHex(parts[4]);
 }
 
 /**

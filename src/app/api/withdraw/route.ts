@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { executeCanonicalWithdrawal } from '@/lib/services/withdrawalService';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +39,13 @@ async function readBoundedBody(request: Request): Promise<string | null> {
 
 export async function POST(request: Request) {
   try {
+    const rateLimited = await enforceApiRateLimit(request, {
+      scope: 'wallet:withdraw_legacy_alias',
+      maxRequests: 15,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
     const contentLength = Number(request.headers.get('content-length') || 0);
     if (Number.isFinite(contentLength) && contentLength > MAX_WITHDRAWAL_REQUEST_BYTES) {
       return NextResponse.json({ error: 'Withdrawal request body is too large.' }, { status: 413 });

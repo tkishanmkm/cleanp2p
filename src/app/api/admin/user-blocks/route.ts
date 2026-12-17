@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
 
     if (error) {
       console.error("[GET /api/admin/user-blocks] Error:", error);
-      return NextResponse.json({ success: false, error: error.message, blocks: [] }, { status: 500 });
+      return NextResponse.json({ success: false, error: "Failed to fetch user blocks.", blocks: [] }, { status: 500 });
     }
 
     // Fetch user profiles for mapping
@@ -79,7 +80,7 @@ export async function GET(req: NextRequest) {
     });
   } catch (err: any) {
     console.error("[GET /api/admin/user-blocks] Internal error:", err);
-    return NextResponse.json({ success: false, error: err.message, blocks: [] }, { status: 500 });
+    return NextResponse.json({ success: false, error: "Internal server error", blocks: [] }, { status: 500 });
   }
 }
 
@@ -94,7 +95,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Full administrator access is required to change user blocks.' }, { status: 403 });
     }
 
-    const body = await req.json().catch(() => null);
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ success: false, error: "A valid JSON object is required." }, { status: 400 });
     }
@@ -130,6 +135,6 @@ export async function POST(req: NextRequest) {
     });
   } catch (err: any) {
     console.error("[POST /api/admin/user-blocks] Internal error:", err);
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 });
   }
 }

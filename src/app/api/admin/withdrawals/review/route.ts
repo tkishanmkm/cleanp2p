@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
@@ -22,7 +23,11 @@ export async function POST(req: NextRequest) {
     const adminId = auth.adminId;
     const supabaseAdmin = getSupabaseAdminClient();
 
-    const body = await req.json().catch(() => null);
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ error: 'A valid JSON object is required.' }, { status: 400 });
     }

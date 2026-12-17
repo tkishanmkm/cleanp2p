@@ -1,6 +1,8 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -35,6 +37,13 @@ export async function POST(
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'p2p:trades_pay_alias',
+      userId: user.id,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     // Payment confirmation is a buyer action. Do not rely on an admin exception
     // in the SECURITY DEFINER RPC; its authenticated caller path is participant-only.
@@ -53,7 +62,11 @@ export async function POST(
     if (trade.buyer_id !== user.id) {
       return NextResponse.json({ error: 'Only the buyer can mark this trade as paid.' }, { status: 403 });
     }
-    const body = await req.json().catch(() => ({}));
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     const rawPaymentMethod = body?.paymentMethod ?? body?.payment_method;
     let paymentMethod: string | null = null;
     if (rawPaymentMethod !== undefined && rawPaymentMethod !== null) {

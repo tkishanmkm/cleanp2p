@@ -55,6 +55,9 @@ export async function GET(req: NextRequest) {
 
     if (assetParam) {
       const assetClean = assetParam.trim();
+      if (!/^[A-Za-z0-9_-]{1,24}$/.test(assetClean)) {
+        return NextResponse.json({ error: 'Invalid asset filter.' }, { status: 400 });
+      }
       query = query.or(`crypto.ilike.${assetClean},asset_symbol.ilike.${assetClean}`);
     }
 
@@ -64,7 +67,7 @@ export async function GET(req: NextRequest) {
 
     if (error) {
       console.error('Error fetching transfer history:', error);
-      return NextResponse.json({ error: error.message || 'Failed to fetch transfer history' }, { status: 500 });
+      return NextResponse.json({ error: 'Failed to fetch transfer history.' }, { status: 500 });
     }
 
     const totalCount = count ?? 0;
@@ -139,6 +142,6 @@ export async function GET(req: NextRequest) {
     });
   } catch (err: any) {
     console.error('Unexpected error in transfer history API:', err);
-    return NextResponse.json({ error: err?.message || 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

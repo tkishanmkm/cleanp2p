@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 
@@ -12,8 +13,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { newUsername } = await req.json();
-    const normalized = newUsername?.trim().toLowerCase();
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const newUsername = typeof boundedJsonBody.data.newUsername === 'string' ? boundedJsonBody.data.newUsername : '';
+    const normalized = newUsername.trim().toLowerCase();
 
     // 1. Length & Format Checks
     const usernameRegex = /^[a-z0-9._]{5,25}$/;

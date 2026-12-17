@@ -1,9 +1,11 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { getOrDeriveUserDepositAddresses } from '@/lib/hd-derivation-engine';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 /**
  * Initializes Supabase Admin Client bypassing RLS policies
@@ -124,16 +126,28 @@ async function handleProvisioning(req: NextRequest) {
       );
     }
 
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'wallet:provision_address',
+      userId: user.id,
+      maxRequests: 20,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
     // 3. Parse input body / params
     let rawChain = '';
     let rawAsset = '';
     let rawNetwork = '';
 
     if (req.method === 'POST') {
-      const body = await req.json().catch(() => ({}));
-      rawChain = body.chain || '';
-      rawAsset = body.asset || '';
-      rawNetwork = body.network || '';
+      const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
+      rawChain = typeof body.chain === 'string' ? body.chain : '';
+      rawAsset = typeof body.asset === 'string' ? body.asset : '';
+      rawNetwork = typeof body.network === 'string' ? body.network : '';
     } else {
       const url = new URL(req.url);
       rawChain = url.searchParams.get('chain') || '';
@@ -171,7 +185,7 @@ async function handleProvisioning(req: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error: err?.message || 'Failed to provision deposit address. Please try again.',
+        error: 'Failed to provision deposit address. Please try again.',
       },
       { status: 500 }
     );

@@ -4,6 +4,7 @@ import { assertPlatformControlAllowed } from '@/lib/platform-guard';
 import { parseExactPositiveDecimalString, parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 import { checkPasswordChangeHold } from '@/lib/withdrawal-security';
 import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { screenOnchainOperation } from '@/lib/compliance/onchain-kyt-screening';
 import {
   resolveAuthoritativeWithdrawalFee,
   calculateWithdrawalUsdEquivalent,
@@ -416,8 +417,13 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
     };
   }
 
-  const minWithdrawalText = typeof networkConfig.min_withdrawal === 'string'
-    ? parseExactPositiveDecimalString(networkConfig.min_withdrawal, 18)
+  const rawMinWithdrawal = typeof networkConfig.min_withdrawal === 'string'
+    ? networkConfig.min_withdrawal
+    : typeof networkConfig.min_withdrawal === 'number' && Number.isFinite(networkConfig.min_withdrawal)
+      ? networkConfig.min_withdrawal.toString()
+      : null;
+  const minWithdrawalText = rawMinWithdrawal !== null
+    ? parseExactPositiveDecimalString(rawMinWithdrawal, 18)
     : null;
   const minimumComparison = minWithdrawalText
     ? compareExactDecimalStrings(strictAmount.decimal, minWithdrawalText, 18)
@@ -595,6 +601,38 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
       error: 'The minimum withdrawal is $5 USD equivalent. Smaller deposits may remain in your wallet, but cannot be withdrawn until the minimum is reached.',
       message: 'Minimum withdrawal is $5 USD equivalent.',
       statusCode: 400,
+    };
+  }
+
+  // 6. Fail-closed on-chain KYT & sanctions screening prior to balance reservation.
+  const kytResult = await screenOnchainOperation({
+    direction: 'withdrawal',
+    asset: assetSymbol as 'BTC' | 'LTC' | 'ETH' | 'USDT',
+    networkCode: networkCode as 'BTC' | 'LTC' | 'ERC20' | 'BEP20' | 'TRC20',
+    address: validDestination,
+    amountUsd: usdEquivalent,
+    userId: user.id,
+  });
+  if (kytResult.decision === 'REJECTED') {
+    return {
+      success: false,
+      status: 'WITHDRAWAL_KYT_REJECTED',
+      error: 'Withdrawal rejected by automated sanctions and risk screening policy.',
+      message: 'Destination failed compliance screening.',
+      statusCode: 403,
+    };
+  }
+  if (kytResult.decision !== 'APPROVED') {
+    return {
+      success: false,
+      status: kytResult.decision === 'MANUAL_REVIEW' ? 'WITHDRAWAL_KYT_MANUAL_REVIEW' : 'WITHDRAWAL_KYT_UNAVAILABLE',
+      error: kytResult.decision === 'MANUAL_REVIEW'
+        ? 'Withdrawal requires manual compliance review before funds can be dispatched.'
+        : 'On-chain risk screening is currently unavailable. No funds were reserved.',
+      message: kytResult.decision === 'MANUAL_REVIEW'
+        ? 'Compliance manual review required.'
+        : 'Risk screening unavailable.',
+      statusCode: kytResult.decision === 'MANUAL_REVIEW' ? 403 : 503,
     };
   }
 

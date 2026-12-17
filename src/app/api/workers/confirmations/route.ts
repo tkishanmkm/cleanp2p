@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from 'next/server';
 import { runConfirmationsWorker } from '@/jobs/confirmationsWorker';
 import { supabaseService } from '@/lib/supabase/service-role';
@@ -23,7 +24,11 @@ async function isAuthorized(req: NextRequest): Promise<boolean> {
     return false;
   }
 
-  const body = await req.json().catch(() => null) as unknown;
+  const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return false;
+    }
+    const body = boundedJsonBody.data;
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return false;
   }

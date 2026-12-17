@@ -78,7 +78,8 @@ export function assessDiditApproval(
   if (envelope.workflow_id !== context.workflowId) return result('wrong_workflow');
   if (envelope.session_id !== context.sessionId) return result('wrong_session');
   if (envelope.vendor_data !== context.userId) return result('wrong_user');
-  if (typeof envelope.session_kind === 'string' && envelope.session_kind !== 'user') {
+  const sessionKind = envelope.session_kind ?? decision.session_kind;
+  if (sessionKind !== undefined && sessionKind !== 'user') {
     return result('wrong_session_kind');
   }
   if (envelope.status !== 'Approved') return result('outer_status_not_approved');

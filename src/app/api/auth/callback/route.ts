@@ -1,15 +1,45 @@
 import { createClient } from '@/lib/supabase/server';
+import { randomBytes } from 'node:crypto';
+import { getURL } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 
+function getCanonicalCallbackOrigin(): string {
+  const configuredUrl = new URL(getURL());
+  const isLocalDevelopment =
+    process.env.NODE_ENV === 'development' &&
+    (configuredUrl.hostname === 'localhost' || configuredUrl.hostname === '127.0.0.1');
+  if (configuredUrl.protocol !== 'https:' && !isLocalDevelopment) {
+    throw new Error('OAuth callback origin must use HTTPS.');
+  }
+  if (configuredUrl.username || configuredUrl.password) {
+    throw new Error('OAuth callback origin must not contain credentials.');
+  }
+  return configuredUrl.origin;
+}
+
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
+  let canonicalOrigin: string;
+  try {
+    canonicalOrigin = getCanonicalCallbackOrigin();
+  } catch {
+    return new Response('Authentication configuration is unavailable.', {
+      status: 503,
+      headers: { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
   const code = requestUrl.searchParams.get('code');
   const error = requestUrl.searchParams.get('error');
   const errorDescription = requestUrl.searchParams.get('error_description');
 
   if (error) {
-    console.error('OAuth Callback Error:', error, errorDescription);
+    console.error('[OAuth Callback] Provider returned an authentication error:', {
+      code: String(error).replace(/[\r\n\u0000-\u001f\u007f]/g, '').slice(0, 80),
+      description: typeof errorDescription === 'string'
+        ? errorDescription.replace(/[\r\n\u0000-\u001f\u007f]/g, '').slice(0, 240)
+        : null,
+    });
   }
 
   let requires2FA = false;
@@ -24,18 +54,28 @@ export async function GET(request: Request) {
         const user = data.user;
 
         try {
-          const { data: user2FAProfile } = await supabase
+          const { data: user2FAProfile, error: user2FAProfileError } = await supabase
             .from('profiles')
             .select('is_2fa_enabled, is_mfa_enabled, two_factor_enabled')
             .eq('id', user.id)
             .maybeSingle();
 
+          if (user2FAProfileError || !user2FAProfile) {
+            authSucceeded = false;
+            await supabase.auth.signOut();
+            throw new Error('OAuth account 2FA state could not be verified.');
+          }
+
           requires2FA = Boolean(
-            user2FAProfile?.is_2fa_enabled ||
-            user2FAProfile?.is_mfa_enabled ||
-            user2FAProfile?.two_factor_enabled
+            user2FAProfile.is_2fa_enabled ||
+            user2FAProfile.is_mfa_enabled ||
+            user2FAProfile.two_factor_enabled
           );
-        } catch (_) {}
+        } catch (securityErr) {
+          authSucceeded = false;
+          await supabase.auth.signOut().catch(() => undefined);
+          throw securityErr;
+        }
 
         try {
           const { data: profile } = await supabase
@@ -71,7 +111,7 @@ export async function GET(request: Request) {
             throw new Error('OAuth session access token is unavailable for authenticated wallet provisioning.');
           }
 
-          const provisionResponse = await fetch(`${requestUrl.origin}/api/auth/provision-wallets`, {
+          const provisionResponse = await fetch(`${canonicalOrigin}/api/auth/provision-wallets`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -101,12 +141,13 @@ export async function GET(request: Request) {
 
   // Never report a successful callback when the authorization code could not be exchanged.
   if (!authSucceeded) {
-    const failureUrl = new URL('/login', requestUrl.origin);
+    const failureUrl = new URL('/login', canonicalOrigin);
     failureUrl.searchParams.set('error', 'oauth_callback_failed');
     return Response.redirect(failureUrl, 303);
   }
 
-  const trustedOrigin = JSON.stringify(requestUrl.origin);
+  const trustedOrigin = JSON.stringify(canonicalOrigin);
+  const scriptNonce = randomBytes(18).toString('base64');
   const html = `<!DOCTYPE html>
 <html>
 <head>
@@ -124,7 +165,7 @@ export async function GET(request: Request) {
     <div class="spinner"></div>
     <div>Authentication complete. Redirecting...</div>
   </div>
-  <script>
+  <script nonce="${scriptNonce}">
     try {
       var req2FA = ${requires2FA ? 'true' : 'false'};
       if (window.opener) {
@@ -138,7 +179,7 @@ export async function GET(request: Request) {
         window.location.href = req2FA ? '/auth/2fa' : '/buy';
       }
     } catch (e) {
-      window.location.href = '/buy';
+      window.location.href = (typeof req2FA !== 'undefined' && req2FA) ? '/auth/2fa' : '/buy';
     }
   </script>
 </body>
@@ -147,6 +188,11 @@ export async function GET(request: Request) {
   return new Response(html, {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store, max-age=0',
+      'Pragma': 'no-cache',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${scriptNonce}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     },
   });
 }

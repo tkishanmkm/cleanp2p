@@ -33,7 +33,7 @@ test('private media proxy uses the canonical admin resolver and blocks inactive 
 test('uploads remain participant-only and moderator-only evidence requires a disputed trade', () => {
   assert.match(uploadRoute, /trade\.buyer_id !== user\.id && trade\.seller_id !== user\.id/);
   assert.match(uploadRoute, /visibility === 'moderator_only'[\s\S]{0,220}!\['disputed', 'dispute'\]\.includes\(String\(trade\.status/);
-  assert.match(uploadRoute, /uploadToB2\(key, finalBuffer, finalContentType\)/);
+  assert.match(uploadRoute, /uploadToB2\(key, finalBuffer, finalContentType, finalContentEncoding\)/);
   assert.match(uploadRoute, /\.from\('trade_files'\)/);
   assert.match(uploadRoute, /\.from\('trade_messages'\)/);
 });

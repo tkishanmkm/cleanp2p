@@ -11,6 +11,8 @@ import { resolveDepositAddressOwner } from '@/lib/wallet/deposit-address-owner.s
 import { DepositAddressOwnershipConflictError } from '@/lib/wallet/deposit-address-owner';
 import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 function parseTransferAmount(value: unknown): { decimal: string; numeric: number } | null {
   const parsed = parseStrictDecimalAmount(value, {
@@ -28,6 +30,14 @@ export async function POST(req: NextRequest) {
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'wallet:transfer',
+      userId: user.id,
+      maxRequests: 20,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     // Pending Withdrawal Approval Lockout Check
     const isWithdrawalPending = await hasPendingWithdrawalApproval(user.id);
@@ -58,11 +68,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const admin = getSupabaseAdminClient();
-    const body = await req.json().catch(() => null);
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: 'A valid JSON object is required.' }, { status: 400 });
+    const parsedBody = await readBoundedJsonObject(req, 8 * 1024);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
     }
+    const body = parsedBody.data;
+    const admin = getSupabaseAdminClient();
 
     const {
       recipientInput,
@@ -105,7 +116,14 @@ export async function POST(req: NextRequest) {
       }, { status: 400 });
     }
 
-    if (!targetIdentifier || !coinSymbol || !parsedAmount) {
+    if (!['USDT', 'BTC', 'ETH', 'LTC'].includes(coinSymbol)) {
+      return NextResponse.json(
+        { error: 'Only USDT, BTC, ETH, and LTC are supported for internal transfers.', code: 'UNSUPPORTED_TRANSFER_ASSET' },
+        { status: 400 },
+      );
+    }
+
+    if (!targetIdentifier || targetIdentifier.length > 128 || !coinSymbol || !parsedAmount) {
       return NextResponse.json({
         error: 'Invalid transfer payload. Recipient and a positive amount with at most 8 decimal places are required.',
         code: 'INVALID_TRANSFER_AMOUNT',
@@ -113,12 +131,15 @@ export async function POST(req: NextRequest) {
     }
 
     // 1. Fetch sender profile & check banned / restricted / emergency frozen status
-    const { data: senderProfile } = await admin
+    const { data: senderProfile, error: senderProfileError } = await admin
       .from('profiles')
       .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, is_on_hold, blocked_users, account_status, status, is_2fa_enabled, is_mfa_enabled, two_factor_enabled, totp_secret, two_factor_secret, is_verified, id_verified, kyc_status, verification_tier')
       .eq('id', user.id)
       .maybeSingle();
 
+    if (senderProfileError) {
+      return NextResponse.json({ error: 'Sender security state could not be verified safely.' }, { status: 503 });
+    }
     if (!senderProfile) {
       return NextResponse.json({ error: 'Sender profile not found.' }, { status: 404 });
     }
@@ -189,54 +210,37 @@ export async function POST(req: NextRequest) {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanTarget);
 
     // 3a. Check by exact / case-insensitive username in profiles
-    const { data: profByUsername } = await admin
+    const { data: profByUsername, error: usernameLookupError } = await admin
       .from('profiles')
       .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, is_on_hold, blocked_users, account_status, status')
       .ilike('username', escapedTargetPattern)
       .maybeSingle();
 
+    if (usernameLookupError) {
+      return NextResponse.json({ error: 'Recipient could not be verified safely.' }, { status: 503 });
+    }
     if (profByUsername) {
       recipientProfile = profByUsername;
     }
 
     // 3b. Check if cleanTarget is a valid UUID and matches id
     if (!recipientProfile && isUuid) {
-      const { data: profById } = await admin
+      const { data: profById, error: idLookupError } = await admin
         .from('profiles')
         .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, is_on_hold, blocked_users, account_status, status')
         .eq('id', cleanTarget)
         .maybeSingle();
+      if (idLookupError) {
+        return NextResponse.json({ error: 'Recipient could not be verified safely.' }, { status: 503 });
+      }
       if (profById) {
         recipientProfile = profById;
       }
     }
 
-    // 3c. Check email, then full name using parameterized PostgREST filters.
-    // Do not interpolate user input into an .or() filter expression: commas and
-    // filter operators in the identifier could change the query's meaning.
-    if (!recipientProfile) {
-      const { data: profByEmail, error: emailLookupError } = await admin
-        .from('profiles')
-        .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, is_on_hold, blocked_users, account_status, status')
-        .ilike('email', escapedTargetPattern)
-        .maybeSingle();
-      if (!emailLookupError && profByEmail) {
-        recipientProfile = profByEmail;
-      }
-    }
-
-    if (!recipientProfile) {
-      const { data: profByFullName, error: fullNameLookupError } = await admin
-        .from('profiles')
-        .select('id, username, is_banned, is_restricted, is_suspended, is_minor_restricted, is_emergency_frozen, is_on_hold, blocked_users, account_status, status')
-        .ilike('full_name', escapedTargetPattern)
-        .maybeSingle();
-      if (!fullNameLookupError && profByFullName) {
-        recipientProfile = profByFullName;
-      }
-    }
-
-    // 3d. Resolve exact deposit-address ownership across both private registries.
+    // 3c. Resolve exact deposit-address ownership across both private registries.
+    // Email and full-name lookups are intentionally unsupported: recipient
+    // discovery is through a public username, UUID, or exact owned wallet address.
     // The helper fails closed if the two registries disagree about the owner.
     if (!recipientProfile) {
       let depositAddressOwner: string | null;
@@ -283,7 +287,26 @@ export async function POST(req: NextRequest) {
       && senderProfile.blocked_users.some((id: string) => id.toLowerCase() === recipientProfile!.id.toLowerCase());
     const recipientBlocksSender = Array.isArray(recipientProfile.blocked_users)
       && recipientProfile.blocked_users.some((id: string) => id.toLowerCase() === user.id.toLowerCase());
-    if (senderBlocksRecipient || recipientBlocksSender) {
+
+    // Check the normalized relationship table as well as the legacy profile
+    // mirror. A partial legacy migration or stale mirror must not bypass blocks.
+    const [senderBlockResult, recipientBlockResult] = await Promise.all([
+      admin.from('user_blocks')
+        .select('id')
+        .eq('blocker_id', user.id)
+        .eq('blocked_id', recipientProfile.id)
+        .maybeSingle(),
+      admin.from('user_blocks')
+        .select('id')
+        .eq('blocker_id', recipientProfile.id)
+        .eq('blocked_id', user.id)
+        .maybeSingle(),
+    ]);
+    if (senderBlockResult.error || recipientBlockResult.error) {
+      return NextResponse.json({ error: 'Block status could not be verified safely.', code: 'BLOCK_STATUS_UNAVAILABLE' }, { status: 503 });
+    }
+    const normalizedBlockExists = Boolean(senderBlockResult.data || recipientBlockResult.data);
+    if (senderBlocksRecipient || recipientBlocksSender || normalizedBlockExists) {
       return NextResponse.json({
         error: 'This transfer is unavailable because one account has blocked the other.',
         code: 'USER_BLOCKED_TRANSFER',
@@ -324,7 +347,7 @@ export async function POST(req: NextRequest) {
     if (rpcError) {
       console.error('[Internal Transfer] RPC execute_internal_transfer error:', rpcError);
       return NextResponse.json({
-        error: rpcError.message || 'Failed to execute internal transfer.',
+        error: 'Failed to execute internal transfer.',
         code: rpcError.code || 'TRANSFER_RPC_ERROR',
       }, { status: 400 });
     }
@@ -438,9 +461,8 @@ export async function POST(req: NextRequest) {
     }, { status: 200 });
 
   } catch (err: unknown) {
-    const errorMessage = err instanceof Error ? err.message : 'Internal server error during transfer';
     console.error('Transfer API route error:', err);
-    return NextResponse.json({ error: errorMessage }, { status: 500 });
+    return NextResponse.json({ error: 'Internal server error during transfer.' }, { status: 500 });
   }
 }
 

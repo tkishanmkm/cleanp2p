@@ -91,10 +91,18 @@ test('missing, empty or non-approved per-feature result arrays fail closed', () 
   assert.deepEqual(assessDiditApproval(noIp, context).missingFeatures, ['IP_ANALYSIS']);
 });
 
-test('business verification sessions cannot qualify as a WAYONES user KYC approval', () => {
-  const payload = makeApprovedPayload();
-  payload.session_kind = 'business';
-  assert.equal(assessDiditApproval(payload, context).reason, 'wrong_session_kind');
+test('business verification sessions cannot qualify when the session kind is on the webhook envelope or decision', () => {
+  const envelopeKind = makeApprovedPayload();
+  envelopeKind.session_kind = 'business';
+  assert.equal(assessDiditApproval(envelopeKind, context).reason, 'wrong_session_kind');
+
+  const decisionKind = makeApprovedPayload();
+  decisionKind.decision.session_kind = 'business';
+  assert.equal(assessDiditApproval(decisionKind, context).reason, 'wrong_session_kind');
+
+  const unexpectedKind = makeApprovedPayload();
+  unexpectedKind.decision.session_kind = 'organization';
+  assert.equal(assessDiditApproval(unexpectedKind, context).reason, 'wrong_session_kind');
 });
 
 test('missing decision envelope never qualifies', () => {

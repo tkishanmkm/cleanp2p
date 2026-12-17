@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
@@ -31,7 +32,11 @@ export async function POST(req: NextRequest) {
     const supabaseAdmin = getSupabaseAdminClient();
 
     // Parse request payload
-    const body = await req.json().catch(() => ({}));
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     const { withdrawalId } = body;
 
     if (

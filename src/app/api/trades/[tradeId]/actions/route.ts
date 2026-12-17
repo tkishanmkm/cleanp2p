@@ -3,6 +3,9 @@ import { createClient, getSupabaseAdminClient } from '@/utils/supabase/server';
 import { insertPaxonesSystemMessage } from '@/lib/trade-system-messages';
 import { verifyUserTotpForSensitiveAction } from '@/lib/2fa';
 import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { verifyServerAdmin } from '@/lib/server-admin-auth';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { recordP2PCancellationAttribution } from '@/lib/p2p-safety/p2p-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,6 +76,14 @@ export async function POST(
     if (authResult.error || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'p2p:trade_actions',
+      userId: user.id,
+      maxRequests: 40,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     const rawBody = await readBoundedRequestBody(req);
     if (rawBody === null) {
@@ -246,7 +257,7 @@ export async function POST(
       if (rpcError || !rpcData || rpcData.success !== true) {
         const errorMsg = rpcError?.message || rpcData?.message || 'Failed to mark trade as paid.';
         console.error('mark_p2p_trade_paid RPC failed:', errorMsg);
-        return NextResponse.json({ error: errorMsg }, { status: 400 });
+        return NextResponse.json({ error: 'Failed to mark trade as paid.' }, { status: 400 });
       }
 
       // Also sync p2p_trades if applicable
@@ -483,6 +494,14 @@ export async function POST(
         console.warn('System message insert warning:', msgErr);
       }
 
+      await recordP2PCancellationAttribution(adminClient, {
+        tradeId: actualTradeId,
+        buyerId: trade.buyer_id,
+        sellerId: trade.seller_id,
+        callerId: user.id,
+        reason: typeof body?.reason === 'string' ? body.reason : null,
+      });
+
       const counterpartyId = user.id === trade?.buyer_id ? trade?.seller_id : trade?.buyer_id;
       if (counterpartyId) {
         try {
@@ -514,7 +533,11 @@ export async function POST(
       // Check caller authorization: buyer, seller, or admin
       const isParticipant = user.id === trade.buyer_id || user.id === trade.seller_id;
       // Never authorize administrator actions from user-editable metadata.
-      const isAdmin = user.app_metadata?.role === 'admin';
+      let isAdmin = false;
+      if (!isParticipant) {
+        const adminAuth = await verifyServerAdmin(req as any);
+        isAdmin = adminAuth.authorized && adminAuth.supportAdmin !== true && adminAuth.supportReadOnly !== true;
+      }
 
       if (!isParticipant && !isAdmin) {
         return NextResponse.json({ error: 'Unauthorized: Only trade participants or administrators can trigger trade expiration.' }, { status: 403 });
@@ -578,7 +601,7 @@ export async function POST(
       if (rpcError || !rpcData || rpcData.success !== true) {
         const errorMsg = rpcError?.message || rpcData?.message || 'Failed to expire trade.';
         console.error('expire_p2p_trade RPC failed:', errorMsg);
-        return NextResponse.json({ error: errorMsg }, { status: 400 });
+        return NextResponse.json({ error: 'Failed to mark trade as paid.' }, { status: 400 });
       }
 
       try {

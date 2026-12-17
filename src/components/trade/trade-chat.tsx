@@ -14,6 +14,7 @@ import { addReceiptToTrade, claimFundsForTrade } from '@/lib/wallet';
 import { compressImage } from '@/lib/media-compression';
 import { cn, toDate } from '@/lib/utils';
 import { insertPaxonesSystemMessage, checkOffPlatformMessage, extractUrls, formatCryptoAmount } from '@/lib/trade-system-messages';
+import { analyzeP2PMessageFraudSignals } from '@/lib/p2p-safety/chat-fraud-signals';
 import {
   formatLocalizedTradeSystemMessage,
   getTradeSystemMessageBadge,
@@ -1071,15 +1072,25 @@ export function TradeChat({
       return;
     }
 
-    // Security Check: Off-platform communication detection
+    // Security Check: Off-platform communication & P2P scam signal detection
     const offPlatformCheck = checkOffPlatformMessage(newMessage);
-    if (offPlatformCheck.isBlocked) {
+    const scamSignals = analyzeP2PMessageFraudSignals(newMessage);
+    if (offPlatformCheck.isBlocked || scamSignals.length > 0) {
+      const scamWarning = scamSignals.includes('UPI_PIN_OR_QR_TRAP')
+        ? t('p2pSafety.goldenRuleUpiPin')
+        : scamSignals.includes('REMOTE_ACCESS_SCAM')
+          ? t('p2pSafety.goldenRuleUpiPin')
+          : scamSignals.includes('SUPPORT_OR_ESCROW_IMPERSONATION')
+            ? t('p2pSafety.goldenRuleSupportAuth')
+            : scamSignals.includes('CANCEL_AFTER_PAYMENT_PRESSURE')
+              ? t('p2pSafety.goldenRuleNoCancelPaid')
+              : offPlatformCheck.matchedTerm
+                ? t('tradeChat.blockedContactTerm').replace('{term}', String(offPlatformCheck.matchedTerm))
+                : t('tradeChat.offPlatformProhibited');
       toast({
         variant: 'destructive',
         title: t('tradeChat.messageBlockedTitle'),
-        description: offPlatformCheck.matchedTerm
-          ? t('tradeChat.blockedContactTerm').replace('{term}', String(offPlatformCheck.matchedTerm))
-          : t('tradeChat.offPlatformProhibited')
+        description: scamWarning,
       });
 
       // Insert official Wayones System Message warning to chat

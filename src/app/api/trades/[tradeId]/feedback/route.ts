@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient, createBearerClient } from '@/utils/supabase/server';
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 
 export async function POST(
   req: Request,
@@ -24,11 +25,11 @@ export async function POST(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await req.json().catch(() => null);
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: 'A valid JSON object is required' }, { status: 400 });
+    const parsedBody = await readBoundedJsonObject(req, 8192);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
     }
-    const { isPositive, comment } = body;
+    const { isPositive, comment } = parsedBody.data;
     if (typeof isPositive !== 'boolean') {
       return NextResponse.json({ error: 'Feedback rating must be a boolean value' }, { status: 400 });
     }
@@ -116,6 +117,6 @@ export async function POST(
     return NextResponse.json({ success: true });
   } catch (err: any) {
     console.error('Feedback error:', err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to submit feedback.' }, { status: 500 });
   }
 }

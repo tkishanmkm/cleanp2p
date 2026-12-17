@@ -1,4 +1,6 @@
 import { safeErrorLabel } from '@/lib/security/safe-log';
+import { getRpcUrlForNetwork } from '@/lib/blockchain/rpc-url';
+import { isPositiveDecimalAmount } from '@/lib/security/bounded-amount';
 import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 import { supabaseService as serviceRoleClient } from '@/lib/supabase/service-role';
 import { randomUUID } from 'node:crypto';
@@ -19,30 +21,21 @@ const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 // No anon-key or placeholder fallback is permitted for balance-credit workers.
 const supabaseAdmin = supabaseUrl && supabaseKey ? serviceRoleClient : null;
 
-const REQUIRED_DEPOSIT_CONFIRMATIONS: Record<string, number> = {
-  BTC: 3,
-  LTC: 6,
-  ETH: 12,
-  ERC20: 12,
-  BEP20: 15,
-  TRC20: 19,
-};
+const REQUIRED_DEPOSIT_CONFIRMATIONS: Readonly<Record<string, number>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, number>, {
+    BTC: 3,
+    LTC: 6,
+    ETH: 12,
+    ERC20: 12,
+    BEP20: 15,
+    TRC20: 19,
+  }),
+);
 
 function getRequiredDepositConfirmations(network: string): number | null {
   return Object.prototype.hasOwnProperty.call(REQUIRED_DEPOSIT_CONFIRMATIONS, network)
     ? REQUIRED_DEPOSIT_CONFIRMATIONS[network]
     : null;
-}
-
-function isPositiveDecimalAmount(value: unknown): value is string | number {
-  if (typeof value !== 'string' && typeof value !== 'number') return false;
-  const text = String(value).trim();
-  if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(text)) return false;
-  try {
-    return BigInt(text.replace('.', '')) > 0n;
-  } catch {
-    return false;
-  }
 }
 
 
@@ -63,20 +56,7 @@ export interface ConfirmationWorkerResult {
   }>;
 }
 
-/**
- * Returns default RPC URL by network
- */
-function getRpcUrl(network: string): string {
-  const norm = normalizeDepositNetwork(network);
-  switch (norm) {
-    case 'BEP20':
-      return process.env.BSC_RPC_URL || 'https://bsc-dataseed.binance.org';
-    case 'ERC20':
-    case 'ETH':
-    default:
-      return process.env.ETH_RPC_URL || process.env.EVM_RPC_URL || 'https://cloudflare-eth.com';
-  }
-}
+
 
 /**
  * Polls on-chain confirmation count for a given transaction hash and network
@@ -227,11 +207,14 @@ async function fetchOnChainConfirmations(
     }
   }
 
-  // Handle EVM networks (ERC20, BEP20, ETH).
+  // Only supported EVM asset networks reach the EVM provider. Unknown networks
+  // must not trigger even a read against the default Ethereum RPC.
+  if (norm !== 'ETH' && norm !== 'ERC20' && norm !== 'BEP20') return null;
+
   // Bound all RPC work and destroy the transport on timeout so the caller can
   // release the row lease and let a later dispatch retry safely.
   try {
-    const rpcUrl = getRpcUrl(network);
+    const rpcUrl = getRpcUrlForNetwork(norm);
     const provider = new ethers.JsonRpcProvider(rpcUrl);
     try {
       const [receipt, transaction, currentBlock, providerNetwork] = await withProviderTimeout(
@@ -244,7 +227,6 @@ async function fetchOnChainConfirmations(
         20000,
       );
 
-      if (norm !== 'ETH' && norm !== 'ERC20' && norm !== 'BEP20') return null;
       const expectedChainId = norm === 'BEP20' ? 56n : 1n;
       if (providerNetwork.chainId !== expectedChainId) {
         console.error('[Confirmations Worker] Refusing EVM deposit verification: RPC chain ID mismatch for ' + norm + '.');

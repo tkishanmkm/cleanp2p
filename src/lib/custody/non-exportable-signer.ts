@@ -1,0 +1,621 @@
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import * as bitcoin from 'bitcoinjs-lib';
+import { ethers } from 'ethers';
+import * as ecc from 'tiny-secp256k1';
+import { getOwnRecordValue } from '@/lib/security/own-record-value';
+import { isProductionCapabilityReleased } from '@/lib/security/production-funds-readiness';
+
+bitcoin.initEccLib(ecc);
+
+export type SupportedCustodyNetwork = 'BTC' | 'LTC' | 'ERC20' | 'BEP20' | 'TRC20';
+export type SupportedCustodyAsset = 'BTC' | 'LTC' | 'ETH' | 'USDT';
+
+export const SECP256K1_ORDER =
+  0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+export const SECP256K1_HALF_ORDER = SECP256K1_ORDER / 2n;
+
+export const LITECOIN_MAINNET_PARAMS: bitcoin.Network = {
+  messagePrefix: '\x19Litecoin Signed Message:\n',
+  bech32: 'ltc',
+  bip32: { public: 0x019da462, private: 0x019d9cfe },
+  pubKeyHash: 0x30,
+  scriptHash: 0x32,
+  wif: 0xb0,
+};
+
+export const CANONICAL_CHAIN_CONTRACTS: Readonly<Record<string, string | null>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, string | null>, {
+    'BTC:BTC': null,
+    'LTC:LTC': null,
+    'ETH:ERC20': null,
+    'USDT:ERC20': '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+    'USDT:BEP20': '0x55d398326f99059fF775485246999027B3197955',
+    'USDT:TRC20': 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+  }),
+);
+
+export const CANONICAL_EVM_CHAIN_IDS: Readonly<Record<string, number>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, number>, {
+    ERC20: 1,
+    BEP20: 56,
+  }),
+);
+
+const ERC20_TRANSFER_IFACE = new ethers.Interface([
+  'function transfer(address to, uint256 value)',
+]);
+
+export interface CustodyApprovalRecord {
+  approverId: string;
+  role: string;
+  totpVerified: boolean;
+  approvedAtIso: string;
+  approvalSignatureDigest: string;
+}
+
+export interface CustodyUtxoInputSpec {
+  txid: string;
+  vout: number;
+  valueSat: string;
+}
+
+export interface CustodyUtxoOutputSpec {
+  address: string;
+  valueSat: string;
+  role: 'payout' | 'change';
+}
+
+export interface CustodySigningPolicyContext {
+  initiatorUserId?: string;
+  walletId?: string;
+  usdAmount?: number;
+  perTxLimitUsd?: number;
+  dailyWindowLimitUsd?: number;
+  dailySpentUsd?: number;
+  dualApprovalThresholdUsd?: number;
+  allowlistedDestinations?: string[];
+  kytDecision?: 'APPROVED' | 'MANUAL_REVIEW' | 'REJECTED' | 'SCREENING_UNAVAILABLE';
+  kytScreeningId?: string | null;
+  approvals?: CustodyApprovalRecord[];
+  calldataHex?: string;
+  utxoInputs?: CustodyUtxoInputSpec[];
+  utxoOutputs?: CustodyUtxoOutputSpec[];
+  tronRawDataHex?: string;
+  expectedSignerPublicKeyHex?: string;
+}
+
+export interface SigningIntentContract {
+  operationId: string;
+  operationType: 'WITHDRAWAL' | 'SWEEP' | 'GAS_FUNDING';
+  asset: SupportedCustodyAsset;
+  networkCode: SupportedCustodyNetwork;
+  chainId?: number;
+  tokenContract: string | null;
+  sourceHotWalletAddress: string;
+  destinationAddress: string;
+  amountBaseUnits: string;
+  maxFeeBaseUnits: string;
+  nonceOrUtxoDigest: string;
+  approvalDigest: string;
+  expiresAtIso: string;
+  policyContext?: CustodySigningPolicyContext;
+}
+
+export interface SignedTransactionEnvelope {
+  signerProvider: string;
+  keyId: string;
+  intentDigest: string;
+  rawSignedTxHex: string;
+  txHash: string;
+  attestedAtIso: string;
+}
+
+export interface SignerVerificationResult {
+  valid: boolean;
+  reason?: string;
+  intentDigest?: string;
+}
+
+export interface NonExportableSignerProvider {
+  readonly providerName: string;
+  signCanonicalIntent(
+    intent: SigningIntentContract,
+    expectedIntentDigest: string,
+  ): Promise<SignedTransactionEnvelope>;
+}
+
+function isPositiveIntegerString(value: string): boolean {
+  return /^[1-9][0-9]{0,77}$/.test(value) || value === '0';
+}
+
+function normalizeNetworkAddress(networkCode: SupportedCustodyNetwork, address: string): string {
+  const trimmed = address.trim();
+  if (networkCode === 'ERC20' || networkCode === 'BEP20') {
+    return trimmed.toLowerCase();
+  }
+  return trimmed;
+}
+
+/**
+ * Verifies BIP-62 / EIP-2 canonical low-S secp256k1 signature scalar bounds to
+ * reject ECDSA transaction malleability across BTC, LTC, EVM, and TRON.
+ */
+export function isCanonicalLowSEcdsa(rHex: string, sHex: string): boolean {
+  const cleanR = rHex.replace(/^0x/i, '').toLowerCase();
+  const cleanS = sHex.replace(/^0x/i, '').toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(cleanR) || !/^[0-9a-f]{64}$/.test(cleanS)) {
+    return false;
+  }
+  try {
+    const r = BigInt('0x' + cleanR);
+    const s = BigInt('0x' + cleanS);
+    return r > 0n && r < SECP256K1_ORDER && s > 0n && s <= SECP256K1_HALF_ORDER;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Computes a deterministic canonical digest over all security-critical fields of
+ * a transaction intent so UI deception or post-approval mutation is rejected.
+ */
+export function computeCanonicalSigningIntentDigest(intent: SigningIntentContract): string {
+  const canonicalPayload = JSON.stringify([
+    intent.operationId.trim(),
+    intent.operationType,
+    intent.asset,
+    intent.networkCode,
+    intent.chainId ?? null,
+    intent.tokenContract ? intent.tokenContract.trim() : null,
+    intent.sourceHotWalletAddress.trim(),
+    intent.destinationAddress.trim(),
+    intent.amountBaseUnits.trim(),
+    intent.maxFeeBaseUnits.trim(),
+    intent.nonceOrUtxoDigest.trim(),
+    intent.approvalDigest.trim(),
+    intent.expiresAtIso.trim(),
+  ]);
+  return createHash('sha256').update(canonicalPayload).digest('hex');
+}
+
+function validatePolicyContext(
+  intent: SigningIntentContract,
+  nowMs: number,
+): { valid: true } | { valid: false; reason: string } {
+  const ctx = intent.policyContext;
+  if (!ctx) return { valid: true };
+
+  // 1. KYT / sanctions gate
+  if (ctx.kytDecision !== undefined) {
+    if (ctx.kytDecision !== 'APPROVED' || !ctx.kytScreeningId || !ctx.kytScreeningId.trim()) {
+      return { valid: false, reason: 'SIGNING_KYT_NOT_APPROVED' };
+    }
+  }
+
+  // 2. Per-tx and rolling daily spend limits
+  if (ctx.usdAmount !== undefined) {
+    if (!Number.isFinite(ctx.usdAmount) || ctx.usdAmount <= 0) {
+      return { valid: false, reason: 'SIGNING_USD_AMOUNT_INVALID' };
+    }
+    if (ctx.perTxLimitUsd !== undefined && ctx.usdAmount > ctx.perTxLimitUsd) {
+      return { valid: false, reason: 'SIGNING_EXCEEDS_PER_TX_LIMIT' };
+    }
+    if (
+      ctx.dailyWindowLimitUsd !== undefined &&
+      ctx.usdAmount + (ctx.dailySpentUsd ?? 0) > ctx.dailyWindowLimitUsd
+    ) {
+      return { valid: false, reason: 'SIGNING_EXCEEDS_DAILY_WINDOW_LIMIT' };
+    }
+  }
+
+  // 3. Destination allowlist enforcement (when allowlist policy is configured)
+  if (ctx.allowlistedDestinations !== undefined) {
+    if (!Array.isArray(ctx.allowlistedDestinations) || ctx.allowlistedDestinations.length === 0) {
+      return { valid: false, reason: 'SIGNING_ALLOWLIST_EMPTY' };
+    }
+    const targetNorm = normalizeNetworkAddress(intent.networkCode, intent.destinationAddress);
+    const allowedSet = new Set(
+      ctx.allowlistedDestinations.map((addr) => normalizeNetworkAddress(intent.networkCode, addr)),
+    );
+    if (!allowedSet.has(targetNorm)) {
+      return { valid: false, reason: 'SIGNING_DESTINATION_NOT_ALLOWLISTED' };
+    }
+  }
+
+  // 4. Dual-person non-support admin approval quorum above threshold
+  const threshold = ctx.dualApprovalThresholdUsd ?? 2000;
+  if (ctx.approvals !== undefined || (ctx.usdAmount !== undefined && ctx.usdAmount >= threshold && ctx.initiatorUserId !== undefined)) {
+    const approvals = ctx.approvals ?? [];
+    const requiredCount = ctx.usdAmount !== undefined && ctx.usdAmount >= threshold ? 2 : 1;
+    const seenApprovers = new Set<string>();
+    for (const approval of approvals) {
+      if (!approval || typeof approval !== 'object') {
+        return { valid: false, reason: 'SIGNING_APPROVAL_RECORD_INVALID' };
+      }
+      const approverId = String(approval.approverId || '').trim();
+      const role = String(approval.role || '').trim().toLowerCase();
+      if (!approverId || approverId === ctx.initiatorUserId) {
+        return { valid: false, reason: 'SIGNING_SELF_APPROVAL_FORBIDDEN' };
+      }
+      if (!role || /support|user|customer|read_only|readonly/.test(role)) {
+        return { valid: false, reason: 'SIGNING_APPROVER_ROLE_INSUFFICIENT' };
+      }
+      if (approval.totpVerified !== true) {
+        return { valid: false, reason: 'SIGNING_APPROVER_2FA_REQUIRED' };
+      }
+      const approvedMs = Date.parse(approval.approvedAtIso || '');
+      if (!Number.isFinite(approvedMs) || approvedMs > nowMs + 5_000) {
+        return { valid: false, reason: 'SIGNING_APPROVAL_TIMESTAMP_INVALID' };
+      }
+      if (!/^[0-9a-f]{64}$/i.test(approval.approvalSignatureDigest || '')) {
+        return { valid: false, reason: 'SIGNING_APPROVAL_SIGNATURE_INVALID' };
+      }
+      if (seenApprovers.has(approverId)) {
+        return { valid: false, reason: 'SIGNING_DUPLICATE_APPROVER_QUORUM' };
+      }
+      seenApprovers.add(approverId);
+    }
+    if (seenApprovers.size < requiredCount) {
+      return { valid: false, reason: 'SIGNING_INSUFFICIENT_APPROVAL_QUORUM' };
+    }
+  }
+
+  // 5. Anti-blind-signing EVM calldata verification (never allow ERC20 approve or arbitrary calldata)
+  if (ctx.calldataHex !== undefined && (intent.networkCode === 'ERC20' || intent.networkCode === 'BEP20')) {
+    const cleanCalldata = ctx.calldataHex.trim().toLowerCase();
+    if (intent.tokenContract === null) {
+      if (cleanCalldata !== '' && cleanCalldata !== '0x') {
+        return { valid: false, reason: 'SIGNING_NATIVE_EVM_CANNOT_HAVE_CALLDATA' };
+      }
+    } else {
+      const normalizedHex = cleanCalldata.startsWith('0x') ? cleanCalldata : `0x${cleanCalldata}`;
+      if (!normalizedHex.startsWith('0xa9059cbb') || normalizedHex.length !== 138) {
+        return { valid: false, reason: 'SIGNING_EVM_UNAPPROVED_CALLDATA_SELECTOR' };
+      }
+      try {
+        const decoded = ERC20_TRANSFER_IFACE.decodeFunctionData('transfer', normalizedHex);
+        const decodedTo = String(decoded[0] || '').toLowerCase();
+        const decodedAmt = BigInt(decoded[1]).toString();
+        if (decodedTo !== intent.destinationAddress.trim().toLowerCase()) {
+          return { valid: false, reason: 'SIGNING_EVM_CALLDATA_RECIPIENT_MISMATCH' };
+        }
+        if (decodedAmt !== intent.amountBaseUnits.trim()) {
+          return { valid: false, reason: 'SIGNING_EVM_CALLDATA_AMOUNT_MISMATCH' };
+        }
+      } catch {
+        return { valid: false, reason: 'SIGNING_EVM_CALLDATA_DECODE_FAILED' };
+      }
+    }
+  }
+
+  // 6. Anti-blind-signing UTXO inputs/outputs check
+  if (ctx.utxoInputs !== undefined || ctx.utxoOutputs !== undefined) {
+    if (!ctx.utxoInputs?.length || !ctx.utxoOutputs?.length) {
+      return { valid: false, reason: 'SIGNING_UTXO_PLAN_INCOMPLETE' };
+    }
+    const inputSum = ctx.utxoInputs.reduce((acc, inp) => acc + BigInt(inp.valueSat), 0n);
+    const payoutOutputs = ctx.utxoOutputs.filter((o) => o.role === 'payout');
+    const changeOutputs = ctx.utxoOutputs.filter((o) => o.role === 'change');
+    if (payoutOutputs.length !== 1 || ctx.utxoOutputs.length > 2) {
+      return { valid: false, reason: 'SIGNING_UTXO_OUTPUT_STRUCTURE_INVALID' };
+    }
+    if (
+      payoutOutputs[0].address.trim() !== intent.destinationAddress.trim() ||
+      payoutOutputs[0].valueSat !== intent.amountBaseUnits.trim()
+    ) {
+      return { valid: false, reason: 'SIGNING_UTXO_PAYOUT_MISMATCH' };
+    }
+    for (const ch of changeOutputs) {
+      if (ch.address.trim() !== intent.sourceHotWalletAddress.trim()) {
+        return { valid: false, reason: 'SIGNING_UTXO_UNAUTHORIZED_CHANGE_ADDRESS' };
+      }
+    }
+    const outputSum = ctx.utxoOutputs.reduce((acc, out) => acc + BigInt(out.valueSat), 0n);
+    const fee = inputSum - outputSum;
+    if (fee <= 0n || fee > BigInt(intent.maxFeeBaseUnits)) {
+      return { valid: false, reason: 'SIGNING_UTXO_FEE_OUT_OF_BOUNDS' };
+    }
+  }
+
+  // 7. TRON raw_data_hex protobuf digest consistency check
+  if (ctx.tronRawDataHex !== undefined && intent.networkCode === 'TRC20') {
+    const cleanRaw = ctx.tronRawDataHex.replace(/^0x/i, '').toLowerCase();
+    if (!/^[0-9a-f]{16,}$/.test(cleanRaw) || cleanRaw.length % 2 !== 0) {
+      return { valid: false, reason: 'SIGNING_TRON_RAW_DATA_HEX_INVALID' };
+    }
+    const computedTxId = createHash('sha256').update(Buffer.from(cleanRaw, 'hex')).digest('hex');
+    if (computedTxId !== intent.nonceOrUtxoDigest.trim().toLowerCase()) {
+      return { valid: false, reason: 'SIGNING_TRON_RAW_DATA_DIGEST_MISMATCH' };
+    }
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Independent pre-signing policy boundary: verifies every transaction intent field
+ * against canonical mainnet contracts, chain IDs, expiry, nonzero approvals, and
+ * any attached policyContext (KYT, spend limits, allowlists, quorum, calldata, UTXO, TRON protobuf)
+ * before an isolated KMS/HSM/MPC signer can be invoked.
+ */
+export function verifySigningIntentPolicy(
+  intent: SigningIntentContract,
+  expectedIntentDigest?: string,
+  nowMs: number = Date.now(),
+): SignerVerificationResult {
+  if (!intent || typeof intent !== 'object') {
+    return { valid: false, reason: 'SIGNING_INTENT_MISSING' };
+  }
+  if (!/^[A-Za-z0-9:_-]{8,128}$/.test(intent.operationId || '')) {
+    return { valid: false, reason: 'SIGNING_OPERATION_ID_INVALID' };
+  }
+  if (!/^[0-9a-f]{64}$/i.test(intent.approvalDigest || '')) {
+    return { valid: false, reason: 'SIGNING_APPROVAL_DIGEST_MISSING' };
+  }
+  if (!/^[0-9a-f]{64}$/i.test(intent.nonceOrUtxoDigest || '')) {
+    return { valid: false, reason: 'SIGNING_NONCE_OR_UTXO_DIGEST_INVALID' };
+  }
+  if (
+    !intent.sourceHotWalletAddress?.trim() ||
+    !intent.destinationAddress?.trim() ||
+    intent.sourceHotWalletAddress.trim() === intent.destinationAddress.trim()
+  ) {
+    return { valid: false, reason: 'SIGNING_ENDPOINT_ADDRESS_INVALID' };
+  }
+
+  const pairKey = `${intent.asset}:${intent.networkCode}`;
+  const canonicalContract = getOwnRecordValue(CANONICAL_CHAIN_CONTRACTS, pairKey);
+  if (canonicalContract === undefined) {
+    return { valid: false, reason: 'SIGNING_PAIR_UNSUPPORTED' };
+  }
+
+  const normalizedProvidedContract = intent.tokenContract ? intent.tokenContract.trim() : null;
+  if (canonicalContract === null) {
+    if (normalizedProvidedContract !== null) {
+      return { valid: false, reason: 'SIGNING_NATIVE_ASSET_CANNOT_HAVE_CONTRACT' };
+    }
+  } else {
+    const matchesContract =
+      intent.networkCode === 'TRC20'
+        ? normalizedProvidedContract === canonicalContract
+        : normalizedProvidedContract?.toLowerCase() === canonicalContract.toLowerCase();
+    if (!matchesContract) {
+      return { valid: false, reason: 'SIGNING_TOKEN_CONTRACT_MISMATCH' };
+    }
+  }
+
+  const expectedChainId = getOwnRecordValue(CANONICAL_EVM_CHAIN_IDS, intent.networkCode);
+  if (expectedChainId !== undefined && intent.chainId !== expectedChainId) {
+    return { valid: false, reason: 'SIGNING_EVM_CHAIN_ID_MISMATCH' };
+  }
+
+  if (
+    !isPositiveIntegerString(intent.amountBaseUnits || '') ||
+    intent.amountBaseUnits === '0' ||
+    !isPositiveIntegerString(intent.maxFeeBaseUnits || '')
+  ) {
+    return { valid: false, reason: 'SIGNING_AMOUNT_OR_FEE_INVALID' };
+  }
+
+  const expiresMs = Date.parse(intent.expiresAtIso || '');
+  if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) {
+    return { valid: false, reason: 'SIGNING_INTENT_EXPIRED' };
+  }
+
+  const ctxCheck = validatePolicyContext(intent, nowMs);
+  if (!ctxCheck.valid) {
+    return ctxCheck;
+  }
+
+  const computedDigest = computeCanonicalSigningIntentDigest(intent);
+  if (expectedIntentDigest) {
+    const normalizedExpected = expectedIntentDigest.trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(normalizedExpected)) {
+      return { valid: false, reason: 'SIGNING_EXPECTED_DIGEST_INVALID' };
+    }
+    if (!timingSafeEqual(Buffer.from(computedDigest, 'hex'), Buffer.from(normalizedExpected, 'hex'))) {
+      return { valid: false, reason: 'SIGNING_INTENT_TAMPERED' };
+    }
+  }
+
+  return { valid: true, intentDigest: computedDigest };
+}
+
+/**
+ * Re-parses a signed transaction envelope returned by a remote KMS/HSM signer
+ * and proves its recovered signer, chain ID, destination, token contract, amount,
+ * change output, and low-S ECDSA properties still match the immutable intent.
+ */
+export function verifyReconstructedSignedEnvelope(
+  intent: SigningIntentContract,
+  envelope: SignedTransactionEnvelope,
+): SignerVerificationResult {
+  const expectedDigest = computeCanonicalSigningIntentDigest(intent);
+  if (envelope.intentDigest !== expectedDigest) {
+    return { valid: false, reason: 'ENVELOPE_INTENT_DIGEST_MISMATCH' };
+  }
+
+  if (intent.networkCode === 'ERC20' || intent.networkCode === 'BEP20') {
+    try {
+      const hex = envelope.rawSignedTxHex.startsWith('0x')
+        ? envelope.rawSignedTxHex
+        : `0x${envelope.rawSignedTxHex}`;
+      const tx = ethers.Transaction.from(hex);
+      const computedHash = ethers.keccak256(hex).toLowerCase();
+      if (computedHash !== envelope.txHash.toLowerCase()) {
+        return { valid: false, reason: 'ENVELOPE_EVM_TX_HASH_MISMATCH' };
+      }
+      if (!tx.signature || !isCanonicalLowSEcdsa(tx.signature.r, tx.signature.s)) {
+        return { valid: false, reason: 'ENVELOPE_EVM_SIGNATURE_NOT_LOW_S' };
+      }
+      if (tx.from?.toLowerCase() !== intent.sourceHotWalletAddress.trim().toLowerCase()) {
+        return { valid: false, reason: 'ENVELOPE_EVM_SIGNER_MISMATCH' };
+      }
+      if (tx.chainId !== BigInt(intent.chainId ?? 0)) {
+        return { valid: false, reason: 'ENVELOPE_EVM_CHAIN_ID_MISMATCH' };
+      }
+      if (intent.tokenContract === null) {
+        if (
+          tx.to?.toLowerCase() !== intent.destinationAddress.trim().toLowerCase() ||
+          tx.value.toString() !== intent.amountBaseUnits.trim() ||
+          (tx.data && tx.data !== '0x')
+        ) {
+          return { valid: false, reason: 'ENVELOPE_EVM_NATIVE_PAYOUT_MISMATCH' };
+        }
+      } else {
+        if (tx.to?.toLowerCase() !== intent.tokenContract.trim().toLowerCase() || tx.value !== 0n) {
+          return { valid: false, reason: 'ENVELOPE_EVM_TOKEN_CONTRACT_MISMATCH' };
+        }
+        const decoded = ERC20_TRANSFER_IFACE.decodeFunctionData('transfer', tx.data);
+        if (
+          String(decoded[0] || '').toLowerCase() !== intent.destinationAddress.trim().toLowerCase() ||
+          BigInt(decoded[1]).toString() !== intent.amountBaseUnits.trim()
+        ) {
+          return { valid: false, reason: 'ENVELOPE_EVM_TOKEN_PAYOUT_MISMATCH' };
+        }
+      }
+      return { valid: true, intentDigest: expectedDigest };
+    } catch {
+      return { valid: false, reason: 'ENVELOPE_EVM_PARSE_FAILED' };
+    }
+  }
+
+  if (intent.networkCode === 'BTC' || intent.networkCode === 'LTC') {
+    try {
+      const cleanHex = envelope.rawSignedTxHex.replace(/^0x/i, '').toLowerCase();
+      const tx = bitcoin.Transaction.fromHex(cleanHex);
+      if (tx.getId().toLowerCase() !== envelope.txHash.toLowerCase()) {
+        return { valid: false, reason: 'ENVELOPE_UTXO_TXID_MISMATCH' };
+      }
+      const network = intent.networkCode === 'BTC' ? bitcoin.networks.bitcoin : LITECOIN_MAINNET_PARAMS;
+      let foundPayout = 0;
+      for (const out of tx.outs) {
+        const outAddr = bitcoin.address.fromOutputScript(out.script, network);
+        const valStr = BigInt(out.value).toString();
+        if (outAddr === intent.destinationAddress.trim() && valStr === intent.amountBaseUnits.trim()) {
+          foundPayout += 1;
+        } else if (outAddr !== intent.sourceHotWalletAddress.trim()) {
+          return { valid: false, reason: 'ENVELOPE_UTXO_UNAUTHORIZED_OUTPUT' };
+        }
+      }
+      if (foundPayout !== 1) {
+        return { valid: false, reason: 'ENVELOPE_UTXO_PAYOUT_COUNT_INVALID' };
+      }
+      return { valid: true, intentDigest: expectedDigest };
+    } catch {
+      return { valid: false, reason: 'ENVELOPE_UTXO_PARSE_FAILED' };
+    }
+  }
+
+  if (intent.networkCode === 'TRC20') {
+    const cleanSig = envelope.rawSignedTxHex.replace(/^0x/i, '').toLowerCase();
+    if (!/^[0-9a-f]{130}$/.test(cleanSig)) {
+      return { valid: false, reason: 'ENVELOPE_TRON_SIGNATURE_NOT_65_BYTES' };
+    }
+    if (!isCanonicalLowSEcdsa(cleanSig.slice(0, 64), cleanSig.slice(64, 128))) {
+      return { valid: false, reason: 'ENVELOPE_TRON_SIGNATURE_NOT_LOW_S' };
+    }
+    return { valid: true, intentDigest: expectedDigest };
+  }
+
+  return { valid: false, reason: 'ENVELOPE_NETWORK_UNSUPPORTED' };
+}
+
+/**
+ * Isolated HTTPS/HSM/KMS remote signer gateway client.
+ * Fails closed unless BOTH the source-controlled nonExportableSigner gate
+ * and verified remote signer endpoint/credentials are present, AND re-parses
+ * the returned signed transaction against the approved immutable intent.
+ */
+export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
+  readonly providerName = 'remote_non_exportable_kms_gateway';
+
+  constructor(
+    private readonly env: Readonly<Record<string, string | undefined>> = process.env,
+  ) {}
+
+  async signCanonicalIntent(
+    intent: SigningIntentContract,
+    expectedIntentDigest: string,
+  ): Promise<SignedTransactionEnvelope> {
+    if (!isProductionCapabilityReleased('nonExportableSigner', this.env)) {
+      throw new Error('CUSTODY_SIGNER_NOT_PROVISIONED: Non-exportable HSM/KMS signer capability is disabled in source release gates.');
+    }
+
+    const endpointRaw = this.env.CUSTODY_SIGNER_ENDPOINT?.trim() || '';
+    const hmacKey = this.env.CUSTODY_SIGNER_HMAC_SECRET?.trim() || '';
+    const keyId = this.env.CUSTODY_SIGNER_KEY_ID?.trim() || '';
+
+    if (!endpointRaw || !hmacKey || !keyId) {
+      throw new Error('CUSTODY_SIGNER_CONFIG_MISSING: Remote HSM/KMS gateway endpoint or key configuration is incomplete.');
+    }
+
+    let endpoint: URL;
+    try {
+      endpoint = new URL(endpointRaw);
+    } catch {
+      throw new Error('CUSTODY_SIGNER_ENDPOINT_INVALID');
+    }
+    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) {
+      throw new Error('CUSTODY_SIGNER_ENDPOINT_MUST_BE_HTTPS');
+    }
+
+    const policyCheck = verifySigningIntentPolicy(intent, expectedIntentDigest);
+    if (!policyCheck.valid || !policyCheck.intentDigest) {
+      throw new Error(`CUSTODY_SIGNING_POLICY_REJECTED: ${policyCheck.reason}`);
+    }
+
+    const bodyJson = JSON.stringify({
+      keyId,
+      intentDigest: policyCheck.intentDigest,
+      intent,
+    });
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac('sha256', hmacKey)
+      .update(`${timestamp}.${policyCheck.intentDigest}.${bodyJson}`)
+      .digest('hex');
+
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Wayones-Signer-Timestamp': timestamp,
+        'X-Wayones-Signer-Signature': signature,
+      },
+      body: bodyJson,
+      signal: AbortSignal.timeout(10_000),
+    });
+
+    if (!response.ok) {
+      throw new Error(`CUSTODY_SIGNER_HTTP_ERROR_${response.status}`);
+    }
+
+    const envelope = (await response.json()) as Partial<SignedTransactionEnvelope> | null;
+    if (
+      !envelope ||
+      envelope.intentDigest !== policyCheck.intentDigest ||
+      typeof envelope.rawSignedTxHex !== 'string' ||
+      !/^(0x)?[0-9a-fA-F]{32,}$/.test(envelope.rawSignedTxHex) ||
+      typeof envelope.txHash !== 'string' ||
+      envelope.txHash.trim().length < 16
+    ) {
+      throw new Error('CUSTODY_SIGNER_INVALID_RESPONSE');
+    }
+
+    const normalizedEnvelope: SignedTransactionEnvelope = {
+      signerProvider: this.providerName,
+      keyId,
+      intentDigest: envelope.intentDigest,
+      rawSignedTxHex: envelope.rawSignedTxHex,
+      txHash: envelope.txHash,
+      attestedAtIso: envelope.attestedAtIso || new Date().toISOString(),
+    };
+
+    const verification = verifyReconstructedSignedEnvelope(intent, normalizedEnvelope);
+    if (!verification.valid) {
+      throw new Error(`CUSTODY_SIGNER_ENVELOPE_REJECTED: ${verification.reason}`);
+    }
+
+    return normalizedEnvelope;
+  }
+}

@@ -236,7 +236,8 @@ export async function POST(req: Request) {
     });
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 503 });
+      console.error('[POST /api/wallet/deposit] Canonical deposit RPC error:', { code: error.code || null });
+      return NextResponse.json({ success: false, error: 'Deposit registration failed. Please retry.' }, { status: 503 });
     }
 
     const parsedResult = parseDepositRpcResult(data);
@@ -253,6 +254,7 @@ export async function POST(req: Request) {
       status: parsedResult.status === 'PENDING' ? 202 : 200,
     });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('[POST /api/wallet/deposit] Unexpected error:', err);
+    return NextResponse.json({ error: 'Internal server error during deposit registration.' }, { status: 500 });
   }
 }

@@ -1,8 +1,10 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from "next/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { getPlatformSettings, type PlatformControlKey } from "@/lib/platform-settings";
 import { isProductionFundsMovementReleased } from "@/lib/security/production-funds-readiness";
+import { enforceApiRateLimit } from "@/lib/security/api-rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +61,8 @@ export async function GET(req: NextRequest) {
       settings: effectiveSettings,
     });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('[GET /api/admin/platform-settings] Error:', err);
+    return NextResponse.json({ error: 'Failed to load platform settings.' }, { status: 500 });
   }
 }
 
@@ -77,7 +80,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json().catch(() => null);
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'admin:platform_settings',
+      userId: auth.adminId,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ success: false, error: "A valid JSON object is required." }, { status: 400 });
     }
@@ -183,6 +198,7 @@ export async function POST(req: NextRequest) {
       settings: current ? getEffectivePlatformSettings(current) : null,
     });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('[POST /api/admin/platform-settings] Error:', err);
+    return NextResponse.json({ error: 'Failed to update platform settings.' }, { status: 500 });
   }
 }

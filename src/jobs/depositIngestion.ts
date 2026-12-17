@@ -19,11 +19,13 @@ export const supabaseAdmin = supabaseUrl && supabaseKey ? serviceRoleClient : nu
 // Credit-bearing USDT contracts are a fixed allowlist, not operator-overridable
 // environment settings. An accidental or malicious override could otherwise make
 // a fake token contract appear canonical to the deposit scanner.
-export const CANONICAL_USDT_CONTRACTS: Readonly<Record<string, string>> = Object.freeze({
-  ERC20: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
-  BEP20: '0x55d398326f99059fF775485246999027B3197955',
-  TRC20: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
-});
+export const CANONICAL_USDT_CONTRACTS: Readonly<Record<string, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, string>, {
+    ERC20: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+    BEP20: '0x55d398326f99059fF775485246999027B3197955',
+    TRC20: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+  }),
+);
 
 function recordPendingDepositRpcResult(
   data: unknown,

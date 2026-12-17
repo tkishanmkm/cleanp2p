@@ -3,6 +3,12 @@ import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { isStrongInternalSecret } from '@/lib/security/worker-auth';
 import { assessDiditApproval } from '@/lib/didit-decision';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import {
+  computeKycDocumentFingerprint,
+  getKycDocumentFingerprintSecret,
+  normalizeKycDocumentNumber,
+} from '@/lib/security/kyc-fingerprint';
 
 export const dynamic = 'force-dynamic';
 
@@ -127,6 +133,13 @@ export async function POST(req: NextRequest) {
       { status: 410, headers: { 'Cache-Control': 'no-store' } },
     );
   }
+
+  const rateLimited = await enforceApiRateLimit(req, {
+    scope: 'webhook:didit',
+    maxRequests: 120,
+    windowSeconds: 60,
+  });
+  if (rateLimited) return rateLimited;
 
   let eventSupabase: any = null;
   let eventClaim: { sessionId: string; eventKey: string; payloadDigest: string; leaseToken: string } | null = null;
@@ -264,6 +277,16 @@ export async function POST(req: NextRequest) {
       return new NextResponse('Didit environment mismatch', { status: 401 });
     }
 
+    // Acknowledge validly signed Didit Console test deliveries only after timestamp,
+    // HMAC signature, application, workflow, and environment checks pass — before any
+    // DB connection, session ownership lookup, event claim, or state mutation.
+    if (req.headers.get('x-didit-test-webhook') === 'true') {
+      return NextResponse.json(
+        { received: true, test_webhook: true },
+        { status: 200, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+
     // Treat the registered session as the authority; payload user IDs must match it.
     const payloadUserId = parsed.vendor_data;
     const sessionValue = parsed.session_id || parsed.id || parsed.vendor_session_id;
@@ -276,8 +299,8 @@ export async function POST(req: NextRequest) {
     eventSupabase = supabase;
 
     const [profileByDidit, profileByVendor, kycBySession] = await Promise.all([
-      supabase.from('profiles').select('id').eq('didit_session_id', sessionId).limit(2),
-      supabase.from('profiles').select('id').eq('kyc_vendor_session_id', sessionId).limit(2),
+      supabase.from('profiles').select('id, kyc_status, is_verified, id_verified').eq('didit_session_id', sessionId).limit(2),
+      supabase.from('profiles').select('id, kyc_status, is_verified, id_verified').eq('kyc_vendor_session_id', sessionId).limit(2),
       supabase.from('kyc_verifications').select('user_id').eq('session_id', sessionId).limit(2),
     ]);
 
@@ -287,8 +310,15 @@ export async function POST(req: NextRequest) {
     }
 
     const registeredOwners = new Set<string>();
-    for (const row of profileByDidit.data || []) registeredOwners.add(row.id);
-    for (const row of profileByVendor.data || []) registeredOwners.add(row.id);
+    const activeProfiles: Array<{ id: string; kyc_status?: string | null; is_verified?: boolean | null; id_verified?: boolean | null }> = [];
+    for (const row of profileByDidit.data || []) {
+      registeredOwners.add(row.id);
+      activeProfiles.push(row);
+    }
+    for (const row of profileByVendor.data || []) {
+      registeredOwners.add(row.id);
+      activeProfiles.push(row);
+    }
     for (const row of kycBySession.data || []) registeredOwners.add(row.user_id);
 
     if (registeredOwners.size !== 1) {
@@ -407,12 +437,21 @@ export async function POST(req: NextRequest) {
       eventClaim = null;
     };
 
-    // Store only bounded event metadata. The provider payload contains identity and
-    // document data and must not be copied wholesale into the KYC decision/vendor columns.
-    const buildVendorData = () => ({
+    // Store only bounded event metadata and optional atomic HMAC fingerprint hash (stripped inside RPC).
+    // Raw provider document payloads and images must not be copied onto profile/vendor columns.
+    const buildVendorData = (documentFingerprint?: string | null) => ({
       event_key: eventKey,
       ...(eventId ? { last_event_id: eventId } : {}),
+      ...(documentFingerprint ? { document_fingerprint_hash: documentFingerprint } : {}),
     });
+
+    const isAlreadyApproved = activeProfiles.some(
+      (p) =>
+        p.id === userId &&
+        ['approved', 'verified'].includes(String(p.kyc_status || '').trim().toLowerCase()) &&
+        p.is_verified === true &&
+        p.id_verified === true,
+    );
 
     const webhookType = typeof parsed.webhook_type === 'string' ? parsed.webhook_type.trim() : '';
     const eventName = String(parsed.event || webhookType || '').slice(0, 100);
@@ -503,6 +542,16 @@ export async function POST(req: NextRequest) {
       safeDecisionSummary.nodes_to_resubmit = safeResubmitNodes;
     }
 
+    if (isAlreadyApproved && overallStatus !== 'approved' && overallStatus !== 'kyc_expired') {
+      if (!(await finishEventClaim(true))) {
+        return new NextResponse('Unable to finalize stale out-of-order event', { status: 503 });
+      }
+      return new NextResponse(JSON.stringify({ received: true, ignored: 'stale_out_of_order_event', status_changed: false }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
     // 5. Process Decisions
     if (overallStatus === 'approved') {
       const decision = parsed.decision || {};
@@ -569,24 +618,24 @@ export async function POST(req: NextRequest) {
         return new NextResponse('A valid date of birth is required for KYC approval', { status: 503 });
       }
       const extractedDob: string = rawDob;
-      const documentNumber = safeProviderText(primaryId.document_number || primaryId.id_number || primaryId.documentNumber, 128) || null;
+      const rawDocumentNumber = safeProviderText(primaryId.document_number || primaryId.id_number || primaryId.documentNumber, 128);
+      const normalizedDocNumber = normalizeKycDocumentNumber(rawDocumentNumber);
+      let documentFingerprint: string | null = null;
+      if (normalizedDocNumber) {
+        const fingerprintSecret = getKycDocumentFingerprintSecret();
+        if (!fingerprintSecret) {
+          console.error('[DIDIT WEBHOOK] KYC_DOCUMENT_FINGERPRINT_SECRET is missing or weaker than 32 bytes; refusing raw document storage.');
+          await finishEventClaim(false);
+          return new NextResponse('KYC fingerprint configuration is incomplete', { status: 503 });
+        }
+        documentFingerprint = computeKycDocumentFingerprint(normalizedDocNumber, fingerprintSecret);
+        if (!documentFingerprint) {
+          await finishEventClaim(false);
+          return new NextResponse('Unable to derive KYC document fingerprint', { status: 503 });
+        }
+      }
       const countryCandidate = safeProviderText(primaryId.issuing_country || primaryId.nationality || primaryId.country, 8).toUpperCase();
       const extractedCountry = /^[A-Z]{2}$/.test(countryCandidate) ? countryCandidate : null;
-
-      const rawAddress = primaryId.address || primaryId.formatted_address || parsed.decision?.address || parsed.decision?.extracted_data?.address || null;
-      let extractedAddress: string | null = null;
-      if (typeof rawAddress === 'string') {
-        extractedAddress = safeProviderText(rawAddress, 600) || null;
-      } else if (typeof rawAddress === 'object' && rawAddress !== null && !Array.isArray(rawAddress)) {
-        const addressObject = rawAddress as Record<string, unknown>;
-        extractedAddress = [
-          safeProviderText(addressObject.street_line_1 || addressObject.street, 200),
-          safeProviderText(addressObject.city, 120),
-          safeProviderText(addressObject.state || addressObject.province, 120),
-          safeProviderText(addressObject.postal_code || addressObject.zip_code, 32),
-          safeProviderText(addressObject.country, 80),
-        ].filter(Boolean).join(', ').slice(0, 600) || null;
-      }
 
       // Child safety age calculation uses UTC calendar dates. A missing or invalid
       // date was rejected above; never allow an unparseable date to bypass the rule.
@@ -626,16 +675,16 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      // Duplicate Prevention Rule: use typed filters rather than constructing raw
-      // PostgREST .or() expressions from provider-supplied identity strings. Return
-      // only record IDs; never fetch other users' identity or contact details here.
-      if (documentNumber || (extractedFullName && extractedDob)) {
-        const duplicateLookups: Array<PromiseLike<{ data: Array<{ id: string }> | null; error: any }>> = [];
-        if (documentNumber) {
+      // Duplicate Prevention Rule: compare private HMAC-SHA256 document fingerprints in
+      // kyc_identity_fingerprints and typed legal-name/DOB filters rather than raw doc numbers
+      // or raw PostgREST .or() expressions. Return only record IDs; omit PII from logs.
+      if (documentFingerprint || (extractedFullName && extractedDob)) {
+        const duplicateLookups: Array<PromiseLike<{ data: Array<{ id?: string; user_id?: string }> | null; error: any }>> = [];
+        if (documentFingerprint) {
           duplicateLookups.push(
-            supabase.from('profiles').select('id')
-              .neq('id', userId)
-              .eq('id_document_number', documentNumber)
+            supabase.from('kyc_identity_fingerprints').select('user_id')
+              .neq('user_id', userId)
+              .eq('id_document_number_hash', documentFingerprint)
               .limit(1)
           );
         }
@@ -692,7 +741,8 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Lock and auto-populate full_name, date_of_birth, country, and status in profile
+      // Data-minimized profile update: retain only KYC status, verified legal name (for P2P payer matching),
+      // UTC DOB (for 18+ safety), and locked ISO country. Never persist raw document numbers or street addresses.
       const updatePayload: Record<string, any> = {
         kyc_status: 'approved',
         is_kyc_locked: true,
@@ -710,20 +760,12 @@ export async function POST(req: NextRequest) {
         updatePayload.date_of_birth = extractedDob;
         updatePayload.dob = extractedDob;
       }
-      if (documentNumber) {
-        updatePayload.id_document_number = documentNumber;
-      }
       if (extractedCountry) {
         updatePayload.country = String(extractedCountry).toUpperCase().slice(0, 2);
         updatePayload.is_country_locked = true;
       }
-      if (extractedAddress) {
-        updatePayload.address = extractedAddress;
-        updatePayload.address_street = extractedAddress;
-        updatePayload.is_address_locked = true;
-      }
 
-      await applyEventState(userId, updatePayload, 'APPROVED', safeDecisionSummary, buildVendorData());
+      await applyEventState(userId, updatePayload, 'APPROVED', safeDecisionSummary, buildVendorData(documentFingerprint));
 
       // Notify User
       try {

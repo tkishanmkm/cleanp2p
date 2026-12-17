@@ -1,7 +1,10 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { recordP2PCancellationAttribution } from '@/lib/p2p-safety/p2p-policy';
 
 export async function POST(
   req: NextRequest,
@@ -12,7 +15,11 @@ export async function POST(
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tradeId)) {
       return NextResponse.json({ error: 'A valid trade ID is required.' }, { status: 400 });
     }
-    const body = await req.json().catch(() => null);
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ error: 'A valid JSON object is required.' }, { status: 400 });
     }
@@ -38,6 +45,13 @@ export async function POST(
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'p2p:trades_cancel_alias',
+      userId: user.id,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
     if (user.app_metadata?.role === 'admin' || user.user_metadata?.role === 'admin') {
       return NextResponse.json({ error: 'Use the authorized admin workflow for administrative trade actions.' }, { status: 403 });
     }
@@ -80,6 +94,14 @@ export async function POST(
       console.warn('[p2p/trades/cancel] RPC rejected cancellation', { code: error?.code || null });
       return NextResponse.json({ error: 'Trade cancellation was rejected. Verify the trade status and try again.' }, { status: 400 });
     }
+
+    await recordP2PCancellationAttribution(adminClient, {
+      tradeId,
+      buyerId: trade.buyer_id,
+      sellerId: trade.seller_id,
+      callerId: user.id,
+      reason,
+    });
 
     return NextResponse.json({ success: true, data });
   } catch {

@@ -6,6 +6,9 @@ import { FIAT_CURRENCIES } from '@/lib/currencies';
 import { resolveTradeType } from '@/utils/p2p-helpers';
 import { assertPlatformControlAllowed } from '@/lib/platform-guard';
 import { normalizeAdPaymentMethods } from '@/lib/payment-method-catalog';
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { checkUserP2PAdPublishGuard, mapP2PRpcErrorToHttp } from '@/lib/p2p-safety/p2p-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,14 +22,11 @@ export async function POST(request: NextRequest) {
     }
     const supabase = bearerToken ? createBearerClient(bearerToken) : await createClient();
 
-    const contentLength = Number(request.headers.get('content-length') || 0);
-    if (Number.isFinite(contentLength) && contentLength > 16 * 1024) {
-      return NextResponse.json({ error: 'Advertisement request is too large.' }, { status: 413 });
+    const parsedAdBody = await readBoundedJsonObject(request, 16 * 1024);
+    if (!parsedAdBody.ok) {
+      return NextResponse.json({ error: parsedAdBody.error }, { status: parsedAdBody.status });
     }
-    const body = await request.json().catch(() => null);
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: 'A valid advertisement JSON object is required.' }, { status: 400 });
-    }
+    const body = parsedAdBody.data;
 
     // Validate the one selected credential source. A rejected Bearer token
     // must not fall back to a different authenticated cookie.
@@ -39,6 +39,14 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
+
+    const rateLimited = await enforceApiRateLimit(request, {
+      scope: 'p2p:ads_create_alias',
+      userId: user.id,
+      maxRequests: 15,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     // Platform Guard Check
     try {
@@ -266,6 +274,27 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Minimum completed trades must be a valid non-negative integer.' }, { status: 400 });
     }
 
+    const adSpamGuard = await checkUserP2PAdPublishGuard(adminClient, user.id, {
+      direction: 'BUY',
+      asset: coinType,
+      fiat: fiatType,
+      price: priceVal,
+      minLimit: requestedMin,
+      maxLimit: requestedMax,
+    });
+    if (!adSpamGuard.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: adSpamGuard.code,
+          error: adSpamGuard.message,
+          capacity: adSpamGuard.capacity,
+          restriction: adSpamGuard.restriction,
+        },
+        { status: adSpamGuard.statusCode || 409 },
+      );
+    }
+
     const uniqueAdId = generateAdId();
     const { data: rpcResult, error: rpcError } = await supabase.rpc('create_buy_ad_atomic', {
       p_public_ad_id: uniqueAdId,
@@ -291,20 +320,14 @@ export async function POST(request: NextRequest) {
 
     if (rpcError || !rpcResult || rpcResult.success !== true) {
       console.error('[P2P_AD_CREATE] Atomic ad creation RPC rejected:', rpcError?.code || 'invalid_rpc_response');
-      const errorCode = rpcError?.code || 'AD_CREATE_FAILED';
-      const status = errorCode === '42501' ? 403
-        : errorCode === '22023' ? 400
-        : errorCode === '23505' ? 409
-        : 503;
+      const mapped = rpcError ? mapP2PRpcErrorToHttp(rpcError) : { status: 503, code: 'AD_CREATE_FAILED', message: 'Advertisement could not be created in both marketplace records. No partial listing was committed.' };
       return NextResponse.json(
         {
           success: false,
-          error: rpcError?.code === '42501'
-            ? 'Your account or platform settings do not permit advertisement creation.'
-            : 'Advertisement could not be created in both marketplace records. No partial listing was committed.',
-          code: errorCode,
+          error: mapped.message,
+          code: mapped.code,
         },
-        { status }
+        { status: mapped.status }
       );
     }
 
@@ -346,12 +369,9 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (err: any) {
-    console.error('Unhandled ad creation error:', err);
+    console.error('Unhandled ad creation error:', { name: err?.name || 'Error' });
     return NextResponse.json(
-      { 
-        error: err.message || 'Internal Server Error',
-        realError: String(err)
-      }, 
+      { error: 'Unable to create advertisement right now.' },
       { status: 500 }
     );
   }

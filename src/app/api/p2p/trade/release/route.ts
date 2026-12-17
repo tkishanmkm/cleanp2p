@@ -1,7 +1,9 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { createClient, getSupabaseAdminClient } from '@/utils/supabase/server';
 import { NextResponse } from 'next/server';
 import { verifyUserTotpForSensitiveAction } from '@/lib/2fa';
 import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +23,13 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+    const rateLimited = await enforceApiRateLimit(request, {
+      scope: 'p2p:trade_release_alias',
+      userId: user.id,
+      maxRequests: 25,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     // Keep administrative identity claims out of the participant release endpoint;
     // dispute settlement must go through the dedicated verified-admin workflow.
@@ -29,7 +38,11 @@ export async function POST(request: Request) {
     }
 
     // 2. Parse Payload
-    const body = await request.json().catch(() => null);
+    const boundedJsonBody = await readBoundedJsonObject(request, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ success: false, error: 'A valid JSON object is required.' }, { status: 400 });
     }

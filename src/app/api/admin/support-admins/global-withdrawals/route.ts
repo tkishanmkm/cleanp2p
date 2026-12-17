@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
 import { isProductionFundsMovementReleased } from "@/lib/security/production-funds-readiness";
+import { readBoundedJsonObject } from "@/lib/security/bounded-json";
 
 export const dynamic = "force-dynamic";
 
@@ -64,13 +65,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const rawBody = await req.text();
-  if (rawBody.length > 4096) {
-    return NextResponse.json({ success: false, error: "Request body is too large." }, { status: 413, headers: noStore });
+  const parsedBody = await readBoundedJsonObject(req, 4096);
+  if (!parsedBody.ok) {
+    return NextResponse.json({ success: false, error: parsedBody.error }, { status: parsedBody.status, headers: noStore });
   }
-  const body = (() => { try { return JSON.parse(rawBody); } catch { return null; } })();
-  if (!body || typeof body !== "object" || Array.isArray(body) ||
-      typeof body.enabled !== "boolean" || typeof body.reason !== "string") {
+  const body = parsedBody.data;
+  if (typeof body.enabled !== "boolean" || typeof body.reason !== "string") {
     return NextResponse.json({ success: false, error: "A boolean enabled value and reason are required." }, { status: 400, headers: noStore });
   }
   const reason = body.reason.trim();

@@ -50,18 +50,20 @@ function assertProductionRemoteSignerRequired(secretName: CustodyVaultSecretName
   }
 }
 
-const CANONICAL_DEV_ENV_BY_SECRET: Readonly<Record<CustodyVaultSecretName, string>> = Object.freeze({
-  wayones_deposit_hd_mnemonic: 'DEPOSIT_HD_MNEMONIC',
-  wayones_evm_hot_wallet_private_key: 'EVM_HOT_WALLET_PRIVATE_KEY',
-  wayones_tron_hot_wallet_private_key: 'TRON_HOT_WALLET_PRIVATE_KEY',
-  wayones_btc_hot_wallet_private_key: 'BTC_HOT_WALLET_PRIVATE_KEY',
-  wayones_ltc_hot_wallet_private_key: 'LTC_HOT_WALLET_PRIVATE_KEY',
-  wayones_evm_hot_wallet_address: 'EVM_HOT_WALLET_ADDRESS',
-  wayones_tron_hot_wallet_address: 'TRON_HOT_WALLET_ADDRESS',
-  wayones_btc_hot_wallet_address: 'BTC_HOT_WALLET_ADDRESS',
-  wayones_ltc_hot_wallet_address: 'LTC_HOT_WALLET_ADDRESS',
-  wayones_tron_api_key: 'TRON_GRID_API_KEY',
-});
+const CANONICAL_DEV_ENV_BY_SECRET: Readonly<Record<CustodyVaultSecretName, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<CustodyVaultSecretName, string>, {
+    wayones_deposit_hd_mnemonic: 'DEPOSIT_HD_MNEMONIC',
+    wayones_evm_hot_wallet_private_key: 'EVM_HOT_WALLET_PRIVATE_KEY',
+    wayones_tron_hot_wallet_private_key: 'TRON_HOT_WALLET_PRIVATE_KEY',
+    wayones_btc_hot_wallet_private_key: 'BTC_HOT_WALLET_PRIVATE_KEY',
+    wayones_ltc_hot_wallet_private_key: 'LTC_HOT_WALLET_PRIVATE_KEY',
+    wayones_evm_hot_wallet_address: 'EVM_HOT_WALLET_ADDRESS',
+    wayones_tron_hot_wallet_address: 'TRON_HOT_WALLET_ADDRESS',
+    wayones_btc_hot_wallet_address: 'BTC_HOT_WALLET_ADDRESS',
+    wayones_ltc_hot_wallet_address: 'LTC_HOT_WALLET_ADDRESS',
+    wayones_tron_api_key: 'TRON_GRID_API_KEY',
+  }),
+);
 
 export const LITECOIN_MAINNET_NETWORK: bitcoin.Network = {
   messagePrefix: '\x19Litecoin Signed Message:\n',
@@ -158,7 +160,10 @@ async function readSecretFromVaultOrTestEnv(
 
   // Non-production offline tests without Supabase service credentials may bind
   // strictly canonical environment variables; legacy/conflicting aliases are never read.
-  const envName = CANONICAL_DEV_ENV_BY_SECRET[secretName];
+  const envName = Object.hasOwn(CANONICAL_DEV_ENV_BY_SECRET, secretName)
+    ? CANONICAL_DEV_ENV_BY_SECRET[secretName]
+    : undefined;
+  if (!envName) return null;
   const raw = process.env[envName];
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();

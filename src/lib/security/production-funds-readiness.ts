@@ -1,3 +1,5 @@
+import { getOwnRecordValue } from '@/lib/security/own-record-value';
+
 /**
  * Production financial capability release interlocks.
  *
@@ -19,7 +21,8 @@ export function isProductionCapabilityReleased(
   capability: ProductionFundsCapability,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): boolean {
-  return env.NODE_ENV !== 'production' || PRODUCTION_FUNDS_CAPABILITIES[capability];
+  const released = getOwnRecordValue(PRODUCTION_FUNDS_CAPABILITIES, capability) === true;
+  return env.NODE_ENV !== 'production' || released;
 }
 
 export function isProductionFundsMovementReleased(

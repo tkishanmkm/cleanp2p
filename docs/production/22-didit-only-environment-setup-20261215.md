@@ -1,65 +1,64 @@
 # WAYONES — Didit-only environment and console setup
 
-This is the operator handoff for the Didit-only WAYONES integration. Keep the emergency stop enabled until each check is complete. Never send API keys or webhook signing secrets in chat.
+**Last updated:** 2026-12-17
+**Didit Production Readiness:** `NOT READY` (deployed `main` `445458fd` still returns HTTP `410 KYC_PROVIDER_RETIRED`, PR #112 / branch `wayones/production-hardening-20261215` not yet deployed, `20261217100000` migration & `KYC_DOCUMENT_FINGERPRINT_SECRET` pending rollout, and `WAYONES_DISABLE_DIDIT_KYC` stays `true`).
 
-## 1. Publish the correct workflow
+This is the operator handoff for the Didit-only WAYONES integration. Keep `WAYONES_DISABLE_DIDIT_KYC=true` until each deployment, migration, signed test-webhook, and compliance check is complete. Never print or expose API keys, webhook signing secrets, or document fingerprint keys.
 
-Didit application ID: 81119e4a-6634-4ad9-af2e-02cda01559aa
+## 1. Published workflow & application identity
 
-Candidate KYC + AML workflow stable ID: 237880ce-0fd1-4313-8d1c-0e5fb6e499fa
-
-The candidate inspected in Didit was draft version 1. It includes ID verification/OCR, liveness, face match, AML and IP analysis. The 18+ restriction with DECLINE action was configured on the draft. Publish this workflow in Didit after reviewing its country coverage, rules and compliance requirements.
-
-Do not use the existing published Compliance workflow (deed9061-5893-4ca3-8851-c7d0d20643f4) as a substitute: it lacks liveness and AML. The source expects the five result arrays from the KYC + AML workflow.
+- Organization (temporary name in console): **Gogoanim**
+- Live application ID: `fe1fdfcb-38fb-4e8b-8798-db32206225dc`
+- **Stable workflow ID (use as `DIDIT_WORKFLOW_ID`):** `5558747f-8c69-4ade-8313-79de853de022`
+- Published workflow version UUID (`8b367c38-5d67-4839-9f54-b724bb45ec64`) — **never** substitute this version UUID for `DIDIT_WORKFLOW_ID`; sessions & webhooks use the stable workflow ID (`5558747f-...`).
+- Workflow scope: KYC + AML (`ID_VERIFICATION`/OCR, `LIVENESS`, `FACE_MATCH`, `AML`, `IP_ANALYSIS`); published; `$0.65/session`.
 
 ## 2. Configure the application domain and callback
 
-Add wayones.onrender.com to the Didit application's allowed domains when enabling its callback allowlist.
+Add `wayones.onrender.com` to the Didit application's allowed domains when enabling its callback allowlist.
 
-The WAYONES browser callback is:
-https://wayones.onrender.com/dashboard/kyc/callback
+- WAYONES browser callback: `https://wayones.onrender.com/dashboard/kyc/callback`
+- Rename temporary console organization `Gogoanim` to `WAYONES` (legal entity name) prior to commercial launch.
 
-The callback is separate from the server webhook destination.
+## 3. Update and verify the Didit webhook destination
 
-## 3. Update the Didit webhook destination
+Change/confirm the webhook destination URL **only after** deploying the `wayones/production-hardening-20261215` release (until then, live `https://wayones.onrender.com/api/webhooks/didit` on commit `445458fd` returns HTTP `410 KYC_PROVIDER_RETIRED`):
 
-The existing destination currently points to the old Paxones host and has no successful delivery evidence. Change the destination URL to:
+- Canonical destination: `https://wayones.onrender.com/api/webhooks/didit`
+- Subscribe to: `status.updated` and `data.updated`.
+- Signed test delivery (`X-Didit-Test-Webhook: true`): after deployment (and prior to full launch activation), test webhook delivery requires a valid `X-Timestamp`, matching `X-Signature-V2` / `X-Signature` HMAC-SHA256, `application_id`, `workflow_id`, and `environment`. Validly signed test deliveries return HTTP `200` (`{ "received": true, "test_webhook": true }`) before touching any user profile or database state.
 
-https://wayones.onrender.com/api/webhooks/didit
+## 4. Configure Render environment & database migration
 
-Subscribe to both status.updated and data.updated.
-
-Copy the destination signing secret directly into Render as DIDIT_WEBHOOK_SECRET. Do not paste it into ChatGPT or commit it to Git. The existing destination was not modified by this code task.
-
-## 4. Configure Render environment
-
-Keep WAYONES_DISABLE_DIDIT_KYC=true during setup. Set values directly in Render; do not put secrets in Git.
+1. Apply forward-only migration `supabase/migrations/20261217100000_kyc_identity_fingerprint_minimisation.sql` (alongside pending release migrations) only after verified Supabase snapshot/backup and recovery drill.
+2. Keep `WAYONES_DISABLE_DIDIT_KYC=true` during setup until all release gates clear:
 
 | Variable | Value / instruction |
 |---|---|
-| WAYONES_DISABLE_DIDIT_KYC | true until setup and checks complete |
-| DIDIT_ENVIRONMENT | live |
-| DIDIT_API_URL | https://verification.didit.me/v3 |
-| DIDIT_API_KEY | Server-side API key for this exact Didit application |
-| DIDIT_APPLICATION_ID | 81119e4a-6634-4ad9-af2e-02cda01559aa |
-| DIDIT_WORKFLOW_ID | 237880ce-0fd1-4313-8d1c-0e5fb6e499fa, after publication |
-| DIDIT_WEBHOOK_SECRET | Signing secret from the WAYONES webhook destination |
-| DIDIT_WEBHOOK_PREVIOUS_SECRET | Normally unset; only set during controlled key rotation |
-| NEXT_PUBLIC_SITE_URL | https://wayones.onrender.com |
+| `WAYONES_DISABLE_DIDIT_KYC` | `true` until all deployment, webhook, compliance & security gates pass |
+| `DIDIT_ENVIRONMENT` | `live` |
+| `DIDIT_API_URL` | `https://verification.didit.me/v3` |
+| `DIDIT_API_KEY` | Already present on Render (`fe1fdfcb-...` app key with session create + `read:sessions`); never expose |
+| `DIDIT_APPLICATION_ID` | `fe1fdfcb-38fb-4e8b-8798-db32206225dc` |
+| `DIDIT_WORKFLOW_ID` | `5558747f-8c69-4ade-8313-79de853de022` (stable ID, NOT version UUID) |
+| `DIDIT_WEBHOOK_SECRET` | Signing secret matching the WAYONES webhook destination (already present on Render); never expose |
+| `DIDIT_WEBHOOK_PREVIOUS_SECRET` | Unset except during planned key rotation |
+| `KYC_DOCUMENT_FINGERPRINT_SECRET` | **Required >= 32-byte server secret** for HMAC-SHA256 hashing into private `public.kyc_identity_fingerprints` without storing raw `id_document_number` |
+| `NEXT_PUBLIC_SITE_URL` | `https://wayones.onrender.com` |
 
-The connected Didit application currently has no API keys. Create a server-side API key for this exact application with the permissions needed to create verification sessions and read:sessions for GET /v3/session/{session_id}/decision/. Keep the key server-side. Do not reuse an unrelated application key.
+## 5. Security & personal-data minimisation boundary
 
-## 5. Verify readiness safely
+- Documents, liveness videos, and selfies stay hosted on Didit.
+- `profiles.id_document_number` and raw home street addresses (`profiles.address`, `profiles.address_street`, `is_address_locked`) are **NOT persisted** by `src/app/api/webhooks/didit/route.ts` or `apply_didit_webhook_state`.
+- Only KYC status, verified legal name (needed for P2P bank payer-name matching), UTC DOB (18+ age enforcement), locked 2-letter ISO `country`, and the non-reversible HMAC-SHA256 `id_document_number_hash` inside service-role-only `public.kyc_identity_fingerprints` are stored.
+- Out-of-order/delayed non-`kyc_expired` webhook deliveries cannot downgrade an already-approved user.
 
-1. Confirm the KYC + AML workflow displays Published and uses the stable workflow ID above.
-2. Confirm the Didit app allowlist accepts wayones.onrender.com.
-3. Confirm the webhook destination URL, event subscriptions and signing-secret mapping.
-4. Check the authenticated /api/kyc/provider-readiness endpoint. It reports only local environment configuration. It does not attest workflow publication, Didit availability or billing credit.
-5. Verify signature delivery in Didit's documented sandbox flow before live identity checks. Sandbox testing is free; completed live checks may be charged. The connected Didit account showed $0.00 balance when inspected.
-6. Only after setup and sandbox verification should the operator consider setting WAYONES_DISABLE_DIDIT_KYC=false. Keep financial fund flows independently disabled until the separate custody and financial release gates pass.
 
-## 6. Security boundary
+## 17 December 2026 — live Didit release status
 
-The integration stores the Didit session ID and user binding; documents and biometrics are collected in Didit's hosted flow. The signed Didit webhook is the only route that can change KYC state. A top-level Approved without all five required feature result arrays approved remains In Review.
-
-Never share Didit API keys, webhook secrets, wallet private keys or mnemonic values in Git, logs, tickets or ChatGPT.
+- `KYC_DOCUMENT_FINGERPRINT_SECRET` is present privately in Render; the random value is not in source control or this document. Environment changes were saved without deployment.
+- `WAYONES_DISABLE_DIDIT_KYC=true`; the Didit webhook remains disabled.
+- The candidate webhook supports signed `X-Didit-Test-Webhook: true` acknowledgements before database/session processing, but this behaviour is not live-verified while Render still runs the retired main route.
+- No live compliance profile exists; actual customer jurisdictions/business information must not be fabricated. Application website, terms, privacy and redirect metadata remain blank. Returned-data minimisation and live transaction-monitoring rules remain outstanding.
+- Do not enable KYC or the webhook until the signed test is verified against the deployed candidate and provider privacy/compliance settings are complete.
+See `WAYONES-COMMERCIAL-RELEASE-AUDIT-20261217.md` for the release gate and outstanding actions.

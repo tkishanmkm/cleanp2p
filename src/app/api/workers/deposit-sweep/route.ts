@@ -7,11 +7,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   try {
     const auth = verifyWorkerAuth(req, {
-      allowedSecrets: [
-        process.env.CRON_SECRET_KEY,
-        process.env.CRON_SECRET,
-        process.env.DEPOSIT_WORKER_SECRET,
-      ],
+      allowedSecrets: [process.env.DEPOSIT_SWEEPER_CRON_SECRET],
       customHeaderNames: ['x-worker-secret', 'x-service-key'],
       });
 

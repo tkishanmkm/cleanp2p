@@ -162,6 +162,6 @@ export async function POST(req: NextRequest) {
     return response;
   } catch (error: any) {
     console.error('2FA Enable Error:', error);
-    return NextResponse.json({ error: error.message || 'Verification failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Verification failed' }, { status: 500 });
   }
 }

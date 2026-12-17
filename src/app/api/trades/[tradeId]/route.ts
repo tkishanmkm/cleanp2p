@@ -5,30 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 
-/**
- * Strips email addresses, moderator IDs, and admin identity from message text
- * to guarantee strict moderator privacy and anonymity to users.
- */
-function sanitizeModeratorMessage(text: string): string {
-  if (!text) return '';
-  let sanitized = text;
-
-  // Replace legacy join strings
-  if (sanitized.includes('Moderator Joined') || sanitized.includes('joined the trade discussion')) {
-    return 'Wayones Moderator joined the trade.';
-  }
-
-  // Remove prefix like [MODERATOR - email@domain.com]: or [MODERATOR]:
-  sanitized = sanitized.replace(/^\[MODERATOR\s*(?:-\s*[^\]]+)?\]:\s*/i, '');
-
-  // Strip explicit email addresses from moderator messages
-  sanitized = sanitized.replace(/[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+/gi, '[protected]');
-
-  // Remove personal admin names if appearing in decision strings
-  sanitized = sanitized.replace(/Resolved by [^:]+:\s*/i, '');
-
-  return sanitized.trim();
-}
+import { sanitizeModeratorMessage } from '@/lib/moderator-message-sanitizer';
 
 export async function GET(
   req: NextRequest,

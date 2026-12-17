@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
@@ -19,7 +20,11 @@ export async function POST(req: NextRequest) {
 
     const admin = getSupabaseAdminClient();
 
-    const body = await req.json();
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     const { userId, tier, depositUsdt, status } = body;
 
     if (!userId) {
@@ -62,6 +67,6 @@ export async function POST(req: NextRequest) {
     });
   } catch (err: any) {
     console.error('POST /api/admin/merchant error:', err);
-    return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

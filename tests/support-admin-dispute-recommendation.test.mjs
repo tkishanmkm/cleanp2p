@@ -27,7 +27,9 @@ test("Support Admin dispute recommendations are private and emergency-session ga
   assert.match(route, /auth\.supportReadOnly === true/);
   assert.match(route, /auth\.emergencySessionId/);
   assert.match(route, /support_admin_submit_dispute_recommendation/);
-  assert.match(route, /rawBody\.length > 4096/);
+  assert.match(route, /readBoundedJsonObject\(req, 4096\)/);
+  assert.match(route, /if \(!parsedBody\.ok\)/);
+  assert.doesNotMatch(route, /rawBody\.length/);
   assert.match(auth, /isSupportDisputeRecommendationPath/);
   assert.match(auth, /isSupportGlobalWithdrawalsPath \|\| isSupportDisputeRecommendationPath/);
   assert.match(ui, /Submit Private Recommendation/);
