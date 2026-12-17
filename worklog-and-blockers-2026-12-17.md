@@ -133,3 +133,7 @@ Test limitations:
 - Status remains: TECHNICALLY VERIFIED PRODUCTION CANDIDATE — EXTERNAL RELEASE CONDITIONS REMAIN. Not approved for commercial customer-fund handling.
 
 - DIDIT workflow read-only verification: stable workflow `5558747f-8c69-4ade-8313-79de853de022` remains live/published (version 5, UUID `8b367c38-5d67-4839-9f54-b724bb45ec64`), default for the Gogoanim live app, KYC workflow, OCR + LIVENESS + FACE_MATCH + AML + IP_ANALYSIS, listed price USD 0.65, sessions in last 30 days = 0. This does not resolve empty application metadata, missing compliance profile or disabled webhook.
+
+## Migration rollout review artifact — 2026-12-17
+
+Added `docs/release/migration-drift-review-2026-12-17.md` and the machine-readable `docs/release/migration-drift-302.csv`. The report documents the exact 302-version migration drift, the 12 December-only release migrations, dependencies among canonical asset registry/address quarantine/rate limiting/KYC minimisation/KYT gate, data effects, and a safe rollout sequence. The static SQL keyword scan is explicitly labelled heuristic/overlapping and not a destructive-operation classification. No SQL was executed against either Supabase project.
