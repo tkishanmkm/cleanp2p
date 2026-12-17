@@ -16,6 +16,7 @@ import {
   getUtxoHotWalletCredentials,
 } from '@/lib/security/custody-vault';
 import { findLowWasteNoChangeSelection } from '@/lib/blockchain/utxo-coin-selection';
+import { assertUniqueUtxoOutpoints } from '@/lib/blockchain/utxo-outpoint-validation';
 
 bitcoin.initEccLib(ecc);
 
@@ -217,6 +218,7 @@ function normalizeMempoolUtxos(raw: unknown, tipHeight: number): ProviderUtxo[] 
       !/^[0-9a-f]{64}$/i.test(record.txid) ||
       !Number.isSafeInteger(record.vout) ||
       Number(record.vout) < 0 ||
+      Number(record.vout) > 0xffffffff ||
       status.confirmed !== true ||
       confirmations < MIN_INPUT_CONFIRMATIONS ||
       valueSat <= 0n ||
@@ -229,6 +231,7 @@ function normalizeMempoolUtxos(raw: unknown, tipHeight: number): ProviderUtxo[] 
       confirmations,
     });
   }
+  assertUniqueUtxoOutpoints(result, 'Mempool');
   return result;
 }
 
@@ -250,6 +253,7 @@ function normalizeBlockCypherUtxos(raw: unknown): ProviderUtxo[] {
       !/^[0-9a-f]{64}$/i.test(ref.tx_hash) ||
       !Number.isSafeInteger(ref.tx_output_n) ||
       Number(ref.tx_output_n) < 0 ||
+      Number(ref.tx_output_n) > 0xffffffff ||
       !Number.isSafeInteger(ref.confirmations) ||
       Number(ref.confirmations) < MIN_INPUT_CONFIRMATIONS ||
       valueSat <= 0n ||
@@ -262,6 +266,7 @@ function normalizeBlockCypherUtxos(raw: unknown): ProviderUtxo[] {
       confirmations: Number(ref.confirmations),
     });
   }
+  assertUniqueUtxoOutpoints(result, 'BlockCypher');
   return result;
 }
 
