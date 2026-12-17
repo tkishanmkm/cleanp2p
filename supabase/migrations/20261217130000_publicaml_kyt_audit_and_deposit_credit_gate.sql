@@ -1,0 +1,115 @@
+BEGIN;
+
+-- Private service-to-service audit log for every on-chain KYT decision.
+-- No customer-facing role can read or alter this table.
+CREATE TABLE IF NOT EXISTS public.onchain_kyt_screenings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  operation_type TEXT NOT NULL CHECK (operation_type IN ('deposit', 'withdrawal')),
+  operation_id UUID,
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+  direction TEXT NOT NULL CHECK (direction IN ('deposit', 'withdrawal')),
+  network_code TEXT NOT NULL CHECK (length(network_code) BETWEEN 2 AND 16),
+  asset_code TEXT NOT NULL CHECK (length(asset_code) BETWEEN 2 AND 16),
+  counterparty_addresses TEXT[] NOT NULL
+    CHECK (cardinality(counterparty_addresses) BETWEEN 1 AND 100)
+    CHECK (array_position(counterparty_addresses, '') IS NULL),
+  tx_hash TEXT,
+  provider_name TEXT NOT NULL CHECK (length(provider_name) BETWEEN 1 AND 64),
+  decision TEXT NOT NULL CHECK (decision IN ('APPROVED', 'MANUAL_REVIEW', 'REJECTED', 'SCREENING_UNAVAILABLE')),
+  risk_score NUMERIC(5,2) CHECK (risk_score IS NULL OR (risk_score >= 0 AND risk_score <= 100)),
+  reason_codes TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  screening_reference TEXT CHECK (screening_reference IS NULL OR length(screening_reference) <= 128),
+  evaluated_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
+  CONSTRAINT onchain_kyt_screening_direction_matches_operation
+    CHECK (direction = operation_type),
+  CONSTRAINT onchain_kyt_deposit_has_identity
+    CHECK (operation_type <> 'deposit' OR (operation_id IS NOT NULL AND tx_hash IS NOT NULL))
+);
+
+ALTER TABLE public.onchain_kyt_screenings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.onchain_kyt_screenings FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.onchain_kyt_screenings FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT ON TABLE public.onchain_kyt_screenings TO service_role;
+
+CREATE INDEX IF NOT EXISTS idx_onchain_kyt_screenings_operation_latest
+  ON public.onchain_kyt_screenings (operation_type, operation_id, evaluated_at DESC)
+  WHERE operation_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_onchain_kyt_screenings_tx_latest
+  ON public.onchain_kyt_screenings (network_code, tx_hash, evaluated_at DESC)
+  WHERE tx_hash IS NOT NULL;
+
+COMMENT ON TABLE public.onchain_kyt_screenings IS
+  'Append-only service-role KYT decision audit. Public/client roles have no access; screening rows do not themselves credit funds.';
+
+-- The canonical deposit credit RPC updates onchain_deposits from PENDING to
+-- CONFIRMED in the same transaction as the wallet/ledger credit. This trigger
+-- makes a recent approved KYT audit row a database-level prerequisite, so a
+-- missed application check cannot credit an on-chain deposit.
+CREATE OR REPLACE FUNCTION public.guard_onchain_deposit_credit_requires_kyt()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_needs_kyt BOOLEAN := FALSE;
+  v_has_approval BOOLEAN := FALSE;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    v_needs_kyt := upper(pg_catalog.btrim(coalesce(NEW.status, ''))) IN ('CONFIRMED', 'CREDITED');
+  ELSE
+    v_needs_kyt :=
+      upper(pg_catalog.btrim(coalesce(OLD.status, ''))) NOT IN ('CONFIRMED', 'CREDITED')
+      AND upper(pg_catalog.btrim(coalesce(NEW.status, ''))) IN ('CONFIRMED', 'CREDITED');
+  END IF;
+
+  IF NOT v_needs_kyt THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.onchain_kyt_screenings AS screening
+     WHERE screening.operation_type = 'deposit'
+       AND screening.operation_id = NEW.id
+       AND screening.user_id = NEW.user_id
+       AND upper(screening.network_code) = upper(NEW.network)
+       AND upper(screening.asset_code) = upper(NEW.asset_symbol)
+       AND lower(screening.tx_hash) = lower(NEW.tx_hash)
+       AND screening.provider_name = 'publicaml'
+       AND screening.decision = 'APPROVED'
+       AND screening.evaluated_at >= pg_catalog.clock_timestamp() - INTERVAL '15 minutes'
+       AND screening.evaluated_at <= pg_catalog.clock_timestamp() + INTERVAL '2 minutes'
+       AND (
+         NULLIF(pg_catalog.btrim(coalesce(NEW.from_address, '')), '') IS NULL
+         OR EXISTS (
+           SELECT 1
+             FROM pg_catalog.unnest(screening.counterparty_addresses) AS source(address)
+            WHERE lower(source.address) = lower(NEW.from_address)
+         )
+       )
+  )
+  INTO v_has_approval;
+
+  IF NOT v_has_approval THEN
+    RAISE EXCEPTION 'ONCHAIN_KYT_APPROVAL_REQUIRED: deposit credit requires a recent matching PublicAML approval.'
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+ALTER FUNCTION public.guard_onchain_deposit_credit_requires_kyt() OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.guard_onchain_deposit_credit_requires_kyt() FROM PUBLIC, anon, authenticated, service_role;
+
+DROP TRIGGER IF EXISTS trg_onchain_deposit_credit_requires_kyt ON public.onchain_deposits;
+CREATE TRIGGER trg_onchain_deposit_credit_requires_kyt
+  BEFORE INSERT OR UPDATE OF status
+  ON public.onchain_deposits
+  FOR EACH ROW
+  EXECUTE FUNCTION public.guard_onchain_deposit_credit_requires_kyt();
+
+COMMIT;
