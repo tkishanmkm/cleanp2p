@@ -108,3 +108,19 @@ The current Render process has not loaded these environment changes. Render stil
 7. Only after all gates are independently approved, apply reviewed production migrations and deploy the release candidate; maintain fail-closed controls until post-deploy tests pass.
 
 No production financial-control flag, cron dispatch, Didit KYC/webhook activation, or funds-movement approval should be enabled merely to make a readiness dashboard green.
+
+
+## Final post-commit verification — 17 December 2026
+
+**Pushed candidate:** `7c16cee0c10d07fb0714a5e730aa8da99d5c85a2` (PR #112 remains open/draft, unmerged). Production Render remains on `445458fd1e053df2b6eb1213ad93d636576ac539`.
+
+- Didit config/decision: 22/22 PASS.
+- Didit webhook security/persistence contracts: 15/15 PASS.
+- Didit runtime HMAC, disabled-mode test delivery and KYC data-minimisation suite: 9/9 PASS.
+- TypeScript: PASS; ESLint: PASS.
+- Playwright: 23/23 PASS.
+- Next.js production build: PASS.
+- High/critical dependency audit: PASS.
+- Agentic quality gate: 5/5 PASS; exit code 0.
+
+This verifies the local pushed candidate, not a live production rollout. The Render service has not deployed the branch; the webhook test path has not received a real Didit signed delivery. Supabase database P2P interlock remains applied and default closed. All production financial controls remain locked. Release verdict remains **NOT READY for commercial real customer funds** until the signer, KYT, Didit profile/legal/privacy/provider verification, Auth hardening, commercial backup/restore, full migration replay, isolated Supabase/PostgREST/Auth financial integration and load/recovery requirements are independently satisfied.
