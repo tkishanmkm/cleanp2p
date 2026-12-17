@@ -12,6 +12,7 @@ import { verifyEvmDepositEvidence } from '@/lib/blockchain/verify-evm-deposit';
 import { verifyTronTransferEvent } from '@/lib/blockchain/verify-tron-deposit';
 import { getConfiguredTronApiKey, TRON_CONFIG } from '@/lib/blockchain/tron';
 import { withProviderTimeout } from '@/lib/blockchain/provider-timeout.mjs';
+import { screenOnchainOperation } from '@/lib/compliance/onchain-kyt-screening';
 
 // Initialize Supabase admin client with service role key
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
@@ -67,7 +68,7 @@ async function fetchOnChainConfirmations(
   destinationAddress?: string,
   outputIndex = 0,
   expectedAmount?: string | number
-): Promise<{ confirmations: number; blockNumber?: number; blockHash: string; fromAddress?: string } | null> {
+): Promise<{ confirmations: number; blockNumber?: number; blockHash: string; fromAddress?: string; fromAddresses?: string[] } | null> {
   const norm = normalizeDepositNetwork(network);
 
   // Handle Tron TRC-20
@@ -167,6 +168,7 @@ async function fetchOnChainConfirmations(
         blockNumber: data.blockNumber,
         blockHash: solidifiedBlock.blockID,
         fromAddress: verifiedEvent.fromAddress,
+        fromAddresses: verifiedEvent.fromAddress ? [verifiedEvent.fromAddress] : [],
       };
     } catch (tronErr) {
       console.warn('[Confirmations Worker] TRON provider query failed; deposit confirmation deferred.', { network: norm });
@@ -200,6 +202,7 @@ async function fetchOnChainConfirmations(
         confirmations: verified.confirmations,
         blockNumber: verified.blockHeight ?? undefined,
         blockHash: verified.blockHash,
+        fromAddresses: verified.fromAddresses,
       };
     } catch (utxoErr) {
       console.warn('[Confirmations Worker] UTXO provider verification failed; deposit confirmation deferred.', { network: norm });
@@ -414,6 +417,188 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             status: 'PENDING',
             error: 'Verified chain confirmations are below threshold; credit RPC not called.',
           });
+          continue;
+        }
+
+        // Screen every source wallet after independently verifying the exact
+        // confirmed chain output/event, but before the atomic financial credit RPC.
+        // BTC can have multiple input wallets; all must be scored in one bounded batch.
+        const sourceAddresses = Array.from(new Set(
+          (onChainData.fromAddresses?.length
+            ? onChainData.fromAddresses
+            : fromAddress ? [fromAddress] : [])
+            .filter((value): value is string => typeof value === 'string')
+            .map((value) => value.trim())
+            .filter(Boolean),
+        ));
+        if (sourceAddresses.length === 0 || sourceAddresses.length > 100) {
+          result.pendingCount++;
+          result.details.push({
+            depositId: deposit.id,
+            txHash: deposit.tx_hash,
+            network: normNet,
+            previousConfirmations: prevConfs,
+            newConfirmations: currentConfirmations,
+            requiredConfirmations: requiredConfs,
+            status: 'KYT_UNAVAILABLE',
+            error: 'Verified source wallet evidence is missing or exceeds the provider batch limit; no credit attempted.',
+          });
+          await releaseDepositClaim(deposit.id);
+          continue;
+        }
+
+        const { data: previousKyt, error: previousKytError } = await supabaseAdmin
+          .from('onchain_kyt_screenings')
+          .select('counterparty_addresses, tx_hash, network_code, asset_code, decision, evaluated_at')
+          .eq('operation_type', 'deposit')
+          .eq('operation_id', deposit.id)
+          .order('evaluated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (previousKytError) {
+          result.failedCount++;
+          result.details.push({
+            depositId: deposit.id,
+            txHash: deposit.tx_hash,
+            network: normNet,
+            previousConfirmations: prevConfs,
+            newConfirmations: currentConfirmations,
+            requiredConfirmations: requiredConfs,
+            status: 'KYT_AUDIT_UNAVAILABLE',
+            error: 'Could not read the prior KYT audit record; no credit attempted.',
+          });
+          await releaseDepositClaim(deposit.id);
+          continue;
+        }
+
+        const sortedSources = [...sourceAddresses].sort();
+        const previousSources = Array.isArray(previousKyt?.counterparty_addresses)
+          ? previousKyt.counterparty_addresses.filter((value: unknown): value is string => typeof value === 'string').sort()
+          : [];
+        const sameScreeningIdentity = previousKyt &&
+          String(previousKyt.tx_hash || '').toLowerCase() === String(deposit.tx_hash || '').toLowerCase() &&
+          String(previousKyt.network_code || '').toUpperCase() === normNet &&
+          String(previousKyt.asset_code || '').toUpperCase() === assetSymbol &&
+          JSON.stringify(previousSources) === JSON.stringify(sortedSources);
+        const previousEvaluatedAt = previousKyt?.evaluated_at ? Date.parse(previousKyt.evaluated_at) : Number.NaN;
+        const previousAgeMs = Number.isFinite(previousEvaluatedAt) ? Date.now() - previousEvaluatedAt : Number.POSITIVE_INFINITY;
+
+        if (sameScreeningIdentity && ['REJECTED', 'MANUAL_REVIEW'].includes(String(previousKyt.decision))) {
+          result.pendingCount++;
+          result.details.push({
+            depositId: deposit.id,
+            txHash: deposit.tx_hash,
+            network: normNet,
+            previousConfirmations: prevConfs,
+            newConfirmations: currentConfirmations,
+            requiredConfirmations: requiredConfs,
+            status: 'KYT_HOLD',
+            error: 'Existing KYT decision requires compliance review; no credit attempted.',
+          });
+          await releaseDepositClaim(deposit.id);
+          continue;
+        }
+
+        let kytApproved = Boolean(
+          sameScreeningIdentity &&
+          previousKyt.decision === 'APPROVED' &&
+          previousAgeMs >= 0 &&
+          previousAgeMs <= 15 * 60 * 1000,
+        );
+
+        if (
+          !kytApproved &&
+          sameScreeningIdentity &&
+          previousKyt.decision === 'SCREENING_UNAVAILABLE' &&
+          previousAgeMs >= 0 &&
+          previousAgeMs < 60 * 1000
+        ) {
+          result.pendingCount++;
+          result.details.push({
+            depositId: deposit.id,
+            txHash: deposit.tx_hash,
+            network: normNet,
+            previousConfirmations: prevConfs,
+            newConfirmations: currentConfirmations,
+            requiredConfirmations: requiredConfs,
+            status: 'KYT_UNAVAILABLE',
+            error: 'Recent provider failure is under retry cooldown; no credit attempted.',
+          });
+          await releaseDepositClaim(deposit.id);
+          continue;
+        }
+
+        if (!kytApproved) {
+          const kytResult = await screenOnchainOperation({
+            direction: 'deposit',
+            asset: assetSymbol as 'BTC' | 'LTC' | 'ETH' | 'USDT',
+            networkCode: normNet as 'BTC' | 'LTC' | 'ETH' | 'ERC20' | 'BEP20' | 'BSC' | 'TRC20' | 'TRON',
+            address: sourceAddresses[0],
+            addresses: sourceAddresses,
+            txHash: deposit.tx_hash,
+            // PublicAML screens addresses; the exact transaction amount is verified
+            // from chain data separately. USDT is approximately USD-parity here.
+            amountUsd: assetSymbol === 'USDT' ? Number(deposit.amount) : 0,
+            userId: deposit.user_id,
+          });
+
+          const { error: kytAuditError } = await supabaseAdmin.from('onchain_kyt_screenings').insert({
+            operation_type: 'deposit',
+            operation_id: deposit.id,
+            user_id: deposit.user_id,
+            direction: 'deposit',
+            network_code: normNet,
+            asset_code: assetSymbol,
+            counterparty_addresses: sourceAddresses,
+            tx_hash: deposit.tx_hash,
+            provider_name: kytResult.providerName,
+            decision: kytResult.decision,
+            risk_score: kytResult.riskScore,
+            reason_codes: kytResult.reasonCodes,
+            screening_reference: kytResult.screeningId,
+            evaluated_at: kytResult.evaluatedAtIso,
+          });
+
+          if (kytAuditError) {
+            result.failedCount++;
+            result.details.push({
+              depositId: deposit.id,
+              txHash: deposit.tx_hash,
+              network: normNet,
+              previousConfirmations: prevConfs,
+              newConfirmations: currentConfirmations,
+              requiredConfirmations: requiredConfs,
+              status: 'KYT_AUDIT_WRITE_FAILED',
+              error: 'KYT result could not be persisted; no credit attempted.',
+            });
+            await releaseDepositClaim(deposit.id);
+            continue;
+          }
+
+          if (kytResult.decision !== 'APPROVED') {
+            result.pendingCount++;
+            result.details.push({
+              depositId: deposit.id,
+              txHash: deposit.tx_hash,
+              network: normNet,
+              previousConfirmations: prevConfs,
+              newConfirmations: currentConfirmations,
+              requiredConfirmations: requiredConfs,
+              status: kytResult.decision === 'REJECTED' || kytResult.decision === 'MANUAL_REVIEW'
+                ? 'KYT_HOLD'
+                : 'KYT_UNAVAILABLE',
+              error: 'KYT did not approve the source wallets; no credit attempted.',
+            });
+            await releaseDepositClaim(deposit.id);
+            continue;
+          }
+          kytApproved = true;
+        }
+
+        if (!kytApproved) {
+          result.pendingCount++;
+          await releaseDepositClaim(deposit.id);
           continue;
         }
 
