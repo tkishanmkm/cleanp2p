@@ -608,11 +608,41 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
   const kytResult = await screenOnchainOperation({
     direction: 'withdrawal',
     asset: assetSymbol as 'BTC' | 'LTC' | 'ETH' | 'USDT',
-    networkCode: networkCode as 'BTC' | 'LTC' | 'ERC20' | 'BEP20' | 'TRC20',
+    networkCode: networkCode as 'BTC' | 'LTC' | 'ETH' | 'ERC20' | 'BEP20' | 'BSC' | 'TRC20' | 'TRON',
     address: validDestination,
     amountUsd: usdEquivalent,
     userId: user.id,
   });
+  // Persist every withdrawal screening decision before any balance reservation.
+  // If the audit store is unavailable, the withdrawal request fails closed.
+  const { error: kytAuditError } = await supabaseAdmin
+    .from('onchain_kyt_screenings')
+    .insert({
+      operation_type: 'withdrawal',
+      operation_id: null,
+      user_id: user.id,
+      direction: 'withdrawal',
+      network_code: networkCode,
+      asset_code: assetSymbol,
+      counterparty_addresses: [validDestination],
+      tx_hash: null,
+      provider_name: kytResult.providerName,
+      decision: kytResult.decision,
+      risk_score: kytResult.riskScore,
+      reason_codes: kytResult.reasonCodes,
+      screening_reference: kytResult.screeningId,
+      evaluated_at: kytResult.evaluatedAtIso,
+    });
+
+  if (kytAuditError) {
+    return {
+      success: false,
+      status: 'WITHDRAWAL_KYT_AUDIT_UNAVAILABLE',
+      error: 'The compliance screening result could not be recorded. No withdrawal funds were reserved.',
+      message: 'Risk screening audit unavailable.',
+      statusCode: 503,
+    };
+  }
   if (kytResult.decision === 'REJECTED') {
     return {
       success: false,
