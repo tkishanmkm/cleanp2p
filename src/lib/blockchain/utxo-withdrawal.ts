@@ -15,6 +15,7 @@ import {
   getUtxoHotWalletAddress,
   getUtxoHotWalletCredentials,
 } from '@/lib/security/custody-vault';
+import { findLowWasteNoChangeSelection } from '@/lib/blockchain/utxo-coin-selection';
 
 bitcoin.initEccLib(ecc);
 
@@ -500,6 +501,20 @@ export async function prepareUtxoWithdrawalPlan(params: {
       }
       return a.valueSat > b.valueSat ? -1 : 1;
     });
+
+    // Use the bounded MG Custody-inspired no-change optimizer only for new
+    // withdrawals. Existing persisted reservations remain immutable and are
+    // still checked against both independent providers below.
+    const optimized = findLowWasteNoChangeSelection({
+      candidates: candidateInputs,
+      amountSat,
+      feeRateSatPerVbyte,
+      maximumFeeSat,
+      maxInputs: MAX_INPUTS,
+      dustThresholdSat: DUST_THRESHOLD_SAT,
+      estimateVbytes,
+    });
+    if (optimized) candidateInputs = optimized.inputs;
   }
 
   if (candidateInputs.length === 0) throw new Error('No independently confirmed, matching hot-wallet UTXOs are available.');
@@ -518,7 +533,8 @@ export async function prepareUtxoWithdrawalPlan(params: {
     inputTotalSat += candidate.valueSat;
 
     const twoOutputFee = BigInt(Math.ceil(feeRateSatPerVbyte * estimateVbytes(chosen.length, 2)));
-    if (inputTotalSat < amountSat + twoOutputFee) continue;
+    const minimumOneOutputFee = BigInt(Math.ceil(feeRateSatPerVbyte * estimateVbytes(chosen.length, 1)));
+    if (inputTotalSat < amountSat + minimumOneOutputFee) continue;
 
     const prospectiveChange = inputTotalSat - amountSat - twoOutputFee;
     if (prospectiveChange >= DUST_THRESHOLD_SAT) {
@@ -526,7 +542,6 @@ export async function prepareUtxoWithdrawalPlan(params: {
       changeSat = prospectiveChange;
     } else {
       const oneOutputFee = inputTotalSat - amountSat;
-      const minimumOneOutputFee = BigInt(Math.ceil(feeRateSatPerVbyte * estimateVbytes(chosen.length, 1)));
       if (oneOutputFee < minimumOneOutputFee) continue;
       feeSat = oneOutputFee;
       changeSat = 0n;
