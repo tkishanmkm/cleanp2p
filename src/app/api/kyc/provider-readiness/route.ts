@@ -1,8 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { getKycamlProviderStatus } from "@/lib/server/kycaml-client";
+import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@/lib/supabase/server';
+import { getDiditConfigurationReadiness } from '@/lib/didit-config';
 
-export const dynamic = "force-dynamic";
+export const dynamic = 'force-dynamic';
 
 export async function GET(_req: NextRequest) {
   try {
@@ -11,33 +11,41 @@ export async function GET(_req: NextRequest) {
 
     if (error || !user) {
       return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401, headers: { "Cache-Control": "no-store" } },
+        { error: 'Unauthorized' },
+        { status: 401, headers: { 'Cache-Control': 'no-store, max-age=0' } },
       );
     }
 
-    const readiness = await getKycamlProviderStatus();
+    const readiness = getDiditConfigurationReadiness();
     return NextResponse.json(
       {
-        provider: "KYCAML",
         ...readiness,
+        // This endpoint checks only local environment configuration. It does
+        // not create a session, call the billing API or attest workflow publication.
+        check_type: 'environment_configuration_only',
       },
-      { status: 200, headers: { "Cache-Control": "no-store" } },
+      { status: 200, headers: { 'Cache-Control': 'no-store, max-age=0' } },
     );
   } catch {
     return NextResponse.json(
       {
-        provider: "KYCAML",
-        status: "unavailable",
+        provider: 'didit',
+        status: 'invalid_configuration',
         ready: false,
-        api_url_configured: false,
-        api_key_configured: false,
-        upstream_reachable: false,
-        automated_verification: "not_ready",
-        approval_enabled: false,
-        blockers: ["readiness_check_unavailable"],
+        environment: 'live',
+        missing: [],
+        invalid: ['readiness_check_unavailable'],
+        configured: {
+          api_key: false,
+          workflow_id: false,
+          application_id: false,
+          webhook_secret: false,
+          callback_origin: false,
+          api_url: false,
+        },
+        check_type: 'environment_configuration_only',
       },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
+      { status: 503, headers: { 'Cache-Control': 'no-store, max-age=0' } },
     );
   }
 }

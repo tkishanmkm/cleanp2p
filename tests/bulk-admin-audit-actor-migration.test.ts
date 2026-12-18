@@ -19,7 +19,7 @@ test("bulk admin actor migration targets all four exact RPC signatures and fails
     "execute_bulk_restrict_atomic",
     "execute_bulk_unrestrict_atomic",
   ]) {
-    assert.ok(migration.includes(`public.${name}(`), `missing target ${name}`);
+    assert.ok(migration.includes("public." + name + "("), "missing target " + name);
   }
   assert.match(migration, /Required bulk admin RPC not found/);
   assert.match(migration, /Expected DECLARE block not found/);
@@ -46,9 +46,9 @@ test("service-role RPC audit email prefers the target profile's canonical email"
 
 test("bulk API derives identity from verified server auth and blocks support-admin bulk execution", () => {
   assert.match(route, /verifyServerAdmin\(req\)/);
-  assert.match(route, /if \(!auth\.authorized\)/);
-  assert.match(route, /auth\.supportAdmin === true/);
-  assert.match(route, /const adminId = auth\.adminId \|\| auth\.user\.id/);
+  assert.match(route, /if \(!auth\.authorized \|\| !auth\.adminId\)/);
+  assert.match(route, /auth\.supportAdmin === true \|\| auth\.supportReadOnly === true/);
+  assert.match(route, /const adminId = auth\.adminId/);
   assert.match(route, /const adminEmail = auth\.adminEmail \|\| ""/);
-  assert.doesNotMatch(route, /admin@paxones\.com|body\.admin_id|body\.admin_email/i);
+  assert.doesNotMatch(route, /body\.admin_id|body\.admin_email|auth\.user\.id|admin@paxones\.com/i);
 });

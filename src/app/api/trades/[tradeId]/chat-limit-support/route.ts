@@ -1,6 +1,7 @@
 import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,6 +20,7 @@ async function sendSupportEmail(to: string, subject: string, text: string): Prom
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Email-Function-Secret': emailAuthSecret },
       body: JSON.stringify({ to, subject, text, html: `<pre>${text.replace(/[&<>]/g, (ch) => ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : '&gt;')}</pre>` }),
+      signal: AbortSignal.timeout(10_000),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || result?.success !== true) {
@@ -38,24 +40,11 @@ export async function POST(request: Request, context: { params: Promise<{ tradeI
     const tradeId = String(rawTradeId || '').trim();
     if (!tradeId || tradeId.length > 128) return NextResponse.json({ error: 'Invalid trade ID.' }, { status: 400 });
 
-    const contentLength = Number(request.headers.get('content-length') || 0);
-    if (Number.isFinite(contentLength) && contentLength > 4096) {
-      return NextResponse.json({ error: 'Support request is too large.' }, { status: 413 });
+    const parsedBody = await readBoundedJsonObject(request, 4096);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
     }
-    const rawBody = await request.text();
-    if (rawBody.length > 4096) return NextResponse.json({ error: 'Support request is too large.' }, { status: 413 });
-    let body: { reason?: unknown } = {};
-    if (rawBody.trim()) {
-      try {
-        const parsed: unknown = JSON.parse(rawBody);
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          return NextResponse.json({ error: 'Invalid support request body.' }, { status: 400 });
-        }
-        body = parsed as { reason?: unknown };
-      } catch {
-        return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 });
-      }
-    }
+    const body = parsedBody.data;
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
     if (reason.length > 1000) return NextResponse.json({ error: 'Support details must be 1000 characters or fewer.' }, { status: 400 });
 

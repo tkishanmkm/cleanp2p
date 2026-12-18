@@ -11,7 +11,7 @@ test("admin trade intervention authenticates and fails closed before database se
   const postStart = source.indexOf("export async function POST(");
   assert.notEqual(postStart, -1);
   const post = source.slice(postStart);
-  const auth = post.indexOf("verifyServerAdmin(req)");
+  const auth = post.indexOf("verifyServerAdmin(req, { allowSupportReadOnly: true, requireSupport2FA: true })");
   const allowedActions = post.indexOf('["join", "message", "intervene", "mark_paid"].includes(action)');
   const interventionGuard = post.indexOf('if (action === "intervene")');
   const supabaseClient = post.indexOf("getSupabaseAdminClient()");

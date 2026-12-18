@@ -20,12 +20,17 @@ assert.match(migration, /Administrator email does not match the canonical profil
 assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.admin_set_emergency_mode_authorized\(BOOLEAN, TEXT, UUID, TEXT\)\s+TO service_role, postgres/i);
 assert.doesNotMatch(migration, /GRANT EXECUTE[^;]*TO authenticated/i);
 
-assert.match(route, /const auth = await verifyServerAdmin\(req\)/);
+// The route has since moved to the unified atomic platform-control RPC.
+// The old emergency-specific RPC remains retired by the historical migration.
+assert.match(route, /const auth = await verifyServerAdmin\(req,?[\s\S]*?\)/);
+assert.match(route, /if \(!auth\.authorized \|\| !auth\.adminId\)/);
 assert.match(route, /if \(auth\.supportAdmin === true\)/);
 assert.match(route, /getSupabaseAdminClient\(\)/);
-assert.match(route, /adminClient\.rpc\("admin_set_emergency_mode_authorized"/);
+assert.match(route, /adminClient\.rpc\(\s*"admin_set_platform_controls_authorized"/);
+assert.match(route, /p_updates: updates/);
 assert.match(route, /p_actor_id: adminId/);
 assert.match(route, /p_actor_email: adminEmail \|\| null/);
+assert.doesNotMatch(route, /adminClient\.rpc\("admin_set_emergency_mode_authorized"/);
 assert.doesNotMatch(route, /createClient|sessionClient\.rpc\("admin_set_emergency_mode"/);
 
-console.log("PASS: emergency-mode RPC is server-only; route verifies the signed admin session and sends verified actor fields.");
+console.log("PASS: emergency-mode legacy RPC remains server-only; current route uses verified identity and unified atomic audited platform controls.");

@@ -5,6 +5,7 @@ import { CANONICAL_USDT_CONTRACTS } from '@/jobs/depositIngestion';
 import { isStrongInternalSecret, timingSafeEqualString } from '@/lib/security/worker-auth';
 import { readBoundedRequestBody } from '@/lib/security/read-bounded-request-body';
 import { parseDepositRpcResult } from '@/lib/deposit-rpc-result';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 import { parseExactPositiveDecimalString } from '@/lib/financial-amount-validation';
 
 const MAX_CHAIN_INGEST_BODY_BYTES = 256 * 1024;
@@ -72,6 +73,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: 'Unauthorized: Invalid or missing x-ingest-secret header.' },
         { status: 401 }
+      );
+    }
+
+    if (!resolveWorkerFeatureFlags(process.env).depositIngestion) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'DEPOSIT_INGESTION_DISABLED',
+          error: 'Internal pending-deposit ingestion is disabled until the ingestion worker is explicitly enabled.',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store' } },
       );
     }
 

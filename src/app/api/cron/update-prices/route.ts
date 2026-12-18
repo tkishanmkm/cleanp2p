@@ -8,10 +8,7 @@ export async function GET(request: Request) {
   try {
     // 1. Authorization Verification
     const auth = verifyWorkerAuth(request, {
-      allowedSecrets: [
-        process.env.CRON_SECRET_KEY,
-        process.env.CRON_SECRET,
-      ],
+      allowedSecrets: [process.env.MARKET_PRICE_CRON_SECRET],
       customHeaderNames: ['x-service-key', 'x-worker-secret'],
       });
 

@@ -3,6 +3,10 @@ import { verifyUserTotpForSensitiveAction } from '@/lib/2fa';
 import { assertPlatformControlAllowed } from '@/lib/platform-guard';
 import { parseExactPositiveDecimalString, parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 import { checkPasswordChangeHold } from '@/lib/withdrawal-security';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { enforceAccountApiRateLimit } from '@/lib/security/api-rate-limit';
+import { enforceSupabaseMfaAal2 } from '@/lib/security/supabase-mfa';
+import { screenOnchainOperation } from '@/lib/compliance/onchain-kyt-screening';
 import {
   resolveAuthoritativeWithdrawalFee,
   calculateWithdrawalUsdEquivalent,
@@ -63,6 +67,19 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
       error: 'Withdrawal amount must be a positive decimal string with supported precision.',
       message: 'Invalid withdrawal amount.',
       statusCode: 400,
+    };
+  }
+
+  // Source-controlled production interlock: this build does not yet include
+  // a released non-exportable signer and on-chain sanctions/exposure screening
+  // adapter. Reject before DB reads, reservations, or idempotency records.
+  if (!isProductionFundsMovementReleased(process.env)) {
+    return {
+      success: false,
+      status: 'PRODUCTION_FINANCIAL_RELEASE_BLOCKED',
+      error: 'Production withdrawals remain disabled until non-exportable custody signing and on-chain screening integrations are released and verified.',
+      message: 'Withdrawals are temporarily unavailable. Your wallet balance has not been changed.',
+      statusCode: 503,
     };
   }
 
@@ -153,6 +170,32 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
     };
   }
 
+  // Enforce authenticated account-wide withdrawal rate limit independent of IP,
+  // preventing rotating proxies or withdrawal route aliases from resetting quota.
+  const accountRateLimited = await enforceAccountApiRateLimit({
+    scope: 'wallet:withdraw',
+    userId: user.id,
+    maxRequests: 15,
+    windowSeconds: 300,
+  });
+  if (accountRateLimited) {
+    const retryAfterHeader = Number(accountRateLimited.headers.get('Retry-After') || 300);
+    return {
+      success: false,
+      status: accountRateLimited.status === 503 ? 'RATE_LIMIT_UNAVAILABLE' : 'RATE_LIMIT_EXCEEDED',
+      error:
+        accountRateLimited.status === 503
+          ? 'Rate-limit protection is temporarily unavailable. Please try again shortly.'
+          : 'Too many withdrawal requests. Please wait before trying again.',
+      message:
+        accountRateLimited.status === 503
+          ? 'Rate-limit protection unavailable.'
+          : 'Too many withdrawal requests.',
+      statusCode: accountRateLimited.status,
+      retryAfterSeconds: Number.isFinite(retryAfterHeader) ? retryAfterHeader : 300,
+    };
+  }
+
   // 3. User Profile Verification & Security Checks
   const { data: userProfile, error: profileError } = await supabaseAdmin
     .from('profiles')
@@ -204,6 +247,23 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
       error: `PASSWORD_WITHDRAWAL_HOLD: Withdrawals are temporarily suspended following a recent password change for security reasons. Please try again in ${pwdHold.remainingHours} hour(s).`,
       message: `Withdrawals are temporarily held for security after a password change. Remaining hold: ${pwdHold.remainingHours} hour(s).`,
       statusCode: 403,
+    };
+  }
+
+  // Enforce Supabase Auth TOTP AAL2 whenever the account has verified MFA factors
+  // (or unconditionally when REQUIRE_SUPABASE_MFA_AAL2=true).
+  const supabaseMfaGate = await enforceSupabaseMfaAal2(supabase as any, {
+    allowWhenNoVerifiedFactors: process.env.REQUIRE_SUPABASE_MFA_AAL2 !== 'true',
+    actionLabel: 'create a withdrawal',
+    bearerToken: input.authHeader?.replace(/^Bearer\s+/i, '').trim() || null,
+  });
+  if (!supabaseMfaGate.ok) {
+    return {
+      success: false,
+      status: supabaseMfaGate.code,
+      error: supabaseMfaGate.error,
+      message: supabaseMfaGate.error,
+      statusCode: supabaseMfaGate.httpStatus,
     };
   }
 
@@ -402,8 +462,13 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
     };
   }
 
-  const minWithdrawalText = typeof networkConfig.min_withdrawal === 'string'
-    ? parseExactPositiveDecimalString(networkConfig.min_withdrawal, 18)
+  const rawMinWithdrawal = typeof networkConfig.min_withdrawal === 'string'
+    ? networkConfig.min_withdrawal
+    : typeof networkConfig.min_withdrawal === 'number' && Number.isFinite(networkConfig.min_withdrawal)
+      ? networkConfig.min_withdrawal.toString()
+      : null;
+  const minWithdrawalText = rawMinWithdrawal !== null
+    ? parseExactPositiveDecimalString(rawMinWithdrawal, 18)
     : null;
   const minimumComparison = minWithdrawalText
     ? compareExactDecimalStrings(strictAmount.decimal, minWithdrawalText, 18)
@@ -581,6 +646,77 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
       error: 'The minimum withdrawal is $5 USD equivalent. Smaller deposits may remain in your wallet, but cannot be withdrawn until the minimum is reached.',
       message: 'Minimum withdrawal is $5 USD equivalent.',
       statusCode: 400,
+    };
+  }
+
+  // 6. Fail-closed on-chain KYT & sanctions screening prior to balance reservation.
+  const kytResult = await screenOnchainOperation({
+    direction: 'withdrawal',
+    asset: assetSymbol as 'BTC' | 'LTC' | 'ETH' | 'USDT',
+    networkCode: networkCode as 'BTC' | 'LTC' | 'ETH' | 'ERC20' | 'BEP20' | 'BSC' | 'TRC20' | 'TRON',
+    address: validDestination,
+    amountUsd: usdEquivalent,
+    userId: user.id,
+  });
+  // Persist every withdrawal screening decision before any balance reservation.
+  // If the audit store is unavailable, the withdrawal request fails closed.
+  const { error: kytAuditError } = await supabaseAdmin
+    .from('onchain_kyt_screenings')
+    .insert({
+      operation_type: 'withdrawal',
+      operation_id: null,
+      user_id: user.id,
+      direction: 'withdrawal',
+      network_code: networkCode,
+      asset_code: assetSymbol,
+      counterparty_addresses: [validDestination],
+      tx_hash: null,
+      provider_name: kytResult.providerName,
+      decision: kytResult.decision,
+      canonical_outcome: kytResult.outcome ?? null,
+      policy_version: kytResult.policyVersion ?? null,
+      provider_contract_version: kytResult.providerContractVersion ?? null,
+      raw_response_sha256: kytResult.rawResponseSha256 ?? null,
+      warnings: kytResult.warnings ?? [],
+      partial_evidence: kytResult.partialEvidence ?? false,
+      deprecated_endpoint_detected: kytResult.deprecatedEndpointDetected ?? false,
+      participant_addresses: kytResult.participantAddresses ?? [validDestination],
+      expires_at: kytResult.expiresAtIso ?? null,
+      risk_score: kytResult.riskScore,
+      reason_codes: kytResult.reasonCodes,
+      screening_reference: kytResult.screeningId,
+      evaluated_at: kytResult.evaluatedAtIso,
+    });
+
+  if (kytAuditError) {
+    return {
+      success: false,
+      status: 'WITHDRAWAL_KYT_AUDIT_UNAVAILABLE',
+      error: 'The compliance screening result could not be recorded. No withdrawal funds were reserved.',
+      message: 'Risk screening audit unavailable.',
+      statusCode: 503,
+    };
+  }
+  if (kytResult.decision === 'REJECTED') {
+    return {
+      success: false,
+      status: 'WITHDRAWAL_KYT_REJECTED',
+      error: 'Withdrawal rejected by automated sanctions and risk screening policy.',
+      message: 'Destination failed compliance screening.',
+      statusCode: 403,
+    };
+  }
+  if (kytResult.decision !== 'APPROVED') {
+    return {
+      success: false,
+      status: kytResult.decision === 'MANUAL_REVIEW' ? 'WITHDRAWAL_KYT_MANUAL_REVIEW' : 'WITHDRAWAL_KYT_UNAVAILABLE',
+      error: kytResult.decision === 'MANUAL_REVIEW'
+        ? 'Withdrawal requires manual compliance review before funds can be dispatched.'
+        : 'On-chain risk screening is currently unavailable. No funds were reserved.',
+      message: kytResult.decision === 'MANUAL_REVIEW'
+        ? 'Compliance manual review required.'
+        : 'Risk screening unavailable.',
+      statusCode: kytResult.decision === 'MANUAL_REVIEW' ? 403 : 503,
     };
   }
 

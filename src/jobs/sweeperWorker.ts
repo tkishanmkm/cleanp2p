@@ -1,5 +1,8 @@
 import { safeErrorLabel } from '@/lib/security/safe-log';
+import { getRpcUrlForNetwork } from '@/lib/blockchain/rpc-url';
+import { isValidHexBytes, MAX_UTXO_TRANSACTION_HEX_LENGTH, readBoundedResponseText } from '@/lib/security/bounded-hex';
 import { resolveWorkerFeatureFlags } from './worker-config';
+import { assertLegacyExportableSigningDisabled } from '@/lib/security/production-funds-readiness';
 import { createHash, randomUUID } from 'node:crypto';
 import { ethers } from 'ethers';
 import { supabaseService as supabaseAdmin } from '@/lib/supabase/service-role';
@@ -7,8 +10,22 @@ import * as bitcoin from 'bitcoinjs-lib';
 import ECPairFactory from 'ecpair';
 import * as ecc from 'tiny-secp256k1';
 import bs58 from 'bs58';
+import { TronWeb } from 'tronweb';
 import { getTronTransactionConfirmations, TRON_CONFIG, parseUnitsTron } from '@/lib/blockchain/tron';
 import { verifyTronSignedWithdrawalPayload, verifyTronWithdrawalEvidence } from '@/lib/blockchain/verify-tron-withdrawal';
+import { screenOnchainOperation } from '@/lib/compliance/onchain-kyt-screening';
+import {
+  assertNonExportableSignerAvailable,
+  canonicalSweepDerivationPath,
+  computeCanonicalSigningIntentDigest,
+  resolveNonExportableSigner,
+  verifyReconstructedSignedEnvelope,
+  verifySigningIntentPolicy,
+  type NonExportableSignerProvider,
+  type SignedTransactionEnvelope,
+  type SigningIntentContract,
+  type SupportedCustodyNetwork,
+} from '@/lib/custody/non-exportable-signer';
 import { normalizeAndValidateDepositMnemonic } from '@/lib/crypto/mnemonic-validation';
 import {
   getDepositHdMnemonic,
@@ -51,10 +68,28 @@ async function requireLitecoinHotWalletAddress(): Promise<string> {
 
 // A child deposit address is not gas-funded or swept until its confirmed balance is worth at least $5 USD.
 const MIN_SWEEP_VALUE_USD = 5.0;
+const SWEEP_BINANCE_SYMBOLS: Readonly<Record<string, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, string>, {
+    BTC: 'BTCUSDT',
+    ETH: 'ETHUSDT',
+    LTC: 'LTCUSDT',
+  }),
+);
+const SWEEP_COINGECKO_IDS: Readonly<Record<string, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, string>, {
+    BTC: 'bitcoin',
+    ETH: 'ethereum',
+    LTC: 'litecoin',
+  }),
+);
 
 async function getFreshSweepUsdPrice(assetSymbol: string): Promise<number> {
   const asset = assetSymbol.toUpperCase().trim();
   if (asset === 'USDT' || asset === 'USDC') return 1.0;
+  if (!Object.hasOwn(SWEEP_BINANCE_SYMBOLS, asset) || !Object.hasOwn(SWEEP_COINGECKO_IDS, asset)) {
+    throw new Error(`No approved fresh USD price source is configured for ${asset}; sweep refused.`);
+  }
+  const geckoAssetId = SWEEP_COINGECKO_IDS[asset];
 
   const { data, error } = await supabaseAdmin
     .from('crypto_market_prices')
@@ -69,12 +104,10 @@ async function getFreshSweepUsdPrice(assetSymbol: string): Promise<number> {
     return dbPrice;
   }
 
-  const binanceSymbol: Record<string, string> = { BTC: 'BTCUSDT', ETH: 'ETHUSDT', LTC: 'LTCUSDT' };
-  const geckoId: Record<string, string> = { BTC: 'bitcoin', ETH: 'ethereum', LTC: 'litecoin' };
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
   try {
-    const response = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${binanceSymbol[asset] || `${asset}USDT`}`, { cache: 'no-store', signal: controller.signal });
+    const response = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${SWEEP_BINANCE_SYMBOLS[asset]}`, { cache: 'no-store', signal: controller.signal });
     if (response.ok) {
       const body = await response.json();
       const price = Number(body?.price);
@@ -89,10 +122,10 @@ async function getFreshSweepUsdPrice(assetSymbol: string): Promise<number> {
   const fallbackController = new AbortController();
   const fallbackTimeout = setTimeout(() => fallbackController.abort(), 5000);
   try {
-    const response = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${geckoId[asset] || 'tether'}&vs_currencies=usd`, { cache: 'no-store', signal: fallbackController.signal });
+    const response = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${geckoAssetId}&vs_currencies=usd`, { cache: 'no-store', signal: fallbackController.signal });
     if (response.ok) {
       const body = await response.json();
-      const price = Number(body?.[geckoId[asset] || 'tether']?.usd);
+      const price = Number(body?.[geckoAssetId]?.usd);
       if (Number.isFinite(price) && price > 0) return price;
     }
   } catch {
@@ -265,19 +298,106 @@ async function resolveTronHotWalletPrivateKey(): Promise<string> {
   return privateKey;
 }
 
+export interface SweeperSignerOptions {
+  signerProvider?: NonExportableSignerProvider;
+  kytScreeningId?: string | null;
+}
+
+function buildSweeperSha256Hex(payload: unknown): string {
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+}
+
+async function resolveSweepKytScreeningId(
+  sweepId: string,
+  explicitKytScreeningId?: string | null,
+): Promise<string> {
+  const direct = typeof explicitKytScreeningId === 'string' ? explicitKytScreeningId.trim() : '';
+  if (direct) {
+    return direct;
+  }
+
+  const { data: sweepOp, error: sweepErr } = await supabaseAdmin
+    .from('sweep_operations')
+    .select('deposit_id')
+    .eq('id', sweepId)
+    .maybeSingle();
+
+  if (sweepErr || !sweepOp?.deposit_id) {
+    throw new Error(
+      'CUSTODY_SIGNING_KYT_NOT_APPROVED: Unable to correlate sweep operation with an approved KYT deposit screening.',
+    );
+  }
+
+  const { data: screening, error: screeningErr } = await supabaseAdmin
+    .from('onchain_kyt_screenings')
+    .select('id, screening_reference, canonical_outcome, evaluated_at, expires_at')
+    .eq('operation_type', 'deposit')
+    .eq('operation_id', String(sweepOp.deposit_id))
+    .eq('decision', 'APPROVED')
+    .order('evaluated_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const resolved = String(screening?.screening_reference || screening?.id || '').trim();
+  const canonicalOk = !screening?.canonical_outcome || screening.canonical_outcome === 'APPROVED';
+  const nowMs = Date.now();
+  const evalMs = screening?.evaluated_at ? Date.parse(String(screening.evaluated_at)) : Number.NaN;
+  const freshOk = !screening?.evaluated_at || (Number.isFinite(evalMs) && nowMs - evalMs >= 0 && nowMs - evalMs <= 15 * 60_000);
+  const notExpired = !screening?.expires_at || Date.parse(String(screening.expires_at)) > nowMs;
+  if (screeningErr || !resolved || !canonicalOk || !freshOk || !notExpired) {
+    throw new Error(
+      'CUSTODY_SIGNING_KYT_NOT_APPROVED: No fresh approved KYT screening decision exists for this deposit sweep.',
+    );
+  }
+  return resolved;
+}
+
+async function signSweeperIntent(
+  signer: NonExportableSignerProvider,
+  intent: SigningIntentContract,
+): Promise<SignedTransactionEnvelope> {
+  const digest = computeCanonicalSigningIntentDigest(intent);
+  const policyCheck = verifySigningIntentPolicy(intent, digest);
+  if (!policyCheck.valid || !policyCheck.intentDigest) {
+    throw new Error(`CUSTODY_SIGNING_POLICY_REJECTED: ${policyCheck.reason || 'INVALID_INTENT'}`);
+  }
+  const envelope = await signer.signCanonicalIntent(intent, policyCheck.intentDigest);
+  const envelopeVerification = verifyReconstructedSignedEnvelope(intent, envelope);
+  if (!envelopeVerification.valid) {
+    throw new Error(`CUSTODY_SIGNER_ENVELOPE_REJECTED: ${envelopeVerification.reason || 'INVALID_ENVELOPE'}`);
+  }
+  return envelope;
+}
+
+function applyTronEnvelopeSignature<T extends Record<string, any>>(
+  unsignedTx: T,
+  envelope: SignedTransactionEnvelope,
+): T & { txID: string; signature: string[] } {
+  const cleanSig = envelope.rawSignedTxHex.replace(/^0x/i, '').toLowerCase();
+  const txId = String(unsignedTx.txID || envelope.txHash).toLowerCase();
+  return {
+    ...unsignedTx,
+    txID: txId,
+    signature: [cleanSig],
+  };
+}
+
 /**
  * Dynamically instantiates TronWeb with allowlisted Vault TRON API key.
  */
-async function getTronWebInstance(fullHost: string, privateKey?: string) {
-  const TronWeb = require('tronweb');
+async function getTronWebInstance(fullHost: string, privateKey?: string, defaultAddress?: string) {
   const apiKey = await getTronProviderApiKey();
   const headers = apiKey ? { 'TRON-PRO-API-KEY': apiKey } : undefined;
 
-  return new TronWeb({
+  const instance = new TronWeb({
     fullHost,
     headers,
     privateKey: privateKey || undefined,
   });
+  if (!privateKey && defaultAddress) {
+    instance.setAddress(defaultAddress);
+  }
+  return instance;
 }
 
 /**
@@ -317,23 +437,7 @@ export interface SweepResult {
   nonceAllocated?: boolean;
 }
 
-export function getRpcUrlForNetwork(network: string): string {
-  switch (network.toUpperCase()) {
-    case 'ERC20':
-    case 'ETH':
-    case 'ETHEREUM':
-      return process.env.ETH_RPC_URL || process.env.EVM_RPC_URL || 'https://cloudflare-eth.com';
-    case 'BEP20':
-    case 'BSC':
-    case 'BINANCE':
-      return process.env.BSC_RPC_URL || 'https://bsc-dataseed.binance.org';
-    case 'TRC20':
-    case 'TRON':
-      return process.env.TRON_RPC_URL || 'https://api.trongrid.io';
-    default:
-      return process.env.ETH_RPC_URL || process.env.EVM_RPC_URL || 'https://cloudflare-eth.com';
-  }
-}
+
 
 /**
  * Derives only the EVM child signer required by this EVM sweep.
@@ -343,6 +447,7 @@ export async function getDerivedEVMWallet(
   derivationIndex: number,
   provider: ethers.Provider
 ): Promise<ethers.Wallet> {
+  assertLegacyExportableSigningDisabled();
   const mnemonic = await getDepositHdMnemonic();
 
   const signingKey = await deriveSweepSigningKey(mnemonic, derivationIndex, 'EVM');
@@ -615,16 +720,27 @@ export async function fundGasForAddress(
   sweepId?: string,
   workerId?: string,
   networkCode: string = 'ERC20',
-  childSweepFeeWei?: bigint
+  childSweepFeeWei?: bigint,
+  options?: SweeperSignerOptions
 ) {
   if (!sweepId || !workerId) {
     throw new Error('EVM gas funding requires a database-claimed sweep ID and active worker lease.');
   }
   await assertPreBroadcastOwnership(sweepId, workerId, 'GAS_FUNDING');
-  const { address: hotWalletAddress, privateKey: evmHotKey } = await getEvmHotWalletCredentials();
-  const masterWallet = new ethers.Wallet(evmHotKey, provider);
-  if (masterWallet.address.toLowerCase() !== hotWalletAddress.toLowerCase()) {
-    throw new Error('EVM gas-funding private key does not match the configured EVM hot-wallet address.');
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
+
+  let hotWalletAddress: string;
+  let masterWallet: ethers.Wallet | null = null;
+  if (remoteSigner) {
+    hotWalletAddress = await requireEvmHotWalletAddress();
+  } else {
+    const evmCreds = await getEvmHotWalletCredentials();
+    hotWalletAddress = evmCreds.address;
+    masterWallet = new ethers.Wallet(evmCreds.privateKey, provider);
+    if (masterWallet.address.toLowerCase() !== hotWalletAddress.toLowerCase()) {
+      throw new Error('EVM gas-funding private key does not match the configured EVM hot-wallet address.');
+    }
   }
 
   // Resolve EVM chain ID and network (Fail-Closed: Production mainnet only)
@@ -966,8 +1082,37 @@ export async function fundGasForAddress(
   };
 
   // Step 8: Sign transaction and compute deterministic hash
-  const populatedTx = await masterWallet.populateTransaction(txReq);
-  const signedTxHex = await masterWallet.signTransaction(populatedTx);
+  let signedTxHex: string;
+  if (remoteSigner) {
+    const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+    const custodyNetwork: SupportedCustodyNetwork = chainId === 56 ? 'BEP20' : 'ERC20';
+    const effectiveFeeCap = (maxFeePerGas ?? priorityGasPrice) * fundingTxGasLimit;
+    const intent: SigningIntentContract = {
+      operationId: `gas-${sweepId}`,
+      operationType: 'GAS_FUNDING',
+      asset: nativeSymbol as 'ETH' | 'BNB',
+      networkCode: custodyNetwork,
+      chainId,
+      tokenContract: null,
+      sourceHotWalletAddress: hotWalletAddress,
+      destinationAddress: targetAddress,
+      amountBaseUnits: fundingAmount.toString(),
+      maxFeeBaseUnits: effectiveFeeCap.toString(),
+      nonceOrUtxoDigest: buildSweeperSha256Hex({ sweepId, chainId, hotWalletAddress, nonce: nonceNumber }),
+      approvalDigest: buildSweeperSha256Hex({ sweepId, workerId, asset: nativeSymbol, networkCode: custodyNetwork, targetAddress, amountBaseUnits: fundingAmount.toString() }),
+      expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
+      policyContext: {
+        kytDecision: 'APPROVED',
+        kytScreeningId,
+        calldataHex: '0x',
+      },
+    };
+    const envelope = await signSweeperIntent(remoteSigner, intent);
+    signedTxHex = envelope.rawSignedTxHex.startsWith('0x') ? envelope.rawSignedTxHex : `0x${envelope.rawSignedTxHex}`;
+  } else {
+    const populatedTx = await masterWallet!.populateTransaction(txReq);
+    signedTxHex = await masterWallet!.signTransaction(populatedTx);
+  }
   const deterministicTxHash = ethers.keccak256(signedTxHex);
 
   if (!deterministicTxHash || !deterministicTxHash.startsWith('0x') || deterministicTxHash.length !== 66) {
@@ -1098,12 +1243,14 @@ export async function fundTronGasForAddress(
   targetAddress: string,
   amountSun: number,
   sweepId?: string,
-  workerId?: string
+  workerId?: string,
+  options?: SweeperSignerOptions
 ) {
   if (!sweepId || !workerId) {
     throw new Error('TRON gas funding requires a database-claimed sweep ID and active worker lease.');
   }
   await assertPreBroadcastOwnership(sweepId, workerId, 'GAS_FUNDING');
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider);
 
   if (sweepId && workerId) {
     const { data: claimRes, error: claimErr } = await supabaseAdmin.rpc('claim_gas_funding_operation', {
@@ -1204,12 +1351,17 @@ export async function fundTronGasForAddress(
     }
   }
 
+  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
   let tronPrivKey = '';
   let configuredTronHotWalletAddress = '';
   try {
-    const tronCredentials = await getTronHotWalletCredentials();
-    tronPrivKey = tronCredentials.privateKey;
-    configuredTronHotWalletAddress = tronCredentials.address;
+    if (remoteSigner) {
+      configuredTronHotWalletAddress = await resolveTronHotWalletAddress();
+    } else {
+      const tronCredentials = await getTronHotWalletCredentials();
+      tronPrivKey = tronCredentials.privateKey;
+      configuredTronHotWalletAddress = tronCredentials.address;
+    }
   } catch (credErr: any) {
     const safeReason = credErr instanceof Error ? safeErrorLabel(credErr) : 'TRON_HOT_WALLET_CREDENTIALS_UNAVAILABLE';
     await updateGasFundingStatus(sweepId, workerId, 'FAILED', safeReason);
@@ -1218,9 +1370,10 @@ export async function fundTronGasForAddress(
 
   const tronWeb = await getTronWebInstance(
     process.env.TRON_RPC_URL || 'https://api.trongrid.io',
-    tronPrivKey
+    remoteSigner ? undefined : tronPrivKey,
+    remoteSigner ? configuredTronHotWalletAddress : undefined
   );
-  const hotWalletAddress = tronWeb.defaultAddress.base58;
+  const hotWalletAddress = remoteSigner ? configuredTronHotWalletAddress : tronWeb.defaultAddress.base58;
   if (
     !configuredTronHotWalletAddress ||
     !tronWeb.isAddress(configuredTronHotWalletAddress) ||
@@ -1253,11 +1406,38 @@ export async function fundTronGasForAddress(
   }
 
   // 2. Sign transaction and calculate deterministic txID
-  let signedTx;
+  let signedTx: any;
   let deterministicTxHash: string;
   try {
-    signedTx = await tronWeb.trx.sign(txObj, tronPrivKey);
-    deterministicTxHash = signedTx.txID;
+    if (remoteSigner) {
+      const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+      const intent: SigningIntentContract = {
+        operationId: `gas-${sweepId}`,
+        operationType: 'GAS_FUNDING',
+        asset: 'TRX',
+        networkCode: 'TRC20',
+        tokenContract: null,
+        sourceHotWalletAddress: hotWalletAddress,
+        destinationAddress: targetAddress,
+        amountBaseUnits: String(amountSun),
+        maxFeeBaseUnits: '0',
+        nonceOrUtxoDigest: String(txObj.txID).toLowerCase(),
+        approvalDigest: buildSweeperSha256Hex({ sweepId, workerId, targetAddress, amountSun }),
+        expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
+        policyContext: {
+          kytDecision: 'APPROVED',
+          kytScreeningId,
+          tronRawDataHex: String(txObj.raw_data_hex || ''),
+          tronContractType: 'TransferContract',
+        },
+      };
+      const envelope = await signSweeperIntent(remoteSigner, intent);
+      signedTx = applyTronEnvelopeSignature(txObj, envelope);
+      deterministicTxHash = signedTx.txID;
+    } else {
+      signedTx = await tronWeb.trx.sign(txObj, tronPrivKey);
+      deterministicTxHash = signedTx.txID;
+    }
   } catch (signErr: any) {
     console.error(`[Tron Gas Sign Exception] Funding transaction signing failed for operation ${sweepId}.`);
     throw signErr;
@@ -1422,19 +1602,36 @@ export async function delegateEnergyFromPool(
   sweepId: string,
   workerId: string,
   receiverAddress: string,
-  energyNeeded: number
+  energyNeeded: number,
+  options?: SweeperSignerOptions
 ): Promise<{ success: boolean; delegatedAmountSun: bigint }> {
-  const poolPrivateKey = await resolveTronHotWalletPrivateKey();
-  if (!poolPrivateKey) {
-    throw new Error('TRON pool/hot wallet private key is not configured');
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
+  const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
+
+  let poolPrivateKey = '';
+  let tronWeb: any;
+  let poolAddress: string;
+  if (remoteSigner) {
+    poolAddress = await resolveTronHotWalletAddress();
+    if (!poolAddress) {
+      throw new Error('TRON pool/hot wallet address is not configured');
+    }
+    tronWeb = await getTronWebInstance(tronHost, undefined, poolAddress);
+    if (!tronWeb.isAddress(poolAddress)) {
+      throw new Error('Configured TRON pool/hot wallet address is invalid');
+    }
+  } else {
+    poolPrivateKey = await resolveTronHotWalletPrivateKey();
+    if (!poolPrivateKey) {
+      throw new Error('TRON pool/hot wallet private key is not configured');
+    }
+    tronWeb = await getTronWebInstance(tronHost, poolPrivateKey);
+    poolAddress = tronWeb.defaultAddress.base58;
   }
 
-  const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
-  const tronWeb = await getTronWebInstance(tronHost, poolPrivateKey);
-  const poolAddress = tronWeb.defaultAddress.base58;
-
   if (!poolAddress) {
-    throw new Error('Failed to resolve TRON pool address from private key');
+    throw new Error('Failed to resolve TRON pool address');
   }
 
   // 1. Query network-wide parameters dynamically to calculate exact stake weight
@@ -1606,8 +1803,35 @@ export async function delegateEnergyFromPool(
   let signedTx;
   let deterministicTxHash;
   try {
-    signedTx = await tronWeb.trx.sign(delegationTxObj, poolPrivateKey);
-    deterministicTxHash = signedTx.txID;
+    if (remoteSigner) {
+      const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+      const intent: SigningIntentContract = {
+        operationId: `del-${sweepId}`,
+        operationType: 'RESOURCE_DELEGATION',
+        asset: 'TRX',
+        networkCode: 'TRC20',
+        tokenContract: null,
+        sourceHotWalletAddress: poolAddress,
+        destinationAddress: receiverAddress,
+        amountBaseUnits: trxNeededSun.toString(),
+        maxFeeBaseUnits: '0',
+        nonceOrUtxoDigest: String(delegationTxObj.txID).toLowerCase(),
+        approvalDigest: buildSweeperSha256Hex({ sweepId, workerId, receiverAddress, trxNeededSun: trxNeededSun.toString() }),
+        expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
+        policyContext: {
+          kytDecision: 'APPROVED',
+          kytScreeningId,
+          tronRawDataHex: String(delegationTxObj.raw_data_hex || ''),
+          tronContractType: 'DelegateResourceContract',
+        },
+      };
+      const envelope = await signSweeperIntent(remoteSigner, intent);
+      signedTx = applyTronEnvelopeSignature(delegationTxObj, envelope);
+      deterministicTxHash = signedTx.txID;
+    } else {
+      signedTx = await tronWeb.trx.sign(delegationTxObj, poolPrivateKey);
+      deterministicTxHash = signedTx.txID;
+    }
   } catch (signErr: any) {
     await supabaseAdmin.rpc('update_delegation_status', {
       p_sweep_id: sweepId,
@@ -1683,16 +1907,33 @@ export async function delegateEnergyFromPool(
  */
 export async function undelegateEnergyToPool(
   sweepId: string,
-  workerId: string
+  workerId: string,
+  options?: SweeperSignerOptions
 ): Promise<boolean> {
-  const poolPrivateKey = await resolveTronHotWalletPrivateKey();
-  if (!poolPrivateKey) {
-    throw new Error('TRON pool/hot wallet private key is not configured');
-  }
-
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
   const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
-  const tronWeb = await getTronWebInstance(tronHost, poolPrivateKey);
-  const poolAddress = tronWeb.defaultAddress.base58;
+
+  let poolPrivateKey = '';
+  let tronWeb: any;
+  let poolAddress: string;
+  if (remoteSigner) {
+    poolAddress = await resolveTronHotWalletAddress();
+    if (!poolAddress) {
+      throw new Error('TRON pool/hot wallet address is not configured');
+    }
+    tronWeb = await getTronWebInstance(tronHost, undefined, poolAddress);
+    if (!tronWeb.isAddress(poolAddress)) {
+      throw new Error('Configured TRON pool/hot wallet address is invalid');
+    }
+  } else {
+    poolPrivateKey = await resolveTronHotWalletPrivateKey();
+    if (!poolPrivateKey) {
+      throw new Error('TRON pool/hot wallet private key is not configured');
+    }
+    tronWeb = await getTronWebInstance(tronHost, poolPrivateKey);
+    poolAddress = tronWeb.defaultAddress.base58;
+  }
 
   // 1. Retrieve the existing delegation record
   const { data: delegation, error: fetchErr } = await supabaseAdmin
@@ -1799,8 +2040,35 @@ export async function undelegateEnergyToPool(
     }
 
     try {
-      signedTx = await tronWeb.trx.sign(undelegationTxObj, poolPrivateKey);
-      deterministicTxHash = signedTx.txID;
+      if (remoteSigner) {
+        const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+        const intent: SigningIntentContract = {
+          operationId: `undel-${sweepId}`,
+          operationType: 'RESOURCE_UNDELEGATION',
+          asset: 'TRX',
+          networkCode: 'TRC20',
+          tokenContract: null,
+          sourceHotWalletAddress: poolAddress,
+          destinationAddress: receiverAddress,
+          amountBaseUnits: delegatedAmountSun.toString(),
+          maxFeeBaseUnits: '0',
+          nonceOrUtxoDigest: String(undelegationTxObj.txID).toLowerCase(),
+          approvalDigest: buildSweeperSha256Hex({ sweepId, workerId, receiverAddress, delegatedAmountSun: delegatedAmountSun.toString() }),
+          expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
+          policyContext: {
+            kytDecision: 'APPROVED',
+            kytScreeningId,
+            tronRawDataHex: String(undelegationTxObj.raw_data_hex || ''),
+            tronContractType: 'UnDelegateResourceContract',
+          },
+        };
+        const envelope = await signSweeperIntent(remoteSigner, intent);
+        signedTx = applyTronEnvelopeSignature(undelegationTxObj, envelope);
+        deterministicTxHash = signedTx.txID;
+      } else {
+        signedTx = await tronWeb.trx.sign(undelegationTxObj, poolPrivateKey);
+        deterministicTxHash = signedTx.txID;
+      }
     } catch (signErr: any) {
       console.error('[Tron Resource Pool] Undelegation transaction signing failed; recovery required.');
       return false;
@@ -1916,7 +2184,8 @@ export async function sweepTronDepositAddress(
   depositAddress: string,
   derivationIndex: number,
   sweepId?: string,
-  workerId?: string
+  workerId?: string,
+  options?: SweeperSignerOptions
 ): Promise<SweepResult> {
   if (!sweepId || !workerId) {
     return { address: depositAddress, network: 'TRC20', amountSwept: '0', txHash: '', status: 'FAILED', error: 'A database-claimed sweep ID and worker lease are required before TRON sweep.' };
@@ -1925,29 +2194,52 @@ export async function sweepTronDepositAddress(
   let delegatedEnergy = false;
 
   try {
-    const mnemonic = await getDepositHdMnemonic();
+    assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
 
-    const tronSigningKey = await deriveSweepSigningKey(mnemonic, derivationIndex, 'TRON');
-    const childTronPrivKey = tronSigningKey.privateKey;
-    const childTronAddress = tronSigningKey.address;
+    let childTronPrivKey = '';
+    let childTronAddress = depositAddress.trim();
+    const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
 
-    if (childTronAddress.trim() !== depositAddress.trim()) {
-      console.error(`[Tron Sweeper Error] Derived-address identity mismatch for index ${derivationIndex}; sweep rejected.`);
+    if (!remoteSigner) {
+      const mnemonic = await getDepositHdMnemonic();
+      const tronSigningKey = await deriveSweepSigningKey(mnemonic, derivationIndex, 'TRON');
+      childTronPrivKey = tronSigningKey.privateKey;
+      childTronAddress = tronSigningKey.address;
+
+      if (childTronAddress.trim() !== depositAddress.trim()) {
+        console.error(`[Tron Sweeper Error] Derived-address identity mismatch for index ${derivationIndex}; sweep rejected.`);
+        return {
+          address: depositAddress,
+          network: 'TRC20',
+          amountSwept: '0',
+          txHash: '',
+          status: 'FAILED',
+          error: `Address mismatch: derived ${childTronAddress} != stored ${depositAddress}`,
+        };
+      }
+    } else if (!Number.isSafeInteger(derivationIndex) || derivationIndex < 1 || derivationIndex > 0x7fffffff) {
       return {
         address: depositAddress,
         network: 'TRC20',
         amountSwept: '0',
         txHash: '',
         status: 'FAILED',
-        error: `Address mismatch: derived ${childTronAddress} != stored ${depositAddress}`,
+        error: 'Sweep derivation index must be a positive, bounded BIP-32 child index.',
       };
     }
 
     if (!sweepId || !workerId) {
       throw new Error('Durable sweep operation ID and active worker lease are required for TRC20 hot-wallet sweeps');
     }
-    const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
-    const tronWeb = await getTronWebInstance(tronHost, childTronPrivKey);
+    const tronWeb = await getTronWebInstance(
+      tronHost,
+      remoteSigner ? undefined : childTronPrivKey,
+      remoteSigner ? childTronAddress : undefined
+    );
+    if (!tronWeb.isAddress(childTronAddress)) {
+      throw new Error(`Invalid TRON deposit address for sweep: ${childTronAddress}`);
+    }
 
     const usdtContractAddress = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
     const contract = await tronWeb.contract().at(usdtContractAddress);
@@ -2020,7 +2312,7 @@ export async function sweepTronDepositAddress(
 
       await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'GAS_FUNDING');
       currentStatus = 'GAS_FUNDING';
-      await fundTronGasForAddress(childTronAddress, priorAmountSun, sweepId, workerId);
+      await fundTronGasForAddress(childTronAddress, priorAmountSun, sweepId, workerId, options);
       await transitionSweepStatus(sweepId, workerId, 'GAS_FUNDING', 'GAS_FUNDED');
       currentStatus = 'GAS_FUNDED';
       recoveredPriorTronGasFunding = true;
@@ -2046,7 +2338,7 @@ export async function sweepTronDepositAddress(
         currentStatus = 'GAS_FUNDING';
       }
 
-      await fundTronGasForAddress(childTronAddress, accountCreationFeeSun, sweepId, workerId);
+      await fundTronGasForAddress(childTronAddress, accountCreationFeeSun, sweepId, workerId, options);
 
       if (sweepId && workerId) {
         await transitionSweepStatus(sweepId, workerId, 'GAS_FUNDING', 'GAS_FUNDED');
@@ -2125,7 +2417,7 @@ export async function sweepTronDepositAddress(
     // 3. Delegate Energy from Central Resource Pool to deposit address
     if (sweepId && workerId) {
       console.log(`[Tron Resource Pool] Initiating Energy delegation of ${energyNeeded} units for sweep operation ${sweepId}`);
-      await delegateEnergyFromPool(sweepId, workerId, childTronAddress, energyNeeded);
+      await delegateEnergyFromPool(sweepId, workerId, childTronAddress, energyNeeded, options);
       delegatedEnergy = true;
     }
 
@@ -2141,8 +2433,39 @@ export async function sweepTronDepositAddress(
       childTronAddress
     );
 
-    const signedTx = await tronWeb.trx.sign(triggerTx.transaction, childTronPrivKey);
-    const deterministicTxHash = signedTx.txID;
+    let signedTx: any;
+    let deterministicTxHash: string;
+    if (remoteSigner) {
+      const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+      const intent: SigningIntentContract = {
+        operationId: `sweep-${sweepId}`,
+        operationType: 'SWEEP',
+        asset: 'USDT',
+        networkCode: 'TRC20',
+        tokenContract: usdtContractAddress,
+        sourceHotWalletAddress: childTronAddress,
+        destinationAddress: hotWalletDestination,
+        amountBaseUnits: balanceSunRaw.toString(),
+        maxFeeBaseUnits: '30000000',
+        nonceOrUtxoDigest: String(triggerTx.transaction.txID).toLowerCase(),
+        approvalDigest: buildSweeperSha256Hex({ sweepId, workerId, childTronAddress, hotWalletDestination, amount: balanceSunRaw.toString() }),
+        expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
+        policyContext: {
+          kytDecision: 'APPROVED',
+          kytScreeningId,
+          tronRawDataHex: String(triggerTx.transaction.raw_data_hex || ''),
+          tronContractType: 'TriggerSmartContract',
+          derivationIndex,
+          derivationPath: canonicalSweepDerivationPath('TRC20', derivationIndex),
+        },
+      };
+      const envelope = await signSweeperIntent(remoteSigner, intent);
+      signedTx = applyTronEnvelopeSignature(triggerTx.transaction, envelope);
+      deterministicTxHash = signedTx.txID;
+    } else {
+      signedTx = await tronWeb.trx.sign(triggerTx.transaction, childTronPrivKey);
+      deterministicTxHash = signedTx.txID;
+    }
 
     const signedPayloadCheck = verifyTronSignedWithdrawalPayload({
       txHash: deterministicTxHash,
@@ -2221,7 +2544,7 @@ export async function sweepTronDepositAddress(
 
         if (cleanupRes && cleanupRes.can_undelegate === true) {
           console.log(`[Tron Resource Pool] Worker ownership & pre-broadcast state verified. Executing clean undelegation for sweep ${sweepId}`);
-          await undelegateEnergyToPool(sweepId, workerId);
+          await undelegateEnergyToPool(sweepId, workerId, options);
         } else {
           console.log(`[Tron Resource Pool] Pre-broadcast cleanup skipped (can_undelegate: false). Leaving allocation for recovery.`);
         }
@@ -2238,6 +2561,8 @@ export async function sweepTronDepositAddress(
       status: 'FAILED',
       error: err?.message || 'Tron sweep failed',
     };
+  } finally {
+    stopHeartbeat();
   }
 }
 
@@ -2304,8 +2629,8 @@ async function verifyUtxoPrevouts(
         throw new Error(`${network} previous transaction lookup failed for ${txid}`);
       }
 
-      const rawHex = (await rawResponse.text()).trim();
-      if (!/^(?:[0-9a-fA-F]{2})+$/.test(rawHex)) {
+      const rawHex = (await readBoundedResponseText(rawResponse, MAX_UTXO_TRANSACTION_HEX_LENGTH)).trim();
+      if (!isValidHexBytes(rawHex, MAX_UTXO_TRANSACTION_HEX_LENGTH)) {
         throw new Error(`${network} previous transaction endpoint returned invalid raw hex for ${txid}`);
       }
 
@@ -2429,29 +2754,48 @@ export async function sweepBtcDepositAddress(
   depositAddress: string,
   derivationIndex: number,
   sweepId?: string,
-  workerId?: string
+  workerId?: string,
+  options?: SweeperSignerOptions
 ): Promise<SweepResult> {
   if (!sweepId || !workerId) {
     return { address: depositAddress, network: 'BTC', amountSwept: '0', txHash: '', status: 'FAILED', error: 'A database-claimed sweep ID and worker lease are required before BTC sweep.' };
   }
   const stopHeartbeat = startSweeperHeartbeat(sweepId, workerId);
   try {
-    const mnemonic = await getDepositHdMnemonic();
+    assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
 
-    const btcSigningKey = await deriveSweepSigningKey(mnemonic, derivationIndex, 'BTC');
-    const btcChildPrivKeyHex = btcSigningKey.privateKey;
-    const btcChildAddress = btcSigningKey.address;
+    let btcChildPrivKeyHex = '';
+    let btcChildAddress = depositAddress.trim();
+    if (!remoteSigner) {
+      const mnemonic = await getDepositHdMnemonic();
+      const btcSigningKey = await deriveSweepSigningKey(mnemonic, derivationIndex, 'BTC');
+      btcChildPrivKeyHex = btcSigningKey.privateKey;
+      btcChildAddress = btcSigningKey.address;
 
-    if (btcChildAddress.toLowerCase().trim() !== depositAddress.toLowerCase().trim()) {
-      console.error(`[BTC Sweeper Error] Derived-address identity mismatch for index ${derivationIndex}; sweep rejected.`);
-      return {
-        address: depositAddress,
-        network: 'BTC',
-        amountSwept: '0',
-        txHash: '',
-        status: 'FAILED',
-        error: `Address mismatch: derived ${btcChildAddress} != stored ${depositAddress}`,
-      };
+      if (btcChildAddress.toLowerCase().trim() !== depositAddress.toLowerCase().trim()) {
+        console.error(`[BTC Sweeper Error] Derived-address identity mismatch for index ${derivationIndex}; sweep rejected.`);
+        return {
+          address: depositAddress,
+          network: 'BTC',
+          amountSwept: '0',
+          txHash: '',
+          status: 'FAILED',
+          error: `Address mismatch: derived ${btcChildAddress} != stored ${depositAddress}`,
+        };
+      }
+    } else {
+      if (!Number.isSafeInteger(derivationIndex) || derivationIndex < 1 || derivationIndex > 0x7fffffff) {
+        return {
+          address: depositAddress,
+          network: 'BTC',
+          amountSwept: '0',
+          txHash: '',
+          status: 'FAILED',
+          error: 'Sweep derivation index must be a positive, bounded BIP-32 child index.',
+        };
+      }
+      bitcoin.address.toOutputScript(btcChildAddress, bitcoin.networks.bitcoin);
     }
 
     const btcApiBase = process.env.BTC_MEMPOOL_API || 'https://mempool.space/api';
@@ -2559,44 +2903,82 @@ export async function sweepBtcDepositAddress(
       };
     }
 
-    const keyPair = ECPair.fromPrivateKey(Buffer.from(btcChildPrivKeyHex, 'hex'), {
-      network: bitcoin.networks.bitcoin,
-    });
-
-    const p2wpkh = bitcoin.payments.p2wpkh({
-      pubkey: Buffer.from(keyPair.publicKey),
-      network: bitcoin.networks.bitcoin,
-    });
-
-    const psbt = new bitcoin.Psbt({ network: bitcoin.networks.bitcoin });
-
-    for (const utxo of utxos) {
-      psbt.addInput({
-        hash: utxo.txid,
-        index: utxo.vout,
-        witnessUtxo: {
-          script: p2wpkh.output!,
-          value: utxo.value,
+    let deterministicTxHash: string;
+    let rawTxHex: string;
+    if (remoteSigner) {
+      const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+      const intent: SigningIntentContract = {
+        operationId: `sweep-${sweepId}`,
+        operationType: 'SWEEP',
+        asset: 'BTC',
+        networkCode: 'BTC',
+        tokenContract: null,
+        sourceHotWalletAddress: btcChildAddress,
+        destinationAddress: hotWalletBtcAddress,
+        amountBaseUnits: String(sweepSat),
+        maxFeeBaseUnits: String(feeSat),
+        nonceOrUtxoDigest: buildSweeperSha256Hex(utxos.map((u) => `${u.txid.toLowerCase()}:${u.vout}:${u.value}`)),
+        approvalDigest: buildSweeperSha256Hex({ sweepId, workerId, network: 'BTC', btcChildAddress, hotWalletBtcAddress, sweepSat, feeSat }),
+        expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
+        policyContext: {
+          kytDecision: 'APPROVED',
+          kytScreeningId,
+          utxoInputs: utxos.map((u) => ({ txid: u.txid.toLowerCase(), vout: u.vout, valueSat: String(u.value) })),
+          utxoOutputs: [{ address: hotWalletBtcAddress, valueSat: String(sweepSat), role: 'payout' }],
+          derivationIndex,
+          derivationPath: canonicalSweepDerivationPath('BTC', derivationIndex),
         },
+      };
+      const envelope = await signSweeperIntent(remoteSigner, intent);
+      rawTxHex = envelope.rawSignedTxHex.replace(/^0x/i, '').toLowerCase();
+      deterministicTxHash = envelope.txHash.toLowerCase();
+    } else {
+      const keyPair = ECPair.fromPrivateKey(Buffer.from(btcChildPrivKeyHex, 'hex'), {
+        network: bitcoin.networks.bitcoin,
       });
+
+      const p2wpkh = bitcoin.payments.p2wpkh({
+        pubkey: Buffer.from(keyPair.publicKey),
+        network: bitcoin.networks.bitcoin,
+      });
+
+      const psbt = new bitcoin.Psbt({ network: bitcoin.networks.bitcoin });
+      psbt.setVersion(2);
+      psbt.setLocktime(0);
+
+      for (const utxo of utxos) {
+        psbt.addInput({
+          hash: utxo.txid,
+          index: utxo.vout,
+          sequence: 0xfffffffd,
+          witnessUtxo: {
+            script: p2wpkh.output!,
+            value: utxo.value,
+          },
+        });
+      }
+
+      psbt.addOutput({
+        address: hotWalletBtcAddress,
+        value: sweepSat,
+      });
+
+      const btcSigner: bitcoin.Signer = {
+        publicKey: Buffer.from(keyPair.publicKey),
+        sign: (hash: Buffer) => Buffer.from(keyPair.sign(hash)),
+      };
+
+      psbt.signAllInputs(btcSigner);
+      if (!psbt.validateSignaturesOfAllInputs((publicKey, messageHash, signature) =>
+        ecc.verify(messageHash, publicKey, signature))) {
+        throw new Error('BTC sweep PSBT signature validation failed');
+      }
+      psbt.finalizeAllInputs();
+
+      const txObj = psbt.extractTransaction();
+      deterministicTxHash = txObj.getId();
+      rawTxHex = txObj.toHex();
     }
-
-    psbt.addOutput({
-      address: hotWalletBtcAddress,
-      value: sweepSat,
-    });
-
-    const btcSigner: bitcoin.Signer = {
-      publicKey: Buffer.from(keyPair.publicKey),
-      sign: (hash: Buffer) => Buffer.from(keyPair.sign(hash)),
-    };
-
-    psbt.signAllInputs(btcSigner);
-    psbt.finalizeAllInputs();
-
-    const txObj = psbt.extractTransaction();
-    const deterministicTxHash = txObj.getId();
-    const rawTxHex = txObj.toHex();
 
     assertSignedUtxoTransactionMatchesIntent(
       rawTxHex,
@@ -2623,7 +3005,7 @@ export async function sweepBtcDepositAddress(
             vout: u.vout,
             value_sat: String(u.value),
           })),
-          destination_script_hex: txObj.outs[0]?.script.toString('hex') || '',
+          destination_script_hex: bitcoin.Transaction.fromHex(rawTxHex).outs[0]?.script.toString('hex') || '',
           output_amount_sat: String(sweepSat),
           fee_amount_sat: String(feeSat),
         },
@@ -2694,6 +3076,8 @@ export async function sweepBtcDepositAddress(
       status: 'FAILED',
       error: err?.message || 'BTC sweep failed',
     };
+  } finally {
+    stopHeartbeat();
   }
 }
 
@@ -2704,29 +3088,48 @@ export async function sweepLtcDepositAddress(
   depositAddress: string,
   derivationIndex: number,
   sweepId?: string,
-  workerId?: string
+  workerId?: string,
+  options?: SweeperSignerOptions
 ): Promise<SweepResult> {
   if (!sweepId || !workerId) {
     return { address: depositAddress, network: 'LTC', amountSwept: '0', txHash: '', status: 'FAILED', error: 'A database-claimed sweep ID and worker lease are required before LTC sweep.' };
   }
   const stopHeartbeat = startSweeperHeartbeat(sweepId, workerId);
   try {
-    const mnemonic = await getDepositHdMnemonic();
+    assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
 
-    const ltcSigningKey = await deriveSweepSigningKey(mnemonic, derivationIndex, 'LTC');
-    const ltcChildPrivKeyHex = ltcSigningKey.privateKey;
-    const ltcChildAddress = ltcSigningKey.address;
+    let ltcChildPrivKeyHex = '';
+    let ltcChildAddress = depositAddress.trim();
+    if (!remoteSigner) {
+      const mnemonic = await getDepositHdMnemonic();
+      const ltcSigningKey = await deriveSweepSigningKey(mnemonic, derivationIndex, 'LTC');
+      ltcChildPrivKeyHex = ltcSigningKey.privateKey;
+      ltcChildAddress = ltcSigningKey.address;
 
-    if (ltcChildAddress.toLowerCase().trim() !== depositAddress.toLowerCase().trim()) {
-      console.error('[LTC Sweeper Error] Derived deposit identity did not match the registry record.', { derivationIndex, network: 'LTC' });
-      return {
-        address: depositAddress,
-        network: 'LTC',
-        amountSwept: '0',
-        txHash: '',
-        status: 'FAILED',
-        error: `Address mismatch: derived ${ltcChildAddress} != stored ${depositAddress}`,
-      };
+      if (ltcChildAddress.toLowerCase().trim() !== depositAddress.toLowerCase().trim()) {
+        console.error('[LTC Sweeper Error] Derived deposit identity did not match the registry record.', { derivationIndex, network: 'LTC' });
+        return {
+          address: depositAddress,
+          network: 'LTC',
+          amountSwept: '0',
+          txHash: '',
+          status: 'FAILED',
+          error: `Address mismatch: derived ${ltcChildAddress} != stored ${depositAddress}`,
+        };
+      }
+    } else {
+      if (!Number.isSafeInteger(derivationIndex) || derivationIndex < 1 || derivationIndex > 0x7fffffff) {
+        return {
+          address: depositAddress,
+          network: 'LTC',
+          amountSwept: '0',
+          txHash: '',
+          status: 'FAILED',
+          error: 'Sweep derivation index must be a positive, bounded BIP-32 child index.',
+        };
+      }
+      bitcoin.address.toOutputScript(ltcChildAddress, LTC_NETWORK as any);
     }
 
     const ltcApiBase = process.env.LTC_MEMPOOL_API || 'https://litecoinspace.org/api';
@@ -2832,44 +3235,82 @@ export async function sweepLtcDepositAddress(
       };
     }
 
-    const keyPair = ECPair.fromPrivateKey(Buffer.from(ltcChildPrivKeyHex, 'hex'), {
-      network: LTC_NETWORK as any,
-    });
-
-    const p2wpkh = bitcoin.payments.p2wpkh({
-      pubkey: Buffer.from(keyPair.publicKey),
-      network: LTC_NETWORK as any,
-    });
-
-    const psbt = new bitcoin.Psbt({ network: LTC_NETWORK as any });
-
-    for (const utxo of utxos) {
-      psbt.addInput({
-        hash: utxo.txid,
-        index: utxo.vout,
-        witnessUtxo: {
-          script: p2wpkh.output!,
-          value: utxo.value,
+    let deterministicTxHash: string;
+    let rawTxHex: string;
+    if (remoteSigner) {
+      const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+      const intent: SigningIntentContract = {
+        operationId: `sweep-${sweepId}`,
+        operationType: 'SWEEP',
+        asset: 'LTC',
+        networkCode: 'LTC',
+        tokenContract: null,
+        sourceHotWalletAddress: ltcChildAddress,
+        destinationAddress: hotWalletLtcAddress,
+        amountBaseUnits: String(sweepLit),
+        maxFeeBaseUnits: String(feeLit),
+        nonceOrUtxoDigest: buildSweeperSha256Hex(utxos.map((u) => `${u.txid.toLowerCase()}:${u.vout}:${u.value}`)),
+        approvalDigest: buildSweeperSha256Hex({ sweepId, workerId, network: 'LTC', ltcChildAddress, hotWalletLtcAddress, sweepLit, feeLit }),
+        expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
+        policyContext: {
+          kytDecision: 'APPROVED',
+          kytScreeningId,
+          utxoInputs: utxos.map((u) => ({ txid: u.txid.toLowerCase(), vout: u.vout, valueSat: String(u.value) })),
+          utxoOutputs: [{ address: hotWalletLtcAddress, valueSat: String(sweepLit), role: 'payout' }],
+          derivationIndex,
+          derivationPath: canonicalSweepDerivationPath('LTC', derivationIndex),
         },
+      };
+      const envelope = await signSweeperIntent(remoteSigner, intent);
+      rawTxHex = envelope.rawSignedTxHex.replace(/^0x/i, '').toLowerCase();
+      deterministicTxHash = envelope.txHash.toLowerCase();
+    } else {
+      const keyPair = ECPair.fromPrivateKey(Buffer.from(ltcChildPrivKeyHex, 'hex'), {
+        network: LTC_NETWORK as any,
       });
+
+      const p2wpkh = bitcoin.payments.p2wpkh({
+        pubkey: Buffer.from(keyPair.publicKey),
+        network: LTC_NETWORK as any,
+      });
+
+      const psbt = new bitcoin.Psbt({ network: LTC_NETWORK as any });
+      psbt.setVersion(2);
+      psbt.setLocktime(0);
+
+      for (const utxo of utxos) {
+        psbt.addInput({
+          hash: utxo.txid,
+          index: utxo.vout,
+          sequence: 0xfffffffd,
+          witnessUtxo: {
+            script: p2wpkh.output!,
+            value: utxo.value,
+          },
+        });
+      }
+
+      psbt.addOutput({
+        address: hotWalletLtcAddress,
+        value: sweepLit,
+      });
+
+      const ltcSigner: bitcoin.Signer = {
+        publicKey: Buffer.from(keyPair.publicKey),
+        sign: (hash: Buffer) => Buffer.from(keyPair.sign(hash)),
+      };
+
+      psbt.signAllInputs(ltcSigner);
+      if (!psbt.validateSignaturesOfAllInputs((publicKey, messageHash, signature) =>
+        ecc.verify(messageHash, publicKey, signature))) {
+        throw new Error('LTC sweep PSBT signature validation failed');
+      }
+      psbt.finalizeAllInputs();
+
+      const txObj = psbt.extractTransaction();
+      deterministicTxHash = txObj.getId();
+      rawTxHex = txObj.toHex();
     }
-
-    psbt.addOutput({
-      address: hotWalletLtcAddress,
-      value: sweepLit,
-    });
-
-    const ltcSigner: bitcoin.Signer = {
-      publicKey: Buffer.from(keyPair.publicKey),
-      sign: (hash: Buffer) => Buffer.from(keyPair.sign(hash)),
-    };
-
-    psbt.signAllInputs(ltcSigner);
-    psbt.finalizeAllInputs();
-
-    const txObj = psbt.extractTransaction();
-    const deterministicTxHash = txObj.getId();
-    const rawTxHex = txObj.toHex();
 
     assertSignedUtxoTransactionMatchesIntent(
       rawTxHex,
@@ -2896,7 +3337,7 @@ export async function sweepLtcDepositAddress(
             vout: u.vout,
             value_sat: String(u.value),
           })),
-          destination_script_hex: txObj.outs[0]?.script.toString('hex') || '',
+          destination_script_hex: bitcoin.Transaction.fromHex(rawTxHex).outs[0]?.script.toString('hex') || '',
           output_amount_sat: String(sweepLit),
           fee_amount_sat: String(feeLit),
         },
@@ -2967,6 +3408,8 @@ export async function sweepLtcDepositAddress(
       status: 'FAILED',
       error: err?.message || 'LTC sweep failed',
     };
+  } finally {
+    stopHeartbeat();
   }
 }
 
@@ -2979,7 +3422,8 @@ export async function sweepUserDepositAddress(
   derivationIndex: number,
   assetSymbol: string = 'USDT',
   sweepId?: string,
-  workerId?: string
+  workerId?: string,
+  options?: SweeperSignerOptions
 ): Promise<SweepResult> {
   const normNet = (network || '').toUpperCase().trim();
   const normAsset = (assetSymbol || 'USDT').toUpperCase().trim();
@@ -2988,25 +3432,29 @@ export async function sweepUserDepositAddress(
     return { address: depositAddress, network: normNet || 'UNKNOWN', amountSwept: '0', txHash: '', status: 'FAILED', error: 'A database-claimed sweep ID and worker lease are required before deposit sweep.' };
   }
 
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+
   if (normNet === 'TRC20' || normNet === 'TRON' || normAsset === 'TRX') {
-    return sweepTronDepositAddress(depositAddress, derivationIndex, sweepId, workerId);
+    return sweepTronDepositAddress(depositAddress, derivationIndex, sweepId, workerId, options);
   }
 
   if (normNet === 'BTC' || normAsset === 'BTC') {
-    return sweepBtcDepositAddress(depositAddress, derivationIndex, sweepId, workerId);
+    return sweepBtcDepositAddress(depositAddress, derivationIndex, sweepId, workerId, options);
   }
 
   if (normNet === 'LTC' || normAsset === 'LTC') {
-    return sweepLtcDepositAddress(depositAddress, derivationIndex, sweepId, workerId);
+    return sweepLtcDepositAddress(depositAddress, derivationIndex, sweepId, workerId, options);
   }
 
   const stopHeartbeat = startSweeperHeartbeat(sweepId, workerId);
   let hasAllocatedNonce = false;
   let allocatedNonce: number | null = null;
+  let evmProvider: ethers.JsonRpcProvider | null = null;
 
   try {
     const rpcUrl = getRpcUrlForNetwork(normNet);
     const provider = new ethers.JsonRpcProvider(rpcUrl);
+    evmProvider = provider;
     const expectedChainId = ['BEP20', 'BSC', 'BINANCE'].includes(normNet) ? 56n : 1n;
     const providerNetwork = await provider.getNetwork();
     if (providerNetwork.chainId !== expectedChainId) {
@@ -3015,10 +3463,21 @@ export async function sweepUserDepositAddress(
       );
     }
 
-    const derivedWallet = await getDerivedEVMWallet(derivationIndex, provider);
+    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
+    let derivedWallet: ethers.Wallet | null = null;
+    if (!remoteSigner) {
+      derivedWallet = await getDerivedEVMWallet(derivationIndex, provider);
 
-    if (derivedWallet.address.toLowerCase() !== depositAddress.toLowerCase()) {
-      throw new Error(`Address mismatch: Derived ${derivedWallet.address} != Expected ${depositAddress}`);
+      if (derivedWallet.address.toLowerCase() !== depositAddress.toLowerCase()) {
+        throw new Error(`Address mismatch: Derived ${derivedWallet.address} != Expected ${depositAddress}`);
+      }
+    } else {
+      if (!Number.isSafeInteger(derivationIndex) || derivationIndex < 1 || derivationIndex > 0x7fffffff) {
+        throw new Error('Sweep derivation index must be a positive, bounded BIP-32 child index.');
+      }
+      if (!ethers.isAddress(depositAddress)) {
+        throw new Error(`Invalid EVM deposit address for sweep: ${depositAddress}`);
+      }
     }
 
     let currentStatus = 'CLAIMED';
@@ -3120,16 +3579,50 @@ export async function sweepUserDepositAddress(
       }
 
       const sweepAmount = balance - gasCost;
+      const maxGasPrice = (gasPrice * 200n) / 100n;
       const nonceVal = await getOrAllocateNonce();
 
-      const txReq = await derivedWallet.populateTransaction({
-        to: evmHotWalletAddress,
-        value: sweepAmount,
-        gasLimit,
-        gasPrice: gasPrice * 200n / 100n,
-        nonce: nonceVal,
-      });
-      const signedTxHex = await derivedWallet.signTransaction(txReq);
+      let signedTxHex: string;
+      if (remoteSigner) {
+        const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+        const intent: SigningIntentContract = {
+          operationId: `sweep-${sweepId}`,
+          operationType: 'SWEEP',
+          asset: 'ETH',
+          networkCode: 'ERC20',
+          chainId: 1,
+          tokenContract: null,
+          sourceHotWalletAddress: depositAddress.trim(),
+          destinationAddress: evmHotWalletAddress,
+          amountBaseUnits: sweepAmount.toString(),
+          maxFeeBaseUnits: (maxGasPrice * gasLimit).toString(),
+          nonceOrUtxoDigest: buildSweeperSha256Hex({ sweepId, chainId: 1, depositAddress: depositAddress.trim(), nonce: nonceVal }),
+          approvalDigest: buildSweeperSha256Hex({ sweepId, workerId, asset: 'ETH', networkCode: 'ERC20', depositAddress: depositAddress.trim(), evmHotWalletAddress, amountBaseUnits: sweepAmount.toString() }),
+          expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
+          policyContext: {
+            kytDecision: 'APPROVED',
+            kytScreeningId,
+            calldataHex: '0x',
+            derivationIndex,
+            derivationPath: canonicalSweepDerivationPath('ERC20', derivationIndex),
+          },
+        };
+        const envelope = await signSweeperIntent(remoteSigner, intent);
+        signedTxHex = envelope.rawSignedTxHex.startsWith('0x') ? envelope.rawSignedTxHex : `0x${envelope.rawSignedTxHex}`;
+        const decodedTx = ethers.Transaction.from(signedTxHex);
+        if (decodedTx.nonce !== nonceVal) {
+          throw new Error(`Signed native ETH sweep nonce ${decodedTx.nonce} does not match allocated nonce ${nonceVal}`);
+        }
+      } else {
+        const txReq = await derivedWallet!.populateTransaction({
+          to: evmHotWalletAddress,
+          value: sweepAmount,
+          gasLimit,
+          gasPrice: maxGasPrice,
+          nonce: nonceVal,
+        });
+        signedTxHex = await derivedWallet!.signTransaction(txReq);
+      }
       
       // Step 2: Hash consistency check
       const deterministicTxHash = ethers.keccak256(signedTxHex);
@@ -3222,7 +3715,7 @@ export async function sweepUserDepositAddress(
       'function balanceOf(address owner) view returns (uint256)',
       'function transfer(address to, uint256 amount) returns (bool)',
     ];
-    const tokenContract = new ethers.Contract(tokenConfig.contractAddress, erc20Abi, derivedWallet);
+    const tokenContract = new ethers.Contract(tokenConfig.contractAddress, erc20Abi, derivedWallet ?? provider);
 
     const balanceRaw: bigint = await tokenContract.balanceOf(depositAddress);
     const balanceFormatted = parseFloat(ethers.formatUnits(balanceRaw, tokenConfig.decimals));
@@ -3341,7 +3834,7 @@ export async function sweepUserDepositAddress(
         await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'GAS_FUNDING');
         currentStatus = 'GAS_FUNDING';
       }
-      await fundGasForAddress(depositAddress, topUpAmount, provider, sweepId, workerId, normNet, requiredGasFee);
+      await fundGasForAddress(depositAddress, topUpAmount, provider, sweepId, workerId, normNet, requiredGasFee, options);
       if (sweepId && workerId && currentStatus === 'GAS_FUNDING') {
         await transitionSweepStatus(sweepId, workerId, 'GAS_FUNDING', 'GAS_FUNDED');
         currentStatus = 'GAS_FUNDED';
@@ -3350,12 +3843,48 @@ export async function sweepUserDepositAddress(
 
     const nonceVal = await getOrAllocateNonce();
 
-    const txReq = await tokenContract.transfer.populateTransaction(evmHotWalletAddress, balanceRaw, {
-      gasLimit: estimatedGasLimit,
-      gasPrice: priorityGasPrice,
-      nonce: nonceVal,
-    });
-    const signedTxHex = await derivedWallet.signTransaction(txReq);
+    let signedTxHex: string;
+    if (remoteSigner) {
+      const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+      const evmChainId = normNet === 'BEP20' || normNet === 'BSC' ? 56 : 1;
+      const custodyNetwork: SupportedCustodyNetwork = evmChainId === 56 ? 'BEP20' : 'ERC20';
+      const transferCalldata = tokenContract.interface.encodeFunctionData('transfer', [evmHotWalletAddress, balanceRaw]);
+      const intent: SigningIntentContract = {
+        operationId: `sweep-${sweepId}`,
+        operationType: 'SWEEP',
+        asset: 'USDT',
+        networkCode: custodyNetwork,
+        chainId: evmChainId,
+        tokenContract: tokenConfig.contractAddress,
+        sourceHotWalletAddress: depositAddress.trim(),
+        destinationAddress: evmHotWalletAddress,
+        amountBaseUnits: balanceRaw.toString(),
+        maxFeeBaseUnits: (priorityGasPrice * estimatedGasLimit).toString(),
+        nonceOrUtxoDigest: buildSweeperSha256Hex({ sweepId, chainId: evmChainId, depositAddress: depositAddress.trim(), nonce: nonceVal }),
+        approvalDigest: buildSweeperSha256Hex({ sweepId, workerId, asset: 'USDT', networkCode: custodyNetwork, depositAddress: depositAddress.trim(), evmHotWalletAddress, amountBaseUnits: balanceRaw.toString() }),
+        expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
+        policyContext: {
+          kytDecision: 'APPROVED',
+          kytScreeningId,
+          calldataHex: transferCalldata,
+          derivationIndex,
+          derivationPath: canonicalSweepDerivationPath(custodyNetwork, derivationIndex),
+        },
+      };
+      const envelope = await signSweeperIntent(remoteSigner, intent);
+      signedTxHex = envelope.rawSignedTxHex.startsWith('0x') ? envelope.rawSignedTxHex : `0x${envelope.rawSignedTxHex}`;
+      const decodedTx = ethers.Transaction.from(signedTxHex);
+      if (decodedTx.nonce !== nonceVal) {
+        throw new Error(`Signed token sweep nonce ${decodedTx.nonce} does not match allocated nonce ${nonceVal}`);
+      }
+    } else {
+      const txReq = await tokenContract.transfer.populateTransaction(evmHotWalletAddress, balanceRaw, {
+        gasLimit: estimatedGasLimit,
+        gasPrice: priorityGasPrice,
+        nonce: nonceVal,
+      });
+      signedTxHex = await derivedWallet!.signTransaction(txReq);
+    }
     
     // Step 2: Hash consistency check
     const deterministicTxHash = ethers.keccak256(signedTxHex);
@@ -3451,6 +3980,15 @@ export async function sweepUserDepositAddress(
       error: err.message,
       nonceAllocated: hasAllocatedNonce,
     };
+  } finally {
+    stopHeartbeat();
+    if (evmProvider) {
+      try {
+        evmProvider.destroy();
+      } catch {
+        // Ignore provider teardown noise
+      }
+    }
   }
 }
 
@@ -3529,8 +4067,8 @@ async function collectConfirmedUtxoConflictProofs(
     if (!detailsResponse.ok || !rawResponse.ok) return null;
 
     const details: any = await detailsResponse.json();
-    const rawHex = (await rawResponse.text()).trim();
-    if (!/^(?:[0-9a-fA-F]{2})+$/.test(rawHex)) return null;
+    const rawHex = (await readBoundedResponseText(rawResponse, MAX_UTXO_TRANSACTION_HEX_LENGTH)).trim();
+    if (!isValidHexBytes(rawHex, MAX_UTXO_TRANSACTION_HEX_LENGTH)) return null;
     const spendingTx = bitcoin.Transaction.fromHex(rawHex);
     if (spendingTx.getId().toLowerCase() !== spendingTxid) return null;
 
@@ -3672,11 +4210,11 @@ async function isUtxoSweepCanonicallyConfirmed(
 
     const tipHeight = Number((await tipResponse.text()).trim());
     const details: any = await detailResponse.json();
-    const rawHex = (await rawResponse.text()).trim();
+    const rawHex = (await readBoundedResponseText(rawResponse, MAX_UTXO_TRANSACTION_HEX_LENGTH)).trim();
     if (
       !Number.isSafeInteger(tipHeight) ||
       tipHeight <= 0 ||
-      !/^(?:[0-9a-fA-F]{2})+$/.test(rawHex)
+      !isValidHexBytes(rawHex, MAX_UTXO_TRANSACTION_HEX_LENGTH)
     ) return null;
 
     const parsed = bitcoin.Transaction.fromHex(rawHex);
@@ -3765,8 +4303,8 @@ async function observeConfirmedSweepFinality(
       return { status: 'SUSPECTED_REORG', reasonCode: 'TX_HASH_MALFORMED' };
     }
 
+    const provider = new ethers.JsonRpcProvider(getRpcUrlForNetwork(normalizedNetwork));
     try {
-      const provider = new ethers.JsonRpcProvider(getRpcUrlForNetwork(normalizedNetwork));
       const receipt = await provider.getTransactionReceipt(expectedHash);
       if (!receipt) {
         return { status: 'INCONCLUSIVE', reasonCode: 'RECEIPT_UNAVAILABLE' };
@@ -3840,6 +4378,12 @@ async function observeConfirmedSweepFinality(
         reasonCode: 'EVM_PROVIDER_ERROR',
         error: String(error?.message || error).slice(0, 900),
       };
+    } finally {
+      try {
+        provider.destroy();
+      } catch {
+        // Ignore provider teardown noise
+      }
     }
   }
 
@@ -4002,7 +4546,11 @@ export async function runConfirmedSweepFinalityMonitor(maxChecks = 20): Promise<
 /**
  * Reconciles ambiguous sweeps in RECOVERY_REQUIRED, BROADCASTED, or READY_TO_BROADCAST status
  */
-export async function reconcileAmbiguousSweep(sweepId: string, workerId: string): Promise<boolean> {
+export async function reconcileAmbiguousSweep(
+  sweepId: string,
+  workerId: string,
+  options?: SweeperSignerOptions
+): Promise<boolean> {
   const { data: sweep } = await supabaseAdmin
     .from('sweep_operations')
     .select('*')
@@ -4058,7 +4606,7 @@ export async function reconcileAmbiguousSweep(sweepId: string, workerId: string)
       ['DELEGATED', 'UNDELEGATING'].includes(String(delegation.status || '').toUpperCase()) &&
       delegation.verified_onchain_undelegated !== true
     ) {
-      const resourcesReclaimed = await undelegateEnergyToPool(sweepId, workerId);
+      const resourcesReclaimed = await undelegateEnergyToPool(sweepId, workerId, options);
       if (!resourcesReclaimed) return false;
 
       await transitionSweepStatus(
@@ -4183,7 +4731,8 @@ export async function reconcileAmbiguousSweep(sweepId: string, workerId: string)
 
       const rpcUrl = getRpcUrlForNetwork(net);
       const provider = new ethers.JsonRpcProvider(rpcUrl);
-      const fundingFinality = await getEvmSweepReceiptFinality(provider, childHash, net);
+      try {
+        const fundingFinality = await getEvmSweepReceiptFinality(provider, childHash, net);
 
       if (fundingFinality !== 'CONFIRMED' && childStatus === 'CONFIRMED') {
         // A receipt previously treated as final is no longer visible as
@@ -4281,6 +4830,13 @@ export async function reconcileAmbiguousSweep(sweepId: string, workerId: string)
       }
 
       fundingConfirmed = true;
+      } finally {
+        try {
+          provider.destroy();
+        } catch {
+          // Ignore provider teardown noise
+        }
+      }
     }
 
     // Resume the normal sweep pipeline for GAS_FUNDING/GAS_FUNDED rows. This handles:
@@ -4347,7 +4903,8 @@ export async function reconcileAmbiguousSweep(sweepId: string, workerId: string)
       derivationIndex,
       String(sweep.asset_symbol || 'USDT'),
       sweepId,
-      workerId
+      workerId,
+      options
     );
 
     if (resumed.status === 'SUCCESS') return true;
@@ -4542,6 +5099,12 @@ const txNonce = parsedTx.nonce;
         p_error_message: broadcastErr?.message || 'EVM broadcast ambiguous',
       });
       return false;
+    } finally {
+      try {
+        provider.destroy();
+      } catch {
+        // Ignore provider teardown noise
+      }
     }
   }
 
@@ -4652,7 +5215,7 @@ const txNonce = parsedTx.nonce;
     ) {
       try {
         await assertPreBroadcastOwnership(sweepId, workerId, status);
-        const broadcastRes = await tronWeb.trx.sendRawTransaction(signedTronTransaction);
+        const broadcastRes = await tronWeb.trx.sendRawTransaction(signedTronTransaction as any);
         if (!broadcastRes || !broadcastRes.result) {
           const broadcastErrorText = JSON.stringify(broadcastRes || {});
           if (!/DUP|already exist|ALREADY/i.test(broadcastErrorText)) {
@@ -4883,7 +5446,8 @@ const txNonce = parsedTx.nonce;
       if (net === 'ERC20' || net === 'BEP20' || net === 'ETH' || net === 'BSC' || net === 'ETHEREUM' || net === 'BINANCE') {
         const rpcUrl = getRpcUrlForNetwork(net);
         const provider = new ethers.JsonRpcProvider(rpcUrl);
-        const finality = await getEvmSweepReceiptFinality(provider, sweep_tx_hash, net);
+        try {
+          const finality = await getEvmSweepReceiptFinality(provider, sweep_tx_hash, net);
         if (finality === 'CONFIRMED') {
           const receipt = await provider.getTransactionReceipt(sweep_tx_hash);
           if (!receipt || receipt.status !== 1 || String(receipt.hash || '').toLowerCase() !== sweep_tx_hash.toLowerCase()) {
@@ -4916,6 +5480,13 @@ const txNonce = parsedTx.nonce;
           isConfirmed = true;
         } else if (finality === 'REVERTED') {
           isFailed = true;
+        }
+        } finally {
+          try {
+            provider.destroy();
+          } catch {
+            // Ignore provider teardown noise
+          }
         }
       } else if (net === 'TRC20' || net === 'TRON') {
         const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
@@ -5043,7 +5614,7 @@ const txNonce = parsedTx.nonce;
         if (isTronSweep) {
           let resourcesReclaimed = false;
           try {
-            resourcesReclaimed = await undelegateEnergyToPool(sweepId, workerId);
+            resourcesReclaimed = await undelegateEnergyToPool(sweepId, workerId, options);
           } catch (unErr) {
             console.error('[Tron Resource Pool] Failed to reclaim resources on confirmed reconciliation:', safeErrorLabel(unErr));
           }
@@ -5103,7 +5674,7 @@ const txNonce = parsedTx.nonce;
         if (isTronSweep) {
           let resourcesReclaimed = false;
           try {
-            resourcesReclaimed = await undelegateEnergyToPool(sweepId, workerId);
+            resourcesReclaimed = await undelegateEnergyToPool(sweepId, workerId, options);
           } catch (unErr) {
             console.error('[Tron Resource Pool] Failed to reclaim resources on failed reconciliation:', safeErrorLabel(unErr));
           }
@@ -5241,13 +5812,15 @@ const txNonce = parsedTx.nonce;
 /**
  * Scans DB for confirmed deposits and sweeps using atomic worker claims.
  */
-export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
+export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Promise<SweepResult[]> {
   // Enforce the explicit sweep approvals at the shared worker boundary so
   // every HTTP route and standalone caller fails closed before any DB claim.
   if (!resolveWorkerFeatureFlags(process.env).depositSweeper) {
     console.warn('[Sweeper Job] Deposit sweeper is not approved; no queue claim or broadcast will be attempted.');
     return [];
   }
+
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider);
 
   const workerId = randomUUID();
   const results: SweepResult[] = [];
@@ -5280,7 +5853,7 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
 
     const stopRecoveryHeartbeat = startSweeperHeartbeat(recoverySweepId, workerId);
     try {
-      const reconciled = await reconcileAmbiguousSweep(recoverySweepId, workerId);
+      const reconciled = await reconcileAmbiguousSweep(recoverySweepId, workerId, options);
       console.info(
         `[Sweeper Job] Recovery reconciliation for ${recoverySweepId}: ${reconciled ? 'resolved or rebroadcast' : 'still requires reconciliation'}.`
       );
@@ -5314,7 +5887,122 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
     const network = claim.network;
     const assetSymbol = claim.asset_symbol || 'USDT';
 
-    if (!depositAddress) continue;
+    if (!depositAddress) {
+      await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'FAILED', {
+        errorMessage: 'Claimed sweep record is missing a deposit address.',
+      });
+      continue;
+    }
+
+    // Re-screen the exact source-wallet set immediately before consolidating
+    // customer funds into a shared hot wallet. A missing prior audit record or
+    // an unavailable/negative re-screen is a hard stop; no signing/broadcast.
+    const depositId = typeof claim.deposit_id === 'string' ? claim.deposit_id : '';
+    if (!depositId) {
+      await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'FAILED', {
+        errorMessage: 'KYT pre-sweep check cannot resolve the originating deposit record.',
+      });
+      continue;
+    }
+
+    const { data: depositForKyt, error: depositForKytError } = await supabaseAdmin
+      .from('onchain_deposits')
+      .select('id, user_id, tx_hash, network, asset_symbol, amount, block_number, to_address')
+      .eq('id', depositId)
+      .maybeSingle();
+    const { data: previousKyt, error: previousKytError } = await supabaseAdmin
+      .from('onchain_kyt_screenings')
+      .select('counterparty_addresses')
+      .eq('operation_type', 'deposit')
+      .eq('operation_id', depositId)
+      .eq('decision', 'APPROVED')
+      .order('evaluated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const priorSourceAddresses = Array.isArray(previousKyt?.counterparty_addresses)
+      ? previousKyt.counterparty_addresses.filter((value: unknown): value is string =>
+          typeof value === 'string' && value.trim().length > 0
+        )
+      : [];
+    if (
+      depositForKytError ||
+      previousKytError ||
+      !depositForKyt?.user_id ||
+      !depositForKyt.tx_hash ||
+      !depositForKyt.to_address ||
+      !Number.isSafeInteger(Number(depositForKyt.block_number)) ||
+      priorSourceAddresses.length === 0 ||
+      priorSourceAddresses.length > 100
+    ) {
+      await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'FAILED', {
+        errorMessage: 'KYT pre-sweep evidence is incomplete; no funds were swept.',
+      });
+      continue;
+    }
+
+    const rawSweepNetwork = String(depositForKyt.network || network || '').toUpperCase().trim();
+    const kytSweepNetwork = rawSweepNetwork === 'ETHEREUM'
+      ? 'ETH'
+      : rawSweepNetwork === 'BINANCE' || rawSweepNetwork === 'BSC'
+        ? 'BEP20'
+        : rawSweepNetwork === 'TRON'
+          ? 'TRC20'
+          : rawSweepNetwork;
+    const kytSweepAsset = String(depositForKyt.asset_symbol || assetSymbol || 'USDT').toUpperCase().trim();
+    const sweepKytResult = await screenOnchainOperation({
+      direction: 'deposit',
+      asset: kytSweepAsset as 'BTC' | 'LTC' | 'ETH' | 'USDT',
+      networkCode: kytSweepNetwork as 'BTC' | 'LTC' | 'ETH' | 'ERC20' | 'BEP20' | 'BSC' | 'TRC20' | 'TRON',
+      address: priorSourceAddresses[0],
+      addresses: priorSourceAddresses,
+      txHash: String(depositForKyt.tx_hash),
+      amountUsd: kytSweepAsset === 'USDT' ? Number(depositForKyt.amount) : 0,
+      userId: String(depositForKyt.user_id),
+      transactionFocusAddress: String(depositForKyt.to_address),
+      blockNumber: Number(depositForKyt.block_number),
+    });
+
+    const { error: sweepKytAuditError } = await supabaseAdmin
+      .from('onchain_kyt_screenings')
+      .insert({
+        operation_type: 'deposit',
+        operation_id: depositId,
+        user_id: depositForKyt.user_id,
+        direction: 'deposit',
+        network_code: kytSweepNetwork,
+        asset_code: kytSweepAsset,
+        counterparty_addresses: priorSourceAddresses,
+        tx_hash: depositForKyt.tx_hash,
+        provider_name: sweepKytResult.providerName,
+        decision: sweepKytResult.decision,
+        canonical_outcome: sweepKytResult.outcome ?? null,
+        policy_version: sweepKytResult.policyVersion ?? null,
+        provider_contract_version: sweepKytResult.providerContractVersion ?? null,
+        raw_response_sha256: sweepKytResult.rawResponseSha256 ?? null,
+        warnings: sweepKytResult.warnings ?? [],
+        partial_evidence: sweepKytResult.partialEvidence ?? false,
+        deprecated_endpoint_detected: sweepKytResult.deprecatedEndpointDetected ?? false,
+        participant_addresses: sweepKytResult.participantAddresses ?? priorSourceAddresses,
+        expires_at: sweepKytResult.expiresAtIso ?? null,
+        risk_score: sweepKytResult.riskScore,
+        reason_codes: sweepKytResult.reasonCodes,
+        screening_reference: sweepKytResult.screeningId,
+        transaction_screening_reference: sweepKytResult.transactionScreeningReference ?? null,
+        transaction_risk_score: sweepKytResult.transactionRiskScore ?? null,
+        transaction_risk_level: sweepKytResult.transactionRiskLevel ?? null,
+        transaction_decision: sweepKytResult.transactionDecision ?? null,
+        transaction_block_number: sweepKytResult.transactionBlockNumber ?? null,
+        transaction_focus_address: sweepKytResult.transactionFocusAddress ?? null,
+        evaluated_at: sweepKytResult.evaluatedAtIso,
+      });
+
+    if (sweepKytAuditError || sweepKytResult.decision !== 'APPROVED') {
+      await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'FAILED', {
+        errorMessage: 'KYT pre-sweep screening did not approve the deposit; no funds were swept.',
+      });
+      continue;
+    }
 
     // Resolve derivation index
     let derivationIndex: number | null = claim.derivation_index && claim.derivation_index > 0 ? claim.derivation_index : null;
@@ -5363,7 +6051,11 @@ export async function runAutomatedSweeperJob(): Promise<SweepResult[]> {
       derivationIndex,
       assetSymbol,
       sweepId,
-      workerId
+      workerId,
+      {
+        ...options,
+        kytScreeningId: sweepKytResult.screeningId?.trim() || depositId,
+      }
     );
 
     if (result.status === 'SUCCESS' || result.status === 'BROADCASTED') {

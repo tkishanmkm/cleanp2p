@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createHash } from 'node:crypto';
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { getURL } from '@/lib/utils';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
@@ -8,27 +11,19 @@ const MAX_BODY_BYTES = 8 * 1024;
 
 export async function POST(request: NextRequest) {
   try {
-    const contentLength = Number(request.headers.get('content-length') || 0);
-    if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-      return NextResponse.json({ error: 'Security verification request is too large.' }, { status: 413 });
+    const rateLimited = await enforceApiRateLimit(request, {
+      scope: 'auth:authorize_oauth',
+      maxRequests: 15,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
+    const parsedBody = await readBoundedJsonObject(request, MAX_BODY_BYTES);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
     }
 
-    const rawBody = await request.text();
-    if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) {
-      return NextResponse.json({ error: 'Security verification request is too large.' }, { status: 413 });
-    }
-
-    let body: unknown;
-    try {
-      body = JSON.parse(rawBody);
-    } catch {
-      return NextResponse.json({ error: 'Malformed OAuth verification request.' }, { status: 400 });
-    }
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: 'Invalid OAuth verification request.' }, { status: 400 });
-    }
-
-    const record = body as Record<string, unknown>;
+    const record = parsedBody.data;
     const email = typeof record.email === 'string' ? record.email.trim().toLowerCase() : '';
     const captchaToken = typeof record.captchaToken === 'string' ? record.captchaToken.trim() : '';
     if (
@@ -73,7 +68,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Security verification is temporarily unavailable. Please retry.' }, { status: 503 });
     }
 
-    const requestHostname = request.nextUrl.hostname.toLowerCase();
+    let requestHostname: string;
+    try {
+      const configuredOrigin = new URL(getURL());
+      const isLocalDevelopment =
+        process.env.NODE_ENV === 'development' &&
+        (configuredOrigin.hostname === 'localhost' || configuredOrigin.hostname === '127.0.0.1');
+      if (
+        (configuredOrigin.protocol !== 'https:' && !isLocalDevelopment) ||
+        configuredOrigin.username ||
+        configuredOrigin.password
+      ) {
+        throw new Error('Invalid canonical application origin.');
+      }
+      requestHostname = configuredOrigin.hostname.toLowerCase();
+    } catch {
+      return NextResponse.json({ error: 'OAuth security verification is not configured on the application server.' }, { status: 503 });
+    }
+
     const verifiedHostname = typeof verification.hostname === 'string'
       ? verification.hostname.toLowerCase()
       : '';

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowLeft, CheckCircle2, ShieldCheck, Zap, Users, Globe, Lock, Coins, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LocalizedText } from '@/components/i18n/localized-text';
+import { CoreGuideSafetyFooter } from '@/components/guides/CoreGuideSafetyFooter';
 
 export const metadata = {
   title: 'Welcome to Trading Guides',
@@ -126,6 +127,8 @@ export default function WelcomeGuidePage() {
               {<LocalizedText value={"\r\n              Read Next: Your First Trade →\r\n            "} />}</Button>
           </Link>
         </div>
+
+        <CoreGuideSafetyFooter />
       </div>
     </div>
   );

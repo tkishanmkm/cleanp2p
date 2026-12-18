@@ -115,6 +115,6 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: any) {
     console.error('2FA Enrollment Error:', error);
-    return NextResponse.json({ error: error.message || 'Enrollment failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Enrollment failed' }, { status: 500 });
   }
 }

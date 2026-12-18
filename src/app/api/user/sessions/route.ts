@@ -1,3 +1,4 @@
+import { readBoundedRequestBody } from '@/lib/security/read-bounded-request-body';
 ﻿import { NextRequest, NextResponse } from 'next/server';
 import { createBearerClient } from '@/utils/supabase/server';
 
@@ -19,17 +20,27 @@ async function getAuthenticatedClient(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const rawBody = await req.text();
-    if (new TextEncoder().encode(rawBody).byteLength > 2048) {
-      return NextResponse.json({ error: 'Request body is too large.' }, { status: 413 });
-    }
-    let body: any = null;
-    try { body = rawBody ? JSON.parse(rawBody) : null; }
-    catch { return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 }); }
     const client = await getAuthenticatedClient(req);
     if (!client) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    if (body?.action === 'enforce') {
+    let rawBody: string | null;
+    try {
+      rawBody = await readBoundedRequestBody(req, 2 * 1024);
+    } catch {
+      return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
+    }
+    if (rawBody === null) {
+      return NextResponse.json({ error: 'Request body is too large.' }, { status: 413 });
+    }
+    let parsedBody: unknown;
+    try { parsedBody = rawBody ? JSON.parse(rawBody) : null; }
+    catch { return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 }); }
+    if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) {
+      return NextResponse.json({ error: 'A JSON object is required.' }, { status: 400 });
+    }
+    const body = parsedBody as Record<string, unknown>;
+
+    if (body.action === 'enforce') {
       const { data, error } = await client.rpc('enforce_and_list_device_sessions');
       if (error || !data || !Array.isArray(data.sessions)) {
         console.error('Device session enforcement failed:', error?.message || 'Invalid session list response');
@@ -51,7 +62,7 @@ export async function POST(req: NextRequest) {
       }, { headers: { 'Cache-Control': 'no-store' } });
     }
 
-    const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
     if (!SESSION_ID_PATTERN.test(sessionId)) {
       return NextResponse.json({ error: 'A valid device session is required.' }, { status: 400 });
     }

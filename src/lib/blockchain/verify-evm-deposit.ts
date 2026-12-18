@@ -1,4 +1,5 @@
 import { ethers } from 'ethers';
+import { parsePlainDecimalParts } from '@/lib/security/bounded-amount';
 
 export type EvmDepositNetwork = 'ETH' | 'ERC20' | 'BEP20';
 
@@ -22,9 +23,8 @@ const TRANSFER_TOPIC = ethers.id('Transfer(address,address,uint256)').toLowerCas
 
 function decimalUnits(value: string | number, decimals: number): bigint | null {
   const text = String(value).trim();
-  if (!/^\d+(?:\.\d+)?$/.test(text)) return null;
-  const fraction = text.split('.')[1] ?? '';
-  if (fraction.length > decimals) return null;
+  const parts = parsePlainDecimalParts(text, { maxLength: 128, maxDecimals: decimals });
+  if (!parts) return null;
   try {
     return ethers.parseUnits(text, decimals);
   } catch {

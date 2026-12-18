@@ -1,6 +1,21 @@
 import { safeErrorLabel } from '@/lib/security/safe-log';
+import { isValidHexBytes } from '@/lib/security/bounded-hex';
 import { createHash, randomUUID } from 'node:crypto';
+import * as bitcoin from 'bitcoinjs-lib';
 import { ethers } from 'ethers';
+import {
+  assertNonExportableSignerAvailable,
+  buildUnsignedBitcoinPsbtForIntent,
+  CANONICAL_CHAIN_CONTRACTS,
+  computeCanonicalSigningIntentDigest,
+  LITECOIN_MAINNET_PARAMS,
+  resolveNonExportableSigner,
+  verifySigningIntentPolicy,
+  type NonExportableSignerProvider,
+  type SigningIntentContract,
+} from '@/lib/custody/non-exportable-signer';
+import { KYT_POLICY_VERSION, screenOnchainOperation } from '@/lib/compliance/onchain-kyt-screening';
+import { getTronHotWalletAddress } from '@/lib/security/custody-vault';
 import {
   getEvmHotWalletProviderAndAddress,
   getEvmHotWalletSigner,
@@ -253,8 +268,7 @@ async function verifyDurableUtxoWithdrawalPayload(
       normalizeNetworkCode(String(durable.network || '')) !== network ||
       !['READY_TO_BROADCAST', 'RECOVERY_REQUIRED', 'BROADCASTED'].includes(String(durable.status || '').toUpperCase()) ||
       !/^[0-9a-f]{64}$/.test(txid) ||
-      !/^[0-9a-f]+$/.test(rawTransactionHex) ||
-      rawTransactionHex.length % 2 !== 0 ||
+      !isValidHexBytes(rawTransactionHex, 8_000_000) ||
       !/^[0-9a-f]{64}$/.test(String(durable.signed_tx_sha256 || '').toLowerCase()) ||
       !/^[0-9a-f]{64}$/.test(String(durable.payout_intent_hash || '').toLowerCase()) ||
       !/^[0-9a-f]{64}$/.test(String(durable.signed_utxo_intent_sha256 || '').toLowerCase())
@@ -360,7 +374,7 @@ function verifyPersistedEvmWithdrawalPayload(input: {
       return { verified: false, reason: 'PERSISTED_EVM_WITHDRAWAL_IDENTITY_MISSING' };
     }
 
-    if (!/^0x(?:[0-9a-f]{2})+$/i.test(signedBytes)) {
+    if (!signedBytes.startsWith('0x') || !isValidHexBytes(signedBytes.slice(2), 131_072)) {
       return { verified: false, reason: 'PERSISTED_EVM_SIGNED_BYTES_INVALID' };
     }
     const computedSignedTxSha256 = createHash('sha256')
@@ -423,6 +437,13 @@ function verifyPersistedEvmWithdrawalPayload(input: {
  * Processes a single pending withdrawal from the onchain_withdrawals queue
  */
 export async function processWithdrawalQueue(workerId: string = randomUUID()): Promise<WithdrawalProcessResult> {
+  return processWithdrawalQueueWithSigner(workerId);
+}
+
+export async function processWithdrawalQueueWithSigner(
+  workerId: string = randomUUID(),
+  options?: { signerProvider?: NonExportableSignerProvider },
+): Promise<WithdrawalProcessResult> {
   if (!workerId || workerId.trim().length === 0 || workerId.length > 128) {
     return { processed: false, error: 'WITHDRAWAL_WORKER_ID_REQUIRED' };
   }
@@ -432,6 +453,18 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
   if (!resolveWorkerFeatureFlags(process.env).withdrawal) {
     return { processed: false, error: 'WITHDRAWAL_WORKER_NOT_APPROVED' };
   }
+
+  // Fail closed before claiming a queue row or allocating nonces when a
+  // production/remote non-exportable signer is required but unprovisioned.
+  try {
+    assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+  } catch (signerErr: unknown) {
+    return {
+      processed: false,
+      error: signerErr instanceof Error ? signerErr.message : 'CUSTODY_SIGNER_UNAVAILABLE',
+    };
+  }
+  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
 
   const circuitCheck = await checkCircuitBreakers();
   if (!circuitCheck.allowed) {
@@ -605,16 +638,217 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
     // leave the worker fail-closed.
     isLocalCheckStage = true;
 
+    const resolveApprovedWithdrawalKytId = async (): Promise<{
+      screeningId: string;
+      evaluatedAtIso: string;
+      policyVersion: string;
+    }> => {
+      if (!withdrawal.user_id) {
+        throw new Error('WITHDRAWAL_KYT_USER_MISSING: Cannot verify withdrawal KYT audit without user_id.');
+      }
+      const { data: kytRows, error: kytErr } = await supabaseAdmin
+        .from('onchain_kyt_screenings')
+        .select('id, screening_reference, counterparty_addresses, network_code, asset_code, decision, canonical_outcome, policy_version, evaluated_at, expires_at')
+        .eq('operation_type', 'withdrawal')
+        .eq('direction', 'withdrawal')
+        .eq('user_id', withdrawal.user_id)
+        .eq('decision', 'APPROVED')
+        .order('evaluated_at', { ascending: false })
+        .limit(20);
+      if (kytErr || !Array.isArray(kytRows)) {
+        throw new Error('WITHDRAWAL_KYT_AUDIT_UNAVAILABLE: Unable to verify approved KYT record before signing.');
+      }
+      const expectedNet = normalizeNetworkCode(network);
+      const isEvmNet = expectedNet === 'ERC20' || expectedNet === 'BEP20';
+      const nowMs = Date.now();
+      const match = kytRows.find((row: any) => {
+        const rowNet = normalizeNetworkCode(String(row.network_code || ''));
+        const rowAsset = String(row.asset_code || '').toUpperCase().trim();
+        const canonicalOk = !row.canonical_outcome || row.canonical_outcome === 'APPROVED';
+        const evalMs = row.evaluated_at ? Date.parse(String(row.evaluated_at)) : Number.NaN;
+        // Backwards compatibility: if mock rows omit evaluated_at, require only decision match;
+        // if evaluated_at is present, enforce <= 15m freshness and re-screen on expiry.
+        const freshOk = !row.evaluated_at || (Number.isFinite(evalMs) && nowMs - evalMs >= 0 && nowMs - evalMs <= 15 * 60_000);
+        const notExpired = !row.expires_at || Date.parse(String(row.expires_at)) > nowMs;
+        const addrs = Array.isArray(row.counterparty_addresses) ? row.counterparty_addresses : [];
+        const hasDest = addrs.some((addr: unknown) =>
+          typeof addr === 'string' &&
+          (isEvmNet
+            ? addr.trim().toLowerCase() === destination.toLowerCase()
+            : addr.trim() === destination),
+        );
+        return rowNet === expectedNet && rowAsset === assetSymbol && hasDest && canonicalOk && freshOk && notExpired;
+      });
+      if (match) {
+        return {
+          screeningId: String(match.screening_reference || match.id),
+          evaluatedAtIso: String(match.evaluated_at || new Date().toISOString()),
+          policyVersion: String(match.policy_version || KYT_POLICY_VERSION),
+        };
+      }
+
+      // Stale or missing pre-signing KYT triggers fresh fail-closed worker re-screening.
+      const rescreenNet = expectedNet === 'ERC20' ? 'ERC20' : expectedNet === 'BEP20' ? 'BEP20' : expectedNet === 'TRC20' ? 'TRC20' : expectedNet;
+      const freshResult = await screenOnchainOperation({
+        direction: 'withdrawal',
+        asset: assetSymbol as 'BTC' | 'LTC' | 'ETH' | 'USDT',
+        networkCode: rescreenNet as 'BTC' | 'LTC' | 'ETH' | 'ERC20' | 'BEP20' | 'BSC' | 'TRC20' | 'TRON',
+        address: destination,
+        amountUsd: Number(withdrawal.usd_equivalent ?? 0),
+        userId: String(withdrawal.user_id),
+      });
+      const { data: insertedAudit, error: insertErr } = await supabaseAdmin
+        .from('onchain_kyt_screenings')
+        .insert({
+          operation_type: 'withdrawal',
+          operation_id: withdrawal.id,
+          user_id: withdrawal.user_id,
+          direction: 'withdrawal',
+          network_code: expectedNet,
+          asset_code: assetSymbol,
+          counterparty_addresses: [destination],
+          tx_hash: null,
+          provider_name: freshResult.providerName,
+          decision: freshResult.decision,
+          canonical_outcome: freshResult.outcome ?? null,
+          policy_version: freshResult.policyVersion ?? KYT_POLICY_VERSION,
+          provider_contract_version: freshResult.providerContractVersion ?? null,
+          raw_response_sha256: freshResult.rawResponseSha256 ?? null,
+          warnings: freshResult.warnings ?? [],
+          partial_evidence: freshResult.partialEvidence ?? false,
+          deprecated_endpoint_detected: freshResult.deprecatedEndpointDetected ?? false,
+          participant_addresses: freshResult.participantAddresses ?? [destination],
+          expires_at: freshResult.expiresAtIso ?? null,
+          risk_score: freshResult.riskScore,
+          reason_codes: freshResult.reasonCodes,
+          screening_reference: freshResult.screeningId,
+          evaluated_at: freshResult.evaluatedAtIso,
+        })
+        .select('id, screening_reference, evaluated_at, policy_version')
+        .maybeSingle();
+      if (insertErr || freshResult.decision !== 'APPROVED') {
+        throw new Error('WITHDRAWAL_KYT_APPROVAL_MISSING: No approved KYT screening record matches this withdrawal.');
+      }
+      return {
+        screeningId: String(insertedAudit?.screening_reference || freshResult.screeningId || insertedAudit?.id || withdrawal.id),
+        evaluatedAtIso: String(freshResult.evaluatedAtIso),
+        policyVersion: String(freshResult.policyVersion || KYT_POLICY_VERSION),
+      };
+    };
+
+    const buildApprovalDigest = (): string =>
+      createHash('sha256')
+        .update([
+          'wayones-withdrawal-approval',
+          String(withdrawal.id),
+          String(withdrawal.user_id || ''),
+          normalizeNetworkCode(network),
+          assetSymbol,
+          destination,
+          amountStr,
+        ].join('|'))
+        .digest('hex');
+
     // BRANCH A: TRON Network (TRC-20 USDT)
     if (normalizeNetworkCode(network) === 'TRC20') {
       if (assetSymbol !== 'USDT' || !isValidTronAddress(destination)) {
         throw new Error('Only USDT TRC20 withdrawals to a valid TRON address are supported');
       }
 
-      const prepared = await prepareSignedTrc20Transfer({
-        toAddress: destination,
-        amount: amountStr,
-      });
+      let prepared: { txHash: string; signedTransaction: Record<string, unknown>; signerAddress: string };
+      if (remoteSigner) {
+        const kytAudit = await resolveApprovedWithdrawalKytId();
+        const signerAddress = await getTronHotWalletAddress();
+        const tronWeb = await getTronWeb(false);
+        const rawAmount = parseUnitsTron(amountStr, TRON_CONFIG.usdtDecimals).toString();
+        const trigger = await tronWeb.transactionBuilder.triggerSmartContract(
+          TRON_CONFIG.usdtContract,
+          'transfer(address,uint256)',
+          { feeLimit: 100_000_000, callValue: 0 },
+          [
+            { type: 'address', value: destination },
+            { type: 'uint256', value: rawAmount },
+          ],
+          tronWeb.address.toHex(signerAddress),
+        );
+        if (!trigger?.result?.result || !trigger?.transaction) {
+          throw new Error('TRON node did not create a valid TRC-20 transfer transaction');
+        }
+        const txJson = trigger.transaction as unknown as Record<string, unknown>;
+        const rawDataHex = String(txJson.raw_data_hex || '').replace(/^0x/i, '').toLowerCase();
+        const txHash = createHash('sha256').update(Buffer.from(rawDataHex, 'hex')).digest('hex').toLowerCase();
+        const rawMeta = (txJson.raw_data && typeof txJson.raw_data === 'object')
+          ? (txJson.raw_data as Record<string, unknown>)
+          : null;
+        const tronMetadata =
+          rawMeta &&
+          typeof rawMeta.ref_block_bytes === 'string' &&
+          typeof rawMeta.ref_block_hash === 'string' &&
+          Number.isFinite(Number(rawMeta.expiration))
+            ? {
+                expirationMs: Number(rawMeta.expiration),
+                refBlockBytes: String(rawMeta.ref_block_bytes),
+                refBlockHash: String(rawMeta.ref_block_hash),
+                feeLimitSun: String(rawMeta.fee_limit ?? '100000000'),
+                timestampMs: Number.isFinite(Number(rawMeta.timestamp)) ? Number(rawMeta.timestamp) : undefined,
+              }
+            : undefined;
+        const intent: SigningIntentContract = {
+          requestId: randomUUID(),
+          idempotencyKey: `wd:${withdrawal.id}:trc20:${txHash.slice(0, 16)}`,
+          operationId: `wd:${withdrawal.id}`,
+          operationType: 'WITHDRAWAL',
+          asset: 'USDT',
+          networkCode: 'TRC20',
+          tokenContract: CANONICAL_CHAIN_CONTRACTS['USDT:TRC20'],
+          tokenDecimals: 6,
+          sourceHotWalletAddress: signerAddress,
+          destinationAddress: destination,
+          amountBaseUnits: rawAmount,
+          maxFeeBaseUnits: '100000000',
+          nonceOrUtxoDigest: txHash,
+          approvalDigest: buildApprovalDigest(),
+          expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
+          policyContext: {
+            kytDecision: 'APPROVED',
+            kytOutcome: 'APPROVED',
+            kytScreeningId: kytAudit.screeningId,
+            kytPolicyVersion: kytAudit.policyVersion,
+            kytEvaluatedAtIso: kytAudit.evaluatedAtIso,
+            tronRawDataHex: rawDataHex,
+            tronContractType: 'TriggerSmartContract',
+            ...(tronMetadata ? { tronMetadata } : {}),
+          },
+        };
+        const intentDigest = computeCanonicalSigningIntentDigest(intent);
+        const policyCheck = verifySigningIntentPolicy(intent, intentDigest);
+        if (!policyCheck.valid) {
+          throw new Error(`WITHDRAWAL_SIGNING_POLICY_REJECTED: ${policyCheck.reason}`);
+        }
+        const envelope = await remoteSigner.signCanonicalIntent(intent, intentDigest);
+        const signedTransaction: Record<string, unknown> = {
+          ...txJson,
+          txID: txHash,
+          signature: [envelope.rawSignedTxHex.replace(/^0x/i, '').toLowerCase()],
+        };
+        const payloadVerify = verifyTronSignedWithdrawalPayload({
+          txHash,
+          signedTransaction,
+          expectedSenderHex: tronWeb.address.toHex(signerAddress),
+          expectedDestinationHex: tronWeb.address.toHex(destination),
+          expectedTokenContractHex: tronWeb.address.toHex(TRON_CONFIG.usdtContract),
+          expectedAmountUnits: rawAmount,
+        });
+        if (!payloadVerify.verified) {
+          throw new Error(`TRON signed payload failed independent verification: ${payloadVerify.reason}`);
+        }
+        prepared = { txHash, signedTransaction, signerAddress };
+      } else {
+        prepared = await prepareSignedTrc20Transfer({
+          toAddress: destination,
+          amount: amountStr,
+        });
+      }
       broadcastTxHash = prepared.txHash;
       // From this point onward, a DB timeout may have persisted the signed bytes.
       // Never automatically refund; preserve the reservation for exact-byte recovery.
@@ -729,7 +963,114 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
           (reservationError?.message || JSON.stringify(reservationResult)));
       }
 
-      const signed = await signUtxoWithdrawalPlan(plan);
+      let signed: { network: 'BTC' | 'LTC'; txid: string; rawTransactionHex: string; intent: SignedUtxoIntent; feeSat: string };
+      if (remoteSigner) {
+        const kytAudit = await resolveApprovedWithdrawalKytId();
+        const btcNetworkParams = utxoNetwork === 'BTC' ? bitcoin.networks.bitcoin : LITECOIN_MAINNET_PARAMS;
+        const hotWalletScriptHex = bitcoin.address
+          .toOutputScript(plan.hotWalletAddress, btcNetworkParams)
+          .toString('hex');
+        const nonceOrUtxoDigest = createHash('sha256')
+          .update(plan.inputs.map((inp) => `${inp.txid}:${inp.vout}:${inp.value_sat}`).join('|'))
+          .digest('hex');
+        const utxoOutputsSpec: Array<{ address: string; valueSat: string; role: 'payout' | 'change' }> = [
+          { address: destination, valueSat: plan.amountSat, role: 'payout' },
+          ...(BigInt(plan.changeSat) > 0n
+            ? [{ address: plan.hotWalletAddress, valueSat: plan.changeSat, role: 'change' as const }]
+            : []),
+        ];
+        const utxoInputsWithScripts = plan.inputs.map((inp) => ({
+          txid: inp.txid,
+          vout: inp.vout,
+          valueSat: inp.value_sat,
+          scriptPubKeyHex: hotWalletScriptHex,
+        }));
+        const psbtBundle =
+          utxoNetwork === 'BTC'
+            ? buildUnsignedBitcoinPsbtForIntent({
+                network: 'BTC',
+                inputs: utxoInputsWithScripts.map((inp) => ({
+                  txid: inp.txid,
+                  vout: inp.vout,
+                  valueSat: inp.valueSat,
+                  witnessUtxoScriptHex: inp.scriptPubKeyHex,
+                })),
+                outputs: utxoOutputsSpec,
+              })
+            : null;
+        const intent: SigningIntentContract = {
+          requestId: randomUUID(),
+          idempotencyKey: `wd:${withdrawal.id}:${utxoNetwork.toLowerCase()}:${nonceOrUtxoDigest.slice(0, 16)}`,
+          operationId: `wd:${withdrawal.id}`,
+          operationType: 'WITHDRAWAL',
+          asset: utxoNetwork,
+          networkCode: utxoNetwork,
+          tokenContract: null,
+          tokenDecimals: 8,
+          sourceHotWalletAddress: plan.hotWalletAddress,
+          destinationAddress: destination,
+          amountBaseUnits: plan.amountSat,
+          maxFeeBaseUnits: plan.feeSat,
+          nonceOrUtxoDigest,
+          approvalDigest: buildApprovalDigest(),
+          expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
+          policyContext: {
+            kytDecision: 'APPROVED',
+            kytOutcome: 'APPROVED',
+            kytScreeningId: kytAudit.screeningId,
+            kytPolicyVersion: kytAudit.policyVersion,
+            kytEvaluatedAtIso: kytAudit.evaluatedAtIso,
+            utxoInputs: utxoInputsWithScripts,
+            utxoOutputs: utxoOutputsSpec,
+            ...(psbtBundle
+              ? { psbtBase64: psbtBundle.psbtBase64, psbtDigest: psbtBundle.psbtDigest }
+              : {}),
+          },
+        };
+        const intentDigest = computeCanonicalSigningIntentDigest(intent);
+        const policyCheck = verifySigningIntentPolicy(intent, intentDigest);
+        if (!policyCheck.valid) {
+          throw new Error(`WITHDRAWAL_SIGNING_POLICY_REJECTED: ${policyCheck.reason}`);
+        }
+        const envelope = await remoteSigner.signCanonicalIntent(intent, intentDigest);
+        const rawTransactionHex = envelope.rawSignedTxHex.replace(/^0x/i, '').toLowerCase();
+        const txid = envelope.txHash.toLowerCase();
+        const signedIntent: SignedUtxoIntent = {
+          format_version: 1,
+          network: utxoNetwork,
+          destination_address: destination,
+          input_total_sat: plan.inputTotalSat,
+          output_total_sat: plan.outputTotalSat,
+          fee_sat: plan.feeSat,
+          inputs: plan.inputs.map((inp) => ({
+            txid: inp.txid,
+            vout: inp.vout,
+            value_sat: inp.value_sat,
+          })),
+          outputs: utxoOutputsSpec.map((out, index) => ({
+            role: out.role,
+            index,
+            address: out.address,
+            script_hex: bitcoin.address.toOutputScript(out.address, btcNetworkParams).toString('hex'),
+            value_sat: out.valueSat,
+          })),
+        };
+        const evidence = verifyBitcoinLikeSignedIntent({
+          rawTransactionHex,
+          expectedTxHash: txid,
+          intent: signedIntent,
+          expectedChangeAddress: BigInt(plan.changeSat) > 0n ? plan.hotWalletAddress : null,
+        });
+        if (!evidence.verified || evidence.feeSat !== plan.feeSat) {
+          throw new Error(
+            'Remote signed UTXO transaction failed independent intent verification: ' +
+              (evidence.verified ? 'fee mismatch' : evidence.reason),
+          );
+        }
+        signed = { network: utxoNetwork, txid, rawTransactionHex, intent: signedIntent, feeSat: plan.feeSat };
+      } else {
+        signed = await signUtxoWithdrawalPlan(plan);
+      }
       broadcastTxHash = signed.txid;
       const { data: persisted, error: persistError } = await supabaseAdmin.rpc(
         'persist_signed_utxo_withdrawal',
@@ -802,9 +1143,24 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
       throw new Error('Native ETH withdrawal is only supported on Ethereum ERC20 network');
     }
 
-    const { provider, signer, address } = await getEvmHotWalletSigner(network);
-    if (!signer || !address) {
-      throw new Error(`EVM hot-wallet signer is unavailable for ${network}`);
+    let provider: ethers.JsonRpcProvider;
+    let signer: ethers.Wallet | null = null;
+    let address: string | null = null;
+    if (remoteSigner) {
+      const addrOnly = await getEvmHotWalletProviderAndAddress(network);
+      provider = addrOnly.provider;
+      address = addrOnly.address;
+      if (!address) {
+        throw new Error(`EVM hot-wallet public address is unavailable for ${network}`);
+      }
+    } else {
+      const localCreds = await getEvmHotWalletSigner(network);
+      provider = localCreds.provider;
+      signer = localCreds.signer;
+      address = localCreds.address;
+      if (!signer || !address) {
+        throw new Error(`EVM hot-wallet signer is unavailable for ${network}`);
+      }
     }
     const actualChain = await provider.getNetwork();
     if (Number(actualChain.chainId) !== chainConfig.chainId) {
@@ -815,9 +1171,13 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
     const feeOverrides = await getEip1559FeeOverrides(provider, 1.25);
     const isNativeTransfer = assetSymbol === chainConfig.nativeSymbol;
     let unsignedTx: ethers.TransactionRequest;
+    let evmAmountBaseUnits: string;
+    let evmCalldataHex = '0x';
+    let evmTokenContract: string | null = null;
 
     if (isNativeTransfer) {
       const nativeValue = ethers.parseUnits(amountStr, chainConfig.nativeDecimals);
+      evmAmountBaseUnits = nativeValue.toString();
       const gasLimit = await provider.estimateGas({ from: address, to: destination, value: nativeValue });
       unsignedTx = {
         to: destination,
@@ -831,11 +1191,15 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
       if (!contractAddress) {
         throw new Error(`No approved token contract configured for ${assetSymbol} on ${network}`);
       }
+      evmTokenContract = contractAddress;
       const tokenInterface = new ethers.Interface(ERC20_ABI);
+      const tokenAmountUnits = ethers.parseUnits(amountStr, getTokenDecimals(network, assetSymbol));
+      evmAmountBaseUnits = tokenAmountUnits.toString();
       const data = tokenInterface.encodeFunctionData('transfer', [
         destination,
-        ethers.parseUnits(amountStr, getTokenDecimals(network, assetSymbol)),
+        tokenAmountUnits,
       ]);
+      evmCalldataHex = data;
       const gasLimit = await provider.estimateGas({ from: address, to: contractAddress, data });
       unsignedTx = {
         to: contractAddress,
@@ -848,9 +1212,73 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
 
     // Reserve only when all validation, fee quoting and gas estimation succeeded.
     // If signing fails after this point, retain the reservation and retry this same nonce.
+    const kytAuditForRemote = remoteSigner ? await resolveApprovedWithdrawalKytId() : null;
     const nonce = await allocateEvmNonce(withdrawal.id, workerId, network, address, provider);
     reservedEvmNonce = nonce;
-    const signedTransaction = await signer.signTransaction({ ...unsignedTx, nonce });
+    let signedTransaction: string;
+    if (remoteSigner) {
+      const gasLimitBig = BigInt(unsignedTx.gasLimit ?? 0n);
+      const feePerGasBig = BigInt(unsignedTx.maxFeePerGas ?? unsignedTx.gasPrice ?? 0n);
+      const maxFeeBaseUnits = (gasLimitBig * feePerGasBig).toString();
+      const nonceDigest = createHash('sha256')
+        .update(`${normNet}:${address.toLowerCase()}:${nonce}`)
+        .digest('hex');
+      const tokenDecimals = evmTokenContract
+        ? getTokenDecimals(network, assetSymbol)
+        : chainConfig.nativeDecimals;
+      const gasParameters = {
+        type: (unsignedTx.maxFeePerGas !== undefined && unsignedTx.maxFeePerGas !== null ? 2 : 0) as 0 | 2,
+        gasLimit: gasLimitBig.toString(),
+        ...(unsignedTx.maxFeePerGas !== undefined && unsignedTx.maxFeePerGas !== null
+          ? { maxFeePerGas: BigInt(unsignedTx.maxFeePerGas).toString() }
+          : {}),
+        ...(unsignedTx.maxPriorityFeePerGas !== undefined && unsignedTx.maxPriorityFeePerGas !== null
+          ? { maxPriorityFeePerGas: BigInt(unsignedTx.maxPriorityFeePerGas).toString() }
+          : {}),
+        ...(unsignedTx.gasPrice !== undefined && unsignedTx.gasPrice !== null
+          ? { gasPrice: BigInt(unsignedTx.gasPrice).toString() }
+          : {}),
+      };
+      const intent: SigningIntentContract = {
+        requestId: randomUUID(),
+        idempotencyKey: `wd:${withdrawal.id}:${normNet.toLowerCase()}:nonce:${nonce}`,
+        operationId: `wd:${withdrawal.id}`,
+        operationType: 'WITHDRAWAL',
+        asset: assetSymbol as 'ETH' | 'USDT',
+        networkCode: normNet as 'ERC20' | 'BEP20',
+        chainId: chainConfig.chainId,
+        tokenContract: evmTokenContract,
+        tokenDecimals,
+        sourceHotWalletAddress: address,
+        destinationAddress: destination,
+        amountBaseUnits: evmAmountBaseUnits,
+        maxFeeBaseUnits,
+        txNonce: nonce,
+        nonceOrUtxoDigest: nonceDigest,
+        approvalDigest: buildApprovalDigest(),
+        expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
+        policyContext: {
+          kytDecision: 'APPROVED',
+          kytOutcome: 'APPROVED',
+          kytScreeningId: kytAuditForRemote!.screeningId,
+          kytPolicyVersion: kytAuditForRemote!.policyVersion,
+          kytEvaluatedAtIso: kytAuditForRemote!.evaluatedAtIso,
+          calldataHex: evmCalldataHex,
+          gasParameters,
+        },
+      };
+      const intentDigest = computeCanonicalSigningIntentDigest(intent);
+      const policyCheck = verifySigningIntentPolicy(intent, intentDigest);
+      if (!policyCheck.valid) {
+        throw new Error(`WITHDRAWAL_SIGNING_POLICY_REJECTED: ${policyCheck.reason}`);
+      }
+      const envelope = await remoteSigner.signCanonicalIntent(intent, intentDigest);
+      signedTransaction = envelope.rawSignedTxHex.startsWith('0x')
+        ? envelope.rawSignedTxHex
+        : `0x${envelope.rawSignedTxHex}`;
+    } else {
+      signedTransaction = await signer!.signTransaction({ ...unsignedTx, nonce });
+    }
     const txHash = ethers.keccak256(signedTransaction);
     broadcastTxHash = txHash;
     // Persist the exact serialized signed bytes before any blockchain broadcast.

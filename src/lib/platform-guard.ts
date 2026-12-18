@@ -49,23 +49,42 @@ export interface GuardOptions {
  * Helper to authoritatively check if a user is an administrator.
  * Checks role === 'admin' OR is_admin === true OR is_admin_account === true.
  */
-async function checkIsAdmin(userId?: string, userRole?: string): Promise<boolean> {
-  if (userRole === "admin") return true;
+async function checkIsAdmin(userId?: string): Promise<boolean> {
   if (!userId) return false;
 
   try {
     const supabase = getSupabaseAdminClient();
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("role, is_admin, is_admin_account")
-      .eq("id", userId)
-      .maybeSingle();
+    const [{ data: activeRpc, error: rpcErr }, { data: profile }] = await Promise.all([
+      supabase.rpc("is_active_admin_identity", { p_user_id: userId }),
+      supabase
+        .from("profiles")
+        .select("role, is_admin, is_admin_account, is_banned, is_suspended, is_restricted, is_on_hold, is_emergency_frozen")
+        .eq("id", userId)
+        .maybeSingle(),
+    ]);
+
+    const profileSuspendedOrRestricted = Boolean(
+      profile && (
+        profile.is_banned === true ||
+        profile.is_suspended === true ||
+        profile.is_restricted === true ||
+        profile.is_on_hold === true ||
+        profile.is_emergency_frozen === true
+      )
+    );
+    if (profileSuspendedOrRestricted) {
+      return false;
+    }
+
+    if (!rpcErr && typeof activeRpc === "boolean") {
+      return activeRpc;
+    }
 
     if (profile && (profile.role === "admin" || profile.is_admin === true || profile.is_admin_account === true)) {
       return true;
     }
   } catch (err) {
-    console.warn("[PlatformGuard] Error verifying admin status:", err);
+    console.warn("[PlatformGuard] Error verifying admin status:", err instanceof Error ? err.name : "UnknownError");
   }
   return false;
 }
@@ -90,7 +109,9 @@ export async function assertPlatformControlAllowed(
     );
   }
 
-  const isAdmin = options.isAdmin ?? (await checkIsAdmin(options.userId, options.userRole));
+  const isAdmin = options.isAdmin === true && options.userId
+    ? await checkIsAdmin(options.userId)
+    : await checkIsAdmin(options.userId);
 
   // Authoritative Individual Emergency Freeze Enforcement
   if (options.userId && !isAdmin && ["trade", "withdrawal", "transfer", "new_ad"].includes(action)) {

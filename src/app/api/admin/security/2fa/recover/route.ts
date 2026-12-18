@@ -127,6 +127,6 @@ export async function POST(req: NextRequest) {
     return response;
   } catch (error: any) {
     console.error('2FA Recover Error:', error);
-    return NextResponse.json({ error: error.message || 'Recovery failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Recovery failed' }, { status: 500 });
   }
 }

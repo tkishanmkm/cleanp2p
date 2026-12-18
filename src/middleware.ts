@@ -7,8 +7,20 @@ import {
   verifyAdmin2FASessionTokenEdge,
   verifyUser2FASessionTokenEdge,
 } from '@/lib/2fa-session-edge';
+import { validateApiCsrfRequest } from '@/lib/security/csrf';
 
 export async function middleware(request: NextRequest) {
+  const csrfCheck = validateApiCsrfRequest(request);
+  if (!csrfCheck.allowed) {
+    return NextResponse.json(
+      {
+        error: csrfCheck.reason || 'Cross-origin request blocked.',
+        code: csrfCheck.code || 'CSRF_BLOCKED',
+      },
+      { status: 403, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+
   let supabaseResponse = NextResponse.next({ request });
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
@@ -30,7 +42,7 @@ export async function middleware(request: NextRequest) {
       pathname === '/' ||
       pathname.startsWith('/login') ||
       pathname.startsWith('/signup') ||
-      pathname.startsWith('/auth') || pathname === '/faq' || pathname === '/terms' || pathname === '/policy' || pathname === '/privacy';
+      pathname.startsWith('/auth') || pathname === '/faq' || pathname === '/terms' || pathname === '/policy' || pathname === '/privacy' || pathname === '/guides' || pathname.startsWith('/guides/');
 
     if (isStaticAsset || isPublicEntry) {
       return supabaseResponse;
@@ -87,7 +99,7 @@ export async function middleware(request: NextRequest) {
       url.pathname.startsWith('/users/') ||
       url.pathname.startsWith('/user/') ||
       url.pathname.startsWith('/support') ||
-      url.pathname.startsWith('/contact') || url.pathname === '/faq' || url.pathname === '/terms' || url.pathname === '/policy' || url.pathname === '/privacy' ||
+      url.pathname.startsWith('/contact') || url.pathname === '/faq' || url.pathname === '/terms' || url.pathname === '/policy' || url.pathname === '/privacy' || url.pathname === '/guides' || url.pathname.startsWith('/guides/') ||
       url.pathname.startsWith('/_next/') ||
       url.pathname.startsWith('/static/') ||
       url.pathname === '/robots.txt' ||
@@ -199,7 +211,7 @@ export async function middleware(request: NextRequest) {
         const isAllowedFirstLoginPage =
           pathname === '/onboarding' ||
           pathname === '/terms' ||
-          pathname === '/policy' || pathname === '/privacy' || pathname === '/faq' ||
+          pathname === '/policy' || pathname === '/privacy' || pathname === '/faq' || pathname === '/guides' || pathname.startsWith('/guides/') ||
           pathname === '/login' ||
           pathname.startsWith('/login/') ||
           pathname === '/signup' ||
@@ -232,7 +244,11 @@ export async function middleware(request: NextRequest) {
     }
 
     // Global Maintenance Mode & Prevent User Login Server-Side Enforcement
+    const isDiditOpaqueWebhook = /^\/[A-Za-z0-9._-]{8,128}\/webhook\/didit(?:\/|$)/.test(url.pathname);
     const isMaintenanceOrLoginCheckPath =
+      url.pathname !== '/api/health' &&
+      url.pathname !== '/api/ready' &&
+      !isDiditOpaqueWebhook &&
       !url.pathname.startsWith('/adminnarayan') &&
       !url.pathname.startsWith('/api/admin') &&
       !url.pathname.startsWith('/api/cron') &&
@@ -243,7 +259,7 @@ export async function middleware(request: NextRequest) {
       !url.pathname.startsWith('/static') &&
       !url.pathname.startsWith('/login') &&
       !url.pathname.startsWith('/auth') &&
-      !url.pathname.startsWith('/api/auth') && !['/faq', '/terms', '/policy', '/privacy'].includes(url.pathname);
+      !url.pathname.startsWith('/api/auth') && !['/faq', '/terms', '/policy', '/privacy'].includes(url.pathname) && url.pathname !== '/guides' && !url.pathname.startsWith('/guides/');
 
     if (isMaintenanceOrLoginCheckPath) {
       try {
@@ -291,8 +307,8 @@ export async function middleware(request: NextRequest) {
         const isPreventLoginOn = preventLoginValue === true;
 
         if (isEmergencyOn || isMaintenanceOn || isPreventLoginOn) {
-          let isAdmin = user?.app_metadata?.role === 'admin';
-          if (!isAdmin && user) {
+          let isAdmin = false;
+          if (user) {
             // Protected profile role columns are intentionally not readable by
             // browser-authenticated clients. Use the self-scoped trusted DB helper.
             const { data: verifiedAdmin, error: adminCheckError } = await supabase.rpc('is_admin');
@@ -468,13 +484,27 @@ export async function middleware(request: NextRequest) {
         url.pathname === '/api/admin/security/status';
 
       if (!is2FAExemptRoute) {
-        const { data: adminProf } = await supabase
+        const { data: adminProf, error: adminSecurityStateError } = await supabase
           .from('profiles')
           .select('admin_2fa_enabled, is_2fa_enabled, admin_2fa_recovery_updated_at')
           .eq('id', user.id)
           .maybeSingle();
 
-        const is2FAActive = Boolean(adminProf?.admin_2fa_enabled || adminProf?.is_2fa_enabled);
+        if (adminSecurityStateError || !adminProf) {
+          console.error('[Middleware] Admin 2FA security state unavailable:', adminSecurityStateError?.code || 'profile_missing');
+          if (url.pathname.startsWith('/api/')) {
+            return NextResponse.json(
+              { success: false, error: 'Administrator security state could not be verified.', code: 'ADMIN_SECURITY_STATE_UNAVAILABLE' },
+              { status: 503, headers: { 'Cache-Control': 'no-store' } }
+            );
+          }
+          url.pathname = '/adminnarayan/login';
+          url.search = '';
+          url.searchParams.set('error', 'security_state_unavailable');
+          return NextResponse.redirect(url);
+        }
+
+        const is2FAActive = Boolean(adminProf.admin_2fa_enabled || adminProf.is_2fa_enabled);
 
         if (is2FAActive) {
           const sessionCookie = request.cookies.get(ADMIN_2FA_COOKIE_NAME)?.value;
@@ -498,7 +528,7 @@ export async function middleware(request: NextRequest) {
     } else if (user) {
       // 5. User 2FA Enforcement Gate for authenticated regular users
       const isUser2FAExemptRoute =
-        ['/faq', '/terms', '/policy', '/privacy'].includes(url.pathname) || url.pathname.startsWith('/login') ||
+        ['/faq', '/terms', '/policy', '/privacy', '/guides'].includes(url.pathname) || url.pathname.startsWith('/guides/') || url.pathname.startsWith('/login') ||
         url.pathname.startsWith('/auth') ||
         url.pathname.startsWith('/api/auth') ||
         url.pathname.startsWith('/api/webhooks') ||
@@ -509,16 +539,30 @@ export async function middleware(request: NextRequest) {
         url.pathname === '/unauthorized';
 
       if (!isUser2FAExemptRoute) {
-        const { data: userProf } = await supabase
+        const { data: userProf, error: userSecurityStateError } = await supabase
           .from('profiles')
           .select('is_2fa_enabled, is_mfa_enabled, two_factor_enabled, updated_at')
           .eq('id', user.id)
           .maybeSingle();
 
+        if (userSecurityStateError || !userProf) {
+          console.error('[Middleware] User 2FA security state unavailable:', userSecurityStateError?.code || 'profile_missing');
+          if (url.pathname.startsWith('/api/')) {
+            return NextResponse.json(
+              { success: false, error: 'Account security state could not be verified.', code: 'USER_SECURITY_STATE_UNAVAILABLE' },
+              { status: 503, headers: { 'Cache-Control': 'no-store' } }
+            );
+          }
+          url.pathname = '/login';
+          url.search = '';
+          url.searchParams.set('error', 'security_state_unavailable');
+          return NextResponse.redirect(url);
+        }
+
         const isUser2FAActive = Boolean(
-          userProf?.is_2fa_enabled ||
-          userProf?.is_mfa_enabled ||
-          userProf?.two_factor_enabled
+          userProf.is_2fa_enabled ||
+          userProf.is_mfa_enabled ||
+          userProf.two_factor_enabled
         );
 
         if (isUser2FAActive) {
@@ -559,20 +603,23 @@ export async function middleware(request: NextRequest) {
       pathname === '/support' ||
       pathname.startsWith('/support/') ||
       pathname === '/contact' ||
-      pathname.startsWith('/contact/') || pathname === '/faq' || pathname === '/terms' || pathname === '/policy' || pathname === '/privacy' ||
+      pathname.startsWith('/contact/') || pathname === '/faq' || pathname === '/terms' || pathname === '/policy' || pathname === '/privacy' || pathname === '/guides' || pathname.startsWith('/guides/') ||
       pathname.startsWith('/users/') ||
       pathname.startsWith('/user/') ||
       pathname === '/adminnarayan/login' ||
       pathname.startsWith('/adminnarayan/login/') ||
       pathname === '/robots.txt' ||
-      pathname === '/sitemap.xml';
+      pathname === '/sitemap.xml' ||
+      pathname === '/api/health' ||
+      pathname === '/api/ready';
     // These handlers have independent HMAC/secret authentication and must
     // still validate that credential themselves before processing a request.
     const isSelfAuthenticatingEndpoint =
       pathname.startsWith('/api/cron/') ||
       pathname.startsWith('/api/webhooks/') ||
       pathname.startsWith('/api/didit/webhook') ||
-      pathname.startsWith('/api/kyc/webhook');
+      pathname.startsWith('/api/kyc/webhook') ||
+      /^\/[A-Za-z0-9._-]{8,128}\/webhook\/didit(?:\/|$)/.test(pathname);
 
     if (isStaticAsset || isPublicPage || isSelfAuthenticatingEndpoint) {
       return supabaseResponse;

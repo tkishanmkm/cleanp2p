@@ -1392,7 +1392,9 @@ export function resolvePaymentMethod(
   category: PaymentCategory | string = 'bank_transfer',
   methodName: string = 'Payment Method'
 ): PaymentMethodProfile {
-  const exact = PAYMENT_METHODS[methodName];
+  const exact = Object.hasOwn(PAYMENT_METHODS, methodName)
+    ? PAYMENT_METHODS[methodName]
+    : undefined;
   if (exact) return exact;
 
   const wanted = normalizeMethodName(methodName);
@@ -1867,11 +1869,9 @@ export function formatSystemMessageContent(
       );
 
     case 'ISSUE_REPORTED':
-      return (
-        `@${openerUsername} reported an issue.` +
-        `${issueCategory ? `\nCategory: ${issueCategory}` : ''}\n` +
-        `Details: ${issueDetails}`
-      );
+      // Report descriptions and evidence may contain sensitive details.
+      // Keep them in the moderator-only trade_reports record, not participant chat.
+      return `@${openerUsername} reported an issue. The support team will review it.`;
 
     case 'MARKED_PAID':
       return (
@@ -1993,11 +1993,58 @@ export const OFF_PLATFORM_KEYWORDS = [
 
 export const OFF_PLATFORM_PATTERNS = [
   /(?:^|\s)@([a-zA-Z0-9_.]{4,32})/i,
-  /\b(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/,
-  /\b\d{10,12}\b/,
   /(?:call|text|reach|msg|dm|ping|contact)\s+(?:me|us)?\s*(?:on|at|via)?\s*(?:whatsapp|wa|tg|telegram|insta|ig|discord|phone)/i,
   /(?:my\s+(?:number|whatsapp|telegram|tg|phone|digits)\s+(?:is|:))/i
 ];
+
+/**
+ * Finds phone-like tokens in one bounded pass. This deliberately avoids a
+ * nested optional-group regex over user-authored chat messages.
+ */
+function containsPhoneNumber(value: string): boolean {
+  const isDigit = (code: number) => code >= 48 && code <= 57;
+  const isWord = (code: number) => isDigit(code) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+  const isSeparator = (character: string) => character === ' ' || character === '\t' || character === '\r' || character === '\n' || character === '-' || character === '.' || character === '(' || character === ')';
+
+  for (let start = 0; start < value.length; start += 1) {
+    const first = value.charAt(start);
+    const next = value.charAt(start + 1);
+    if (!(isDigit(value.charCodeAt(start)) || ((first === '+' || first === '(') && isDigit(next.charCodeAt(0))))) continue;
+    if (start > 0 && isWord(value.charCodeAt(start - 1))) continue;
+
+    let cursor = start;
+    let digits = 0;
+    let invalid = false;
+    let lastDigitPosition = -1;
+    while (cursor < value.length && cursor - start <= 32) {
+      const character = value.charAt(cursor);
+      const code = value.charCodeAt(cursor);
+      if (isDigit(code)) {
+        digits += 1;
+        if (digits > 15) invalid = true;
+        lastDigitPosition = cursor;
+        cursor += 1;
+        continue;
+      }
+      if (cursor === start && character === '+') {
+        cursor += 1;
+        continue;
+      }
+      if (isSeparator(character)) {
+        cursor += 1;
+        continue;
+      }
+      break;
+    }
+
+    const hasBoundary = lastDigitPosition >= 0 &&
+      (lastDigitPosition + 1 >= value.length || !isWord(value.charCodeAt(lastDigitPosition + 1)));
+    if (!invalid && digits >= 10 && digits <= 15 && lastDigitPosition >= 0 && hasBoundary) return true;
+    // Move past a scanned candidate so we do not re-scan the same digit run.
+    if (cursor > start + 1) start = cursor - 1;
+  }
+  return false;
+}
 
 /**
  * Checks whether a message contains prohibited off-platform
@@ -2008,8 +2055,10 @@ export function checkOffPlatformMessage(text: string): {
   matchedTerm?: string;
 } {
   if (!text) return { isBlocked: false };
+  if (text.length > 10000) return { isBlocked: true, matchedTerm: 'message too long' };
 
   const lower = text.toLowerCase();
+  if (containsPhoneNumber(text)) return { isBlocked: true, matchedTerm: 'contact pattern' };
 
   for (const keyword of OFF_PLATFORM_KEYWORDS) {
     if (lower.includes(keyword)) {

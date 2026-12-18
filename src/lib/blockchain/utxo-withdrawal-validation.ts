@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { parsePlainDecimalParts } from '@/lib/security/bounded-amount';
+import { isValidHexBytes } from '@/lib/security/bounded-hex';
 import {
   address as bitcoinAddress,
   networks as bitcoinNetworks,
@@ -20,10 +22,10 @@ const LITECOIN_MAINNET = {
 export function decimalToBaseUnits(value: unknown, decimals: number): bigint | null {
   if (typeof value !== 'string' && typeof value !== 'number') return null;
   const input = String(value).trim();
-  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18 || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(input)) return null;
-  const [whole, fraction = ''] = input.split('.');
-  if (fraction.length > decimals) return null;
-  return BigInt(whole) * (10n ** BigInt(decimals)) + BigInt((fraction + '0'.repeat(decimals)).slice(0, decimals) || '0');
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18) return null;
+  const parts = parsePlainDecimalParts(input, { maxLength: 128, maxDecimals: decimals, canonicalWhole: true });
+  if (!parts) return null;
+  return BigInt(parts.whole) * (10n ** BigInt(decimals)) + BigInt((parts.fraction + '0'.repeat(decimals)).slice(0, decimals) || '0');
 }
 
 export function hasRequiredConfirmations(blockHeight: unknown, tipHeight: unknown, required: number): boolean {
@@ -53,7 +55,7 @@ export function verifyBitcoinLikePayoutEvidence(
     rawTransactionHex.length < 20 ||
     rawTransactionHex.length > 8_000_000 ||
     rawTransactionHex.length % 2 !== 0 ||
-    !/^[a-fA-F0-9]+$/.test(rawTransactionHex) ||
+    !isValidHexBytes(rawTransactionHex, 8_000_000) ||
     !destination ||
     !/^[a-fA-F0-9]{64}$/.test(expectedTxHash) ||
     (network !== 'BTC' && network !== 'LTC')

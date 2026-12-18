@@ -5,6 +5,7 @@ import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
 import { decryptUserTOTPSecret, ensureUserTOTPSecretEncrypted, hashUserRecoveryCode, hashLegacyUserRecoveryCode } from '@/lib/user-2fa-crypto';
 import { checkUser2FARateLimit, resetUser2FAFailures } from '@/lib/user-2fa-rate-limit';
 import { readUser2FABody } from '@/lib/user-2fa-request';
+import { enforceSupabaseMfaAal2 } from '@/lib/security/supabase-mfa';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,6 +44,14 @@ export async function POST(req: Request) {
 
     const parsedBody = await readUser2FABody(req);
     if (!parsedBody.ok) return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
+
+    const supabaseMfaGate = await enforceSupabaseMfaAal2(supabase as any, {
+      allowWhenNoVerifiedFactors: process.env.REQUIRE_SUPABASE_MFA_AAL2 !== 'true',
+      actionLabel: 'disable two-factor protection',
+    });
+    if (!supabaseMfaGate.ok) {
+      return supabaseMfaGate.response;
+    }
     if (Object.keys(parsedBody.body).some((key) => !['token', 'code', 'totpCode', 'recoveryCode'].includes(key))) {
       return NextResponse.json({ error: 'Unsupported 2FA request field.' }, { status: 400 });
     }

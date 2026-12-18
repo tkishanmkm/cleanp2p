@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
@@ -29,8 +30,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Only banned accounts can use final withdrawal.' }, { status: 403 });
     }
 
-    const body = await req.json().catch(() => ({}));
-    const { currency, address, network, totpCode } = body;
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
+    const currency = typeof body.currency === 'string' ? body.currency : '';
+    const address = typeof body.address === 'string' ? body.address : '';
+    const network = typeof body.network === 'string' ? body.network : '';
+    const totpCode = typeof body.totpCode === 'string' ? body.totpCode : undefined;
 
     if (!currency || !address || typeof address !== 'string' || address.trim().length < 8) {
       return NextResponse.json({ error: 'Valid cryptocurrency and destination wallet address are required.' }, { status: 400 });
@@ -95,6 +103,6 @@ export async function POST(req: NextRequest) {
     });
   } catch (err: any) {
     console.error('Final withdrawal fatal error:', err);
-    return NextResponse.json({ error: err.message || 'Withdrawal processing failed.' }, { status: 500 });
+    return NextResponse.json({ error: 'Withdrawal processing failed.' }, { status: 500 });
   }
 }

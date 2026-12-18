@@ -5,30 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 
-/**
- * Strips email addresses, moderator IDs, and admin identity from message text
- * to guarantee strict moderator privacy and anonymity to users.
- */
-function sanitizeModeratorMessage(text: string): string {
-  if (!text) return '';
-  let sanitized = text;
-
-  // Replace legacy join strings
-  if (sanitized.includes('Moderator Joined') || sanitized.includes('joined the trade discussion')) {
-    return 'Wayones Moderator joined the trade.';
-  }
-
-  // Remove prefix like [MODERATOR - email@domain.com]: or [MODERATOR]:
-  sanitized = sanitized.replace(/^\[MODERATOR\s*(?:-\s*[^\]]+)?\]:\s*/i, '');
-
-  // Strip explicit email addresses from moderator messages
-  sanitized = sanitized.replace(/[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+/gi, '[protected]');
-
-  // Remove personal admin names if appearing in decision strings
-  sanitized = sanitized.replace(/Resolved by [^:]+:\s*/i, '');
-
-  return sanitized.trim();
-}
+import { sanitizeModeratorMessage } from '@/lib/moderator-message-sanitizer';
 
 export async function GET(
   req: NextRequest,
@@ -122,8 +99,8 @@ export async function GET(
 
     // Moderators are profile-role scoped; full administrators use the canonical
     // database resolver, which includes provisioned app_admins and server-managed roles.
-    let isAdmin = currentProfile.role === 'moderator';
-    if (!isAdmin) {
+    let isAdmin = false;
+    {
       const { data: adminRows, error: adminVerificationError } = await adminSupabase.rpc(
         'verify_admin_login',
         { user_uuid: user.id },
@@ -227,15 +204,15 @@ export async function GET(
     visibleMessages.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
     // 8. Anonymize chat and decision payload for users (Step 20.1 & 20.14)
-    // Strip moderator/admin email, name, or IDs for client visibility
+    // Only trust DB sender identity for moderator/system attribution; never let
+    // a trade participant spoof system/moderator messages via message substrings.
     const sanitizedMessages = visibleMessages.map((msg: any) => {
+      const senderId = typeof msg.sender_id === 'string' ? msg.sender_id.trim() : null;
+      const isParticipant = senderId !== null && (senderId === trade.buyer_id || senderId === trade.seller_id);
       const isModOrSystem =
-        msg.sender_id === '00000000-0000-0000-0000-000000000000' ||
-        msg.sender_id === null ||
-        msg.message?.includes('Moderator') ||
-        msg.message?.startsWith('[MODERATOR]') ||
-        msg.message?.startsWith('[SYSTEM]') ||
-        msg.message?.startsWith('🛡️');
+        senderId === '00000000-0000-0000-0000-000000000000' ||
+        senderId === null ||
+        !isParticipant;
 
       if (isModOrSystem) {
         return {

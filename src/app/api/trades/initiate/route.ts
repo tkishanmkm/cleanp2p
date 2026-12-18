@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
@@ -9,6 +10,10 @@ import { checkAdOwnerAvailability } from '@/lib/ad-owner-availability';
 import { checkNewTradeEligibility } from '@/lib/account-action-guard';
 import { validateAdFiatLimits } from '@/lib/trade-ad-limits';
 import { formatStrictDecimalAmount, parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { getSupabaseAdminClient } from '@/utils/supabase/server';
+import { checkUserP2PTradeCreationGuard, mapP2PRpcErrorToHttp } from '@/lib/p2p-safety/p2p-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,6 +53,14 @@ export async function POST(req: Request) {
       );
     }
 
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'p2p:trades_create',
+      userId: user.id,
+      maxRequests: 20,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
     const eligibility = await checkNewTradeEligibility(user.id);
     if (!eligibility.allowed) {
       return NextResponse.json({ error: eligibility.message, code: eligibility.code }, { status: eligibility.statusCode });
@@ -79,7 +92,11 @@ export async function POST(req: Request) {
 
     let body: any;
     try {
-      body = await req.json();
+      const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    body = boundedJsonBody.data;
     } catch {
       return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
     }
@@ -286,10 +303,42 @@ export async function POST(req: Request) {
     // Fiat currency also comes from the stored advertisement, not request input.
     const resolvedFiatCurrency = ad.fiat_currency || ad.fiat || 'USD';
     const adIdentifier = String(ad.id || ad.public_ad_id || cleanAdId);
+    const adDirection = String(ad.trade_type || ad.ad_type || ad.type || 'SELL').trim().toUpperCase();
+    const callerRole: 'buyer' | 'seller' = adDirection === 'BUY' ? 'seller' : 'buyer';
+    const p2pGuard = await checkUserP2PTradeCreationGuard(
+      getSupabaseAdminClient(),
+      user.id,
+      callerRole,
+      idempotencyKey,
+    );
+    if (!p2pGuard.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: p2pGuard.code,
+          error: p2pGuard.message,
+          capacity: p2pGuard.capacity,
+          restriction: p2pGuard.restriction,
+        },
+        { status: p2pGuard.statusCode },
+      );
+    }
+
     const availabilityResponse = await checkAdOwnerAvailability(supabase, adIdentifier, idempotencyKey);
     if (availabilityResponse) return availabilityResponse;
 
     // 5. Call Canonical Atomic Database RPC
+    if (!isProductionFundsMovementReleased()) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+          error: 'P2P escrow reservation and settlement are disabled until production custody and on-chain screening are independently released.',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
+    }
+
     const { data: rpcResult, error: rpcError } = await supabase.rpc('initiate_trade_with_escrow', {
       p_ad_id: adIdentifier,
       p_crypto_amount: cryptoDecimal,
@@ -305,13 +354,14 @@ export async function POST(req: Request) {
     if (rpcError) {
       // Keep database details in server logs only; never expose SQL/RPC messages to clients.
       console.error('[trades/initiate] Escrow RPC failed:', { code: rpcError.code || 'UNKNOWN' });
+      const mapped = mapP2PRpcErrorToHttp(rpcError);
       return NextResponse.json(
         {
           success: false,
-          code: rpcError.code === 'P0001' ? 'ESCROW_ERROR' : 'RPC_ERROR',
-          error: 'Unable to initiate this trade. Please review the trade details and try again.',
+          code: mapped.code,
+          error: mapped.message,
         },
-        { status: 400 }
+        { status: mapped.status }
       );
     }
 
@@ -398,9 +448,9 @@ export async function POST(req: Request) {
       trade: rpcResult,
     });
   } catch (err: any) {
-    console.error('Error initiating trade:', err);
+    console.error('Error initiating trade:', { name: err?.name || 'Error' });
     return NextResponse.json(
-      { success: false, error: err.message || 'Internal Server Error' },
+      { success: false, error: 'Unable to initiate trade right now.' },
       { status: 500 }
     );
   }

@@ -218,7 +218,7 @@ export async function POST(req: NextRequest) {
   } catch (err: any) {
     console.error('Error during login 2FA verification:', err);
     return NextResponse.json(
-      { success: false, error: err.message || 'Internal authentication error' },
+      { success: false, error: 'Internal authentication error' },
       { status: 500 }
     );
   }

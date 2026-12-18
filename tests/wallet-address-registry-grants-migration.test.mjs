@@ -8,7 +8,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sql = readFileSync(
   path.join(root, 'supabase', 'migrations', '20261128183432_harden_wallet_address_registry_client_grants.sql'),
   'utf8'
-);
+).replace(/\r\n/g, '\n');
 
 test('custody address registries revoke all direct browser writes and anonymous reads', () => {
   for (const table of ['wallets', 'user_deposit_addresses', 'deposit_addresses']) {

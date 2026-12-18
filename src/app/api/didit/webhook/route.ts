@@ -1,10 +1,12 @@
-import { NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
+import { POST as handleDiditWebhook } from '@/app/api/webhooks/didit/route';
 
 export const dynamic = 'force-dynamic';
 
-export async function POST() {
-  return NextResponse.json(
-    { error: 'KYC_PROVIDER_RETIRED', code: 'KYC_PROVIDER_RETIRED' },
-    { status: 410, headers: { 'Cache-Control': 'no-store' } },
-  );
+/**
+ * Endpoint: /api/didit/webhook
+ * Proxies directly to the canonical Didit webhook handler.
+ */
+export async function POST(req: NextRequest) {
+  return handleDiditWebhook(req);
 }

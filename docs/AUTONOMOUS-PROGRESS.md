@@ -1,5 +1,59 @@
 # Paxones Autonomous Production-Readiness Progress
 
+## Phase V — Didit Test-Webhook Handling, KYC Data Minimisation & Monotonic State Hardening — 2026-12-17
+
+- **Didit Readiness Verdict:** `NOT READY` (`https://wayones.onrender.com/api/webhooks/didit` on live commit `445458fd` still returns HTTP `410 KYC_PROVIDER_RETIRED`; PR #112 / release branch not yet merged/deployed; `20261217100000` migration & `KYC_DOCUMENT_FINGERPRINT_SECRET` pending rollout; `WAYONES_DISABLE_DIDIT_KYC` stays `true`; live webhook disabled in Didit Console until deployment).
+- **Changes Applied Locally on `wayones/production-hardening-20261215`:**
+  - `src/app/api/webhooks/didit/route.ts`: added signed `X-Didit-Test-Webhook: true` acknowledgment (HTTP `200`, `{ received: true, test_webhook: true }`) strictly after `WAYONES_DISABLE_DIDIT_KYC`, rate limit, bounded body check (2 MiB / fatal UTF-8), timestamp freshness, HMAC V2 canonical / V1 raw signature, `DIDIT_APPLICATION_ID`, `DIDIT_WORKFLOW_ID` (stable ID, rejecting version UUID substitution), and `DIDIT_ENVIRONMENT` validation — strictly before DB connection, session lookup, event claim, or state mutation.
+  - `src/lib/security/kyc-fingerprint.ts` + `supabase/migrations/20261217100000_kyc_identity_fingerprint_minimisation.sql`: stopped persisting raw `profiles.id_document_number` and unnecessary street addresses (`address`, `address_street`, `is_address_locked`); computes normalized keyed HMAC-SHA256 via `KYC_DOCUMENT_FINGERPRINT_SECRET` (>= 32 bytes, fail-closed `503` if absent when `document_number` present) checked against & atomically persisted in private service-role-only `public.kyc_identity_fingerprints`; enforced out-of-order non-expiry downgrade protection in both `webhooks/didit/route.ts` and `apply_didit_webhook_state`.
+  - Documented `KYC_DOCUMENT_FINGERPRINT_SECRET=` in `.env.example`, `docs/environment-configuration.md`, and updated `docs/production/22-didit-only-environment-setup-20261215.md` with published Didit app (`fe1fdfcb-...`) and stable workflow (`5558747f-...`).
+  - Added runtime Didit webhook & PII minimisation suite `tests/didit-webhook-runtime.test.ts` (9/9), updated `tests/didit-webhook-security-contract.test.mjs`, and added PG17 SQL rehearsal `tests/rehearsal-kyc-fingerprint-minimisation.pg17.mjs`.
+
+## Phase IV — P2P Anti-Spam, Three-Active-Trade Cap, Advertiser Reliability, Fraud Defense & Localized Safety Guides — 2026-12-17
+
+- **Launch Verdicts:**
+  - `WAYONES P2P ANTI-SPAM AND FRAUD PROTECTION: COMPLETE` (local implementation, DB rehearsals, 11-locale guides, and automated tests verified)
+  - `WAYONES P2P COMMERCIAL READINESS: NOT READY` (`2026121709*` & `20261216*` DDL not yet applied to prod `eaiwgfxoiwxepinvcykg`, new build not deployed to Render `wayones`, live `prevent_transfers`/`prevent_new_trades` drift, plus external custody/KYT/TRON 2nd RPC/backup/HIBP/Didit gates)
+- **PostgreSQL & Security Work Applied Locally (`638` valid migration files checked):**
+  - `supabase/migrations/20261217090000_p2p_three_active_trade_cap_and_capacity_ads.sql`: overrides `>= 20` forward-only with atomic **3-active-trade limit** across buyer/seller roles, coins, fiats, disputes, and inconsistent terminal states (`p2p_is_trade_consistently_terminal`, deterministic profile lock ordering, `ACTIVE_TRADE_LIMIT_REACHED`, capacity-only ad pause `active_trade_cap` & automatic restore only when healthy and not manually/admin/cooldown paused). Preserves `20261020100000_enforce_user_active_trade_limit.sql` intact.
+  - `supabase/migrations/20261217091000_p2p_reliability_strikes_cancellations_reputation_appeals.sql`: adds `p2p_policy_config`, `p2p_responsibility_events`, `p2p_user_restrictions`, `p2p_appeals`, `p2p_enforcement_audit_logs`; implements 3-strike 7d seller non-response (`6h` -> `12h` -> `24h + admin review`), buyer 3 at-fault cancels in 24h (`24h` `buy_only`), consecutive unpaid timeouts, no-fault exclusion (`p2p_no_fault_excluded_from_strikes`), `compute_user_p2p_30d_reputation(uuid)` (`80%` floor after `5` orders), and penalty-free `submit_p2p_appeal`. Preserves separate `record_ad_offline_open_attempt(text,text)`.
+  - `supabase/migrations/20261217092000_p2p_ad_spam_guard_and_fraud_evidence_registry.sql`: enforces max `3` active ads per direction/asset/fiat pair, configurable total cap (`10`), duplicate price+limit blocking, and SHA-256 UTR/receipt reuse + payer-name mismatch tracking (`p2p_payment_reference_claims`).
+- **Application Runtime, UI, Console & 11-Locale Guide Work:**
+  - Created `src/lib/p2p-safety/p2p-policy.ts` and client-safe `src/lib/p2p-safety/chat-fraud-signals.ts`; wired trade creation guards, `recordP2PCancellationAttribution`, ad publish guards, error scrubbing, and `enforceApiRateLimit` across trade-create, ad-create/edit/toggle, and P2P action alias routes; added `/api/p2p/safety-status`, `/api/p2p/appeals`, `/api/trades/[tradeId]/payment-proof`, `/api/admin/p2p/risk` (full-admin 2FA + `FULL_ADMIN_REQUIRED` + audit log), and `/adminnarayan/p2p-risk`.
+  - Wired `analyzeP2PMessageFraudSignals` into `src/components/trade/trade-chat.tsx` and mounted `P2PSafetyBanner` on `/buy`, `/sell`, `/my-ads`, `/ad/[adId]`, and `/trade/[id]`.
+  - Authored `src/lib/guides/p2p-scam-guides.ts`, `ScamSafetyGuideTemplate.tsx`, `GuidesHubContent.tsx`, `CoreGuideSafetyFooter.tsx`, upgraded all 6 core guides, created 10 new dedicated scam & P2P policy guides (`/guides/*`), translated all `p2pSafety` & `p2pGuides` keys across all 11 locales (including Arabic RTL) with official Binance/Bybit/Bitget/NPCI/RBI citations (`Last reviewed: December 17, 2026`).
+  - Created tests (`tests/p2p-anti-spam-and-fraud-controls.test.ts`, `tests/rehearsal-p2p-safety-controls.pg17.mjs`, `e2e/p2p-safety-guides.spec.ts`) and all 6 Section 14 audit/policy docs (`WAYONES-P2P-ANTI-SPAM-AND-RATE-LIMIT-AUDIT.md`, `WAYONES-P2P-FRAUD-AND-SCAM-THREAT-MODEL.md`, `WAYONES-ADVERTISER-RELIABILITY-AND-COOLDOWN-AUDIT.md`, `WAYONES-P2P-ACTIVE-TRADE-CAP-REHEARSAL.md`, `WAYONES-P2P-USER-SAFETY-POLICY.md`, `WAYONES-P2P-RESTRICTION-AND-APPEAL-POLICY.md`).
+
+## Phase III — Master Custodial Wallet Signing, KYT/Rate-Limit Hardening & PG17 Lifecycle Rehearsal — 2026-12-16
+
+- **Launch Verdict:** `WAYONES COMMERCIAL CUSTOMER-FUNDS STATUS: NOT READY` (see [WAYONES-CUSTODIAL-WALLET-FINAL-AUDIT.md](file:///c:/Users/theki/wayones-release-audit-20261215/docs/audits/WAYONES-CUSTODIAL-WALLET-FINAL-AUDIT.md) and all Section 26 deliverables).
+- **Phase III Code, Custody & Security Repairs Applied Locally:**
+  - Upgraded `src/lib/custody/non-exportable-signer.ts`: added `SECP256K1_ORDER`, `SECP256K1_HALF_ORDER`, `LITECOIN_MAINNET_PARAMS`, `isCanonicalLowSEcdsa`, policy rules in `verifySigningIntentPolicy` (KYT ID, per-tx/daily USD caps, destination allowlist, dual non-support admin 2FA quorum above `$2,000`, decoded EVM `transfer` calldata rejecting `approve`, UTXO output/change validation, TRON `raw_data_hex` SHA-256 binding), `verifyReconstructedSignedEnvelope`, and envelope re-verification in `RemoteKmsSignerAdapter`.
+  - Created independent chain signers/verifiers: `src/lib/blockchain/tron-protobuf-signer.ts` (protobuf `txPbToRawDataHex` SHA-256 -> low-S 65-byte `r||s||v` + pubkey recovery + `verifyTronSignedWithdrawalPayload`) and `src/lib/blockchain/chain-signing-rehearsal.ts` (BTC/LTC BIP174 P2WPKH PSBT + EVM EIP-1559 signer harness); upgraded `src/jobs/sweeperWorker.ts` BTC/LTC PSBT checks (`setVersion(2)`, `setLocktime(0)`, `0xfffffffd`, `validateSignaturesOfAllInputs`), `src/lib/blockchain/tron.ts` (`prepareSignedTrc20Transfer` digest/recovery checks & `probeAndVerifyTronQuorum` genesis hash + height convergence).
+  - Hardened `src/lib/compliance/onchain-kyt-screening.ts` (`evaluateKytRiskPolicy` rejects malformed/`NaN` `riskScore` fail-closed as `SCREENING_UNAVAILABLE`) and wired `screenOnchainOperation` in `src/lib/services/withdrawalService.ts` prior to `request_withdrawal_idempotent`.
+  - Hardened `src/lib/platform-guard.ts` (removed caller `userRole === 'admin'` fallback; added suspension/ban/restriction/hold/freeze checks + `is_active_admin_identity`), scrubbed raw `err.message` leak in `src/app/api/wallet/withdraw/route.ts`, and wired `src/lib/security/api-rate-limit.ts` across **29** critical routes.
+  - Enriched `supabase/migrations/20261216100000_create_asset_networks_canonical_registry.sql` with `native_gas_asset`, `address_format`, and `memo_tag_required`; added `tests/custody-chain-signing-psbt-evm-tron.test.ts`, `tests/custody-attack-and-kyt-rehearsal.test.ts`, `tests/api-distributed-rate-limit-wiring.test.mjs`, and `tests/rehearsal-custodial-lifecycle.pg17.mjs` (from-zero HD provisioning, 6-asset deposit/reorg ledger, 4-row orphan quarantine, 10-way concurrent rate limit, 8-role `expire_p2p_trade` RBAC matrix).
+  - Authored all 9 Section 26 custodial audit & production readiness deliverables (`WAYONES-CUSTODIAL-WALLET-FINAL-AUDIT.md`, `WAYONES-CHAIN-SPECIFIC-SIGNING-VERIFICATION.md`, `WAYONES-DEPOSIT-AND-WITHDRAWAL-REHEARSAL.md`, `WAYONES-CUSTODY-ATTACK-TEST-REGISTER.md`, `WAYONES-CUSTODY-SIGNER-PROVIDER-COMPATIBILITY.md`, `WAYONES-FINANCIAL-LEDGER-RECONCILIATION.md`, `WAYONES-CUSTOMER-FUNDS-LAUNCH-CHECKLIST.md`, `WAYONES-CUSTODY-KEY-CEREMONY.md`, `WAYONES-PRODUCTION-DEPLOYMENT-AND-ROLLBACK.md`).
+  - Verified full post-edit local suite (`.\scripts\agentic-quality-gate.ps1`, 11 PG17 rehearsals, unit/contract suites, worker/Next.js builds, dev-free prod `npm audit`, and `git diff --check`; see `local-audit-logs/` for final report). Production launch gates remain blocked pending external HSM/KMS, KYT vendor, secondary TRON RPC, live admin `prevent_transfers`/`prevent_new_trades` toggle & Render deploy, Supabase `tier_free` backup/restore, `exec-sql` removal, HIBP password protection, and Didit Stage G.
+
+## Master Commercial Security Audit, Remediation & Phase II Hardening — 2026-12-16
+
+- **Launch Verdict:** `WAYONES COMMERCIAL PRODUCTION STATUS: NOT READY` (see master report [WAYONES-COMPLETE-SECURITY-AUDIT.md](file:///c:/Users/theki/wayones-release-audit-20261215/docs/audits/WAYONES-COMPLETE-SECURITY-AUDIT.md) and all 16 deliverables under `docs/audits/WAYONES-*.md` and `docs/production/WAYONES-*.md`).
+- **Fixes & Hardening Applied Locally (Branch `wayones/production-hardening-20261215`):**
+  - Fixed runtime SQL crash (`42703`, undeclared `v_is_elevated`) in `supabase/migrations/20261216090000_trade_chat_server_side_security_guards.sql`.
+  - Fixed live `expire_p2p_trade(uuid)` stale `raw_app_meta_data->>'role'` trust via forward-only `20261216103000_harden_expire_p2p_trade_admin_identity.sql`.
+  - Resolved missing `public.asset_networks` schema & `withdrawalService.ts` numeric `min_withdrawal` coercion (`20261216100000`, `tests/withdrawal-asset-network-account-contract.test.mjs` **5/5 PASS**).
+  - Filtered inactive/orphaned deposit addresses in `src/lib/wallet/deposit-address-owner*.ts` (`wallet-address-owner-resolution.test.ts` PASS, `deposit-address-registry-reconciliation.test.ts` **30/30 PASS**) and quarantined the 4 legacy `8925fed8-...` rows (`0` ledger entries) via immutable `20261216101000_archive_legacy_orphaned_deposit_addresses.sql`.
+  - Added PostgreSQL atomic multi-instance rate limiting (`20261216102000_distributed_api_rate_limiting.sql` + `src/lib/security/distributed-rate-limit.ts`), non-exportable remote signer abstraction (`src/lib/custody/non-exportable-signer.ts`), fail-closed KYT adapter (`src/lib/compliance/onchain-kyt-screening.ts`), and 2-provider TRON quorum check (`src/lib/blockchain/tron.ts`, `tests/custody-signer-kyt-tron-quorum.test.ts` **4/4 PASS**).
+  - Eliminated PostgREST `.or()` filter injection (`src/lib/security/postgrest-filter.ts`), removed `app_metadata.role` admin bypasses in `src/middleware.ts` & `EXPIRE_TRADE`, exempted `/api/health` & `/api/ready`, aligned 2FA/OAuth checks, removed `dangerouslySetInnerHTML` SVG in `src/app/settings/page.tsx`, and scrubbed 24 raw error message leaks (`tests/postgrest-and-error-leak-hardening.test.mjs`, **PASS 4/4**).
+  - Fixed WCAG 2.1 AA dark-mode contrast in `src/app/policy/page.tsx`, `src/components/layout/footer.tsx`, `src/app/globals.css` (`.dark` `--primary: 250 92% 75%` / `--primary-foreground: 240 10% 3.9%` fixing `/faq`), localized `button-name` `aria-label`s + emerald/rose contrast in `src/app/(dashboard)/{buy,sell}/page.tsx`, and `320x640` horizontal overflow in `src/app/settings/page.tsx`.
+- **Verification Executed:**
+  - `.\scripts\agentic-quality-gate.ps1`: **5/5 PASS** (`local-audit-logs/agentic-quality-gate-20261216-213704.md`), including **21/21 Playwright E2E** (`e2e/full-app-ui-wcag-audit.spec.ts` **4/4 PASS** across `/contact`, `/merchants`, `/support`, `/faq`, `/adminnarayan/login`, 12+ customer routes across `320x640`..`1920x1080`, core axe-core WCAG 2.1 A/AA, Hindi/French/Spanish/Arabic RTL).
+  - Local PG17 rehearsals: **10/10 PASS** (`rehearsal-20261216-infra-migrations.pg17.mjs`, `rehearsal-escrow-dispute-adversarial.pg17.mjs`, `rehearsal-financial-concurrency.pg17.mjs`, `rehearsal-20261216-migrations.pg17.mjs`, plus 5 security rehearsals and custody-vault rehearsal).
+  - Unit/Contract/Builds: `typecheck` PASS, `lint` PASS, `test:all` PASS (`test:financial-integration` skipped cleanly for lack of disposable remote Supabase URL/key), `test:production-hardening` PASS (`19/19`), `test:didit` + `test:didit-webhook` PASS, `test:deposit-confirmation-safety` (`22/22`) PASS, `test:wallet-migration-candidates` (`10/10`) PASS, `build:worker` PASS, `build` PASS, `check-migration-versions` (`635` unique valid) PASS, `npm audit --omit=dev --audit-level=moderate` 0 vulns.
+- **Blocking Open Items Requiring Owner / External Setup Before Funds Activation:**
+  - External HSM/KMS/MPC signer provisioning (`nonExportableSigner=false`), live KYT screening vendor (`onchainScreening=false`), distinct `TRON_SECONDARY_RPC_URL` endpoint, `prevent_transfers=true` & `prevent_new_trades=true` in live `system_settings` while `445458fd` remains on Render, Supabase `tier_free` backup/restore verification before applying `2026121609*`/`2026121610*` migrations, removal of `exec-sql` v9 (`supabase_mcp` lacks delete tool), Auth leaked-password protection, PR #112 / Render upgrade & deploy (`gh` & Render deploy creds absent on host), and Didit Gate 9 last (`WAYONES_DISABLE_DIDIT_KYC=true`).
+
 ## Additional financial/custody regression and remote security audit — 2026-12-12
 
 - Fixed stale regression expectations to match the current security implementation: transfer and trade clients send normalized strict-decimal strings (`exactTransferAmount.decimal`, `exactCryptoAmount.decimal`, `exactFiatAmount.decimal`); admin settings update exclusively through service-role-only atomic settings/audit RPCs; UTXO source-slice regression test now normalizes Windows CRLF before inspecting the branch. Focused fixes passed **11/11**.
@@ -2277,3 +2331,244 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Required next: verify actual Supabase API exposed schemas in authoritative project settings. If `net` is exposed, remove it from API exposure under approval; do not blindly revoke extension-owned grants. Rehearse ACL remediation on an isolated branch and verify pg_net/Cron compatibility.
 - Future observability collector must read only request id/status/timeout/timestamp and sanitized error classification; never persist/return body, headers, URL or raw error.
 - No production changes. Branch quote remains $0.01344/hour; explicit cost approval not received, no branch created. Deposit confirmation Cron inactive and wallet processing remains disabled.
+
+
+## Supplemental release-hardening pass — 2026-12-15 (not a numbered step)
+
+- Audited current deployed source 445458fd1e053df2b6eb1213ad93d636576ac539 in isolated worktree C:\Users\theki\wayones-release-audit-20261215 on branch wayones/production-hardening-20261215; the original dirty workspace was preserved untouched.
+- Fixed untranslated KYC provider-disabled notices across all 11 locales, hardened KYCAML final case/decision mapping to fail closed, and gated Support Admin retry grants on live KYCAML provider readiness.
+- Final checks: TypeScript PASS; lint exit 0 with unresolved warnings; worker build PASS; Next.js production build PASS (33 static pages); migration prefix preflight PASS (624 unique); git diff --check PASS.
+- Focused unit/source-contract suites passed, including i18n, KYCAML, deposit confirmation, wallet migration candidates, blockchain worker, 2FA/admin and marketplace checks. The full financial integration suite remains gated by the absence of a schema-matched disposable DB; no live production DB was used.
+- Read-only production audit still finds zero wallets, zero ledger rows, zero hot-wallet configuration, four orphan deposit-address rows, 333 recorded migration versions versus 624 source migration files, custody keys retrieved into the application process rather than isolated HSM/KMS/MPC signing, and blocked KYCAML engines/sanctions/PEP readiness.
+- No production/staging SQL, Vault values, Cron jobs, wallet flags, Render configuration, funds, push or deployment changed. Global kill switch remains active; withdrawals and UTXO withdrawals remain disabled.
+- Release classification remains **NOT PRODUCTION READY**. See docs/production/21-live-readiness-addendum-20261215.md for evidence and required release gates.
+
+## Didit-only KYC correction and source build — 2026-12-15
+
+- User confirmed WAYONES uses Didit as its only KYC provider. The self-hosted KYCAML client adapter and its client test were removed from active source; the previous KYCAML status discussion is superseded by the Didit-only addendum and environment handoff in docs/production/21-live-readiness-addendum-20261215.md and docs/production/22-didit-only-environment-setup-20261215.md.
+- Restored and hardened Didit V3 hosted-session initiation, server-only configuration/readiness, signed raw-body webhook verification, event leasing/idempotency, application/workflow/environment/session/user binding, five-feature KYC+AML approval gating, DOB/18+ and duplicate-identity checks, read-only status polling, support retry gating and translated customer UI.
+- Current connected Didit application ID: 81119e4a-6634-4ad9-af2e-02cda01559aa. Candidate KYC + AML workflow ID: 237880ce-0fd1-4313-8d1c-0e5fb6e499fa, still draft; do not set it live until published. Existing published Compliance flow lacks liveness and AML and is not a substitute.
+- Current Didit webhook destination still points to the old Paxones host; proposed WAYONES endpoint is https://wayones.onrender.com/api/webhooks/didit. It was not updated. Didit application allowed_domains is empty. The Didit workspace key list is empty, and balance is $0/no monthly credit. No API key values were read; no session or paid check was created.
+- Final verification: TypeScript PASS; Didit core 22/22; Didit webhook 15/15; KYC/support 21/21; i18n 34/34 + 18/18 + 8/8 + 2/2; deposit confirmation 22/22; wallet migration contracts 10/10; blockchain worker 5/5; reconciliation 1/1; auth, Node/Edge 2FA and private-media contracts PASS; targeted Didit ESLint PASS.
+- Worker build PASS (dist/worker.js approximately 470.7 KB). Migration filename/version preflight PASS (624/624 unique prefixes). Full Next.js 15.5.29 production build PASS, all 33 static pages generated, route optimization and build traces completed; exit 0.
+- Global lint exits 0 with remaining project-wide warnings (object injection, unsafe regex, React hook dependencies and image optimization); Didit security webhook/initiation route targeted lint is clean. npm audit high+ exits 0; five moderate findings remain in the legacy ESLint 8 dependency chain. No breaking ESLint major upgrade applied.
+- Production Didit database RPCs were checked read-only: secure initiation, event claim, atomic state application and event finalization are present with service_role-only execution and empty search_path. No production RPC was called and no DB state changed.
+- No production/staging SQL, Vault secrets, Render settings, wallet keys, cron jobs, financial flags, push or deployment was changed. Original dirty worktree remains untouched. Didit environment and console steps remain for operator configuration; keep emergency KYC stop enabled until workflow publication, API key, app domain, webhook destination and sandbox verification.
+- This is a successful Didit-only production source build, not a live verification, customer-funds or launch certification. Separate wallet custody, deposit registry/migrations, financial integration, testnet, restoration and operational release gates remain.
+
+
+## Final Didit source-build verification and CI correction — 2026-12-15
+
+- Final npm commands used by the manual GitHub Actions workflow were exercised locally: npm run test:didit (22/22), npm run test:didit-webhook (15/15), npm run test:i18n (34/34 + 18/18 + 8/8 + 2/2). KYC/Support Admin source contracts also passed 21/21.
+- The manual-only quality-security workflow was updated to remove the deleted test:kycaml-client command and run the Didit-only config/session/decision, webhook security/persistence and KYC/Support Admin contracts instead. No push/pull-request/scheduled Actions trigger was added.
+- Final TypeScript check PASS. Full Next.js 15.5.29 production build PASS; all 33 static pages generated; optimized bundle, route graph and traces completed; exit code 0.
+- Worker build PASS. Migration preflight PASS (624 files / 624 unique valid versions). git diff --check PASS.
+- Full ESLint exits 0 with 372 existing project-wide warnings and zero errors. The Didit webhook/initiation critical routes were run through targeted ESLint cleanly. Remaining warnings are outside those Didit routes and remain tracked as project-wide remediation work.
+- npm audit --package-lock-only --audit-level=high exits 0; five moderate issues remain in the legacy ESLint 8 dependency chain. npm audit fix --force was not run because it would force a breaking ESLint 10 upgrade.
+- Didit application still has zero API keys in its metadata list. Operator must create an app-scoped key with session-creation and read:sessions permissions, publish the KYC + AML draft workflow, add the Wayones allowed domain, update the webhook destination and configure Render variables. Keep emergency KYC switch true until all steps are verified. No key/session/check/webhook update was performed.
+- This is a successful Didit-only production source build in an isolated local branch. No deployment or push. Real-money custody/financial release gates remain separate and closed.
+
+
+## Production worker-table RLS applied and verified — 2026-12-15
+
+- Read-only production preflight identified that five internal worker/cron tables had RLS disabled and zero policies, despite existing postgres-only table ACLs. Five associated worker functions were verified postgres-owned SECURITY DEFINER routines with empty search_path and service_role-only execute.
+- Hardened the source migration with fail-closed preflight/postflight checks for exact table/function signatures, ownership, RLS policy shape, schema/table ACLs and worker RPC execution boundaries.
+- PostgreSQL 17 disposable-cluster rehearsal passed 1/1. It covered rollback, idempotent re-application, direct table access denial, untrusted RPC execution denial, service-role RPC operation and preserved function security settings. Ran under a temporary NETWORK SERVICE scheduled task because the interactive Windows user is Administrator; temporary task, ProgramData artifacts and recursive worktree ACL grants were removed.
+- Applied production migration `20261215064453_enable_rls_on_internal_worker_tables` through Supabase. Postflight confirms RLS enabled on all five tables, one restrictive deny-all policy each, no direct service_role/anon/authenticated/PUBLIC table DML, no internal schema USAGE for app roles/PUBLIC, and the five worker RPC security boundaries preserved.
+- Local migration file was renamed to exact production version `supabase/migrations/20261215064453_enable_rls_on_internal_worker_tables.sql`. Production ledger snapshot refreshed to 334 entries; all 334 applied version/name pairs match source. There remain 291 source-only historical/interleaved files; do not bulk replay. Staging still has only five migrations and is not schema matched.
+- Current regression evidence: Node 831 pass/0 fail/16 skipped (847 cases), Bun 6/6, focused migration contracts 5/5, migration filename check 625 valid unique. Prior TypeScript/Playwright/build results remain as recorded in the final validation report.
+- This closes the internal worker-table RLS gap only. Wallet provisioning, hot-wallet custody/recovery, real financial transaction E2E, chain testnet lifecycle, Didit workflow/API key/domain/webhook setup, and operational/monitoring gates remain. Global kill switch, withdrawals and UTXO withdrawals remain closed; deposit confirmation dispatch remains inactive. No push or Render deployment.
+
+
+## Production RLS and postgres-only SECURITY DEFINER search-path hardening — 2026-12-15
+
+- Applied and verified three narrow production migrations after fresh catalog checks and local disposable PostgreSQL 17 rehearsals:
+  - `20261215064453_enable_rls_on_internal_worker_tables`: RLS + restrictive deny-all policy on all 5 internal worker/cron tables; verified the five postgres-owned SECURITY DEFINER worker functions remain service-role executable only with empty search_path.
+  - `20261215070417_explicit_deny_policies_for_private_service_tables`: added explicit restrictive deny-all policies to 24 already-private public-schema service tables. Preflight/postflight require owner postgres, RLS on, FORCE RLS off, no anon/authenticated/PUBLIC direct grants, and the expected BYPASSRLS roles. No grants were changed.
+  - `20261215071752_harden_legacy_postgres_only_secdef_search_paths`: pinned eight audited postgres-only legacy SECURITY DEFINER functions to `search_path=pg_catalog`; exact pre-change source MD5 fingerprints, expected prior search path, postgres owner, SECDEF and postgres-only ACL are preflighted. Postflight verifies source hashes, owner, ACL and no app/PUBLIC EXECUTE are unchanged.
+- Local PostgreSQL 17 rehearsals passed 1/1 each: internal RLS (rollback, repeatability, access/RPC denial, worker calls); 24 private-table policies (restrictive denial even with synthetic post-migration app grants, BYPASSRLS service role only where an explicit grant exists); eight legacy functions loaded from exact captured production definitions (body hashes/ACL/owner unchanged, search paths narrowed, lock/unlock pair still works).
+- Temporary NETWORK SERVICE scheduled tasks, ProgramData artifacts and recursive worktree ACL grants were removed after tests; verified no task/temp directory remains and repo root ACL is restricted to SYSTEM, Administrators and the current user.
+- Production migration ledger snapshot now contains 336 migrations through `20261215071752`. Local source has 627 SQL files; all 336 production-applied versions/names match source; 291 source-only historical/interleaved candidates remain. No bulk replay was performed. The staging project still records only five migrations and is not schema matched.
+- Current Supabase security advisor categories after policy changes: insufficient MFA options; leaked-password protection disabled; ten authenticated SECURITY DEFINER RPCs. The ten RPCs were reviewed as intentional self-bound app operations (auth.uid()/auth.role()/ownership/admin gates), not anon/PUBLIC executable. Their current execute grants remain intentionally in place. The RLS-enabled/no-policy category is no longer listed.
+- Reports: `docs/production/24-production-migration-ledger-reconciliation-20261215.md`, `25-internal-worker-table-rls-production-review-20261215.md`, and `26-production-security-advisor-triage-20261215.md`. Migration source for every applied change is in `supabase/migrations/` with the exact recorded production version.
+- This does not close commercial live-funds gates: wallets/address registry/hot-wallet provisioning absent, no independent HSM/KMS/MPC custody or recovery evidence, no full DB-backed financial E2E/testnet cycle, Didit KYC+AML workflow and operator setup unpublished/unconfigured, deposit confirmation dispatch inactive. Global kill switch active; withdrawals and UTXO withdrawals remain disabled. No push or Render deployment.
+
+
+## Withdrawal admin review paired-identity guard applied — 2026-12-15
+
+- Strengthened the forward-only guard candidate with a fail-closed type preflight for all 23 columns dereferenced by the pair guard (UUID/numeric/text/varchar/jsonb).
+- Added a reusable local PostgreSQL 17 rehearsal: valid approval/rejection passes; mismatched legacy destination is rejected on both paths; inconsistent metadata total is rejected; existing canonical/legacy broadcast IDs are rejected; reserved network_fee=2 is used even when the unrelated legacy fee alias=99; service-only RPC grants, postgres owner, SECURITY DEFINER and empty search_path are preserved.
+- Rehearsal passed 1/1 after correcting an explicit text/varchar cast in the synthetic fixture; no production data was used. Temporary scheduled task, ProgramData directory and recursive NETWORK SERVICE worktree ACL grant were removed. Final root ACL was verified limited to SYSTEM, Administrators and current user.
+- Applied production migration `20261215073413_harden_withdrawal_admin_review_paired_identity_totals`. Live postflight verifies both approval/rejection RPCs contain the guard marker, remain postgres-owned SECURITY DEFINER, keep empty search_path and service_role-only EXECUTE (anon/authenticated/PUBLIC remain denied).
+- Refreshed live settings read-only: withdrawals_enabled=false, global_kill_switch_active=true, utxo_withdrawals_enabled=false. No withdrawal/refund/sign/broadcast was executed.
+- Migration ledger snapshot refreshed: 337 production migrations through 20261215073413. Source has 627 SQL migrations, 337 exact production matches, 290 source-only historical/interleaved candidates. No bulk replay.
+- Report: `docs/production/27-withdrawal-admin-review-paired-identity-hardening-20261215.md`.
+
+## Final source/build validation after fourth production migration — 2026-12-15
+
+- Full Node regression suite: 836 passed, 0 failed, 16 skipped (852 cases across 210 `.test.mjs` files).
+- Bun-only suite: 6/6 passed.
+- Focused migration/ledger/withdrawal tests: 21/21 passed.
+- `npm run typecheck`: passed.
+- `bun run build:worker`: passed, 470.7 KB.
+- `npm run build`: passed; all 33/33 pages generated. Existing lint warnings remain, no build error.
+- `node scripts/check-migration-versions.mjs`: 627 valid unique migration versions.
+- `git diff --check`: passed.
+- Four narrowly scoped production hardenings are applied and postflight verified. No push/deploy was performed. Live customer funds remain blocked by the release gates above.
+
+## Trade active-admin identity and participant hold guards applied — 2026-12-15
+
+- Read-only review of ten authenticated SECURITY DEFINER RPC definitions/ACLs found `initiate_trade_with_escrow` used a maintenance-mode admin bypass based on profile flag columns rather than the canonical active-admin helper, and its final caller/counterparty eligibility checks omitted explicit `is_on_hold` and `profiles.status` checks.
+- Added migration `20261215080607_harden_trade_admin_identity_and_account_hold` with exact main-function source hash, helper source hash, owner/SECDEF/search_path/ACL, schema-column and text-anchor preflight. The migration only replaces those three exact source fragments; grants remain unchanged.
+- PostgreSQL 17 rehearsal using the exact production function and canonical helper definitions passed 1/1. Static contracts passed 3/3. Rehearsal checked original/post-patch body/ACL/security metadata and active vs held administrator/participant eligibility.
+- Production postflight confirms canonical active-admin helper use, both caller/counterparty hold/status guards and removal of the former maintenance shortcut; main RPC remains postgres-owned SECURITY DEFINER with empty search_path and the existing authenticated + service_role grants; anon/PUBLIC remain denied. Helper remains postgres-only.
+- Live financial controls rechecked read-only: withdrawals false, global kill switch true, UTXO withdrawals false.
+- Production migration ledger refreshed to 338 records through 20261215080607; source migration files 628; 338 exact matches; 290 source-only historical/interleaved candidates remain. No bulk replay.
+- Temporary NETWORK SERVICE task, ProgramData test directory and recursive worktree ACL grants were removed; root ACL verified without NETWORK SERVICE.
+- Report: `docs/production/28-trade-admin-identity-account-hold-hardening-20261215.md`.
+
+## Final validation after fifth production hardening — 2026-12-15
+
+- Full Node regression: 839 pass, 0 fail, 16 skip (855 cases across 211 `.test.mjs` files).
+- Bun-only suite: 6/6 pass.
+- Focused security migration/ledger/authorization contracts: 24/24 pass.
+- TypeScript compiler: pass.
+- Worker build: pass, 470.7 KB.
+- Optimized Next.js production build: pass, 33/33 static pages; project-wide lint warnings remain, no build errors.
+- Migration version check: 628 valid and unique; `git diff --check` passed.
+- Five production migrations are applied and postflight verified; latest `20261215080607`. Production ledger: 338 exact source matches, 290 source-only historical/interleaved migrations still manually gated.
+- Branch remains isolated; no push or Render deployment. Customer funds remain disabled by production controls and outstanding custody/E2E/operator gates.
+
+## Remaining nine authenticated SECURITY DEFINER RPCs reviewed — 2026-12-15
+
+- Re-read all nine remaining functions from the live production catalog; captured exact source fingerprints, postgres owner, SECURITY DEFINER, empty search_path, ACL and per-role execute privileges.
+- Confirmed none is executable by anon/PUBLIC. Authenticated grants are bound to auth.uid(), current session, buyer/seller participant status or canonical active-admin checks. Four intended RPCs additionally expose service_role execution; other five remain authenticated-only.
+- BUY/SELL ad creation checks first-login, status, banned/restricted/suspended/on-hold/emergency-frozen/minor-restricted, ad limits and (SELL) atomic KYC/inventory reservation.
+- Device session routines bind to auth.uid()/JWT session ID and operate only on the caller's sessions; revoke forbids revoking the active session. Presence updates only the caller's own profile.
+- Dispute creation binds the caller to a participant or active admin, locks the trade and requires a non-terminal locked/paid escrow; offline-ad attempt flow is caller-bound and uses locked/advisory-serialized state.
+- Admin checks and login verification use the canonical active-admin helper; authenticated identity parameters must match auth.uid().
+- Added `tests/authenticated-security-definer-remaining-rpc-authorization.test.mjs`, static contracts **5/5 passed**. Live snapshot: `docs/production/nine-authenticated-rpc-live-snapshot-20261215.json`; review: `docs/production/29-authenticated-rpc-review-remaining-nine-20261215.md`.
+- No further production SQL changes were justified. The generic advisor warning remains because authenticated EXECUTE is intentional; do not revoke working user APIs merely to suppress it.
+
+## Expanded security regression completion after nine-RPC review — 2026-12-15
+
+- Full Node regression suite: 844 passed, 0 failed, 16 skipped (860 cases across 212 `.test.mjs` files).
+- Bun-only suite: 6/6 passed.
+- Focused database/security authorization contract suite: 29/29 passed, including 5 new remaining-RPC catalog/source/grant assertions.
+- The five new assertions pin nine current production function source MD5s, postgres ownership, SECURITY DEFINER, empty search_path, exact ACLs and no anon/PUBLIC execution. Additional assertions cover BUY/SELL account eligibility, session ownership/current-session protection, dispute participant/admin gates, offline-ad replay ownership, presence self-update and canonical admin login identity.
+- No further production database changes were warranted; all authenticated EXECUTE grants remain as reviewed. The Supabase advisor generic warning persists intentionally. Report 29 and live snapshot `nine-authenticated-rpc-live-snapshot-20261215.json`.
+- Migration version check: 628 valid unique versions. `git diff --check` passed. The prior production build remains current because only tests and documentation changed after it.
+
+## Release candidate revalidation and live production gate refresh — 2026-12-15
+
+- Revalidated the isolated release worktree `C:\\Users\\theki\\wayones-release-audit-20261215` on `wayones/production-hardening-20261215`, based on deployed `origin/main` commit `445458fd1e053df2b6eb1213ad93d636576ac539`. The separate legacy worktree with 148 dirty paths was preserved and not modified.
+- Fresh `npm run typecheck`: PASS. Fresh `npm run build:worker`: PASS, 470.7 KB. Explicit Node regression run across 212 `.test.mjs` files (excluding the single Bun-only test file unavailable on this host): 844 passed, 0 failed, 16 skipped (860 tests). The package `test:all` entrypoint cannot run here because Bun is not installed; this is a local toolchain limitation, not a code test failure.
+- Live HTTP smoke check against `https://wayones.onrender.com`: homepage, login, signup and `/api/health` returned HTTP 200; unauthenticated `/api/kyc/provider-readiness` returned HTTP 401 as expected. This is route availability/auth gating, not signed-in user or DB transaction E2E.
+- Fresh production migration ledger remains 338 entries through `20261215080607`; all 338 version/name entries match source, while 290 source-only historical/interleaved migrations remain manually classified. No batch replay.
+- Read-only service-role custody-readiness RPC remains `blocked`: 0 wallets, 0 wallet_assets, 0 active owned deposit addresses, 4 orphaned/inactive legacy address rows, 0 active hot-wallet configs; Supabase Cron route `/api/workers/confirmations` is missing/disabled; BTC/LTC UTXO release interlock is disabled. Vault secret-name presence checks returned no missing provider/custody names, but they do not attest values or key/address derivation.
+- Live platform controls confirmed: `platform_settings.withdrawals_enabled=false`, `global_kill_switch_active=true`, `utxo_withdrawals_enabled=false`; `system_settings.prevent_withdrawals=true`. The separate `system_settings.emergency_mode` value is false; do not conflate these different controls.
+- Deposit confirmation cron remains inactive. Deposit-sweeper and withdrawal-dispatch cron schedules exist, but this does not establish worker approval or safe financial execution.
+- Render environment key-name audit shows no Didit application API/webhook keys. Didit KYC+AML workflow remains unpublished/draft per operator handoff; keep `WAYONES_DISABLE_DIDIT_KYC=true` until app-specific API key, published workflow, domain allowlist, webhook signature and sandbox delivery are configured by the owner.
+- Corrected the stale Supabase Auth/Edge Function handoff in `docs/environment-configuration.md`: internal worker RLS migration `20261215064453` is already applied and the superseded `20261211180000` line must not be replayed.
+- No customer funds, balances, wallets, signing keys, production cron activation, secret values, Render environment values or deployments were changed. Live-funds launch certification remains blocked pending owned wallet provisioning, independent key custody/ceremony, schema-matched transactional E2E, chain testnet evidence and Didit operator setup.
+
+
+## Fresh build, localization, Didit and browser E2E completion — 2026-12-15
+
+- Fresh optimized Next.js production build completed with exit code 0; all 33 static pages generated. The linter emitted existing warning-level findings (object-index sinks, selected regex patterns, React hook dependencies and raw img usage); no build errors. No broad rule suppression was added.
+- Fresh localization command: 62/62 tests passed across language parity, translation coverage, layout, presence and legacy-presence groups.
+- Fresh Didit configuration/initiation/decision suite: 22/22 passed; it verifies invalid or absent provider configuration fails closed and does not expose credentials.
+- Fresh Playwright browser E2E suite: 15/15 passed (3.2 minutes) using its explicitly mocked local Supabase/API contracts. Coverage included public pages, login/signup, mobile/tablet/desktop layouts, accessibility, auth gates, customer wallet/marketplace/settings rendering, non-admin restrictions, language RTL/LTR and policy pages. The local server logged expected unavailable-local-Supabase/service-role/fee/balance errors because no local Supabase was provisioned; these tests do not constitute live database or chain settlement E2E.
+- Fresh `npm run build:worker`: PASS (470.7 KB); fresh `npm run typecheck`: PASS; explicit Node `.test.mjs` suite: 844 passed, 0 failed, 16 skipped. Full `npm run test:all` remains unavailable on this workstation because Bun is not installed; the single Bun-only test file was excluded from the explicit Node run.
+
+
+## Consolidated owner launch handoff added — 2026-12-15
+
+- Added `docs/production/30-production-launch-handoff-20261215.md` to the release branch and PR. It consolidates the remaining Didit application/workflow/webhook setup, chain provider and xpub input names, custody architecture requirements, worker/feature-gate sequence, readiness criteria and production migration cautions. It contains no secret values.
+- The handoff distinguishes configuration-only items from the remaining architectural proof: Vault key-name presence does not establish an HSM/KMS/MPC non-exportable signing boundary, recovery or rotation evidence.
+
+
+## Live readiness endpoint semantics verified — 2026-12-15
+
+- Live `/api/health`: HTTP 200. Live `/api/ready`: HTTP 200 with `{"status":"ready"}`.
+- Read the deployed release-branch implementation of `/api/ready` and `src/lib/health/readiness.ts`: it validates Supabase URL/anon/service-role configuration plus `PUBLIC_XPUB_DERIVATION_ENABLED=true` and parseable EVM/BTC/TRON/LTC xpubs. It explicitly does not prove the approved offline root/derivation ceremony, database connectivity or worker health. This does not override the separate service-only wallet custody readiness RPC, which remains blocked.
+- Safe unauthenticated GET checks: `/api/workers/confirmations` returns 405 (POST-only); `/api/workers/withdrawal-worker` returns 401 (worker authentication required). No worker job was started.
+- Updated the launch handoff to distinguish configuration readiness from custody readiness and to require independently verified xpub fingerprints, derivation paths and address vectors before relying on public derivation for provisioning.
+
+
+## Safe finance-test boundary and final static contracts — 2026-12-15
+
+- Inspected `tests/helpers/test-supabase.ts`: financial integration suites require explicit `PAXONES_TEST_SUPABASE_URL`, `PAXONES_TEST_SUPABASE_SERVICE_ROLE_KEY` and `PAXONES_TEST_DB_ALLOW_MUTATIONS=1`; they hard-reject the production Paxones hostname and placeholder configuration. No disposable test project was configured on this workstation, so mutating P2P/penetration integration suites were not run and the guard was not bypassed.
+- Additional non-mutating TypeScript contract tests passed 6/6: withdrawal worker lease/nonce/broadcast fencing and financial-flag defaults (5), plus legacy reconciliation fail-closed behavior (1).
+- This confirms the remaining live financial E2E gap is environmental: a schema-matched disposable Supabase test database and isolated chain testnet fixtures are still required. No production test fixtures, balances or transactions were created.
+
+
+## Didit routing and owner-configuration verification — 2026-12-15
+
+- Verified live HTTP 200 for `/terms`, `/privacy`, `/policy` and `/dashboard/kyc/callback`. The handoff now records the exact website, terms, privacy and callback URLs to register in the Didit application. Didit currently has none of those URLs or redirect URIs registered.
+- Created a disabled v3 Didit webhook `c100f8ee-e0f0-40e4-a4b3-23d0f0f9b517` at `https://wayones.onrender.com/api/webhooks/didit`, subscribed to `status.updated` and `data.updated`. The secret is provider-redacted; no secret was read or changed. The destination remains disabled until the owner configures `DIDIT_WEBHOOK_SECRET` in Render. The existing legacy Paxones webhook remains untouched.
+- Fresh Didit workflow check: 28 pass, 6 gaps, 4 pending, 218 uncovered countries under the existing broad stored profile. No live workflow was published and no verification session was created. The candidate KYC+AML graph remains draft version 1 because Didit's graph validator rejected the attempted conditional-status wiring; its existing version was not changed.
+- Didit live balance is $0.00, there is no free-credit eligibility, auto-refill or payment method. Candidate KYC+AML cost is $0.65/session. Keep KYC disabled until the compliance profile/scope is validated, the appropriate region-scoped workflow is published, Render API/workflow/webhook variables are configured, and a controlled signed test passes.
+
+
+## Dependency security audit — 2026-12-15
+
+- `npm audit --omit=dev --audit-level=high`: 0 production dependency vulnerabilities.
+- Full dependency-tree audit reports 5 moderate findings in the development-only ESLint 8.57.1 -> file-entry-cache 6.0.1 -> flat-cache 3.2.0 -> rimraf 3.0.2 -> glob 7.2.3 chain. No high/critical findings were reported. npm's suggested forced remediation moves ESLint to a breaking major version; it was not applied without a tested lint-toolchain migration. This is recorded as a dev-toolchain maintenance item, not a production dependency exposure.
+
+## Bun/Render toolchain revalidation and remaining financial-test isolation — 2026-12-15 evening
+
+- Verified the exact Render install command: bun install --frozen-lockfile completed with “Checked 652 installs across 737 packages (no changes)”.
+- Verified the exact Render production build command: bun run build succeeded (exit 0, 122.01s), all 33 pages generated; existing ESLint warnings remain documented.
+- Verified exact worker build: bun run build:worker passed; dist/worker.js 470.7 KB.
+- Re-ran bun run test:didit: 22/22 passed.
+- bun run test:all ran the localization checks (62 tests passed), admin runtime readiness (2 passed), support-admin dispute recommendation (1 passed), readiness route (4 passed), wallet xpub readiness (4 passed) and support-admin access static contract, then exited 1 at tests/p2p-trade-flow.test.ts because tests/helpers/test-supabase.ts correctly requires a separate disposable database and explicit PAXONES_TEST_DB_ALLOW_MUTATIONS=1. No guard was bypassed and no production credentials were supplied.
+- The other direct SQL-backed test consumers are tests/security-verification.test.ts and tests/canonical-deposit-cutover.test.ts; the first also stopped at the same helper guard. These, and P2P/database transaction integration, remain unexecuted until a schema-matched isolated database with dedicated test-only credentials is available.
+- Continued the test:all tail independently without the DB-bound tests: blockchain-worker 5/5, legacy reconciliation 1/1, moderator media/privacy 3/3, focused admin/KYC/market/payment/trade/2FA contracts 41/41, user-management RPC 2/2, admin mandatory-2FA 3/3, admin-alert/KYC retry/support grants 16/16, and SELL/feedback/security boundary 18/18. Auth hardening source guard and 2FA session compatibility checks also passed.
+- The earlier Node regression suite (212 .test.mjs files, excluding the Bun-only file then unavailable): 844 passed, 0 failed, 16 skipped. Fresh Bun build now runs the same lockfile and build target as Render; it does not change the source commit.
+- Staging project tazvjyrdondcrdrkggqe is healthy but is not a schema-matched clone: only five migrations are present, no Cron jobs exist, and its two legacy tables public.platform_settings and public.hot_wallet_nonces still have RLS disabled. Do not use staging for financial integration tests or populate these exposed legacy tables; enabling RLS without reconciled access policies could break expected operations. Production's corresponding tables have RLS enabled and protected access. No staging schema or data was changed.
+- Current production live-funds gate remains blocked (read-only custody RPC): zero canonical wallet/wallet-asset fixtures, zero active owned deposit addresses, four orphaned/inactive legacy address records, zero active hot-wallet config, missing active confirmation Cron dispatch, and BTC/LTC UTXO withdrawal interlock disabled. Financial records/transactions and broadcasts remain zero. Keep the relevant worker, credit, broadcast, withdrawal and UTXO flags off.
+
+## Final Bun typecheck, webhook and migration contract results — 2026-12-15
+
+- bun run typecheck: PASS (tsc --noEmit).
+- bun run test:didit-webhook: PASS, 15/15 (raw/canonical signature, timestamp binding, bounded payload, durable event idempotency, event persistence contract, status map and redacted metadata).
+- bun run test:wallet-migration-candidates: PASS, 10/10 (forward-only candidate patch guards for first deposit and idempotent dispute).
+- bun run test:deposit-confirmation-safety: PASS, 22/22 (POST-only signed worker, HMAC/replay isolation, disabled cron state, aggregate health, pending-only ingestion, no query-string secrets).
+- Bun worker build: PASS, 470.7 KB. Exact production build: PASS, exit 0, 33 pages.
+- GitHub Actions quality-security workflow remains manual-dispatch-only by repository design to avoid consuming free Actions minutes. No CI status is attached to the draft PR; local commands and outcomes are recorded here instead.
+- Latest security advisor snapshot still contains 10 authenticated-callable SECURITY DEFINER warnings, each reviewed against source and exact ACLs; anon/PUBLIC remain denied. The generic advisor warning is intentional for user-bound marketplace/session/dispute/presence/admin operations. Separate Auth warnings remain for leaked-password protection (plan-limited) and one configured MFA factor. Do not blanket revoke the authenticated RPC grants or enable incompatible MFA methods.
+
+## Production flow, UI and screening audit - 2026-12-15 evening
+
+- Added `docs/production/31-production-flow-ui-screening-audit-20261215.md` with deposit, AML/screening, sweep, gas, broadcast, withdrawal/refund, escrow, trade, ads, UI and release disposition.
+- Current verification: Playwright 15/15; focused financial `.mjs` 509 passed / 0 failed / 16 skipped; Bun TypeScript 291/291 across 102 files; HD derivation 3/3; EVM/TRON signer binding 2/2; isolated Deno custody-attestation helper 3/3; typecheck, worker bundle and 33-page production build passed.
+- Live read-only production HTTP checks returned 200 for home/auth/legal/health/readiness and expected 405/401 for GETs to POST-only / authenticated worker routes.
+- Important blocker: Didit identity AML decision logic exists but the candidate AML workflow is unpublished/unconfigured; no on-chain wallet/transaction risk/sanctions provider is integrated in the active runtime. This must be implemented and enforced before deposit credit / withdrawal approval.
+- Production custody readiness remains blocked (no canonical wallet/address fixtures, no active hot-wallet config, inactive deposit-confirmation Cron, UTXO interlock disabled). Keep all customer-funds gates closed.
+- Full finance DB/chain E2E remains blocked by the required disposable schema-matched test database and testnet fixtures. Current staging is not schema-equivalent and was not used. No live funds or production financial controls were changed.
+
+
+## 17 December 2026 — current release gate update
+
+The current commercial-release verdict remains **NOT READY**. See `docs/production/WAYONES-COMMERCIAL-RELEASE-AUDIT-20261217.md` for the complete current state, verification evidence, live lockdown controls, pending migrations and external release blockers.
+
+Work completed in this continuation:
+- Live Supabase prelaunch lockdown verified: new P2P trades, ad publication, transfers and withdrawals are prevented; UTXO withdrawals remain off; emergency login lockdown remains off.
+- Render saved a cryptographically generated `KYC_DOCUMENT_FINGERPRINT_SECRET` privately and kept Didit KYC plus worker/broadcast/credit approvals disabled. No deployment was triggered by environment updates.
+- Applied and recorded the forward-only `20261217080216_database_p2p_production_release_interlocks.sql` migration on production (Supabase recorded version `20261217080216`). Its private DBA-only gate defaults closed; live checks confirm RLS is enabled, anon/authenticated/service_role cannot read the gate or execute its helper, and all three trade/ad triggers are enabled. Direct trade insert attempts were stopped by the pre-existing service-side seller-owner guard before the new trigger; isolated PG17 tests verify the new trigger behavior directly. Existing live money controls remain locked.
+- Replaced the P2P chat fraud detector's complex regexes with bounded 4,096-character normalization and literal matching; added oversized/non-string regression tests.
+- Added the P2P database release-gate contract test and registered it in `test:all`.
+- Targeted results: P2P safety 11/11 PASS; database gate contract 5/5 PASS; migration versions 640/640 PASS; typecheck and diff check passed after the detector change.
+- Agentic quality gate passed 5/5 (TypeScript, ESLint, Playwright 23/23, Next.js build, High/Critical dependency audit). Integrated `bun run test:all` also passed with exit code 0 and includes all eight PG17 rehearsals.
+
+Not completed: full replay of all 640 production migrations on a schema-matched disposable project, disposable Supabase financial integration tests, Didit live signed webhook verification, provider compliance/legal/data minimisation tasks, non-exportable custody signer, independent on-chain KYT, commercial backup/PITR restore proof, Auth hardening and load/recovery drills, merge/deployment, and remaining Dec 16/17 candidate migrations.
+
+
+## 17 December 2026 — integrated PostgreSQL rehearsal completion
+
+- Added `test:pg17` to `package.json` and included it at the end of `test:all`. It uses Node 24 with the `tsx` loader and serializes the disposable PG17 rehearsal set; all scripts retain the non-elevated Windows identity guard.
+- Ran the integrated `bun run test:all` under a limited scheduled-task token. Exit code 0. The eight isolated PostgreSQL 17 rehearsals passed 8/8: Dec 16 infrastructure/rate limits, Dec 16 chat/block/feedback RLS, full custodial lifecycle, escrow/dispute races, financial concurrency, KYC fingerprint minimisation, P2P safety/reputation, and database P2P production release interlocks.
+- The financial-integration sub-gate remains explicitly skipped because no separate disposable Supabase URL/service-role key/mutation opt-in is configured. The PG17 tests used only temporary local clusters; no production customer rows were mutated by the test suite. The separate release interlock migration was then applied to production and verified fail-closed.
+- New PG17 rehearsal `tests/rehearsal-p2p-production-release-interlocks.pg17.mjs` validates database-level fail-closed trade/ad triggers, role/ACL restrictions, unchanged existing-trade updates and ad deactivation, platform-control backstops, and reset-to-closed behavior on migration replay.
+- This closes the targeted PG17 rehearsal gap. It does not certify a full replay of all 640 production migrations, Supabase Auth/PostgREST integration, actual HSM/KMS/MPC signing, on-chain KYT, Didit live webhook delivery or backup/restore.

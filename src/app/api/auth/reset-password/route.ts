@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
 import { hashSecurityAnswer, verifySecurityAnswer } from '@/lib/security-answer';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,6 +40,13 @@ async function readBoundedBody(req: Request): Promise<string | null> {
 
 export async function POST(req: Request) {
   try {
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'auth:reset_password',
+      maxRequests: 10,
+      windowSeconds: 900,
+    });
+    if (rateLimited) return rateLimited;
+
     const contentLength = Number(req.headers.get('content-length') || 0);
     if (Number.isFinite(contentLength) && contentLength > MAX_RESET_BODY_BYTES) {
       return NextResponse.json({ error: 'Password reset request is too large.' }, { status: 413 });

@@ -2,6 +2,7 @@ import 'server-only';
 
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SUPPORTED_ASSETS = new Set(['BTC', 'ETH', 'LTC', 'USDT', 'BNB', 'TRX']);
@@ -31,6 +32,14 @@ export interface AdminBalanceAdjustmentInput {
 /** Service-role-only, idempotent admin adjustment. Feature flag stays off until
  * the SQL candidate has passed isolated PostgreSQL replay and balance fixtures. */
 export async function adjustAdminWalletBalance(input: AdminBalanceAdjustmentInput) {
+  if (!isProductionFundsMovementReleased()) {
+    throw new AdminBalanceAdjustmentError(
+      'Admin balance adjustments are disabled until production custody and on-chain screening are independently released.',
+      503,
+      'PRODUCTION_ADMIN_BALANCE_ADJUSTMENT_DISABLED',
+    );
+  }
+
   if (process.env.PAXONES_ATOMIC_ADMIN_BALANCE_ENABLED !== 'true') {
     throw new AdminBalanceAdjustmentError(
       'Admin balance adjustment is disabled until the atomic ledger migration passes isolated PostgreSQL verification.',

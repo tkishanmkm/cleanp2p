@@ -1,6 +1,9 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { enforceApiRateLimit } from "@/lib/security/api-rate-limit";
+import { isProductionFundsMovementReleased } from "@/lib/security/production-funds-readiness";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +17,14 @@ export async function GET(
     if (!auth.authorized) {
       return auth.response!;
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: "admin:trade_read",
+      userId: auth.adminId ?? undefined,
+      maxRequests: 120,
+      windowSeconds: 60,
+    });
+    if (rateLimited) return rateLimited;
 
     const resolvedParams = await params;
     const tradeId = resolvedParams.tradeId;
@@ -173,7 +184,7 @@ export async function GET(
   } catch (err: any) {
     console.error("[API/ADMIN/TRADE] Error:", err);
     return NextResponse.json(
-      { success: false, error: err?.message || "Internal server error" },
+      { success: false, error: "Internal server error" },
       { status: 500 }
     );
   }
@@ -190,6 +201,14 @@ export async function POST(
       return auth.response || NextResponse.json({ success: false, error: 'A verified administrator identity is required.' }, { status: 403 });
     }
 
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: "admin:trade_action",
+      userId: auth.adminId,
+      maxRequests: 60,
+      windowSeconds: 60,
+    });
+    if (rateLimited) return rateLimited;
+
     const adminEmail = auth.adminEmail || auth.user.email || null;
     const adminId = auth.adminId;
 
@@ -200,15 +219,23 @@ export async function POST(
       return NextResponse.json({ success: false, error: "A valid trade ID is required" }, { status: 400 });
     }
 
-    const body = await req.json().catch(() => null);
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ success: false, error: "A valid JSON object is required" }, { status: 400 });
     }
     // Note: adminEmail and adminId are NEVER read from body; strictly authoritative from server auth
-    const { action, message, reason, interveneAction } = body;
-    if (!["join", "message", "intervene", "mark_paid"].includes(action)) {
+    const actionCandidate = body.action;
+    if (typeof actionCandidate !== "string" || !["join", "message", "intervene", "mark_paid"].includes(actionCandidate)) {
       return NextResponse.json({ success: false, error: "Unsupported moderator action" }, { status: 400 });
     }
+    const action = actionCandidate as "join" | "message" | "intervene" | "mark_paid";
+    const message = typeof body.message === "string" ? body.message : "";
+    const reason = typeof body.reason === "string" ? body.reason : "";
+    const interveneAction = typeof body.interveneAction === "string" ? body.interveneAction : "";
     if (auth.supportAdmin === true &&
         (!auth.emergencySessionId || auth.supportReadOnly === true || !["join", "message"].includes(action))) {
       return NextResponse.json(
@@ -573,6 +600,17 @@ export async function POST(
 
     // 3. Moderator Escrow Intervention (Release or Refund)
     if (action === "intervene") {
+      if (!isProductionFundsMovementReleased()) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: "PRODUCTION_P2P_SETTLEMENT_DISABLED",
+            error: "Administrative escrow release/refund is disabled until production custody and on-chain screening are independently released.",
+          },
+          { status: 423, headers: { "Cache-Control": "no-store, max-age=0" } }
+        );
+      }
+
       const isRelease = interveneAction === "release";
       const cryptoAsset = (trade.crypto || trade.crypto_currency || "USDT").toUpperCase();
       const cryptoAmount = parseFloat(trade.amount || trade.crypto_amount) || 0;
@@ -734,7 +772,7 @@ export async function POST(
   } catch (err: any) {
     console.error("[API/ADMIN/TRADE_ACTION] Error:", err);
     return NextResponse.json(
-      { success: false, error: err?.message || "Internal server error" },
+      { success: false, error: "Internal server error" },
       { status: 500 }
     );
   }
