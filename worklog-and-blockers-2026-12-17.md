@@ -149,7 +149,7 @@ A new call-site audit found legacy exported helper APIs which still constructed 
 The guard is production-only, leaves test/development flows available, and is intentionally independent of the remote signer release flag: these legacy helper APIs do not themselves implement the remote signer boundary and must never become a fallback after a future signer release. Added `tests/legacy-exportable-signing-disabled.test.ts` and included it in `test:production-hardening`.
 
 Verification on 2026-12-18:
-- `bun run test:production-hardening`: PASS, 83 tests in grouped suites (9 + 11 + 5 + 3 + 10 + 4 + 19 + 11 + 3 + 18); all executed tests passed.
+- `bun run test:production-hardening`: PASS, 93 tests in grouped suites (9 + 11 + 5 + 3 + 10 + 4 + 19 + 11 + 3 + 18); all executed tests passed.
 - `bun run typecheck`: PASS.
 - `bun run build:worker`: PASS (587.7 KB).
 - `bun run build`: PASS, Next.js 15.5.31 compiled and generated 31/31 static pages. Existing ESLint warnings remain; build is not warning-free.
