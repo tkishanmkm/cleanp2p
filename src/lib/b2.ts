@@ -286,20 +286,41 @@ export function encryptKycData(compressed: Buffer): Buffer {
   return Buffer.concat([Buffer.from('PAXONES_KYC_V1', 'ascii'), iv, authTag, ciphertext]);
 }
 
-/** Decrypt stored KYC payloads created by encryptKycData. */
+function getKycDataEncryptionKeys(): Buffer[] {
+  const keys = [getKycDataEncryptionKey()];
+  const prevRaw = process.env.KYC_DATA_ENCRYPTION_KEY_PREVIOUS?.trim() || '';
+  if (prevRaw) {
+    for (const entry of prevRaw.split(',').map((s) => s.trim()).filter(Boolean)) {
+      if (!/^[a-fA-F0-9]{64}$/.test(entry)) {
+        throw new Error('KYC_DATA_ENCRYPTION_KEY_PREVIOUS entries must be 64 hexadecimal characters.');
+      }
+      keys.push(Buffer.from(entry, 'hex'));
+    }
+  }
+  return keys;
+}
+
+/** Decrypt stored KYC payloads created by encryptKycData (supports rotated previous keys). */
 export function decryptKycData(encrypted: Buffer): Buffer {
   const prefix = Buffer.from('PAXONES_KYC_V1', 'ascii');
   const headerLength = prefix.length + 12 + 16;
   if (encrypted.length < headerLength || !encrypted.subarray(0, prefix.length).equals(prefix)) {
     throw new Error('Unsupported or invalid encrypted KYC document format.');
   }
-  const key = getKycDataEncryptionKey();
   const iv = encrypted.subarray(prefix.length, prefix.length + 12);
   const authTag = encrypted.subarray(prefix.length + 12, headerLength);
   const ciphertext = encrypted.subarray(headerLength);
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAuthTag(authTag);
-  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  let lastErr: unknown = null;
+  for (const key of getKycDataEncryptionKeys()) {
+    try {
+      const decipher = createDecipheriv('aes-256-gcm', key, iv);
+      decipher.setAuthTag(authTag);
+      return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Encrypted KYC authentication failed.');
 }
 
 export const isKycDataEncryptionConfigured = (): boolean => {

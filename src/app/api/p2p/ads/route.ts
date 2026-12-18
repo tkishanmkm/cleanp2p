@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
     }
 
     const rateLimited = await enforceApiRateLimit(request, {
-      scope: 'p2p:ads_create_alias',
+      scope: 'p2p:ads_create',
       userId: user.id,
       maxRequests: 15,
       windowSeconds: 300,

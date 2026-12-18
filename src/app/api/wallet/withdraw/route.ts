@@ -82,8 +82,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     if (!result.success) {
       return NextResponse.json(
-        { error: result.error || result.message },
-        { status: result.statusCode || 400 }
+        { error: result.error || result.message, ...(result.retryAfterSeconds ? { retryAfterSeconds: result.retryAfterSeconds } : {}) },
+        {
+          status: result.statusCode || 400,
+          headers: result.retryAfterSeconds
+            ? { 'Retry-After': String(result.retryAfterSeconds), 'Cache-Control': 'no-store, max-age=0' }
+            : undefined,
+        }
       );
     }
 

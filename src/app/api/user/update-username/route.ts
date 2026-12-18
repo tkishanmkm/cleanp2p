@@ -14,7 +14,7 @@ export async function PATCH(request: NextRequest) {
   }
 
   const rateLimited = await enforceApiRateLimit(request, {
-    scope: 'user:update_username',
+    scope: 'user:username_update',
     userId: user.id,
     maxRequests: 10,
     windowSeconds: 300,

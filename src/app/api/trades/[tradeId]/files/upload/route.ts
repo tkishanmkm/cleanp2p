@@ -68,7 +68,7 @@ export async function POST(
     }
 
     const rateLimited = await enforceApiRateLimit(req, {
-      scope: 'upload:trade_files',
+      scope: 'upload:trade_media',
       userId: user.id,
       maxRequests: 20,
       windowSeconds: 300,

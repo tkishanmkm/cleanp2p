@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
 
     if (authenticatedUserId) {
       const rateLimited = await enforceApiRateLimit(req, {
-        scope: 'wallet:internal_provision_user',
+        scope: 'wallet:provision_address',
         userId: authenticatedUserId,
         maxRequests: 20,
         windowSeconds: 300,

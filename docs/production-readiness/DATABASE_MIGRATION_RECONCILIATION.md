@@ -79,3 +79,13 @@ Cross-checking every `.rpc()` and `.from()` call in `src/` against live `eaiwgfx
      11. `20261217100000_kyc_identity_fingerprint_minimisation.sql` (confirms `id_document_number` cleared; current count `0`)
      12. `20261217130000_publicaml_kyt_audit_and_deposit_credit_gate.sql` (keeps LTC disabled)
 4. **Postconditions & Rollback:** Verify all expected tables/RPCs, RLS on all tables, anon/authenticated privilege revocation, and 4 archived orphaned addresses. Never run destructive `DROP`s on production; restore from verified snapshot or issue forward-only corrective migrations if an invariant check fails.
+
+---
+
+## 4. Stage 2 Migration Addendum (2026-12-18)
+
+- **Updated Local Count:** **642** migration files scanned (`node scripts/check-migration-versions.mjs` -> `642` unique valid prefixes, `0` conflicts).
+- **New Forward-Only Migration Added:** `supabase/migrations/20261218100000_gcra_distributed_rate_limiting.sql`
+  - **Dependency:** Requires `20261216102000_distributed_api_rate_limiting.sql` (must be applied sequentially after `20261216102000`).
+  - **Changes:** Adds `tat timestamptz` column + `idx_api_rate_limit_buckets_tat` to `public.api_rate_limit_buckets`, upgrades `consume_distributed_rate_limit` to row-locked GCRA anti-boundary-burst accounting with `SKIP LOCKED` 50-row bounded pruning, and adds `purge_expired_api_rate_limit_buckets(integer)` (`service_role` only, empty `search_path = ''`).
+  - **PG 17 Verification:** Verified sequentially on disposable PostgreSQL `17.12` in `tests/rehearsal-gcra-rate-limit.pg17.mjs`. Production `eaiwgfxoiwxepinvcykg` remains untouched.

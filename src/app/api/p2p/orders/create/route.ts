@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     }
 
     const rateLimited = await enforceApiRateLimit(req, {
-      scope: 'p2p:orders_create',
+      scope: 'p2p:trades_create',
       userId: user.id,
       maxRequests: 20,
       windowSeconds: 300,

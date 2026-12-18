@@ -12,3 +12,13 @@ No secrets, private keys, or credentials are embedded here. Configure values onl
 | 6 | **Supabase Auth Hardening (`RB-06`)** | Leaked password protection (HaveIBeenPwned), additional MFA factors | Supabase Auth Settings (`eaiwgfxoiwxepinvcykg`) | Enable leaked password protection and verify TOTP/MFA options in Supabase Auth Dashboard. **Verify:** `supabase_mcp get_advisors(security)` shows zero Auth warnings. |
 | 7 | **Render Scaling & Candidate Deploy (`RB-04`)** | Render instance plan (`>= Starter/Standard`), Health Check `/api/health`, GitHub PR #112 merge -> deploy | GitHub `tkishanmkm/cleanp2p` + Render | Upgrade Render off Free tier (`512 MiB` / `0.15 vCPU`), merge reviewed PR #112 to `main` only after DB migrations (Item 3), verify `/api/health`, `/api/ready`, `x-powered-by` absent, and all financial interlocks remain closed. |
 | 8 | **Compliance, Legal & Financial Sign-Off** | AML/Sanctions policy, KYC jurisdictional scope, formal release authorization | Legal / Compliance / Risk Officers | Complete independent security penetration review, custody key-management audit, and written commercial launch sign-off prior to opening `system_settings` / `platform_settings` switches or cron jobs 17/18/19. |
+
+---
+
+## Stage 2 Security Hardening Configuration Additions (Names Only)
+
+| # | Gate Area | Configuration / Env Names | Destination | External Requirement |
+|---:|---|---|---|---|
+| 9 | **Trusted Proxy Chain & GCRA Limiter** | `RATE_LIMIT_TRUSTED_PROXY_HOPS`, `RATE_LIMIT_TRUSTED_PROXY_CIDRS`, `RATE_LIMIT_TRUST_CLOUDFLARE_HEADERS`, `RATE_LIMIT_TRUST_X_REAL_IP`, `RATE_LIMIT_BUCKET_PEPPER`, Migration `20261218100000_gcra_distributed_rate_limiting.sql` | Render Env + Supabase (`eaiwgfxoiwxepinvcykg`) | Confirm Render + Cloudflare hop count before override; provision optional `RATE_LIMIT_BUCKET_PEPPER`; apply `20261218100000` sequentially after `20261216102000`. |
+| 10 | **Key Rotation & KMS Envelope Wrapping** | `USER_2FA_ENCRYPTION_KEY_PREVIOUS`, `ADMIN_2FA_ENCRYPTION_KEY_PREVIOUS`, `B2_PRIVATE_DATA_ENCRYPTION_KEY_PREVIOUS`, `KYC_DATA_ENCRYPTION_KEY_PREVIOUS`, `CUSTODY_KMS_KEK_ID` | Render Env + HSM/KMS Provider | Use `*_PREVIOUS` strictly during active rotation windows while re-encrypting stored ciphertext; provision real vendor KMS transport for `CUSTODY_KMS_KEK_ID` before enabling hardware-backed DEK wrapping. |
+| 11 | **Production Node Runtime Version** | Node `>= 24.20.0` (OpenSSL `>= 3.5.7`) | Render Service & Worker Runtime | Pin Node 24 LTS on Render (`engines` / Render runtime config) before activating any server-side off-chain FIPS 203/204/205 attestation workflow (Bun runtime lacks native KEM/SLH-DSA support). |

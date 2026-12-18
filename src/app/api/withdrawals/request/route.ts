@@ -40,7 +40,7 @@ async function readBoundedBody(request: Request): Promise<string | null> {
 export async function POST(req: Request) {
   try {
     const rateLimited = await enforceApiRateLimit(req, {
-      scope: 'wallet:withdrawals_request',
+      scope: 'wallet:withdraw',
       maxRequests: 15,
       windowSeconds: 300,
     });
@@ -82,8 +82,13 @@ export async function POST(req: Request) {
 
     if (!result.success) {
       return NextResponse.json(
-        { error: result.error || result.message },
-        { status: result.statusCode || 400 }
+        { error: result.error || result.message, ...(result.retryAfterSeconds ? { retryAfterSeconds: result.retryAfterSeconds } : {}) },
+        {
+          status: result.statusCode || 400,
+          headers: result.retryAfterSeconds
+            ? { 'Retry-After': String(result.retryAfterSeconds), 'Cache-Control': 'no-store, max-age=0' }
+            : undefined,
+        }
       );
     }
 

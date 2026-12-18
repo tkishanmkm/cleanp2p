@@ -67,3 +67,36 @@
 | **Remaining routes without `enforceApiRateLimit`** | Remaining read-only/internal endpoints (e.g., `GET /api/wallet/*`, `POST /api/trades/[tradeId]/feedback`, admin endpoints behind `verifyServerAdmin` + 2FA) | Low/Moderate hardening backlog | Protected by auth/RLS/owner checks/bounded bodies; high-risk auth, KYC, enumeration, ad-edit, and merchant mutation endpoints fixed in this release. |
 | **Float math in advisory price formatting** | `Number((amount * price).toFixed(2))` in `fees.ts` & order preview | Accepted low residual risk (UI/quote) | Authoritative withdrawal/escrow balance debits & credits occur in PostgreSQL `numeric` SQL RPCs (`execute_internal_transfer`, `initiate_trade_with_escrow`) with atomic integer/decimal rounding and `ceilToDecimalString` in `withdrawal-fee-quote.ts`. |
 | **Legacy `exec-sql` v9 Edge Function on production** | Listed in production Supabase Edge Functions | **External Operational Cleanup** | Delete obsolete Edge Function via Supabase Dashboard/CLI during maintenance window. |
+
+---
+
+## 3. Stage 2 Security Hardening Addendum (2026-12-18)
+
+### SEC-S2-01 (HIGH): Proxy Header Spoofing, Coupled Account+IP Keys, & Alias Quota Fragmentation Fixed
+- **Root Causes Found:**
+  1. `src/lib/security/api-rate-limit.ts` trusted leftmost `x-forwarded-for.split(',')[0]` and unconditional `x-real-ip` / `cf-connecting-ip`, allowing any attacker to forge arbitrary rate-limit IPs per request.
+  2. `extractClientRateLimitIdentifier` combined `user:<uid>:ip:<ip>` into one key, letting rotating proxies reset authenticated user quotas and preventing shared IP protection across multiple Sybil accounts.
+  3. Withdrawal aliases (`/api/wallet/withdraw`, `/api/withdraw`, `/api/withdrawals/request`) and P2P/ad/trade/upload/username/provisioning aliases used fragmented scope names, and `executeCanonicalWithdrawal` lacked an account-wide limiter inside the service after resolving `user.id`.
+  4. `20261216102000_distributed_api_rate_limiting.sql` used a fixed window susceptible to 2x boundary bursts.
+- **Fixes Applied:**
+  - Created `src/lib/security/client-ip.ts` (`resolveVerifiedClientIp`, `normalizeValidatedIp`, `buildPseudonymizedIpHint`) verifying Cloudflare/Render headers (`CF-RAY` + `CF-Connecting-IP` under `RENDER=true`/opt-in) and walking `X-Forwarded-For` right-to-left past internal/trusted CIDR hops (`fail -> 'unverified'`). Wired into `api-rate-limit.ts`, `src/lib/telemetry.ts`, and `src/app/api/admin/metrics/route.ts`.
+  - Updated `src/lib/security/api-rate-limit.ts` and `src/lib/security/distributed-rate-limit.ts` to enforce orthogonal `scope:account` (`user:<id>`) and `scope:ip` (`ip:<verified|unverified>`) buckets hashed via SHA-256 (or keyed HMAC when `RATE_LIMIT_BUCKET_PEPPER` is configured), plus `enforceAccountApiRateLimit` inside `src/lib/services/withdrawalService.ts`.
+  - Unified aliases onto canonical scopes (`wallet:withdraw`, `p2p:ads_create`, `p2p:ad_mutate`, `p2p:trades_create`, `p2p:trade_actions`, `upload:trade_media`, `user:username_update`, `wallet:provision_address`) and kept read-only public status/price routes resilient on DB outage (`failClosedInProduction: false` on `market-prices` and `safety-status`).
+  - Added `supabase/migrations/20261218100000_gcra_distributed_rate_limiting.sql` replacing fixed windows with row-locked PostgreSQL GCRA (`tat`) + `SKIP LOCKED` bounded opportunistic purge + `purge_expired_api_rate_limit_buckets(integer)`.
+- **Regression Tests:** `tests/rate-limit-proxy-and-gcra-hardening.test.ts`, `tests/rehearsal-gcra-rate-limit.pg17.mjs`, `tests/api-distributed-rate-limit-wiring.test.mjs`.
+
+### SEC-S2-02 (HIGH): Envelope Encryption, Zero-Downtime Key Rotation, & Runtime-Safe Post-Quantum Architecture
+- **Fixes Applied:**
+  - Created `src/lib/crypto/envelope-encryption.ts` providing per-record random 256-bit DEKs wrapped by HKDF-separated versioned KEKs (`v2:env:aes256gcm:<kid>:...` and binary `PAXONES_ENV_V2`), AAD context binding, key rotation (`rotateEnvelopeStringKey`), and a fail-closed `UnconfiguredExternalKmsEnvelopeProvider` boundary.
+  - Hardened `src/lib/user-2fa-crypto.ts`, `src/lib/admin-2fa-crypto.ts`, `src/lib/private-b2-encryption.ts`, and `src/lib/b2.ts` to support `*_PREVIOUS` key-rotation rings on decryption without breaking legacy `v1` records, and replaced unreachable `return cleanStr` fallback in 2FA decryptors with strict fail-closed `return ''`.
+  - Created `src/lib/crypto/post-quantum.ts` implementing Node `v24.20.0` / OpenSSL `3.5.7` verified:
+    - Hybrid `HYBRID-MLKEM768-X25519-HKDF-SHA256-V1` (FIPS 203 ML-KEM-768 + X25519 ECDH with full transcript SHA-256 HKDF salt + AAD-bound AES-256-GCM).
+    - NIST FIPS 204 `ml-dsa-65` and FIPS 205 `slh-dsa-sha2-128s` domain-separated off-chain attestation signatures (`wayones-pq-sig-v1`).
+    - Explicit runtime probe refusing unsupported runtimes (Bun `1.4.4` lacks `crypto.encapsulate`/`decapsulate` and `slh-dsa-sha2-128s`), experimental financial-path guard (`isExperimentalLiveFinancialPqBlocked() === true`), and documented `secp256k1` L1 consensus limitation.
+- **Regression Tests:** `tests/crypto-envelope-and-post-quantum.test.ts` (including malformed/tampered KEM ciphertext & AAD tests).
+
+### SEC-S2-03 (HIGH): AI-Assisted Credential Takeover & Filter-Safety Hardening
+- **Fixes Applied & Verified:**
+  - Enforced unified post-auth account-wide rate limiting (`wallet:withdraw:account`) inside `src/lib/services/withdrawalService.ts` before profile/2FA/KYT checks.
+  - Fixed non-UUID `.or(id.eq....)` interpolation on legacy `ads` lookup inside `src/app/api/trades/[tradeId]/actions/route.ts`.
+  - Added adversarial synthetic test matrix (`tests/ai-assisted-attack-resistance.test.ts`) proving stolen valid credentials, rotating-IP bursts, banned/frozen profiles, malformed amounts, and forged webhooks fail closed across gates.

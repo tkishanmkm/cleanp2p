@@ -27,6 +27,7 @@ export async function GET(req: NextRequest) {
       userId: user.id,
       maxRequests: 60,
       windowSeconds: 300,
+      failClosedInProduction: false,
     });
     if (rateLimited) return rateLimited;
 

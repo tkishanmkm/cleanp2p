@@ -36,3 +36,11 @@ Inspected across `src/` (zero secret values read or logged):
 ## 3. Source Gate & Remaining Blockers
 - `PRODUCTION_FUNDS_CAPABILITIES.nonExportableSigner` in `src/lib/security/production-funds-readiness.ts` **remains `false`**.
 - **Blocked until:** real HSM/KMS/MPC gateway vendor contract, TLS/mTLS + HMAC credential provisioning, formal key ceremony + rotation/recovery drill (`docs/production/WAYONES-CUSTODY-KEY-CEREMONY.md`), and funded test-chain rehearsal against the real signer gateway.
+
+---
+
+## 4. Stage 2 Addendum — Envelope KMS Boundary & Post-Quantum Consensus Scope (2026-12-18)
+
+- **Envelope Key-Encryption Layer (`src/lib/crypto/envelope-encryption.ts`):** Establishes `EnvelopeKeyProvider` separating per-record AES-256-GCM DEKs from master KEKs with AAD domain separation, zero-downtime key-version rotation (`kid`), `*_PREVIOUS` compatibility in 2FA/B2 encryption helpers, and a fail-closed `UnconfiguredExternalKmsEnvelopeProvider` placeholder pending vendor HSM/KMS integration (`CUSTODY_KMS_KEK_ID`).
+- **Post-Quantum Off-Chain Attestation & Backup Architecture (`src/lib/crypto/post-quantum.ts`):** Verified against active Node `v24.20.0` (OpenSSL `3.5.7`) for hybrid `ML-KEM-768 + X25519` key establishment, `ML-DSA-65` (FIPS 204), and `SLH-DSA-SHA2-128s` (FIPS 205) off-chain signatures; explicitly blocked on experimental financial live paths (`isExperimentalLiveFinancialPqBlocked() === true`) and runtime-gated against Bun `1.4.4` (which lacks native `crypto.encapsulate`/`decapsulate` and `slh-dsa-sha2-128s`).
+- **Non-Quantum-Proof Disclosure:** WAYONES does **not** claim end-to-end quantum safety for L1 blockchain broadcasts. Upstream Bitcoin, Litecoin, Ethereum, BNB Smart Chain, and TRON consensus mechanisms validate classical `secp256k1` signatures outside application control.

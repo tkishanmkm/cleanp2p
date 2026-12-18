@@ -65,3 +65,16 @@ The WAYONES codebase on `wayones/production-hardening-20261215` has completed co
 
 **WAYONES CANNOT safely accept customer funds or conduct live commercial P2P trading today.**
 While the application code, fail-closed release interlocks, worker custody boundaries, and local PostgreSQL 17 database rehearsals meet the standard of a **conditionally verified technical release candidate**, commercial launch remains blocked until all external vendor, infrastructure, migration, backup/restore, and legal/compliance gates in `EXTERNAL_RELEASE_REQUIREMENTS.md` are independently fulfilled and attested.
+
+---
+
+## F. Stage 2 Security Hardening Addendum Summary (2026-12-18)
+
+Continuing from `cd0e78af`, the Second-Stage Security Hardening Addendum resolved verified rate-limiting, envelope cryptography, post-quantum off-chain architecture, and AI-assisted attack-resistance gaps while keeping all production financial locks closed:
+
+1. **Trusted-Proxy GCRA Distributed Rate Limiting:** Eliminated leftmost `X-Forwarded-For` spoofing via `src/lib/security/client-ip.ts`, separated `account` and `ip` buckets in `src/lib/security/api-rate-limit.ts`, unified all withdrawal/P2P/ad/upload/username/provisioning alias scopes + added post-auth service enforcement in `src/lib/services/withdrawalService.ts`, and upgraded `consume_distributed_rate_limit` to row-locked PostgreSQL GCRA with bounded `SKIP LOCKED` cleanup in `supabase/migrations/20261218100000_gcra_distributed_rate_limiting.sql` (`642` unique local migrations).
+2. **Envelope Encryption & Key Rotation:** Added versioned DEK-per-record AAD-bound envelope encryption (`src/lib/crypto/envelope-encryption.ts`) with fail-closed external KMS boundary, plus zero-downtime `*_PREVIOUS` rotation rings in `user-2fa-crypto.ts`, `admin-2fa-crypto.ts`, `private-b2-encryption.ts`, and `b2.ts`.
+3. **Runtime-Verified Post-Quantum Design:** Implemented Node `24.20.0` / OpenSSL `3.5.7` hybrid `ML-KEM-768 + X25519` (`HKDF-SHA256` transcript salt + AES-256-GCM) and FIPS 204/205 (`ML-DSA-65`, `SLH-DSA-SHA2-128s`) off-chain signatures in `src/lib/crypto/post-quantum.ts`, isolated from experimental live money paths and documenting that L1 `secp256k1` chains are outside WAYONES control.
+4. **AI-Assisted Credential Abuse & Attack Resistance:** Fixed `actions/route.ts` non-UUID legacy `ads` filter query and verified synthetic credential-takeover/replay/webhook-forgery scenarios fail closed across tests.
+
+**Executive Verdict Unchanged:** **CONDITIONALLY READY — local implementation and tests pass, but identified external release gates remain.** Customer funds remain locked (`nonExportableSigner: false`, `onchainScreening: false`, production DB/Render unchanged, PR #112 unmerged).

@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Authentication required.' }, { status: 401 });
     }
     const rateLimited = await enforceApiRateLimit(request, {
-      scope: 'p2p:trade_pay_alias',
+      scope: 'p2p:trade_actions',
       userId: user.id,
       maxRequests: 30,
       windowSeconds: 300,

@@ -4,6 +4,7 @@ import { assertPlatformControlAllowed } from '@/lib/platform-guard';
 import { parseExactPositiveDecimalString, parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 import { checkPasswordChangeHold } from '@/lib/withdrawal-security';
 import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { enforceAccountApiRateLimit } from '@/lib/security/api-rate-limit';
 import { screenOnchainOperation } from '@/lib/compliance/onchain-kyt-screening';
 import {
   resolveAuthoritativeWithdrawalFee,
@@ -165,6 +166,32 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
       error: 'Unauthorized: Active user session required',
       message: 'Active user session required',
       statusCode: 401,
+    };
+  }
+
+  // Enforce authenticated account-wide withdrawal rate limit independent of IP,
+  // preventing rotating proxies or withdrawal route aliases from resetting quota.
+  const accountRateLimited = await enforceAccountApiRateLimit({
+    scope: 'wallet:withdraw',
+    userId: user.id,
+    maxRequests: 15,
+    windowSeconds: 300,
+  });
+  if (accountRateLimited) {
+    const retryAfterHeader = Number(accountRateLimited.headers.get('Retry-After') || 300);
+    return {
+      success: false,
+      status: accountRateLimited.status === 503 ? 'RATE_LIMIT_UNAVAILABLE' : 'RATE_LIMIT_EXCEEDED',
+      error:
+        accountRateLimited.status === 503
+          ? 'Rate-limit protection is temporarily unavailable. Please try again shortly.'
+          : 'Too many withdrawal requests. Please wait before trying again.',
+      message:
+        accountRateLimited.status === 503
+          ? 'Rate-limit protection unavailable.'
+          : 'Too many withdrawal requests.',
+      statusCode: accountRateLimited.status,
+      retryAfterSeconds: Number.isFinite(retryAfterHeader) ? retryAfterHeader : 300,
     };
   }
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { getHotWalletOnchainBalance } from '@/lib/security/reconciliation';
+import { buildPseudonymizedIpHint } from '@/lib/security/client-ip';
 import { getTronHotWalletAddress } from '@/lib/security/custody-vault';
 import { normalizePrimaryWalletAssetBalance } from '@/lib/wallet-balance-normalization';
 import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-pages';
@@ -139,16 +140,16 @@ export async function GET(req: NextRequest) {
       activeAlertsCount = count || 0;
     } catch (_) {}
 
-    // Log admin read action
+    // Log admin read action without clear-text IP storage
     try {
-      const ip = req.headers.get('x-forwarded-for')?.split(',')[0] || '127.0.0.1';
+      const ipHint = buildPseudonymizedIpHint(req);
       await supabaseAdmin.from('admin_audit_logs').insert({
         admin_id: auth.adminId,
         action: 'VIEW_METRICS',
         details: {
           path: '/api/admin/metrics',
-          ip_address_hint: ip,
-          ip_address_trust: 'forwarded_header_unverified',
+          ip_address_hint: ipHint,
+          ip_address_trust: ipHint === 'unverified' ? 'unverified' : 'verified_proxy_hashed',
         },
       });
     } catch (_) {}

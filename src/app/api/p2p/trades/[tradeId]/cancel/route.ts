@@ -46,7 +46,7 @@ export async function POST(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     const rateLimited = await enforceApiRateLimit(req, {
-      scope: 'p2p:trades_cancel_alias',
+      scope: 'p2p:trade_actions',
       userId: user.id,
       maxRequests: 30,
       windowSeconds: 300,

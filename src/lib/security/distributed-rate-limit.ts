@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/server';
 
 export interface DistributedRateLimitPolicy {
@@ -19,14 +19,17 @@ export interface DistributedRateLimitDecision {
 }
 
 /**
- * Produces a fixed-length opaque SHA-256 key so customer IPs, emails, or user IDs
- * do not sit in clear text inside rate-limit tables or diagnostic logs.
+ * Produces a fixed-length opaque SHA-256 (or keyed HMAC-SHA256 when
+ * RATE_LIMIT_BUCKET_PEPPER is configured) key so customer IPs, emails, or user
+ * IDs do not sit in clear text inside rate-limit tables or diagnostic logs.
  */
 export function buildHashedRateLimitBucketKey(scope: string, identifier: string): string {
   const cleanScope = scope.trim().toLowerCase().replace(/[^a-z0-9:_-]/g, '_').slice(0, 64);
-  const digest = createHash('sha256')
-    .update(`${cleanScope}:${identifier.trim()}`)
-    .digest('hex');
+  const input = `${cleanScope}:${identifier.trim()}`;
+  const pepper = process.env.RATE_LIMIT_BUCKET_PEPPER?.trim();
+  const digest = pepper
+    ? createHmac('sha256', pepper).update(input).digest('hex')
+    : createHash('sha256').update(input).digest('hex');
   return `${cleanScope}:${digest}`;
 }
 
@@ -56,7 +59,10 @@ export async function consumeDistributedRateLimit(
     });
 
     if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
-      console.error('[Distributed Rate Limit] RPC error:', { scope: policy.scope, code: error?.code || 'invalid' });
+      console.error('[Distributed Rate Limit] RPC error:', {
+        scope: policy.scope,
+        code: error?.code || 'invalid',
+      });
       return failClosed
         ? { allowed: false, remaining: 0, retryAfterSeconds: 30, unavailable: true }
         : { allowed: true, remaining: 1, retryAfterSeconds: 0, unavailable: true };
@@ -64,7 +70,10 @@ export async function consumeDistributedRateLimit(
 
     const row = data as Record<string, unknown>;
     const allowed = typeof row.allowed === 'boolean' ? row.allowed : false;
-    const remaining = typeof row.remaining === 'number' && Number.isInteger(row.remaining) ? Math.max(0, row.remaining) : 0;
+    const remaining =
+      typeof row.remaining === 'number' && Number.isInteger(row.remaining)
+        ? Math.max(0, row.remaining)
+        : 0;
     const retryAfterSeconds =
       typeof row.retry_after_seconds === 'number' && Number.isInteger(row.retry_after_seconds)
         ? Math.max(0, row.retry_after_seconds)
@@ -72,7 +81,10 @@ export async function consumeDistributedRateLimit(
 
     return { allowed, remaining, retryAfterSeconds };
   } catch (err) {
-    console.error('[Distributed Rate Limit] Unexpected failure:', err instanceof Error ? err.name : 'UnknownError');
+    console.error(
+      '[Distributed Rate Limit] Unexpected failure:',
+      err instanceof Error ? err.name : 'UnknownError',
+    );
     return failClosed
       ? { allowed: false, remaining: 0, retryAfterSeconds: 30, unavailable: true }
       : { allowed: true, remaining: 1, retryAfterSeconds: 0, unavailable: true };

@@ -154,7 +154,7 @@ export async function PATCH(
     }
 
     const patchAliasLimited = await enforceApiRateLimit(request, {
-      scope: 'p2p:ad_alias_edit',
+      scope: 'p2p:ad_mutate',
       userId: user.id,
       maxRequests: 30,
       windowSeconds: 300,
@@ -558,7 +558,7 @@ export async function DELETE(
     }
 
     const patchAliasLimited = await enforceApiRateLimit(request, {
-      scope: 'p2p:ad_alias_edit',
+      scope: 'p2p:ad_mutate',
       userId: user.id,
       maxRequests: 30,
       windowSeconds: 300,

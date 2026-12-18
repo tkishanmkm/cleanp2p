@@ -185,7 +185,11 @@ export async function POST(
           // B. If not found in p2p_ads, check legacy public.ads
           if (!adRecord) {
             let legacyAdQuery = adminClient.from('ads').select('payment_methods');
-            legacyAdQuery = legacyAdQuery.or(`id.eq.${rawAdRef},public_ad_id.eq.${rawAdRef}`);
+            if (isAdUuid) {
+              legacyAdQuery = legacyAdQuery.or(`id.eq.${rawAdRef},public_ad_id.eq.${rawAdRef}`);
+            } else {
+              legacyAdQuery = legacyAdQuery.eq('public_ad_id', rawAdRef);
+            }
             const { data: legacyData } = await legacyAdQuery.maybeSingle();
             if (legacyData) adRecord = legacyData;
           }

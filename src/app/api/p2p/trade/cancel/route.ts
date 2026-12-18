@@ -24,7 +24,7 @@ export async function POST(request: Request) {
       );
     }
     const rateLimited = await enforceApiRateLimit(request, {
-      scope: 'p2p:trade_cancel_alias',
+      scope: 'p2p:trade_actions',
       userId: user.id,
       maxRequests: 30,
       windowSeconds: 300,

@@ -30,3 +30,15 @@
 - `distributedRateLimit`: `200` ops in `202.6ms` (`p50=8.56ms`, `p95=52.69ms`).
 - `escrowRace`: `40` concurrent release/cancel ops (`10` trades settled once) in `14.1ms` (`p50=3.32ms`, `p95=11.91ms`).
 - `serializableOrderedRetry`: `16` concurrent bidirectional `SERIALIZABLE` transfers in `191.5ms` (`45` serialization retries, zero SQL `40P01` deadlocks).
+
+---
+
+## Stage 2 Security Hardening Addendum — Suite Additions & Runtime Compatibility
+
+- **New Suites Registered in `package.json`:**
+  - Under `test:production-hardening`: `tests/rate-limit-proxy-and-gcra-hardening.test.ts`, `tests/crypto-envelope-and-post-quantum.test.ts`, `tests/ai-assisted-attack-resistance.test.ts`.
+  - Under `test:pg17` (now `12` suites in script + `5` standalone `.pg17.mjs` = `17` total PG 17 rehearsal suites): `tests/rehearsal-gcra-rate-limit.pg17.mjs`.
+- **Runtime Compatibility Verified:**
+  - **Node `v24.20.0` (OpenSSL `3.5.7`):** Supports `crypto.encapsulate`, `crypto.decapsulate`, `ml-kem-768`, `ml-dsa-65`, and `slh-dsa-sha2-128s`. Production Next.js (`next start`) and worker (`node dist/worker.js`) run under Node.
+  - **Bun `1.4.4` (CLI script runner only):** Lacks `crypto.encapsulate` / `crypto.decapsulate` (`undefined`) and rejects `slh-dsa-sha2-128s`. `post-quantum.ts` fails closed (`PQ_RUNTIME_UNSUPPORTED`) if called under Bun, and `tsx --test` runs all PQ tests directly under Node `v24.20.0`.
+- **Stage 2 Pre-Commit Suite Checkpoint (`npm audit --omit=dev` clean, ESLint zero warnings on new files):** `test:production-hardening` + `test:pg17` (`12/12`) exited `0`. Complete post-final-commit suite re-run outputs are reported in the final commit verification summary.

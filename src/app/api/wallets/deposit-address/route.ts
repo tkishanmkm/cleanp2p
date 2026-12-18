@@ -99,7 +99,7 @@ async function handleDepositAddressRequest(req: NextRequest) {
     }
 
     const rateLimited = await enforceApiRateLimit(req, {
-      scope: 'wallet:deposit_address',
+      scope: 'wallet:provision_address',
       userId: user.id,
       maxRequests: 30,
       windowSeconds: 300,

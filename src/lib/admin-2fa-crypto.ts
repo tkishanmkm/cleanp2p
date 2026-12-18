@@ -3,16 +3,10 @@ import 'server-only';
 import crypto from 'crypto';
 import { decryptUserTOTPSecret, encryptUserTOTPSecret, isEncryptedUserTOTPSecret } from '@/lib/user-2fa-crypto';
 
-/**
- * Retrieves and validates the dedicated 256-bit (32-byte) server encryption key.
- * Strictly FAILS CLOSED if ADMIN_2FA_ENCRYPTION_KEY is missing or invalid.
- * NO fallback credentials (such as service role key, API keys, or static seeds) are permitted.
- */
-function getAdminEncryptionKey(): Buffer {
-  const rawKey = process.env.ADMIN_2FA_ENCRYPTION_KEY;
+function parse256BitAdminKey(rawKey: string | undefined, envName: string): Buffer {
   if (!rawKey || typeof rawKey !== 'string' || rawKey.trim() === '') {
     throw new Error(
-      'Server configuration error: Dedicated ADMIN_2FA_ENCRYPTION_KEY environment variable is not configured.'
+      `Server configuration error: Dedicated ${envName} environment variable is not configured.`
     );
   }
 
@@ -20,28 +14,45 @@ function getAdminEncryptionKey(): Buffer {
   let keyBuffer: Buffer;
 
   if (/^[0-9a-fA-F]{64}$/.test(cleanKey)) {
-    // 64-character Hexadecimal string (32 bytes)
     keyBuffer = Buffer.from(cleanKey, 'hex');
   } else if (cleanKey.length === 32) {
-    // 32-character raw string (32 bytes)
     keyBuffer = Buffer.from(cleanKey, 'utf8');
   } else if (cleanKey.length === 44) {
-    // A canonical Base64 encoding of 32 bytes is exactly 44 characters.
     keyBuffer = Buffer.from(cleanKey, 'base64');
     if (keyBuffer.length !== 32 || keyBuffer.toString('base64') !== cleanKey) {
-      throw new Error('ADMIN_2FA_ENCRYPTION_KEY must be canonical Base64.');
+      throw new Error(`${envName} must be canonical Base64.`);
     }
   } else {
-    throw new Error('ADMIN_2FA_ENCRYPTION_KEY must be 64 hex characters, 32 UTF-8 bytes, or canonical Base64.');
+    throw new Error(`${envName} must be 64 hex characters, 32 UTF-8 bytes, or canonical Base64.`);
   }
 
   if (keyBuffer.length !== 32) {
     throw new Error(
-      'Server configuration error: ADMIN_2FA_ENCRYPTION_KEY must be a valid 256-bit (32-byte) secret key (e.g. 64-character hex or 32-byte Base64).'
+      `Server configuration error: ${envName} must be a valid 256-bit (32-byte) secret key (e.g. 64-character hex or 32-byte Base64).`
     );
   }
 
   return keyBuffer;
+}
+
+/**
+ * Retrieves and validates the dedicated 256-bit (32-byte) server encryption key.
+ * Strictly FAILS CLOSED if ADMIN_2FA_ENCRYPTION_KEY is missing or invalid.
+ * NO fallback credentials (such as service role key, API keys, or static seeds) are permitted.
+ */
+function getAdminEncryptionKey(): Buffer {
+  return parse256BitAdminKey(process.env.ADMIN_2FA_ENCRYPTION_KEY, 'ADMIN_2FA_ENCRYPTION_KEY');
+}
+
+function getAdminDecryptionKeys(): Buffer[] {
+  const keys: Buffer[] = [getAdminEncryptionKey()];
+  const previousRaw = process.env.ADMIN_2FA_ENCRYPTION_KEY_PREVIOUS?.trim();
+  if (previousRaw) {
+    for (const part of previousRaw.split(',').map((s) => s.trim()).filter(Boolean)) {
+      keys.push(parse256BitAdminKey(part, 'ADMIN_2FA_ENCRYPTION_KEY_PREVIOUS'));
+    }
+  }
+  return keys;
 }
 
 /** Separate recovery-code HMAC use from the AES-GCM TOTP encryption key. */
@@ -101,22 +112,29 @@ export function decryptAdminTOTPSecret(encryptedOrPlainSecret: string | null | u
   try {
     const parts = cleanStr.split(':');
     if (parts.length !== 5 || parts[0] !== 'v1' || parts[1] !== 'enc') {
-      return cleanStr;
+      return '';
     }
 
     const iv = Buffer.from(parts[2], 'hex');
     const authTag = Buffer.from(parts[3], 'hex');
     const ciphertext = parts[4];
 
-    const key = getAdminEncryptionKey();
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-    decipher.setAuthTag(authTag);
+    for (const key of getAdminDecryptionKeys()) {
+      try {
+        const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+        decipher.setAuthTag(authTag);
 
-    let decrypted = decipher.update(ciphertext, 'hex', 'utf8');
-    decrypted += decipher.final('utf8');
+        let decrypted = decipher.update(ciphertext, 'hex', 'utf8');
+        decrypted += decipher.final('utf8');
 
-    if (!/^[A-Z2-7]{16,128}={0,6}$/i.test(decrypted)) return '';
-    return decrypted.toUpperCase();
+        if (/^[A-Z2-7]{16,128}={0,6}$/i.test(decrypted)) {
+          return decrypted.toUpperCase();
+        }
+      } catch {
+        // Try previous rotated key if configured; fail closed on invalid auth tag.
+      }
+    }
+    return '';
   } catch {
     // Never log decrypted material or low-level crypto errors.
     return '';

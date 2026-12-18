@@ -357,7 +357,7 @@ export async function PATCH(
     }
 
     const patchRateLimited = await enforceApiRateLimit(request, {
-      scope: 'p2p:ad_patch',
+      scope: 'p2p:ad_mutate',
       userId: user.id,
       maxRequests: 30,
       windowSeconds: 300,
@@ -550,7 +550,7 @@ export async function PUT(
     }
 
     const putRateLimited = await enforceApiRateLimit(request, {
-      scope: 'p2p:ad_edit',
+      scope: 'p2p:ad_mutate',
       userId: user.id,
       maxRequests: 30,
       windowSeconds: 300,

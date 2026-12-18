@@ -42,3 +42,14 @@
 | Worker crash mid-flight -> lease fence -> recovery | Sequential claim + expiry injection | `< 50` | — | — | `worker-B` blocked while `worker-A` lease active; `worker-B` recovers exact persisted `signed_tx_hex` & `tx_hash` once lease expires |
 
 **Bottleneck Observed:** Unordered bidirectional balance updates deadlock under `SERIALIZABLE` (`deadlock_timeout = 1s`); canonical lock ordering (`ORDER BY user_id FOR UPDATE`) + bounded randomized retry backoff eliminates deadlocks and drops total batch runtime by >500x.
+
+---
+
+## 3. Stage 2 PG 17.12 GCRA Rate-Limit Rehearsal Addendum (2026-12-18)
+
+17. `tests/rehearsal-gcra-rate-limit.pg17.mjs` **(NEW Stage 2)** — Rehearses `20261216102000` + `20261218100000` on disposable PG `17.12`:
+    - Verifies exact burst cap (`5/5` allowed, `6th` denied with `retry_after_seconds` `1..5`s and without poisoning `tat`).
+    - Proves 40-parallel-transaction race safety on budget `10` (strictly `10` allowed, `30` denied, `0` over-grants).
+    - Proves mathematical token replenishment after the GCRA emission interval elapses (`1150ms` wait -> recovery allowed).
+    - Verifies 50-row bounded `SKIP LOCKED` opportunistic cleanup + explicit `purge_expired_api_rate_limit_buckets(500)` clearing remaining `25` stale rows.
+    - Verifies `authenticated` role execution rejection (`42501` permission denied) across separate rolled-back transactions.
