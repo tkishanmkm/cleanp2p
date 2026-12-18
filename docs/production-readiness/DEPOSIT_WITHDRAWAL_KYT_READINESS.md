@@ -41,3 +41,13 @@
   - Rejected explicit `not_found` entries, `warnings` (`MANUAL_REVIEW` / `REVIEW` on `/v2/enrich`), `txs_truncated`/`partial`/`degraded` flags on `/v1/tx-enrich`, missing receiver transfers, and partial UTXO sender sets (`KYT_TRANSACTION_PARTIAL_UTXO_SET`).
   - Preserved HTTP `429 Retry-After` seconds (`retryAfterSeconds`) and added bounded TTL freshness caching + single-flight request deduplication (`screenOnchainOperation`).
 - **LTC & Release Gate Status:** Litecoin (`LTC`) remains **disabled (`BLOCKED`)**, `/v1/tx-enrich` remains marked `Deprecation: true` upstream without SLA/API key in Render, and `PRODUCTION_FUNDS_CAPABILITIES.onchainScreening` remains **`false`**.
+
+---
+
+## 4. Stage 6 Addendum — Complete PublicAML Evidence Aggregator & Reorg Block-Hash Binding (2026-12-18)
+
+- **Detailed Stage 6 KYT Report:** [STAGE6_PUBLICAML_KYT_FINAL.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/STAGE6_PUBLICAML_KYT_FINAL.md)
+- **Verified Live OpenAPI `3.1.0` Spec Saved:** [publicaml-openapi-2026-12-18.json](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/specs/publicaml-openapi-2026-12-18.json) (`SHA256 = 45176999a7a3efe4902093bcaadfb4acc637291ef070fe38c3cfd9ffe4ff2517`).
+- **Complete Evidence Aggregator (`src/lib/compliance/publicaml-evidence-aggregator.ts`):** Handles `/v2/enrich` (including `PropagationRebuild` lower-bound escalation to `REVIEW`), `/v2/risk-path` (`broken`/`too_long`/`unsupported`/`not_found`/`txs_truncated`), `/v1/swap-through` beneficiaries, raw-edge non-approval enforcement (`/v1/transactions` & `/v1/address-transactions`), HTTP `Deprecation: true` tracking, token-contract checks on tx transfers, `429 Retry-After` backoff, 4-concurrency semaphore, and 5-failure circuit breaker.
+- **Reorg & Stale KYT Database Gate:** `20261218130000_kyt_evidence_audit_and_signer_intent_binding.sql` + `confirmationsWorker.ts` enforce exact `block_hash` matching across chain confirmations + `expires_at` bounds (`STAGE6_KYT_BLOCK_HASH_OR_EXPIRY_GATE_FAILED`), while `withdrawalWorker.ts` and `sweeperWorker.ts` enforce 15-minute freshness before signing.
+- **Verdict Unchanged:** **`KYT NOT PRODUCTION VERIFIED`** (`onchainScreening = false`; commercial `KYT_SCREENING_API_KEY`, vendor SLA, and non-deprecated tx screening acceptance remain required).

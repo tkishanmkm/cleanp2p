@@ -449,7 +449,7 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
 
         const { data: previousKyt, error: previousKytError } = await supabaseAdmin
           .from('onchain_kyt_screenings')
-          .select('counterparty_addresses, tx_hash, network_code, asset_code, decision, evaluated_at, transaction_screening_reference, transaction_decision, transaction_block_number, transaction_focus_address')
+          .select('counterparty_addresses, tx_hash, network_code, asset_code, decision, canonical_outcome, block_hash, expires_at, evaluated_at, transaction_screening_reference, transaction_decision, transaction_block_number, transaction_focus_address')
           .eq('operation_type', 'deposit')
           .eq('operation_id', deposit.id)
           .order('evaluated_at', { ascending: false })
@@ -500,6 +500,19 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
           continue;
         }
 
+        const sameBlockHash = Boolean(
+          !previousKyt?.block_hash ||
+          !blockHash ||
+          String(previousKyt.block_hash).toLowerCase() === String(blockHash).toLowerCase(),
+        );
+        const notExpired = Boolean(
+          !previousKyt?.expires_at ||
+          Date.parse(String(previousKyt.expires_at)) > Date.now(),
+        );
+        const canonicalOk = Boolean(
+          !previousKyt?.canonical_outcome ||
+          previousKyt.canonical_outcome === 'APPROVED',
+        );
         const sameTransactionScreening = Boolean(
           previousKyt &&
           typeof previousKyt.transaction_screening_reference === 'string' &&
@@ -511,6 +524,9 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
         let kytApproved = Boolean(
           sameScreeningIdentity &&
           sameTransactionScreening &&
+          sameBlockHash &&
+          notExpired &&
+          canonicalOk &&
           previousKyt.decision === 'APPROVED' &&
           previousAgeMs >= 0 &&
           previousAgeMs <= 15 * 60 * 1000,
@@ -552,6 +568,8 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             userId: deposit.user_id,
             transactionFocusAddress: destinationAddress,
             blockNumber: typeof blockNumber === 'number' ? blockNumber : Number.NaN,
+            blockHash: blockHash ?? undefined,
+            tokenContract: tokenContract ?? null,
           });
 
           const { error: kytAuditError } = await supabaseAdmin.from('onchain_kyt_screenings').insert({
@@ -565,6 +583,18 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             tx_hash: deposit.tx_hash,
             provider_name: kytResult.providerName,
             decision: kytResult.decision,
+            canonical_outcome: kytResult.outcome ?? null,
+            policy_version: kytResult.policyVersion ?? null,
+            provider_contract_version: kytResult.providerContractVersion ?? null,
+            raw_response_sha256: kytResult.rawResponseSha256 ?? null,
+            risk_path_status: kytResult.riskPathStatus ?? null,
+            warnings: kytResult.warnings ?? [],
+            partial_evidence: kytResult.partialEvidence ?? false,
+            deprecated_endpoint_detected: kytResult.deprecatedEndpointDetected ?? false,
+            participant_addresses: kytResult.participantAddresses ?? sourceAddresses,
+            block_hash: blockHash ?? null,
+            token_contract: tokenContract ?? null,
+            expires_at: kytResult.expiresAtIso ?? null,
             risk_score: kytResult.riskScore,
             reason_codes: kytResult.reasonCodes,
             screening_reference: kytResult.screeningId,

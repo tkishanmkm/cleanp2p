@@ -53,3 +53,13 @@ Inspected across `src/` (zero secret values read or logged):
 - **FOSS Compatibility Findings:** OpenBao standard `transit` omits native `secp256k1` wallet signing (`P-256`/`P-384`/`P-521`/`Ed25519` only); SoftHSM2 is a software PKCS#11 emulator only; ZetaChain `tss-lib` (MIT) supports `t`-of-`n` `secp256k1` ECDSA but relies on a Go multi-peer service wrapper and derives from a 2019 Binance `tss-lib` security audit.
 - **Local Proof-of-Concept (`src/lib/custody/threshold-mpc-poc.ts` + `tests/custody-threshold-mpc-poc.test.ts`):** Implements no-dealer Feldman VSS DKG, X25519+HKDF-SHA256+AES-256-GCM peer transport with intent AAD binding, 2-of-3 Paillier homomorphic `MtA` `secp256k1` signing across `ETH`, `BSC`, `BTC`, and `TRON`, zero-sum proactive share resharing, replay rejection, and a hard production gate (`CUSTODY_MPC_POC_FORBIDDEN_IN_PRODUCTION`).
 - **Final Attestation Status:** **`NON-EXPORTABLE SIGNER NOT PRODUCTION ATTESTED`**. `PRODUCTION_FUNDS_CAPABILITIES.nonExportableSigner` remains **`false`**.
+
+---
+
+## 6. Stage 6 Addendum — Full Chain Signing Hardening, Isolated Gateway Verifier & Dynamic Replacement Resharing (2026-12-18)
+
+- **Detailed Stage 6 Architecture Report:** [STAGE6_CUSTODY_SIGNER_FINAL.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/STAGE6_CUSTODY_SIGNER_FINAL.md)
+- **Live FOSS Evaluation Update:** Benchmarked `0xCarbon/DKLs23` (`v0.6.2`), `bnb-chain/tss-lib` (`v3.0.0`), `SafeMPC/tss-lib`, `openbao/openbao` (`v2.7.4`), `softhsm/SoftHSMv2` (`2.7.0`), and native `BTC` PSBT/P2WSH + `EVM` Safe + `TRON` TIP-16 multisig models.
+- **Canonical Intent, PSBT & Worker Fixes:** Upgraded `non-exportable-signer.ts` with BIP-174 PSBT prevout/`SIGHASH_ALL`/BIP-32 verification (`validateBip174PsbtAgainstIntent`), 15-minute KYT freshness enforcement, EVM `gasParameters`/`txNonce`, TRON expiry/TAPOS/multisig weight tallying, and fixed `withdrawalWorker.ts` remote UTXO `script_hex` + worker KYT re-screening + PSBT binding.
+- **Gateway & DB Intent Binding:** Added `src/lib/custody/mpc-signer-service.ts` (`CustodySignerGatewayService` HMAC/replay/policy verifier), encrypted share sealing & dynamic participant replacement reshare (`replaceAndReshareParticipantPoc`) in `threshold-mpc-poc.ts`, and `public.custody_signer_operations` with RLS + fresh-KYT/LTC-block trigger in `20261218130000_kyt_evidence_audit_and_signer_intent_binding.sql`.
+- **Verdict Unchanged:** **`NON-EXPORTABLE SIGNER NOT PRODUCTION ATTESTED`** (`nonExportableSigner = false`).

@@ -43,12 +43,49 @@ export const CANONICAL_CHAIN_CONTRACTS: Readonly<Record<string, string | null>> 
   }),
 );
 
+export const CANONICAL_TOKEN_DECIMALS: Readonly<Record<string, number>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, number>, {
+    'BTC:BTC': 8,
+    'LTC:LTC': 8,
+    'ETH:ERC20': 18,
+    'BNB:BEP20': 18,
+    'TRX:TRC20': 6,
+    'USDT:ERC20': 6,
+    'USDT:BEP20': 18,
+    'USDT:TRC20': 6,
+  }),
+);
+
 export const CANONICAL_EVM_CHAIN_IDS: Readonly<Record<string, number>> = Object.freeze(
   Object.assign(Object.create(null) as Record<string, number>, {
     ERC20: 1,
     BEP20: 56,
   }),
 );
+
+export interface CustodyGasParameters {
+  type?: 0 | 2;
+  gasLimit: string;
+  maxFeePerGas?: string;
+  maxPriorityFeePerGas?: string;
+  gasPrice?: string;
+}
+
+export interface CustodyTronPermissionKey {
+  address: string;
+  weight: number;
+}
+
+export interface CustodyTronMetadata {
+  expirationMs: number;
+  timestampMs?: number;
+  refBlockBytes: string;
+  refBlockHash: string;
+  feeLimitSun: string;
+  permissionId?: number;
+  requiredSignatureWeight?: number;
+  signerPermissions?: CustodyTronPermissionKey[];
+}
 
 const ERC20_TRANSFER_IFACE = new ethers.Interface([
   'function transfer(address to, uint256 value)',
@@ -66,6 +103,7 @@ export interface CustodyUtxoInputSpec {
   txid: string;
   vout: number;
   valueSat: string;
+  scriptPubKeyHex?: string;
 }
 
 export interface CustodyUtxoOutputSpec {
@@ -84,33 +122,46 @@ export interface CustodySigningPolicyContext {
   dualApprovalThresholdUsd?: number;
   allowlistedDestinations?: string[];
   kytDecision?: 'APPROVED' | 'MANUAL_REVIEW' | 'REJECTED' | 'SCREENING_UNAVAILABLE';
+  kytOutcome?: 'APPROVED' | 'REVIEW' | 'BLOCKED' | 'UNAVAILABLE';
   kytScreeningId?: string | null;
+  kytPolicyVersion?: string;
+  kytEvaluatedAtIso?: string;
+  kytMaxAgeMs?: number;
   approvals?: CustodyApprovalRecord[];
   calldataHex?: string;
+  gasParameters?: CustodyGasParameters;
   utxoInputs?: CustodyUtxoInputSpec[];
   utxoOutputs?: CustodyUtxoOutputSpec[];
+  psbtBase64?: string;
+  psbtDigest?: string;
   tronRawDataHex?: string;
   tronContractType?:
     | 'TriggerSmartContract'
     | 'TransferContract'
     | 'DelegateResourceContract'
     | 'UnDelegateResourceContract';
+  tronMetadata?: CustodyTronMetadata;
   derivationIndex?: number;
   derivationPath?: string;
   expectedSignerPublicKeyHex?: string;
 }
 
 export interface SigningIntentContract {
+  requestId?: string;
+  idempotencyKey?: string;
+  keyId?: string;
   operationId: string;
   operationType: SigningOperationType;
   asset: SupportedCustodyAsset;
   networkCode: SupportedCustodyNetwork;
   chainId?: number;
   tokenContract: string | null;
+  tokenDecimals?: number;
   sourceHotWalletAddress: string;
   destinationAddress: string;
   amountBaseUnits: string;
   maxFeeBaseUnits: string;
+  txNonce?: number;
   nonceOrUtxoDigest: string;
   approvalDigest: string;
   expiresAtIso: string;
@@ -123,6 +174,9 @@ export interface SignedTransactionEnvelope {
   intentDigest: string;
   rawSignedTxHex: string;
   txHash: string;
+  signedPsbtBase64?: string;
+  tronSignaturesHex?: string[];
+  tronPermissionId?: number;
   attestedAtIso: string;
 }
 
@@ -221,7 +275,27 @@ export function computeCanonicalSigningIntentDigest(intent: SigningIntentContrac
       : null,
   ] : null;
 
-  const canonicalPayload = JSON.stringify([
+  const hasExtendedInputFields = Boolean(
+    Array.isArray(ctx?.utxoInputs) && ctx.utxoInputs.some((inp) => inp && typeof inp.scriptPubKeyHex === 'string'),
+  );
+  const hasExtendedFields = Boolean(
+    intent.requestId !== undefined ||
+    intent.idempotencyKey !== undefined ||
+    intent.keyId !== undefined ||
+    intent.tokenDecimals !== undefined ||
+    intent.txNonce !== undefined ||
+    ctx?.kytOutcome !== undefined ||
+    ctx?.kytPolicyVersion !== undefined ||
+    ctx?.kytEvaluatedAtIso !== undefined ||
+    ctx?.kytMaxAgeMs !== undefined ||
+    ctx?.gasParameters !== undefined ||
+    ctx?.psbtBase64 !== undefined ||
+    ctx?.psbtDigest !== undefined ||
+    ctx?.tronMetadata !== undefined ||
+    hasExtendedInputFields,
+  );
+
+  const basePayload: unknown[] = [
     'wayones-signing-intent-v2',
     intent.operationId.trim(),
     intent.operationType,
@@ -237,8 +311,34 @@ export function computeCanonicalSigningIntentDigest(intent: SigningIntentContrac
     intent.approvalDigest.trim(),
     intent.expiresAtIso.trim(),
     canonicalPolicyContext,
-  ]);
-  return createHash('sha256').update(canonicalPayload).digest('hex');
+  ];
+
+  const payload = hasExtendedFields
+    ? [
+        ...basePayload,
+        'wayones-signing-intent-ext-v1',
+        intent.requestId?.trim() ?? null,
+        intent.idempotencyKey?.trim() ?? null,
+        intent.keyId?.trim() ?? null,
+        intent.tokenDecimals ?? null,
+        intent.txNonce ?? null,
+        ctx?.kytOutcome ?? null,
+        ctx?.kytPolicyVersion?.trim() ?? null,
+        ctx?.kytEvaluatedAtIso?.trim() ?? null,
+        ctx?.kytMaxAgeMs ?? null,
+        ctx?.gasParameters ?? null,
+        ctx?.psbtDigest?.trim().toLowerCase() ?? null,
+        ctx?.psbtBase64
+          ? createHash('sha256').update(ctx.psbtBase64.trim(), 'utf8').digest('hex')
+          : null,
+        ctx?.tronMetadata ?? null,
+        hasExtendedInputFields
+          ? ctx?.utxoInputs?.map((i) => i?.scriptPubKeyHex?.trim().toLowerCase() ?? null) ?? null
+          : null,
+      ]
+    : basePayload;
+
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 
 export function canonicalSweepDerivationPath(
@@ -288,14 +388,25 @@ function validatePolicyContext(
     return { valid: false, reason: 'SIGNING_POLICY_CONTEXT_REQUIRED' };
   }
 
-  // Every money-moving signing intent must carry an explicit, correlated KYT
-  // approval. Missing policy evidence is not equivalent to a clean screening.
+  // Every money-moving signing intent must carry an explicit, correlated, and fresh
+  // KYT approval. Missing, non-APPROVED, or stale evidence is rejected fail-closed.
   if (
     ctx.kytDecision !== 'APPROVED' ||
+    (ctx.kytOutcome !== undefined && ctx.kytOutcome !== 'APPROVED') ||
     typeof ctx.kytScreeningId !== 'string' ||
     !ctx.kytScreeningId.trim()
   ) {
     return { valid: false, reason: 'SIGNING_KYT_NOT_APPROVED' };
+  }
+  if (ctx.kytEvaluatedAtIso !== undefined) {
+    const kytTime = Date.parse(ctx.kytEvaluatedAtIso);
+    const maxAge = ctx.kytMaxAgeMs ?? 15 * 60_000;
+    if (!Number.isFinite(kytTime) || kytTime > nowMs + 60_000) {
+      return { valid: false, reason: 'SIGNING_KYT_TIMESTAMP_INVALID' };
+    }
+    if (nowMs - kytTime > maxAge) {
+      return { valid: false, reason: 'SIGNING_KYT_EVIDENCE_STALE' };
+    }
   }
 
   if ((intent.networkCode === 'ERC20' || intent.networkCode === 'BEP20') &&
@@ -411,7 +522,37 @@ function validatePolicyContext(
     }
   }
 
-  // 6. Anti-blind-signing UTXO inputs/outputs check
+  // 5b. EVM gas parameters & nonce verification
+  if (ctx.gasParameters !== undefined && (intent.networkCode === 'ERC20' || intent.networkCode === 'BEP20')) {
+    const gp = ctx.gasParameters;
+    if (
+      !isPositiveIntegerString(gp.gasLimit || '') ||
+      gp.gasLimit === '0'
+    ) {
+      return { valid: false, reason: 'SIGNING_EVM_GAS_LIMIT_INVALID' };
+    }
+    const gasLimitBig = BigInt(gp.gasLimit);
+    const feePerGasStr = gp.type === 0 ? gp.gasPrice : (gp.maxFeePerGas ?? gp.gasPrice);
+    if (!feePerGasStr || !isPositiveIntegerString(feePerGasStr) || feePerGasStr === '0') {
+      return { valid: false, reason: 'SIGNING_EVM_FEE_PER_GAS_INVALID' };
+    }
+    const feePerGasBig = BigInt(feePerGasStr);
+    if (gp.maxPriorityFeePerGas !== undefined) {
+      if (!isPositiveIntegerString(gp.maxPriorityFeePerGas) || BigInt(gp.maxPriorityFeePerGas) > feePerGasBig) {
+        return { valid: false, reason: 'SIGNING_EVM_PRIORITY_FEE_INVALID' };
+      }
+    }
+    if (gasLimitBig * feePerGasBig > BigInt(intent.maxFeeBaseUnits)) {
+      return { valid: false, reason: 'SIGNING_EVM_FEE_CAP_EXCEEDED' };
+    }
+  }
+  if (intent.txNonce !== undefined) {
+    if (!Number.isSafeInteger(intent.txNonce) || intent.txNonce < 0) {
+      return { valid: false, reason: 'SIGNING_TX_NONCE_INVALID' };
+    }
+  }
+
+  // 6. Anti-blind-signing UTXO inputs/outputs check + BIP-174 PSBT consistency check
   if (ctx.utxoInputs !== undefined || ctx.utxoOutputs !== undefined) {
     if (
       !Array.isArray(ctx.utxoInputs) || ctx.utxoInputs.length === 0 ||
@@ -469,9 +610,16 @@ function validatePolicyContext(
     if (fee <= 0n || fee > BigInt(intent.maxFeeBaseUnits)) {
       return { valid: false, reason: 'SIGNING_UTXO_FEE_OUT_OF_BOUNDS' };
     }
+
+    if (ctx.psbtBase64 !== undefined || ctx.psbtDigest !== undefined) {
+      const psbtCheck = validateBip174PsbtAgainstIntent(intent);
+      if (!psbtCheck.valid) {
+        return { valid: false, reason: psbtCheck.reason || 'SIGNING_PSBT_INVALID' };
+      }
+    }
   }
 
-  // 7. TRON raw_data_hex protobuf digest consistency check
+  // 7. TRON raw_data_hex protobuf digest consistency & metadata check
   if (ctx.tronRawDataHex !== undefined && intent.networkCode === 'TRC20') {
     const cleanRaw = ctx.tronRawDataHex.replace(/^0x/i, '').toLowerCase();
     if (!/^[0-9a-f]{16,}$/.test(cleanRaw) || cleanRaw.length % 2 !== 0) {
@@ -492,6 +640,24 @@ function validatePolicyContext(
               : ['TriggerSmartContract'];
       if (!expectedTypes.includes(ctx.tronContractType)) {
         return { valid: false, reason: 'SIGNING_TRON_CONTRACT_TYPE_MISMATCH' };
+      }
+    }
+    if (ctx.tronMetadata !== undefined) {
+      const meta = ctx.tronMetadata;
+      if (!Number.isSafeInteger(meta.expirationMs) || meta.expirationMs <= nowMs) {
+        return { valid: false, reason: 'SIGNING_TRON_TRANSACTION_EXPIRED' };
+      }
+      if (!/^[0-9a-f]{4}$/i.test(meta.refBlockBytes || '') || !/^[0-9a-f]{16}$/i.test(meta.refBlockHash || '')) {
+        return { valid: false, reason: 'SIGNING_TRON_TAPOS_REFERENCE_INVALID' };
+      }
+      if (!isPositiveIntegerString(meta.feeLimitSun || '') || BigInt(meta.feeLimitSun) > BigInt(intent.maxFeeBaseUnits)) {
+        return { valid: false, reason: 'SIGNING_TRON_FEE_LIMIT_EXCEEDED' };
+      }
+      if (meta.permissionId !== undefined && (!Number.isSafeInteger(meta.permissionId) || meta.permissionId < 0 || meta.permissionId > 9)) {
+        return { valid: false, reason: 'SIGNING_TRON_PERMISSION_ID_INVALID' };
+      }
+      if (meta.requiredSignatureWeight !== undefined && (!Number.isSafeInteger(meta.requiredSignatureWeight) || meta.requiredSignatureWeight < 1)) {
+        return { valid: false, reason: 'SIGNING_TRON_SIGNATURE_WEIGHT_INVALID' };
       }
     }
   }
@@ -516,6 +682,193 @@ function validatePolicyContext(
   }
 
   return { valid: true };
+}
+
+export function buildUnsignedBitcoinPsbtForIntent(params: {
+  network: 'BTC' | 'LTC';
+  inputs: Array<{
+    txid: string;
+    vout: number;
+    valueSat: string;
+    witnessUtxoScriptHex: string;
+    nonWitnessUtxoHex?: string;
+    bip32Derivation?: {
+      masterFingerprintHex: string;
+      path: string;
+      pubkeyHex: string;
+    };
+  }>;
+  outputs: CustodyUtxoOutputSpec[];
+  sighashType?: number;
+}): { psbtBase64: string; psbtDigest: string } {
+  const net = params.network === 'BTC' ? bitcoin.networks.bitcoin : LITECOIN_MAINNET_PARAMS;
+  const psbt = new bitcoin.Psbt({ network: net });
+  psbt.setVersion(2);
+  psbt.setLocktime(0);
+
+  for (const inp of params.inputs) {
+    const val = Number(inp.valueSat);
+    if (!Number.isSafeInteger(val) || val <= 0) {
+      throw new Error('SIGNING_UTXO_INPUT_INVALID');
+    }
+    const inputObj: Parameters<bitcoin.Psbt['addInput']>[0] = {
+      hash: inp.txid,
+      index: inp.vout,
+      sequence: 0xfffffffd,
+      witnessUtxo: {
+        script: Buffer.from(inp.witnessUtxoScriptHex, 'hex'),
+        value: val,
+      },
+      sighashType: params.sighashType ?? bitcoin.Transaction.SIGHASH_ALL,
+    };
+    if (inp.nonWitnessUtxoHex) {
+      inputObj.nonWitnessUtxo = Buffer.from(inp.nonWitnessUtxoHex, 'hex');
+    }
+    if (inp.bip32Derivation) {
+      inputObj.bip32Derivation = [
+        {
+          masterFingerprint: Buffer.from(inp.bip32Derivation.masterFingerprintHex, 'hex'),
+          path: inp.bip32Derivation.path,
+          pubkey: Buffer.from(inp.bip32Derivation.pubkeyHex, 'hex'),
+        },
+      ];
+    }
+    psbt.addInput(inputObj);
+  }
+
+  for (const out of params.outputs) {
+    const val = Number(out.valueSat);
+    if (!Number.isSafeInteger(val) || val <= 0) {
+      throw new Error('SIGNING_UTXO_OUTPUT_STRUCTURE_INVALID');
+    }
+    psbt.addOutput({
+      address: out.address.trim(),
+      value: val,
+    });
+  }
+
+  const psbtBase64 = psbt.toBase64();
+  const psbtDigest = createHash('sha256').update(psbtBase64, 'utf8').digest('hex');
+  return { psbtBase64, psbtDigest };
+}
+
+/**
+ * Independently parses and verifies a BIP-174 PSBT against immutable intent
+ * inputs, prevout scripts/amounts, derivation paths, SIGHASH_ALL policy,
+ * payout & change outputs, and maximum fee limits.
+ */
+export function validateBip174PsbtAgainstIntent(
+  intent: SigningIntentContract,
+): SignerVerificationResult {
+  const ctx = intent.policyContext;
+  if (!ctx?.psbtBase64?.trim() || !ctx?.psbtDigest?.trim()) {
+    return { valid: false, reason: 'SIGNING_PSBT_MISSING' };
+  }
+  const cleanDigest = ctx.psbtDigest.trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(cleanDigest)) {
+    return { valid: false, reason: 'SIGNING_PSBT_DIGEST_INVALID' };
+  }
+  const computedDigest = createHash('sha256').update(ctx.psbtBase64.trim(), 'utf8').digest('hex');
+  if (computedDigest !== cleanDigest) {
+    return { valid: false, reason: 'SIGNING_PSBT_DIGEST_MISMATCH' };
+  }
+
+  if (intent.networkCode !== 'BTC' && intent.networkCode !== 'LTC') {
+    return { valid: false, reason: 'SIGNING_PSBT_NETWORK_UNSUPPORTED' };
+  }
+  const network = intent.networkCode === 'BTC' ? bitcoin.networks.bitcoin : LITECOIN_MAINNET_PARAMS;
+
+  let psbt: bitcoin.Psbt;
+  try {
+    psbt = bitcoin.Psbt.fromBase64(ctx.psbtBase64.trim(), { network });
+  } catch {
+    return { valid: false, reason: 'SIGNING_PSBT_PARSE_FAILED' };
+  }
+
+  const expectedInputs = ctx.utxoInputs || [];
+  const expectedOutputs = ctx.utxoOutputs || [];
+  if (psbt.inputCount !== expectedInputs.length || psbt.txOutputs.length !== expectedOutputs.length) {
+    return { valid: false, reason: 'SIGNING_PSBT_IO_COUNT_MISMATCH' };
+  }
+
+  let inputSum = 0n;
+  for (let idx = 0; idx < psbt.inputCount; idx += 1) {
+    const psbtTxIn = psbt.txInputs[idx];
+    const psbtMeta = psbt.data.inputs[idx];
+    const expectedInp = expectedInputs[idx];
+    const actualTxid = Buffer.from(psbtTxIn.hash).reverse().toString('hex').toLowerCase();
+    if (actualTxid !== expectedInp.txid.toLowerCase() || psbtTxIn.index !== expectedInp.vout) {
+      return { valid: false, reason: 'SIGNING_PSBT_INPUT_MISMATCH' };
+    }
+    if (psbtMeta.sighashType !== undefined && psbtMeta.sighashType !== bitcoin.Transaction.SIGHASH_ALL) {
+      return { valid: false, reason: 'SIGNING_PSBT_SIGHASH_POLICY_REJECTED' };
+    }
+
+    let prevValueSat: bigint | null = null;
+    let prevScriptHex: string | null = null;
+    if (psbtMeta.witnessUtxo) {
+      prevValueSat = BigInt(psbtMeta.witnessUtxo.value);
+      prevScriptHex = Buffer.from(psbtMeta.witnessUtxo.script).toString('hex').toLowerCase();
+    } else if (psbtMeta.nonWitnessUtxo) {
+      const prevTx = bitcoin.Transaction.fromBuffer(psbtMeta.nonWitnessUtxo);
+      if (prevTx.getId().toLowerCase() !== expectedInp.txid.toLowerCase()) {
+        return { valid: false, reason: 'SIGNING_PSBT_NON_WITNESS_TXID_MISMATCH' };
+      }
+      const prevOut = prevTx.outs[expectedInp.vout];
+      if (!prevOut) {
+        return { valid: false, reason: 'SIGNING_PSBT_NON_WITNESS_VOUT_MISSING' };
+      }
+      prevValueSat = BigInt(prevOut.value);
+      prevScriptHex = Buffer.from(prevOut.script).toString('hex').toLowerCase();
+    }
+
+    if (prevValueSat === null || !prevScriptHex || prevValueSat.toString() !== expectedInp.valueSat) {
+      return { valid: false, reason: 'SIGNING_PSBT_PREVOUT_MISMATCH' };
+    }
+    if (expectedInp.scriptPubKeyHex && prevScriptHex !== expectedInp.scriptPubKeyHex.trim().toLowerCase()) {
+      return { valid: false, reason: 'SIGNING_PSBT_PREVOUT_SCRIPT_MISMATCH' };
+    }
+    if (ctx.derivationPath && Array.isArray(psbtMeta.bip32Derivation) && psbtMeta.bip32Derivation.length > 0) {
+      if (!psbtMeta.bip32Derivation.some((d) => d.path === ctx.derivationPath)) {
+        return { valid: false, reason: 'SIGNING_PSBT_DERIVATION_PATH_MISMATCH' };
+      }
+    }
+    if (ctx.expectedSignerPublicKeyHex && Array.isArray(psbtMeta.bip32Derivation) && psbtMeta.bip32Derivation.length > 0) {
+      const expPub = ctx.expectedSignerPublicKeyHex.trim().toLowerCase();
+      if (!psbtMeta.bip32Derivation.some((d) => Buffer.from(d.pubkey).toString('hex').toLowerCase() === expPub)) {
+        return { valid: false, reason: 'SIGNING_PSBT_PUBKEY_MISMATCH' };
+      }
+    }
+    inputSum += prevValueSat;
+  }
+
+  let outputSum = 0n;
+  const remainingOutputs = [...expectedOutputs];
+  for (const out of psbt.txOutputs) {
+    let outAddr: string;
+    try {
+      outAddr = bitcoin.address.fromOutputScript(out.script, network);
+    } catch {
+      return { valid: false, reason: 'SIGNING_PSBT_OUTPUT_SCRIPT_INVALID' };
+    }
+    const valStr = BigInt(out.value).toString();
+    const matchIdx = remainingOutputs.findIndex((e) => e.address.trim() === outAddr && e.valueSat === valStr);
+    if (matchIdx < 0) {
+      return { valid: false, reason: 'SIGNING_PSBT_OUTPUT_MISMATCH' };
+    }
+    remainingOutputs.splice(matchIdx, 1);
+    outputSum += BigInt(out.value);
+  }
+  if (remainingOutputs.length !== 0) {
+    return { valid: false, reason: 'SIGNING_PSBT_OUTPUT_MISMATCH' };
+  }
+
+  const fee = inputSum - outputSum;
+  if (fee <= 0n || fee > BigInt(intent.maxFeeBaseUnits)) {
+    return { valid: false, reason: 'SIGNING_PSBT_FEE_EXCEEDS_MAX' };
+  }
+
+  return { valid: true, intentDigest: computeCanonicalSigningIntentDigest(intent) };
 }
 
 /**
@@ -573,6 +926,13 @@ export function verifySigningIntentPolicy(
   const expectedChainId = getOwnRecordValue(CANONICAL_EVM_CHAIN_IDS, intent.networkCode);
   if (expectedChainId !== undefined && intent.chainId !== expectedChainId) {
     return { valid: false, reason: 'SIGNING_EVM_CHAIN_ID_MISMATCH' };
+  }
+
+  if (intent.tokenDecimals !== undefined) {
+    const expectedDecimals = getOwnRecordValue(CANONICAL_TOKEN_DECIMALS, pairKey);
+    if (expectedDecimals === undefined || intent.tokenDecimals !== expectedDecimals) {
+      return { valid: false, reason: 'SIGNING_TOKEN_DECIMALS_MISMATCH' };
+    }
   }
 
   if (
@@ -640,6 +1000,34 @@ export function verifyReconstructedSignedEnvelope(
       }
       if (tx.from?.toLowerCase() !== intent.sourceHotWalletAddress.trim().toLowerCase()) {
         return { valid: false, reason: 'ENVELOPE_EVM_SIGNER_MISMATCH' };
+      }
+      if (intent.policyContext?.expectedSignerPublicKeyHex) {
+        const expectedEvmFromPub = ethers.computeAddress(
+          intent.policyContext.expectedSignerPublicKeyHex.startsWith('0x')
+            ? intent.policyContext.expectedSignerPublicKeyHex
+            : `0x${intent.policyContext.expectedSignerPublicKeyHex}`,
+        ).toLowerCase();
+        if (tx.from?.toLowerCase() !== expectedEvmFromPub) {
+          return { valid: false, reason: 'ENVELOPE_EVM_PUBKEY_SIGNER_MISMATCH' };
+        }
+      }
+      if (intent.txNonce !== undefined && tx.nonce !== intent.txNonce) {
+        return { valid: false, reason: 'ENVELOPE_EVM_NONCE_MISMATCH' };
+      }
+      const gp = intent.policyContext?.gasParameters;
+      if (gp) {
+        if (gp.type !== undefined && tx.type !== gp.type) {
+          return { valid: false, reason: 'ENVELOPE_EVM_TX_TYPE_MISMATCH' };
+        }
+        if (tx.gasLimit.toString() !== gp.gasLimit) {
+          return { valid: false, reason: 'ENVELOPE_EVM_GAS_LIMIT_MISMATCH' };
+        }
+        if (gp.maxFeePerGas && (tx.maxFeePerGas ?? 0n).toString() !== gp.maxFeePerGas) {
+          return { valid: false, reason: 'ENVELOPE_EVM_MAX_FEE_PER_GAS_MISMATCH' };
+        }
+        if (gp.maxPriorityFeePerGas && (tx.maxPriorityFeePerGas ?? 0n).toString() !== gp.maxPriorityFeePerGas) {
+          return { valid: false, reason: 'ENVELOPE_EVM_PRIORITY_FEE_MISMATCH' };
+        }
       }
       if (tx.chainId !== BigInt(intent.chainId ?? 0)) {
         return { valid: false, reason: 'ENVELOPE_EVM_CHAIN_ID_MISMATCH' };
@@ -742,10 +1130,21 @@ export function verifyReconstructedSignedEnvelope(
           return { valid: false, reason: 'ENVELOPE_UTXO_WITNESS_SIGNATURE_MISSING' };
         }
         const decodedSig = bitcoin.script.signature.decode(derSig);
+        if (decodedSig.hashType !== bitcoin.Transaction.SIGHASH_ALL) {
+          return { valid: false, reason: 'ENVELOPE_UTXO_SIGHASH_NOT_ALL' };
+        }
         const rHex = Buffer.from(decodedSig.signature.subarray(0, 32)).toString('hex');
         const sHex = Buffer.from(decodedSig.signature.subarray(32, 64)).toString('hex');
         if (!isCanonicalLowSEcdsa(rHex, sHex)) {
           return { valid: false, reason: 'ENVELOPE_UTXO_SIGNATURE_NOT_LOW_S' };
+        }
+        if (intent.policyContext?.expectedSignerPublicKeyHex) {
+          const witnessPubHex = inp.witness?.[1]
+            ? Buffer.from(inp.witness[1]).toString('hex').toLowerCase()
+            : '';
+          if (witnessPubHex !== intent.policyContext.expectedSignerPublicKeyHex.trim().toLowerCase()) {
+            return { valid: false, reason: 'ENVELOPE_UTXO_WITNESS_PUBKEY_MISMATCH' };
+          }
         }
       }
       return { valid: true, intentDigest: expectedDigest };
@@ -768,36 +1167,69 @@ export function verifyReconstructedSignedEnvelope(
       return { valid: false, reason: 'ENVELOPE_TRON_TX_HASH_MISMATCH' };
     }
     const cleanSig = envelope.rawSignedTxHex.replace(/^0x/i, '').toLowerCase();
-    if (!/^[0-9a-f]{130}$/.test(cleanSig)) {
+    if (!/^[0-9a-f]+$/.test(cleanSig) || cleanSig.length < 130 || cleanSig.length % 130 !== 0) {
       return { valid: false, reason: 'ENVELOPE_TRON_SIGNATURE_NOT_65_BYTES' };
     }
-    const rHex = cleanSig.slice(0, 64);
-    const sHex = cleanSig.slice(64, 128);
-    if (!isCanonicalLowSEcdsa(rHex, sHex)) {
-      return { valid: false, reason: 'ENVELOPE_TRON_SIGNATURE_NOT_LOW_S' };
+
+    const sigCount = cleanSig.length / 130;
+    const tronMeta = intent.policyContext?.tronMetadata;
+    const isMultisig = sigCount > 1 || Boolean(tronMeta?.signerPermissions?.length);
+    if (!isMultisig && sigCount !== 1) {
+      return { valid: false, reason: 'ENVELOPE_TRON_SIGNATURE_NOT_65_BYTES' };
     }
-    const recoveryByte = Number.parseInt(cleanSig.slice(128, 130), 16);
-    const yParity: 0 | 1 | null = recoveryByte === 0 || recoveryByte === 27
-      ? 0
-      : recoveryByte === 1 || recoveryByte === 28
-        ? 1
-        : null;
-    if (yParity === null) {
-      return { valid: false, reason: 'ENVELOPE_TRON_RECOVERY_BYTE_INVALID' };
+
+    const recoveredAddresses: string[] = [];
+    for (let idx = 0; idx < sigCount; idx += 1) {
+      const slice = cleanSig.slice(idx * 130, (idx + 1) * 130);
+      const rHex = slice.slice(0, 64);
+      const sHex = slice.slice(64, 128);
+      if (!isCanonicalLowSEcdsa(rHex, sHex)) {
+        return { valid: false, reason: 'ENVELOPE_TRON_SIGNATURE_NOT_LOW_S' };
+      }
+      const recoveryByte = Number.parseInt(slice.slice(128, 130), 16);
+      const yParity: 0 | 1 | null = recoveryByte === 0 || recoveryByte === 27
+        ? 0
+        : recoveryByte === 1 || recoveryByte === 28
+          ? 1
+          : null;
+      if (yParity === null) {
+        return { valid: false, reason: 'ENVELOPE_TRON_RECOVERY_BYTE_INVALID' };
+      }
+      try {
+        const recoveredPublicKey = ethers.SigningKey.recoverPublicKey('0x' + rawDataDigest, {
+          r: '0x' + rHex,
+          s: '0x' + sHex,
+          yParity,
+        });
+        const recoveredEvmAddress = ethers.keccak256('0x' + recoveredPublicKey.slice(4)).slice(-40).toLowerCase();
+        const recoveredTronAddress = TronWeb.address.fromHex('41' + recoveredEvmAddress);
+        if (recoveredAddresses.includes(recoveredTronAddress)) {
+          return { valid: false, reason: 'ENVELOPE_TRON_DUPLICATE_SIGNER' };
+        }
+        recoveredAddresses.push(recoveredTronAddress);
+      } catch {
+        return { valid: false, reason: 'ENVELOPE_TRON_SIGNATURE_RECOVERY_FAILED' };
+      }
     }
-    try {
-      const recoveredPublicKey = ethers.SigningKey.recoverPublicKey('0x' + rawDataDigest, {
-        r: '0x' + rHex,
-        s: '0x' + sHex,
-        yParity,
-      });
-      const recoveredEvmAddress = ethers.keccak256('0x' + recoveredPublicKey.slice(4)).slice(-40).toLowerCase();
-      const recoveredTronAddress = TronWeb.address.fromHex('41' + recoveredEvmAddress);
-      if (recoveredTronAddress !== intent.sourceHotWalletAddress.trim()) {
+
+    if (tronMeta?.signerPermissions && tronMeta.signerPermissions.length > 0) {
+      const weightByAddr = new Map(tronMeta.signerPermissions.map((k) => [k.address.trim(), k.weight]));
+      let accumulatedWeight = 0;
+      for (const addr of recoveredAddresses) {
+        const weight = weightByAddr.get(addr);
+        if (weight === undefined || weight <= 0) {
+          return { valid: false, reason: 'ENVELOPE_TRON_UNKNOWN_SIGNER' };
+        }
+        accumulatedWeight += weight;
+      }
+      const threshold = tronMeta.requiredSignatureWeight ?? 2;
+      if (accumulatedWeight < threshold) {
+        return { valid: false, reason: 'ENVELOPE_TRON_INSUFFICIENT_SIGNATURE_WEIGHT' };
+      }
+    } else {
+      if (recoveredAddresses[0] !== intent.sourceHotWalletAddress.trim()) {
         return { valid: false, reason: 'ENVELOPE_TRON_SIGNER_MISMATCH' };
       }
-    } catch {
-      return { valid: false, reason: 'ENVELOPE_TRON_SIGNATURE_RECOVERY_FAILED' };
     }
     return { valid: true, intentDigest: expectedDigest };
   }
@@ -813,9 +1245,12 @@ export function verifyReconstructedSignedEnvelope(
  */
 export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
   readonly providerName = 'remote_non_exportable_kms_gateway';
+  private readonly seenOperationKeys = new Set<string>();
+  private readonly seenIdempotencyKeys = new Set<string>();
 
   constructor(
     private readonly env: Readonly<Record<string, string | undefined>> = process.env,
+    private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
   async signCanonicalIntent(
@@ -828,7 +1263,7 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
 
     const endpointRaw = this.env.CUSTODY_SIGNER_ENDPOINT?.trim() || '';
     const hmacKey = this.env.CUSTODY_SIGNER_HMAC_SECRET?.trim() || '';
-    const keyId = this.env.CUSTODY_SIGNER_KEY_ID?.trim() || '';
+    const keyId = intent.keyId?.trim() || this.env.CUSTODY_SIGNER_KEY_ID?.trim() || '';
 
     if (!endpointRaw || !hmacKey || !keyId) {
       throw new Error('CUSTODY_SIGNER_CONFIG_MISSING: Remote HSM/KMS gateway endpoint or key configuration is incomplete.');
@@ -849,9 +1284,19 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       throw new Error(`CUSTODY_SIGNING_POLICY_REJECTED: ${policyCheck.reason}`);
     }
 
-    const requestId = randomUUID();
+    const opKey = `${intent.operationId.trim()}:${policyCheck.intentDigest}`;
+    if (this.seenOperationKeys.has(opKey)) {
+      throw new Error('CUSTODY_SIGNER_REPLAY_DETECTED');
+    }
+    const idempKey = intent.idempotencyKey?.trim();
+    if (idempKey && this.seenIdempotencyKeys.has(idempKey)) {
+      throw new Error('CUSTODY_SIGNER_IDEMPOTENCY_CONFLICT');
+    }
+
+    const requestId = intent.requestId?.trim() || randomUUID();
     const bodyJson = JSON.stringify({
       requestId,
+      ...(idempKey ? { idempotencyKey: idempKey } : {}),
       keyId,
       intentDigest: policyCheck.intentDigest,
       intent,
@@ -861,16 +1306,19 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       .update(`${timestamp}.${requestId}.${policyCheck.intentDigest}.${bodyJson}`)
       .digest('hex');
 
-    const response = await fetch(endpoint, {
+    const response = await this.fetchImpl(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Wayones-Signer-Request-Id': requestId,
+        ...(idempKey ? { 'X-Wayones-Signer-Idempotency-Key': idempKey } : {}),
         'X-Wayones-Signer-Timestamp': timestamp,
         'X-Wayones-Signer-Signature': signature,
       },
       body: bodyJson,
       signal: AbortSignal.timeout(10_000),
+      cache: 'no-store',
+      redirect: 'error',
     });
 
     if (!response.ok) {
@@ -895,6 +1343,15 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       intentDigest: envelope.intentDigest,
       rawSignedTxHex: envelope.rawSignedTxHex,
       txHash: envelope.txHash,
+      ...(typeof envelope.signedPsbtBase64 === 'string'
+        ? { signedPsbtBase64: envelope.signedPsbtBase64 }
+        : {}),
+      ...(Array.isArray(envelope.tronSignaturesHex)
+        ? { tronSignaturesHex: envelope.tronSignaturesHex }
+        : {}),
+      ...(typeof envelope.tronPermissionId === 'number'
+        ? { tronPermissionId: envelope.tronPermissionId }
+        : {}),
       attestedAtIso: envelope.attestedAtIso || new Date().toISOString(),
     };
 
@@ -902,6 +1359,9 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
     if (!verification.valid) {
       throw new Error(`CUSTODY_SIGNER_ENVELOPE_REJECTED: ${verification.reason}`);
     }
+
+    this.seenOperationKeys.add(opKey);
+    if (idempKey) this.seenIdempotencyKeys.add(idempKey);
 
     return normalizedEnvelope;
   }

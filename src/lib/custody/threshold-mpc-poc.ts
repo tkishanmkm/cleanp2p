@@ -41,6 +41,7 @@ import {
   SECP256K1_ORDER,
   SignedTransactionEnvelope,
   SigningIntentContract,
+  validateBip174PsbtAgainstIntent,
   verifyReconstructedSignedEnvelope,
   verifySigningIntentPolicy,
 } from '@/lib/custody/non-exportable-signer';
@@ -228,24 +229,63 @@ export interface PeerTransportIdentity {
   x25519PublicPem: string;
 }
 
+export interface SealedPeerShareEnvelope {
+  version: 'wayones-mpc-share-v1';
+  peerId: string;
+  peerIndex: number;
+  epoch: number;
+  masterPublicKeyHex: string;
+  publicSharePointHex: string;
+  ivHex: string;
+  tagHex: string;
+  ciphertextHex: string;
+  sealedAtIso: string;
+}
+
+const MAX_PEER_ENVELOPE_BYTES = 131_072;
+
 /**
  * Simulates mutually authenticated, encrypted peer-to-peer transport using
  * X25519 ECDH + HKDF-SHA256 + AES-256-GCM bound to sessionId & intentDigest AAD.
  */
 export class AuthenticatedPeerChannel {
   private readonly peers = new Map<string, PeerTransportIdentity>();
+  private readonly revokedPeers = new Set<string>();
+  private readonly seenMessageIds = new Set<string>();
 
   constructor(peerIds: string[]) {
     for (const peerId of peerIds) {
-      const kp = generateKeyPairSync('x25519');
-      const pem = kp.publicKey.export({ type: 'spki', format: 'pem' }).toString();
-      this.peers.set(peerId, {
-        peerId,
-        x25519PrivateKey: kp.privateKey,
-        x25519PublicKey: kp.publicKey,
-        x25519PublicPem: pem,
-      });
+      this.registerPeer(peerId);
     }
+  }
+
+  registerPeer(peerId: string): PeerTransportIdentity {
+    if (this.revokedPeers.has(peerId)) {
+      throw new Error(`CUSTODY_MPC_PEER_REVOKED:${peerId}`);
+    }
+    const existing = this.peers.get(peerId);
+    if (existing) {
+      return existing;
+    }
+    const kp = generateKeyPairSync('x25519');
+    const pem = kp.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    const identity: PeerTransportIdentity = {
+      peerId,
+      x25519PrivateKey: kp.privateKey,
+      x25519PublicKey: kp.publicKey,
+      x25519PublicPem: pem,
+    };
+    this.peers.set(peerId, identity);
+    return identity;
+  }
+
+  revokePeer(peerId: string): void {
+    this.revokedPeers.add(peerId);
+    this.peers.delete(peerId);
+  }
+
+  isPeerRevoked(peerId: string): boolean {
+    return this.revokedPeers.has(peerId);
   }
 
   private deriveSessionAeadKey(
@@ -257,6 +297,9 @@ export class AuthenticatedPeerChannel {
   ): Buffer {
     const sender = this.peers.get(senderId);
     const receiver = this.peers.get(receiverId);
+    if (this.revokedPeers.has(senderId) || this.revokedPeers.has(receiverId)) {
+      throw new Error(`CUSTODY_MPC_PEER_REVOKED:${senderId}:${receiverId}`);
+    }
     if (!sender || !receiver) {
       throw new Error(`CUSTODY_MPC_UNKNOWN_PEER:${senderId}:${receiverId}`);
     }
@@ -313,10 +356,14 @@ export class AuthenticatedPeerChannel {
     );
     const iv = randomBytes(12);
     const aad = this.buildAad(params);
+    const plaintext = Buffer.from(JSON.stringify(params.payload), 'utf8');
+    if (plaintext.length > MAX_PEER_ENVELOPE_BYTES) {
+      throw new Error('CUSTODY_MPC_MESSAGE_TOO_LARGE');
+    }
     const cipher = createCipheriv('aes-256-gcm', key, iv);
     cipher.setAAD(aad);
-    const plaintext = Buffer.from(JSON.stringify(params.payload), 'utf8');
     const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    plaintext.fill(0);
     const tag = cipher.getAuthTag();
     return {
       sessionId: params.sessionId,
@@ -334,6 +381,13 @@ export class AuthenticatedPeerChannel {
   open<T>(envelope: EncryptedPeerEnvelope, expectedReceiverId: string): T {
     if (envelope.toPeerId !== expectedReceiverId) {
       throw new Error('CUSTODY_MPC_TRANSPORT_RECEIVER_MISMATCH');
+    }
+    if (envelope.ciphertextHex.length / 2 > MAX_PEER_ENVELOPE_BYTES) {
+      throw new Error('CUSTODY_MPC_MESSAGE_TOO_LARGE');
+    }
+    const replayKey = `${envelope.sessionId}:${envelope.phase}:${envelope.round}:${envelope.fromPeerId}->${envelope.toPeerId}`;
+    if (this.seenMessageIds.has(replayKey)) {
+      throw new Error('CUSTODY_MPC_TRANSPORT_REPLAY_DETECTED');
     }
     const key = this.deriveSessionAeadKey(
       expectedReceiverId,
@@ -355,7 +409,10 @@ export class AuthenticatedPeerChannel {
         decipher.update(Buffer.from(envelope.ciphertextHex, 'hex')),
         decipher.final(),
       ]);
-      return JSON.parse(plaintext.toString('utf8')) as T;
+      const parsed = JSON.parse(plaintext.toString('utf8')) as T;
+      plaintext.fill(0);
+      this.seenMessageIds.add(replayKey);
+      return parsed;
     } catch {
       throw new Error('CUSTODY_MPC_TRANSPORT_AUTH_FAILED');
     }
@@ -388,6 +445,8 @@ export interface ThresholdClusterState {
     tronAddress: string;
   };
   peers: ThresholdPeerNode[];
+  revokedPeerIds?: string[];
+  consumedSessionIds?: string[];
   channel: AuthenticatedPeerChannel;
 }
 
@@ -561,6 +620,8 @@ export function runThresholdDkgPoc(params: {
     masterUncompressedPublicKeyHex,
     derivedAddresses: deriveAddressesFromCompressedPubKey(masterPublicKeyHex),
     peers,
+    revokedPeerIds: [],
+    consumedSessionIds: [],
     channel,
   };
 }
@@ -640,6 +701,267 @@ export function reshareThresholdSharesPoc(
     ...cluster,
     epoch: nextEpoch,
     peers: nextPeers,
+  };
+}
+
+function buildShareStorageAad(meta: {
+  peerId: string;
+  peerIndex: number;
+  epoch: number;
+  masterPublicKeyHex: string;
+}): Buffer {
+  return Buffer.from(
+    JSON.stringify([
+      'wayones-mpc-share-v1',
+      meta.peerId,
+      meta.peerIndex,
+      meta.epoch,
+      meta.masterPublicKeyHex.toLowerCase(),
+    ]),
+    'utf8',
+  );
+}
+
+/**
+ * Seals an individual peer share + Paillier private trapdoor with AES-256-GCM.
+ * Never returns plaintext scalar or key material in unencrypted fields.
+ */
+export function sealPeerShareAtRest(
+  peer: ThresholdPeerNode,
+  wrappingKey32: Buffer,
+): SealedPeerShareEnvelope {
+  if (wrappingKey32.length !== 32) {
+    throw new Error('CUSTODY_MPC_SHARE_WRAPPING_KEY_MUST_BE_32_BYTES');
+  }
+  const iv = randomBytes(12);
+  const aad = buildShareStorageAad(peer);
+  const payloadBuf = Buffer.from(
+    JSON.stringify({
+      privateShareHex: peer.privateShareScalar.toString(16),
+      paillier: {
+        nHex: peer.paillierKeyPair.publicKey.n.toString(16),
+        n2Hex: peer.paillierKeyPair.publicKey.n2.toString(16),
+        lambdaHex: peer.paillierKeyPair.lambda.toString(16),
+        muHex: peer.paillierKeyPair.mu.toString(16),
+      },
+    }),
+    'utf8',
+  );
+  const cipher = createCipheriv('aes-256-gcm', wrappingKey32, iv);
+  cipher.setAAD(aad);
+  const ciphertext = Buffer.concat([cipher.update(payloadBuf), cipher.final()]);
+  payloadBuf.fill(0);
+  const tag = cipher.getAuthTag();
+  return {
+    version: 'wayones-mpc-share-v1',
+    peerId: peer.peerId,
+    peerIndex: peer.peerIndex,
+    epoch: peer.epoch,
+    masterPublicKeyHex: peer.masterPublicKeyHex,
+    publicSharePointHex: peer.publicSharePointHex,
+    ivHex: iv.toString('hex'),
+    tagHex: tag.toString('hex'),
+    ciphertextHex: ciphertext.toString('hex'),
+    sealedAtIso: new Date().toISOString(),
+  };
+}
+
+export function openPeerShareFromStorage(
+  sealed: SealedPeerShareEnvelope,
+  wrappingKey32: Buffer,
+): ThresholdPeerNode {
+  if (wrappingKey32.length !== 32) {
+    throw new Error('CUSTODY_MPC_SHARE_WRAPPING_KEY_MUST_BE_32_BYTES');
+  }
+  const aad = buildShareStorageAad(sealed);
+  const decipher = createDecipheriv('aes-256-gcm', wrappingKey32, Buffer.from(sealed.ivHex, 'hex'));
+  decipher.setAAD(aad);
+  decipher.setAuthTag(Buffer.from(sealed.tagHex, 'hex'));
+  let parsed: {
+    privateShareHex: string;
+    paillier: { nHex: string; n2Hex: string; lambdaHex: string; muHex: string };
+  };
+  try {
+    const plaintext = Buffer.concat([
+      decipher.update(Buffer.from(sealed.ciphertextHex, 'hex')),
+      decipher.final(),
+    ]);
+    parsed = JSON.parse(plaintext.toString('utf8'));
+    plaintext.fill(0);
+  } catch {
+    throw new Error('CUSTODY_MPC_SHARE_CORRUPTED');
+  }
+
+  const privateShareScalar = BigInt(`0x${parsed.privateShareHex}`);
+  const computedPointHex = Buffer.from(scalarToPoint(privateShareScalar, true)).toString('hex');
+  if (computedPointHex.toLowerCase() !== sealed.publicSharePointHex.toLowerCase()) {
+    throw new Error('CUSTODY_MPC_SHARE_CORRUPTED');
+  }
+
+  return {
+    peerId: sealed.peerId,
+    peerIndex: sealed.peerIndex,
+    epoch: sealed.epoch,
+    privateShareScalar,
+    publicSharePointHex: sealed.publicSharePointHex,
+    masterPublicKeyHex: sealed.masterPublicKeyHex,
+    paillierKeyPair: {
+      publicKey: {
+        n: BigInt(`0x${parsed.paillier.nHex}`),
+        n2: BigInt(`0x${parsed.paillier.n2Hex}`),
+      },
+      lambda: BigInt(`0x${parsed.paillier.lambdaHex}`),
+      mu: BigInt(`0x${parsed.paillier.muHex}`),
+    },
+  };
+}
+
+export function zeroizePeerShare(peer: ThresholdPeerNode): void {
+  peer.privateShareScalar = 0n;
+  peer.paillierKeyPair.lambda = 0n;
+  peer.paillierKeyPair.mu = 0n;
+}
+
+/**
+ * Dynamic quorum resharing with participant revocation & replacement peer enrollment.
+ * Surviving quorum of >= threshold peers converts shares to additive shares, samples fresh
+ * threshold polynomials g_s(0) = w_s, verifies Feldman commitments, and distributes new
+ * epoch shares across surviving peers + replacementPeerId without any trusted dealer.
+ */
+export function replaceAndReshareParticipantPoc(params: {
+  cluster: ThresholdClusterState;
+  survivingPeerIds: string[];
+  revokedPeerId: string;
+  replacementPeerId: string;
+}): ThresholdClusterState {
+  const { cluster, survivingPeerIds, revokedPeerId, replacementPeerId } = params;
+  if (cluster.channel.isPeerRevoked(revokedPeerId)) {
+    throw new Error(`CUSTODY_MPC_PEER_ALREADY_REVOKED:${revokedPeerId}`);
+  }
+  const uniqueSurvivingIds = [...new Set(survivingPeerIds)].filter((id) => id !== revokedPeerId);
+  if (uniqueSurvivingIds.length < cluster.threshold) {
+    throw new Error('CUSTODY_MPC_RESHARE_INSUFFICIENT_QUORUM');
+  }
+  const revokedPeer = cluster.peers.find((p) => p.peerId === revokedPeerId);
+  if (!revokedPeer) {
+    throw new Error(`CUSTODY_MPC_REVOKED_PEER_NOT_FOUND:${revokedPeerId}`);
+  }
+
+  const senders = uniqueSurvivingIds.map((id) => {
+    const peer = cluster.peers.find((p) => p.peerId === id);
+    if (!peer || peer.epoch !== cluster.epoch) {
+      throw new Error(`CUSTODY_MPC_RESHARE_INVALID_SENDER:${id}`);
+    }
+    return peer;
+  });
+
+  // Zeroize revoked peer share and permanently revoke its transport credentials.
+  zeroizePeerShare(revokedPeer);
+  cluster.channel.revokePeer(revokedPeerId);
+  cluster.channel.registerPeer(replacementPeerId);
+
+  const nextEpoch = cluster.epoch + 1;
+  const sessionId = `replace-reshare-${randomUUID()}`;
+  const intentDigest = createHash('sha256').update(sessionId).digest('hex');
+
+  const senderIndices = senders.map((s) => s.peerIndex);
+  const newMemberSpecs: Array<{
+    peerId: string;
+    peerIndex: number;
+    paillierKeyPair: PaillierKeyPair;
+  }> = [
+    ...senders.map((s) => ({
+      peerId: s.peerId,
+      peerIndex: s.peerIndex,
+      paillierKeyPair: s.paillierKeyPair,
+    })),
+    {
+      peerId: replacementPeerId,
+      peerIndex: revokedPeer.peerIndex,
+      paillierKeyPair: generatePaillierKeyPair(),
+    },
+  ];
+  for (const existing of cluster.peers) {
+    if (
+      existing.peerId !== revokedPeerId &&
+      !newMemberSpecs.some((m) => m.peerId === existing.peerId)
+    ) {
+      newMemberSpecs.push({
+        peerId: existing.peerId,
+        peerIndex: existing.peerIndex,
+        paillierKeyPair: existing.paillierKeyPair,
+      });
+    }
+  }
+
+  const polynomials = new Map<string, bigint[]>();
+  const commitments = new Map<string, Uint8Array[]>();
+  for (const sender of senders) {
+    const lambda = lagrangeCoefficientAtZero(sender.peerIndex, senderIndices);
+    const w = mod(lambda * sender.privateShareScalar, Q);
+    const coeffs: bigint[] = [w];
+    for (let k = 1; k < cluster.threshold; k += 1) {
+      coeffs.push(randomNonZeroScalar(Q));
+    }
+    polynomials.set(sender.peerId, coeffs);
+    commitments.set(sender.peerId, coeffs.map((c) => scalarToPoint(c, true)));
+  }
+
+  const newPeers: ThresholdPeerNode[] = [];
+  for (const member of newMemberSpecs) {
+    const xRecv = BigInt(member.peerIndex);
+    let combinedNewShare = 0n;
+
+    for (const sender of senders) {
+      const coeffs = polynomials.get(sender.peerId)!;
+      const subShare = evalPolynomial(coeffs, xRecv);
+      const sealed = cluster.channel.seal({
+        sessionId,
+        intentDigest,
+        phase: 'RESHARE',
+        round: 1,
+        fromPeerId: sender.peerId,
+        toPeerId: member.peerId,
+        payload: { subShareHex: subShare.toString(16) },
+      });
+      const opened = cluster.channel.open<{ subShareHex: string }>(sealed, member.peerId);
+      const parsed = BigInt(`0x${opened.subShareHex}`);
+      const lhsPoint = scalarToPoint(parsed, true);
+      const rhsPoint = evaluateFeldmanCommitmentPoint(commitments.get(sender.peerId)!, xRecv);
+      if (!Buffer.from(lhsPoint).equals(Buffer.from(rhsPoint))) {
+        throw new Error(`CUSTODY_MPC_REPLACE_RESHARE_VSS_FAILED:${sender.peerId}->${member.peerId}`);
+      }
+      const expectedZeroCommit = ecc.pointMultiply(
+        Buffer.from(sender.publicSharePointHex, 'hex'),
+        bigIntToBytes32(lagrangeCoefficientAtZero(sender.peerIndex, senderIndices)),
+        true,
+      );
+      if (
+        !expectedZeroCommit ||
+        !Buffer.from(commitments.get(sender.peerId)![0]).equals(Buffer.from(expectedZeroCommit))
+      ) {
+        throw new Error('CUSTODY_MPC_REPLACE_RESHARE_BASE_COMMIT_MISMATCH');
+      }
+      combinedNewShare = mod(combinedNewShare + parsed, Q);
+    }
+
+    newPeers.push({
+      peerId: member.peerId,
+      peerIndex: member.peerIndex,
+      epoch: nextEpoch,
+      privateShareScalar: combinedNewShare,
+      publicSharePointHex: Buffer.from(scalarToPoint(combinedNewShare, true)).toString('hex'),
+      masterPublicKeyHex: cluster.masterPublicKeyHex,
+      paillierKeyPair: member.paillierKeyPair,
+    });
+  }
+
+  return {
+    ...cluster,
+    epoch: nextEpoch,
+    totalPeers: newPeers.length,
+    peers: newPeers,
+    revokedPeerIds: [...(cluster.revokedPeerIds || []), revokedPeerId],
   };
 }
 
@@ -727,6 +1049,9 @@ export function signDigestThresholdEcdsaPoc(params: {
   intentDigest?: string;
   faultInjection?: {
     tamperPeerChannel?: boolean;
+    timeoutPeerId?: string;
+    abortRound?: number;
+    maliciousGammaPeerId?: string;
   };
 }): ThresholdEcdsaSignatureResult {
   const { cluster, digest32, participatingPeerIds, faultInjection } = params;
@@ -734,8 +1059,21 @@ export function signDigestThresholdEcdsaPoc(params: {
     throw new Error('CUSTODY_MPC_DIGEST_MUST_BE_32_BYTES');
   }
 
+  const sessionId = params.sessionId || `sign-${randomUUID()}`;
+  const consumedSessions = cluster.consumedSessionIds ?? [];
+  if (consumedSessions.includes(sessionId)) {
+    throw new Error(`CUSTODY_MPC_SESSION_REPLAY_DETECTED:${sessionId}`);
+  }
+
+  if (faultInjection?.timeoutPeerId && participatingPeerIds.includes(faultInjection.timeoutPeerId)) {
+    throw new Error(`CUSTODY_MPC_SIGNING_TIMEOUT:${faultInjection.timeoutPeerId}`);
+  }
+
   const uniqueIds = [...new Set(participatingPeerIds)];
   const participants = uniqueIds.map((id) => {
+    if (cluster.channel.isPeerRevoked(id) || cluster.revokedPeerIds?.includes(id)) {
+      throw new Error(`CUSTODY_MPC_PEER_REVOKED:${id}`);
+    }
     const found = cluster.peers.find((p) => p.peerId === id);
     if (!found) {
       throw new Error(`CUSTODY_MPC_PEER_OFFLINE_OR_UNKNOWN:${id}`);
@@ -754,7 +1092,10 @@ export function signDigestThresholdEcdsaPoc(params: {
     throw new Error('CUSTODY_MPC_SHARE_EPOCH_MISMATCH');
   }
 
-  const sessionId = params.sessionId || `sign-${randomUUID()}`;
+  if (faultInjection?.abortRound === 1) {
+    throw new Error('CUSTODY_MPC_PROTOCOL_ABORTED:ROUND_1');
+  }
+
   const intentDigest =
     params.intentDigest || createHash('sha256').update(digest32).digest('hex');
   const participantIndices = participants.map((p) => p.peerIndex);
@@ -884,6 +1225,17 @@ export function signDigestThresholdEcdsaPoc(params: {
     cluster.channel.open({ ...sealed, ciphertextHex: flipped }, participants[1].peerId);
   }
 
+  if (faultInjection?.maliciousGammaPeerId && gammaPoints.has(faultInjection.maliciousGammaPeerId)) {
+    gammaPoints.set(
+      faultInjection.maliciousGammaPeerId,
+      scalarToPoint(randomNonZeroScalar(Q), true),
+    );
+  }
+
+  if (faultInjection?.abortRound === 2) {
+    throw new Error('CUSTODY_MPC_PROTOCOL_ABORTED:ROUND_2');
+  }
+
   // Step 3: Reveal Gamma_i and delta_i, verify commitments, compute R = delta^-1 * sum(Gamma_i) = k^-1 * G.
   let delta = 0n;
   const verifiedGammaPoints: Uint8Array[] = [];
@@ -958,6 +1310,14 @@ export function signDigestThresholdEcdsaPoc(params: {
   if (recoveryId === null) {
     throw new Error('CUSTODY_MPC_RECOVERY_ID_NOT_FOUND');
   }
+
+  // Zeroize ephemeral signing scalars and record consumed session ID to prevent replay.
+  kShares.forEach((_v, k) => kShares.set(k, 0n));
+  gammaShares.forEach((_v, k) => gammaShares.set(k, 0n));
+  deltaShares.forEach((_v, k) => deltaShares.set(k, 0n));
+  sigmaShares.forEach((_v, k) => sigmaShares.set(k, 0n));
+  wShares.forEach((_v, k) => wShares.set(k, 0n));
+  cluster.consumedSessionIds = [...consumedSessions, sessionId];
 
   return {
     rHex,
@@ -1046,15 +1406,30 @@ export class LocalThresholdMpcPocSignerAdapter implements NonExportableSignerPro
       const toAddress =
         intent.tokenContract !== null ? intent.tokenContract : intent.destinationAddress;
       const value = intent.tokenContract !== null ? 0n : BigInt(intent.amountBaseUnits);
-      const gasLimit = intent.tokenContract !== null ? 65_000n : 21_000n;
-      const maxFeePerGas = BigInt(intent.maxFeeBaseUnits) / gasLimit;
+      const gasParams = intent.policyContext?.gasParameters;
+      const gasLimit = gasParams
+        ? BigInt(gasParams.gasLimit)
+        : intent.tokenContract !== null
+          ? 65_000n
+          : 21_000n;
+      const maxFeePerGas = gasParams?.maxFeePerGas
+        ? BigInt(gasParams.maxFeePerGas)
+        : gasParams?.gasPrice
+          ? BigInt(gasParams.gasPrice)
+          : BigInt(intent.maxFeeBaseUnits) / gasLimit;
+      const maxPriorityFeePerGas = gasParams?.maxPriorityFeePerGas
+        ? BigInt(gasParams.maxPriorityFeePerGas)
+        : 1_000_000_000n < maxFeePerGas
+          ? 1_000_000_000n
+          : maxFeePerGas;
       const unsignedTx = ethers.Transaction.from({
-        type: 2,
+        type: gasParams?.type ?? 2,
         chainId: intent.chainId,
-        nonce: 0,
+        nonce: intent.txNonce ?? 0,
         gasLimit,
-        maxPriorityFeePerGas: 1_000_000_000n < maxFeePerGas ? 1_000_000_000n : maxFeePerGas,
-        maxFeePerGas,
+        ...(gasParams?.type === 0
+          ? { gasPrice: maxFeePerGas }
+          : { maxPriorityFeePerGas, maxFeePerGas }),
         to: toAddress,
         value,
         data: txData,
@@ -1097,17 +1472,19 @@ export class LocalThresholdMpcPocSignerAdapter implements NonExportableSignerPro
         cluster: this.cluster,
         digest32,
         participatingPeerIds: activePeers,
-        sessionId,
+        sessionId: `${sessionId}-tron`,
         intentDigest: policy.intentDigest,
       });
       const vByte = (sig.recoveryId === 1 ? 28 : 27).toString(16).padStart(2, '0');
-      const rawSignedTxHex = `${sig.rHex}${sig.sHex}${vByte}`;
+      const primarySigHex = `${sig.rHex}${sig.sHex}${vByte}`;
       const envelope: SignedTransactionEnvelope = {
         signerProvider: this.providerName,
         keyId: `${this.cluster.clusterId}:epoch-${this.cluster.epoch}`,
         intentDigest: policy.intentDigest,
-        rawSignedTxHex,
+        rawSignedTxHex: primarySigHex,
         txHash: digest32.toString('hex'),
+        tronSignaturesHex: [primarySigHex],
+        tronPermissionId: intent.policyContext?.tronMetadata?.permissionId,
         attestedAtIso: new Date().toISOString(),
       };
       const verified = verifyReconstructedSignedEnvelope(intent, envelope);
@@ -1118,6 +1495,48 @@ export class LocalThresholdMpcPocSignerAdapter implements NonExportableSignerPro
     }
 
     if (intent.networkCode === 'BTC') {
+      const psbtBase64 = intent.policyContext?.psbtBase64;
+      if (psbtBase64) {
+        const psbtCheck = validateBip174PsbtAgainstIntent(intent);
+        if (!psbtCheck.valid) {
+          throw new Error(`CUSTODY_MPC_PSBT_REJECTED:${psbtCheck.reason}`);
+        }
+        const psbt = bitcoin.Psbt.fromBase64(psbtBase64, { network: bitcoin.networks.bitcoin });
+        const pubkeyBuf = Buffer.from(this.cluster.masterPublicKeyHex, 'hex');
+        const signerWrapper: bitcoin.Signer = {
+          publicKey: pubkeyBuf,
+          sign: (hash: Buffer): Buffer => {
+            const sig = signDigestThresholdEcdsaPoc({
+              cluster: this.cluster,
+              digest32: Uint8Array.from(hash),
+              participatingPeerIds: activePeers,
+              sessionId: `${sessionId}-psbt-${randomUUID().slice(0, 8)}`,
+              intentDigest: policy.intentDigest,
+            });
+            return Buffer.from(sig.compact64Hex, 'hex');
+          },
+        };
+        for (let idx = 0; idx < psbt.inputCount; idx += 1) {
+          psbt.signInput(idx, signerWrapper, [bitcoin.Transaction.SIGHASH_ALL]);
+        }
+        psbt.finalizeAllInputs();
+        const extractedTx = psbt.extractTransaction();
+        const envelope: SignedTransactionEnvelope = {
+          signerProvider: this.providerName,
+          keyId: `${this.cluster.clusterId}:epoch-${this.cluster.epoch}`,
+          intentDigest: policy.intentDigest,
+          rawSignedTxHex: extractedTx.toHex(),
+          txHash: extractedTx.getId(),
+          signedPsbtBase64: psbt.toBase64(),
+          attestedAtIso: new Date().toISOString(),
+        };
+        const verified = verifyReconstructedSignedEnvelope(intent, envelope);
+        if (!verified.valid) {
+          throw new Error(`CUSTODY_MPC_ENVELOPE_REJECTED:${verified.reason}`);
+        }
+        return envelope;
+      }
+
       const tx = new bitcoin.Transaction();
       tx.version = 2;
       const inputs = intent.policyContext?.utxoInputs || [];
@@ -1135,6 +1554,7 @@ export class LocalThresholdMpcPocSignerAdapter implements NonExportableSignerPro
           valueNum,
         );
       }
+      // Per BIP-143, P2WPKH witness scriptCode equals the standard P2PKH 25-byte script.
       const p2wpkhScript = bitcoin.payments.p2pkh({
         pubkey: Buffer.from(this.cluster.masterPublicKeyHex, 'hex'),
         network: bitcoin.networks.bitcoin,

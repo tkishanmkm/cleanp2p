@@ -330,7 +330,7 @@ async function resolveSweepKytScreeningId(
 
   const { data: screening, error: screeningErr } = await supabaseAdmin
     .from('onchain_kyt_screenings')
-    .select('id, screening_reference')
+    .select('id, screening_reference, canonical_outcome, evaluated_at, expires_at')
     .eq('operation_type', 'deposit')
     .eq('operation_id', String(sweepOp.deposit_id))
     .eq('decision', 'APPROVED')
@@ -339,9 +339,14 @@ async function resolveSweepKytScreeningId(
     .maybeSingle();
 
   const resolved = String(screening?.screening_reference || screening?.id || '').trim();
-  if (screeningErr || !resolved) {
+  const canonicalOk = !screening?.canonical_outcome || screening.canonical_outcome === 'APPROVED';
+  const nowMs = Date.now();
+  const evalMs = screening?.evaluated_at ? Date.parse(String(screening.evaluated_at)) : Number.NaN;
+  const freshOk = !screening?.evaluated_at || (Number.isFinite(evalMs) && nowMs - evalMs >= 0 && nowMs - evalMs <= 15 * 60_000);
+  const notExpired = !screening?.expires_at || Date.parse(String(screening.expires_at)) > nowMs;
+  if (screeningErr || !resolved || !canonicalOk || !freshOk || !notExpired) {
     throw new Error(
-      'CUSTODY_SIGNING_KYT_NOT_APPROVED: No approved KYT screening decision exists for this deposit sweep.',
+      'CUSTODY_SIGNING_KYT_NOT_APPROVED: No fresh approved KYT screening decision exists for this deposit sweep.',
     );
   }
   return resolved;
@@ -5921,6 +5926,15 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
         tx_hash: depositForKyt.tx_hash,
         provider_name: sweepKytResult.providerName,
         decision: sweepKytResult.decision,
+        canonical_outcome: sweepKytResult.outcome ?? null,
+        policy_version: sweepKytResult.policyVersion ?? null,
+        provider_contract_version: sweepKytResult.providerContractVersion ?? null,
+        raw_response_sha256: sweepKytResult.rawResponseSha256 ?? null,
+        warnings: sweepKytResult.warnings ?? [],
+        partial_evidence: sweepKytResult.partialEvidence ?? false,
+        deprecated_endpoint_detected: sweepKytResult.deprecatedEndpointDetected ?? false,
+        participant_addresses: sweepKytResult.participantAddresses ?? priorSourceAddresses,
+        expires_at: sweepKytResult.expiresAtIso ?? null,
         risk_score: sweepKytResult.riskScore,
         reason_codes: sweepKytResult.reasonCodes,
         screening_reference: sweepKytResult.screeningId,

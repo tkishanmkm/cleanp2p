@@ -1,4 +1,10 @@
 import { isProductionCapabilityReleased } from '@/lib/security/production-funds-readiness';
+import {
+  PUBLICAML_CONTRACT_VERSION,
+  PUBLICAML_ENDPOINTS,
+  resetPublicAmlAggregatorRuntimeForTests,
+  screenTransactionWithEvidenceAggregator,
+} from '@/lib/compliance/publicaml-evidence-aggregator';
 
 export type KytDirection = 'deposit' | 'withdrawal';
 export type KytRiskDecision = 'APPROVED' | 'MANUAL_REVIEW' | 'REJECTED' | 'SCREENING_UNAVAILABLE';
@@ -22,7 +28,7 @@ export function toCanonicalKytOutcome(decision: KytRiskDecision): CanonicalKytOu
 
 export interface KytScreeningRequest {
   direction: KytDirection;
-  asset: 'BTC' | 'LTC' | 'ETH' | 'USDT';
+  asset: 'BTC' | 'LTC' | 'ETH' | 'BNB' | 'TRX' | 'USDT';
   networkCode: 'BTC' | 'LTC' | 'ETH' | 'ERC20' | 'BEP20' | 'BSC' | 'TRC20' | 'TRON';
   address: string;
   /** All independently verified input/source addresses for multi-input UTXO transactions. */
@@ -34,6 +40,15 @@ export interface KytScreeningRequest {
   transactionFocusAddress?: string;
   /** Verified chain block containing txHash; sent to providers that require it. */
   blockNumber?: number;
+  /** Verified chain block hash containing txHash for reorg binding. */
+  blockHash?: string;
+  /** Canonical token contract address verified on-chain (null for native assets). */
+  tokenContract?: string | null;
+  includeRiskPathTrace?: boolean;
+  riskPathSources?: Array<{ src: string; direction: 'in' | 'out' }>;
+  includeSwapThroughCheck?: boolean;
+  strictNonDeprecatedTxApproval?: boolean;
+  evidenceTtlMs?: number;
 }
 
 export interface KytProviderRawResponse {
@@ -50,8 +65,19 @@ export interface KytScreeningEvaluation {
   decision: KytRiskDecision;
   outcome?: CanonicalKytOutcome;
   policyVersion?: string;
+  providerContractVersion?: string;
   retryAfterSeconds?: number | null;
   reasonCodes: string[];
+  warnings?: string[];
+  partialEvidence?: boolean;
+  deprecatedEndpointDetected?: boolean;
+  riskPathStatus?: string | null;
+  participantAddresses?: string[];
+  rawResponseSha256?: string | null;
+  sanitizedEvidence?: Record<string, unknown>;
+  blockHash?: string | null;
+  tokenContract?: string | null;
+  expiresAtIso?: string;
   screeningId: string | null;
   riskScore: number | null;
   providerName: string;
@@ -111,7 +137,7 @@ const HIGH_RISK_CATEGORIES = new Set([
   'issuer-freeze-unattributed',
 ]);
 
-const PUBLICAML_BASE_URL = 'https://intelapi.publicaml.org/v2/enrich';
+const PUBLICAML_BASE_URL = PUBLICAML_ENDPOINTS.v2Enrich;
 
 function parseRetryAfterSeconds(headers: Headers | undefined): number | null {
   if (!headers) return null;
@@ -617,156 +643,6 @@ export function evaluateKytRiskPolicy(
   return unavailable(providerName, 'KYT_UNRECOGNIZED_RISK_LEVEL');
 }
 
-/**
- * PublicAML address-risk adapter. The free public /v2/enrich endpoint does not
- * require credentials; an X-API-Key removes the anonymous IP limit, subject to
- * any quota assigned to that provider-issued key. This screens the supplied
- * wallet address, not the transaction hash itself.
- */
-async function screenPublicAmlAddresses(
-  request: KytScreeningRequest,
-  env: Readonly<Record<string, string | undefined>> = process.env,
-  fetchImpl: typeof fetch = fetch,
-): Promise<KytScreeningEvaluation> {
-  const providerName = env.KYT_PROVIDER_NAME?.trim() || 'publicaml';
-
-  if (!isProductionCapabilityReleased('onchainScreening', env)) {
-    return unavailable(providerName, 'ONCHAIN_SCREENING_RELEASE_DISABLED');
-  }
-
-  if (!request.address?.trim() || !Number.isFinite(request.amountUsd) || request.amountUsd < 0) {
-    return unavailable(providerName, 'KYT_INVALID_REQUEST');
-  }
-
-  const addresses = Array.from(new Set(
-    (request.addresses?.length ? request.addresses : [request.address])
-      .filter((address): address is string => typeof address === 'string')
-      .map((address) => address.trim())
-      .filter(Boolean),
-  ));
-  if (addresses.length === 0 || addresses.length > 100 || addresses.some((address) => address.length > 256)) {
-    return unavailable(providerName, 'KYT_INVALID_ADDRESS_BATCH');
-  }
-
-  const chain = publicAmlChain(request.networkCode);
-  if (!chain) {
-    return unavailable(providerName, 'KYT_PROVIDER_UNSUPPORTED_NETWORK');
-  }
-
-  const endpointRaw = env.KYT_SCREENING_API_URL?.trim() || PUBLICAML_BASE_URL;
-  let endpoint: URL;
-  try {
-    endpoint = new URL(endpointRaw);
-  } catch {
-    return unavailable(providerName, 'KYT_ENDPOINT_INVALID');
-  }
-
-  if (
-    endpoint.protocol !== 'https:' ||
-    endpoint.hostname !== 'intelapi.publicaml.org' ||
-    endpoint.pathname !== '/v2/enrich' ||
-    endpoint.username ||
-    endpoint.password
-  ) {
-    return unavailable(providerName, 'KYT_PUBLICAML_ENDPOINT_NOT_ALLOWED');
-  }
-
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const apiKey = env.KYT_SCREENING_API_KEY?.trim();
-  if (apiKey) headers['X-API-Key'] = apiKey;
-
-  try {
-    const response = await fetchImpl(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        addresses: addresses.map((wallet_address) => ({ wallet_address, chain })),
-        include: ['risk', 'axes'],
-      }),
-      signal: AbortSignal.timeout(8_000),
-      cache: 'no-store',
-      redirect: 'error',
-    });
-
-    if (!response.ok) {
-      const retryAfterSeconds = response.status === 429 ? parseRetryAfterSeconds(response.headers) : null;
-      return unavailable(
-        providerName,
-        `KYT_HTTP_ERROR_${response.status}`,
-        retryAfterSeconds,
-      );
-    }
-
-    const body: unknown = await response.json();
-    const bodyRecord = isRecord(body) ? body : {};
-    const warningsPresent =
-      (Array.isArray(bodyRecord.warnings) && bodyRecord.warnings.length > 0) ||
-      bodyRecord.partial === true ||
-      bodyRecord.degraded === true;
-
-    const txChain = publicAmlTransactionChain(request.networkCode);
-    const explicitlyNotFound = txChain && Array.isArray(bodyRecord.not_found)
-      ? bodyRecord.not_found.some((entry) => {
-          if (typeof entry === 'string') {
-            return addresses.some((addr) => walletMatches(txChain, entry, addr));
-          }
-          if (isRecord(entry)) {
-            return addresses.some((addr) => walletMatches(txChain, entry.wallet_address, addr));
-          }
-          return false;
-        })
-      : false;
-    if (explicitlyNotFound) {
-      return unavailable(providerName, 'KYT_ADDRESS_NOT_FOUND_IN_PROVIDER_GRAPH');
-    }
-
-    const normalizedResults = addresses.map((address) =>
-      normalizePublicAmlResponse(body, address, chain, request.asset),
-    );
-    // A partial batch response is not a clean result: every transaction input
-    // must have a scored entity before any deposit can be credited.
-    if (normalizedResults.some((item) => item === null)) {
-      return unavailable(providerName, 'KYT_ADDRESS_NOT_FOUND_IN_PROVIDER_GRAPH');
-    }
-
-    const evaluations = normalizedResults.map((item) => evaluateKytRiskPolicy(item, providerName));
-    const decisions = evaluations.map((item) => item.decision);
-    let decision: KytRiskDecision = decisions.includes('REJECTED')
-      ? 'REJECTED'
-      : decisions.includes('MANUAL_REVIEW')
-        ? 'MANUAL_REVIEW'
-        : decisions.includes('SCREENING_UNAVAILABLE')
-          ? 'SCREENING_UNAVAILABLE'
-          : 'APPROVED';
-    const reasonCodes = new Set(evaluations.flatMap((item) => item.reasonCodes));
-    if (warningsPresent) {
-      reasonCodes.add('KYT_PROVIDER_WARNING_PRESENT');
-      if (decision === 'APPROVED') {
-        decision = 'MANUAL_REVIEW';
-      }
-    }
-    const scores = evaluations
-      .map((item) => item.riskScore)
-      .filter((score): score is number => typeof score === 'number' && Number.isFinite(score));
-    const requestId = typeof bodyRecord.request_id === 'string' ? bodyRecord.request_id.trim().slice(0, 128) : null;
-
-    return {
-      decision,
-      outcome: toCanonicalKytOutcome(decision),
-      policyVersion: KYT_POLICY_VERSION,
-      retryAfterSeconds: null,
-      reasonCodes: Array.from(reasonCodes),
-      screeningId: requestId || evaluations.find((item) => item.screeningId)?.screeningId || null,
-      riskScore: scores.length ? Math.max(...scores) : null,
-      providerName,
-      evaluatedAtIso: new Date().toISOString(),
-    };
-  } catch {
-    return unavailable(providerName, 'KYT_TIMEOUT_OR_NETWORK_ERROR');
-  }
-}
-
-
 const DEFAULT_KYT_CACHE_TTL_MS = 300_000;
 const MAX_KYT_CACHE_ENTRIES = 1000;
 const kytInFlightRequests = new Map<string, Promise<KytScreeningEvaluation>>();
@@ -775,6 +651,7 @@ const kytResultCache = new Map<string, { expiresAtMs: number; result: KytScreeni
 export function clearKytScreeningCacheForTests(): void {
   kytInFlightRequests.clear();
   kytResultCache.clear();
+  resetPublicAmlAggregatorRuntimeForTests();
 }
 
 function buildKytCacheKey(
@@ -792,7 +669,10 @@ function buildKytCacheKey(
     sortedAddrs,
     normalizeTransactionHash(request.txHash),
     request.blockNumber ?? null,
+    request.blockHash ?? null,
+    request.tokenContract ?? null,
     request.transactionFocusAddress?.trim() ?? null,
+    request.strictNonDeprecatedTxApproval ?? false,
     endpoint,
     env.NODE_ENV ?? '',
   ]);
@@ -803,47 +683,62 @@ async function executeScreenOnchainOperationUncached(
   env: Readonly<Record<string, string | undefined>>,
   fetchImpl: typeof fetch,
 ): Promise<KytScreeningEvaluation> {
-  const addressResult = await screenPublicAmlAddresses(request, env, fetchImpl);
-  if (!request.transactionFocusAddress) return addressResult;
-  if (addressResult.decision !== 'APPROVED') return addressResult;
+  if (!request.address?.trim() || !Number.isFinite(request.amountUsd) || request.amountUsd < 0) {
+    return unavailable(env.KYT_PROVIDER_NAME?.trim() || 'publicaml', 'KYT_INVALID_REQUEST');
+  }
 
-  const transactionResult = await screenPublicAmlTransaction({
-    direction: request.direction,
-    networkCode: request.networkCode,
-    txHash: request.txHash || '',
-    blockNumber: request.blockNumber ?? Number.NaN,
-    focusAddress: request.transactionFocusAddress,
-    counterpartyAddresses: request.addresses?.length ? request.addresses : [request.address],
-  }, env, fetchImpl);
+  const aggregated = await screenTransactionWithEvidenceAggregator(
+    {
+      direction: request.direction,
+      asset: request.asset,
+      networkCode: request.networkCode,
+      addresses: request.addresses?.length ? request.addresses : [request.address],
+      txHash: request.txHash,
+      blockNumber: request.blockNumber,
+      blockHash: request.blockHash,
+      tokenContract: request.tokenContract,
+      focusAddress: request.transactionFocusAddress,
+      counterpartyAddresses: request.addresses?.length ? request.addresses : [request.address],
+      userId: request.userId,
+      includeRiskPathTrace: request.includeRiskPathTrace,
+      riskPathSources: request.riskPathSources,
+      includeSwapThroughCheck: request.includeSwapThroughCheck,
+      strictNonDeprecatedTxApproval: request.strictNonDeprecatedTxApproval,
+      evidenceTtlMs: request.evidenceTtlMs,
+    },
+    env,
+    fetchImpl,
+  );
 
-  const priority: Record<KytRiskDecision, number> = {
-    APPROVED: 0,
-    MANUAL_REVIEW: 1,
-    SCREENING_UNAVAILABLE: 2,
-    REJECTED: 3,
-  };
-  const decision = priority[transactionResult.decision] > priority[addressResult.decision]
-    ? transactionResult.decision
-    : addressResult.decision;
-  const scores = [addressResult.riskScore, transactionResult.riskScore]
-    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
-
+  // If the first call returned non-APPROVED on address checks when transactionFocusAddress was omitted,
+  // or returned APPROVED/REVIEW/BLOCKED/UNAVAILABLE across address+tx checks, expose unified contract.
   return {
-    decision,
-    outcome: toCanonicalKytOutcome(decision),
-    policyVersion: KYT_POLICY_VERSION,
-    retryAfterSeconds: transactionResult.retryAfterSeconds ?? addressResult.retryAfterSeconds ?? null,
-    reasonCodes: Array.from(new Set([...addressResult.reasonCodes, ...transactionResult.reasonCodes])),
-    screeningId: addressResult.screeningId,
-    riskScore: scores.length ? Math.max(...scores) : null,
-    providerName: addressResult.providerName,
-    evaluatedAtIso: new Date().toISOString(),
-    transactionScreeningReference: transactionResult.transactionScreeningReference ?? transactionResult.screeningId,
-    transactionRiskScore: transactionResult.transactionRiskScore ?? transactionResult.riskScore,
-    transactionRiskLevel: transactionResult.transactionRiskLevel ?? null,
-    transactionDecision: transactionResult.transactionDecision ?? null,
-    transactionBlockNumber: transactionResult.transactionBlockNumber ?? null,
-    transactionFocusAddress: transactionResult.transactionFocusAddress ?? request.transactionFocusAddress,
+    decision: aggregated.legacyDecision,
+    outcome: aggregated.outcome,
+    policyVersion: aggregated.policyVersion,
+    providerContractVersion: PUBLICAML_CONTRACT_VERSION,
+    retryAfterSeconds: aggregated.retryAfterSeconds,
+    reasonCodes: aggregated.reasonCodes,
+    warnings: aggregated.warnings,
+    partialEvidence: aggregated.partialEvidence,
+    deprecatedEndpointDetected: aggregated.deprecatedEndpointDetected,
+    riskPathStatus: aggregated.riskPathStatus,
+    participantAddresses: aggregated.participantAddresses,
+    rawResponseSha256: aggregated.rawResponseSha256,
+    sanitizedEvidence: aggregated.sanitizedEvidence,
+    blockHash: request.blockHash ?? null,
+    tokenContract: request.tokenContract ?? null,
+    expiresAtIso: aggregated.expiresAtIso,
+    screeningId: aggregated.screeningId,
+    riskScore: aggregated.riskScore,
+    providerName: aggregated.providerName,
+    evaluatedAtIso: aggregated.evaluatedAtIso,
+    transactionScreeningReference: aggregated.transactionScreeningReference,
+    transactionRiskScore: aggregated.transactionRiskScore,
+    transactionRiskLevel: aggregated.transactionRiskLevel,
+    transactionDecision: aggregated.transactionDecision,
+    transactionBlockNumber: Number.isSafeInteger(request.blockNumber) ? request.blockNumber! : null,
+    transactionFocusAddress: request.transactionFocusAddress ?? null,
   };
 }
 

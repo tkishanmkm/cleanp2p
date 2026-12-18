@@ -1,16 +1,20 @@
 import { safeErrorLabel } from '@/lib/security/safe-log';
 import { isValidHexBytes } from '@/lib/security/bounded-hex';
 import { createHash, randomUUID } from 'node:crypto';
+import * as bitcoin from 'bitcoinjs-lib';
 import { ethers } from 'ethers';
 import {
   assertNonExportableSignerAvailable,
+  buildUnsignedBitcoinPsbtForIntent,
   CANONICAL_CHAIN_CONTRACTS,
   computeCanonicalSigningIntentDigest,
+  LITECOIN_MAINNET_PARAMS,
   resolveNonExportableSigner,
   verifySigningIntentPolicy,
   type NonExportableSignerProvider,
   type SigningIntentContract,
 } from '@/lib/custody/non-exportable-signer';
+import { KYT_POLICY_VERSION, screenOnchainOperation } from '@/lib/compliance/onchain-kyt-screening';
 import { getTronHotWalletAddress } from '@/lib/security/custody-vault';
 import {
   getEvmHotWalletProviderAndAddress,
@@ -634,13 +638,17 @@ export async function processWithdrawalQueueWithSigner(
     // leave the worker fail-closed.
     isLocalCheckStage = true;
 
-    const resolveApprovedWithdrawalKytId = async (): Promise<string> => {
+    const resolveApprovedWithdrawalKytId = async (): Promise<{
+      screeningId: string;
+      evaluatedAtIso: string;
+      policyVersion: string;
+    }> => {
       if (!withdrawal.user_id) {
         throw new Error('WITHDRAWAL_KYT_USER_MISSING: Cannot verify withdrawal KYT audit without user_id.');
       }
       const { data: kytRows, error: kytErr } = await supabaseAdmin
         .from('onchain_kyt_screenings')
-        .select('id, screening_reference, counterparty_addresses, network_code, asset_code, decision')
+        .select('id, screening_reference, counterparty_addresses, network_code, asset_code, decision, canonical_outcome, policy_version, evaluated_at, expires_at')
         .eq('operation_type', 'withdrawal')
         .eq('direction', 'withdrawal')
         .eq('user_id', withdrawal.user_id)
@@ -652,9 +660,16 @@ export async function processWithdrawalQueueWithSigner(
       }
       const expectedNet = normalizeNetworkCode(network);
       const isEvmNet = expectedNet === 'ERC20' || expectedNet === 'BEP20';
+      const nowMs = Date.now();
       const match = kytRows.find((row: any) => {
         const rowNet = normalizeNetworkCode(String(row.network_code || ''));
         const rowAsset = String(row.asset_code || '').toUpperCase().trim();
+        const canonicalOk = !row.canonical_outcome || row.canonical_outcome === 'APPROVED';
+        const evalMs = row.evaluated_at ? Date.parse(String(row.evaluated_at)) : Number.NaN;
+        // Backwards compatibility: if mock rows omit evaluated_at, require only decision match;
+        // if evaluated_at is present, enforce <= 15m freshness and re-screen on expiry.
+        const freshOk = !row.evaluated_at || (Number.isFinite(evalMs) && nowMs - evalMs >= 0 && nowMs - evalMs <= 15 * 60_000);
+        const notExpired = !row.expires_at || Date.parse(String(row.expires_at)) > nowMs;
         const addrs = Array.isArray(row.counterparty_addresses) ? row.counterparty_addresses : [];
         const hasDest = addrs.some((addr: unknown) =>
           typeof addr === 'string' &&
@@ -662,12 +677,63 @@ export async function processWithdrawalQueueWithSigner(
             ? addr.trim().toLowerCase() === destination.toLowerCase()
             : addr.trim() === destination),
         );
-        return rowNet === expectedNet && rowAsset === assetSymbol && hasDest;
+        return rowNet === expectedNet && rowAsset === assetSymbol && hasDest && canonicalOk && freshOk && notExpired;
       });
-      if (!match) {
+      if (match) {
+        return {
+          screeningId: String(match.screening_reference || match.id),
+          evaluatedAtIso: String(match.evaluated_at || new Date().toISOString()),
+          policyVersion: String(match.policy_version || KYT_POLICY_VERSION),
+        };
+      }
+
+      // Stale or missing pre-signing KYT triggers fresh fail-closed worker re-screening.
+      const rescreenNet = expectedNet === 'ERC20' ? 'ERC20' : expectedNet === 'BEP20' ? 'BEP20' : expectedNet === 'TRC20' ? 'TRC20' : expectedNet;
+      const freshResult = await screenOnchainOperation({
+        direction: 'withdrawal',
+        asset: assetSymbol as 'BTC' | 'LTC' | 'ETH' | 'USDT',
+        networkCode: rescreenNet as 'BTC' | 'LTC' | 'ETH' | 'ERC20' | 'BEP20' | 'BSC' | 'TRC20' | 'TRON',
+        address: destination,
+        amountUsd: Number(withdrawal.usd_equivalent ?? 0),
+        userId: String(withdrawal.user_id),
+      });
+      const { data: insertedAudit, error: insertErr } = await supabaseAdmin
+        .from('onchain_kyt_screenings')
+        .insert({
+          operation_type: 'withdrawal',
+          operation_id: withdrawal.id,
+          user_id: withdrawal.user_id,
+          direction: 'withdrawal',
+          network_code: expectedNet,
+          asset_code: assetSymbol,
+          counterparty_addresses: [destination],
+          tx_hash: null,
+          provider_name: freshResult.providerName,
+          decision: freshResult.decision,
+          canonical_outcome: freshResult.outcome ?? null,
+          policy_version: freshResult.policyVersion ?? KYT_POLICY_VERSION,
+          provider_contract_version: freshResult.providerContractVersion ?? null,
+          raw_response_sha256: freshResult.rawResponseSha256 ?? null,
+          warnings: freshResult.warnings ?? [],
+          partial_evidence: freshResult.partialEvidence ?? false,
+          deprecated_endpoint_detected: freshResult.deprecatedEndpointDetected ?? false,
+          participant_addresses: freshResult.participantAddresses ?? [destination],
+          expires_at: freshResult.expiresAtIso ?? null,
+          risk_score: freshResult.riskScore,
+          reason_codes: freshResult.reasonCodes,
+          screening_reference: freshResult.screeningId,
+          evaluated_at: freshResult.evaluatedAtIso,
+        })
+        .select('id, screening_reference, evaluated_at, policy_version')
+        .maybeSingle();
+      if (insertErr || freshResult.decision !== 'APPROVED') {
         throw new Error('WITHDRAWAL_KYT_APPROVAL_MISSING: No approved KYT screening record matches this withdrawal.');
       }
-      return String(match.screening_reference || match.id);
+      return {
+        screeningId: String(insertedAudit?.screening_reference || freshResult.screeningId || insertedAudit?.id || withdrawal.id),
+        evaluatedAtIso: String(freshResult.evaluatedAtIso),
+        policyVersion: String(freshResult.policyVersion || KYT_POLICY_VERSION),
+      };
     };
 
     const buildApprovalDigest = (): string =>
@@ -691,7 +757,7 @@ export async function processWithdrawalQueueWithSigner(
 
       let prepared: { txHash: string; signedTransaction: Record<string, unknown>; signerAddress: string };
       if (remoteSigner) {
-        const kytScreeningId = await resolveApprovedWithdrawalKytId();
+        const kytAudit = await resolveApprovedWithdrawalKytId();
         const signerAddress = await getTronHotWalletAddress();
         const tronWeb = await getTronWeb(false);
         const rawAmount = parseUnitsTron(amountStr, TRON_CONFIG.usdtDecimals).toString();
@@ -711,12 +777,31 @@ export async function processWithdrawalQueueWithSigner(
         const txJson = trigger.transaction as unknown as Record<string, unknown>;
         const rawDataHex = String(txJson.raw_data_hex || '').replace(/^0x/i, '').toLowerCase();
         const txHash = createHash('sha256').update(Buffer.from(rawDataHex, 'hex')).digest('hex').toLowerCase();
+        const rawMeta = (txJson.raw_data && typeof txJson.raw_data === 'object')
+          ? (txJson.raw_data as Record<string, unknown>)
+          : null;
+        const tronMetadata =
+          rawMeta &&
+          typeof rawMeta.ref_block_bytes === 'string' &&
+          typeof rawMeta.ref_block_hash === 'string' &&
+          Number.isFinite(Number(rawMeta.expiration))
+            ? {
+                expirationMs: Number(rawMeta.expiration),
+                refBlockBytes: String(rawMeta.ref_block_bytes),
+                refBlockHash: String(rawMeta.ref_block_hash),
+                feeLimitSun: String(rawMeta.fee_limit ?? '100000000'),
+                timestampMs: Number.isFinite(Number(rawMeta.timestamp)) ? Number(rawMeta.timestamp) : undefined,
+              }
+            : undefined;
         const intent: SigningIntentContract = {
+          requestId: randomUUID(),
+          idempotencyKey: `wd:${withdrawal.id}:trc20:${txHash.slice(0, 16)}`,
           operationId: `wd:${withdrawal.id}`,
           operationType: 'WITHDRAWAL',
           asset: 'USDT',
           networkCode: 'TRC20',
           tokenContract: CANONICAL_CHAIN_CONTRACTS['USDT:TRC20'],
+          tokenDecimals: 6,
           sourceHotWalletAddress: signerAddress,
           destinationAddress: destination,
           amountBaseUnits: rawAmount,
@@ -726,9 +811,13 @@ export async function processWithdrawalQueueWithSigner(
           expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
           policyContext: {
             kytDecision: 'APPROVED',
-            kytScreeningId,
+            kytOutcome: 'APPROVED',
+            kytScreeningId: kytAudit.screeningId,
+            kytPolicyVersion: kytAudit.policyVersion,
+            kytEvaluatedAtIso: kytAudit.evaluatedAtIso,
             tronRawDataHex: rawDataHex,
             tronContractType: 'TriggerSmartContract',
+            ...(tronMetadata ? { tronMetadata } : {}),
           },
         };
         const intentDigest = computeCanonicalSigningIntentDigest(intent);
@@ -876,7 +965,11 @@ export async function processWithdrawalQueueWithSigner(
 
       let signed: { network: 'BTC' | 'LTC'; txid: string; rawTransactionHex: string; intent: SignedUtxoIntent; feeSat: string };
       if (remoteSigner) {
-        const kytScreeningId = await resolveApprovedWithdrawalKytId();
+        const kytAudit = await resolveApprovedWithdrawalKytId();
+        const btcNetworkParams = utxoNetwork === 'BTC' ? bitcoin.networks.bitcoin : LITECOIN_MAINNET_PARAMS;
+        const hotWalletScriptHex = bitcoin.address
+          .toOutputScript(plan.hotWalletAddress, btcNetworkParams)
+          .toString('hex');
         const nonceOrUtxoDigest = createHash('sha256')
           .update(plan.inputs.map((inp) => `${inp.txid}:${inp.vout}:${inp.value_sat}`).join('|'))
           .digest('hex');
@@ -886,12 +979,34 @@ export async function processWithdrawalQueueWithSigner(
             ? [{ address: plan.hotWalletAddress, valueSat: plan.changeSat, role: 'change' as const }]
             : []),
         ];
+        const utxoInputsWithScripts = plan.inputs.map((inp) => ({
+          txid: inp.txid,
+          vout: inp.vout,
+          valueSat: inp.value_sat,
+          scriptPubKeyHex: hotWalletScriptHex,
+        }));
+        const psbtBundle =
+          utxoNetwork === 'BTC'
+            ? buildUnsignedBitcoinPsbtForIntent({
+                network: 'BTC',
+                inputs: utxoInputsWithScripts.map((inp) => ({
+                  txid: inp.txid,
+                  vout: inp.vout,
+                  valueSat: inp.valueSat,
+                  witnessUtxoScriptHex: inp.scriptPubKeyHex,
+                })),
+                outputs: utxoOutputsSpec,
+              })
+            : null;
         const intent: SigningIntentContract = {
+          requestId: randomUUID(),
+          idempotencyKey: `wd:${withdrawal.id}:${utxoNetwork.toLowerCase()}:${nonceOrUtxoDigest.slice(0, 16)}`,
           operationId: `wd:${withdrawal.id}`,
           operationType: 'WITHDRAWAL',
           asset: utxoNetwork,
           networkCode: utxoNetwork,
           tokenContract: null,
+          tokenDecimals: 8,
           sourceHotWalletAddress: plan.hotWalletAddress,
           destinationAddress: destination,
           amountBaseUnits: plan.amountSat,
@@ -901,13 +1016,15 @@ export async function processWithdrawalQueueWithSigner(
           expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
           policyContext: {
             kytDecision: 'APPROVED',
-            kytScreeningId,
-            utxoInputs: plan.inputs.map((inp) => ({
-              txid: inp.txid,
-              vout: inp.vout,
-              valueSat: inp.value_sat,
-            })),
+            kytOutcome: 'APPROVED',
+            kytScreeningId: kytAudit.screeningId,
+            kytPolicyVersion: kytAudit.policyVersion,
+            kytEvaluatedAtIso: kytAudit.evaluatedAtIso,
+            utxoInputs: utxoInputsWithScripts,
             utxoOutputs: utxoOutputsSpec,
+            ...(psbtBundle
+              ? { psbtBase64: psbtBundle.psbtBase64, psbtDigest: psbtBundle.psbtDigest }
+              : {}),
           },
         };
         const intentDigest = computeCanonicalSigningIntentDigest(intent);
@@ -934,7 +1051,7 @@ export async function processWithdrawalQueueWithSigner(
             role: out.role,
             index,
             address: out.address,
-            script_hex: '',
+            script_hex: bitcoin.address.toOutputScript(out.address, btcNetworkParams).toString('hex'),
             value_sat: out.valueSat,
           })),
         };
@@ -1095,7 +1212,7 @@ export async function processWithdrawalQueueWithSigner(
 
     // Reserve only when all validation, fee quoting and gas estimation succeeded.
     // If signing fails after this point, retain the reservation and retry this same nonce.
-    const kytScreeningIdForRemote = remoteSigner ? await resolveApprovedWithdrawalKytId() : null;
+    const kytAuditForRemote = remoteSigner ? await resolveApprovedWithdrawalKytId() : null;
     const nonce = await allocateEvmNonce(withdrawal.id, workerId, network, address, provider);
     reservedEvmNonce = nonce;
     let signedTransaction: string;
@@ -1106,24 +1223,48 @@ export async function processWithdrawalQueueWithSigner(
       const nonceDigest = createHash('sha256')
         .update(`${normNet}:${address.toLowerCase()}:${nonce}`)
         .digest('hex');
+      const tokenDecimals = evmTokenContract
+        ? getTokenDecimals(network, assetSymbol)
+        : chainConfig.nativeDecimals;
+      const gasParameters = {
+        type: (unsignedTx.maxFeePerGas !== undefined && unsignedTx.maxFeePerGas !== null ? 2 : 0) as 0 | 2,
+        gasLimit: gasLimitBig.toString(),
+        ...(unsignedTx.maxFeePerGas !== undefined && unsignedTx.maxFeePerGas !== null
+          ? { maxFeePerGas: BigInt(unsignedTx.maxFeePerGas).toString() }
+          : {}),
+        ...(unsignedTx.maxPriorityFeePerGas !== undefined && unsignedTx.maxPriorityFeePerGas !== null
+          ? { maxPriorityFeePerGas: BigInt(unsignedTx.maxPriorityFeePerGas).toString() }
+          : {}),
+        ...(unsignedTx.gasPrice !== undefined && unsignedTx.gasPrice !== null
+          ? { gasPrice: BigInt(unsignedTx.gasPrice).toString() }
+          : {}),
+      };
       const intent: SigningIntentContract = {
+        requestId: randomUUID(),
+        idempotencyKey: `wd:${withdrawal.id}:${normNet.toLowerCase()}:nonce:${nonce}`,
         operationId: `wd:${withdrawal.id}`,
         operationType: 'WITHDRAWAL',
         asset: assetSymbol as 'ETH' | 'USDT',
         networkCode: normNet as 'ERC20' | 'BEP20',
         chainId: chainConfig.chainId,
         tokenContract: evmTokenContract,
+        tokenDecimals,
         sourceHotWalletAddress: address,
         destinationAddress: destination,
         amountBaseUnits: evmAmountBaseUnits,
         maxFeeBaseUnits,
+        txNonce: nonce,
         nonceOrUtxoDigest: nonceDigest,
         approvalDigest: buildApprovalDigest(),
         expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
         policyContext: {
           kytDecision: 'APPROVED',
-          kytScreeningId: kytScreeningIdForRemote!,
+          kytOutcome: 'APPROVED',
+          kytScreeningId: kytAuditForRemote!.screeningId,
+          kytPolicyVersion: kytAuditForRemote!.policyVersion,
+          kytEvaluatedAtIso: kytAuditForRemote!.evaluatedAtIso,
           calldataHex: evmCalldataHex,
+          gasParameters,
         },
       };
       const intentDigest = computeCanonicalSigningIntentDigest(intent);
