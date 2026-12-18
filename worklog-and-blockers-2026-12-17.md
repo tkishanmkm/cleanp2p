@@ -172,3 +172,14 @@ Latest verification after this change:
 - `git diff --check`: PASS.
 
 This is defence-in-depth only. The actual remote HSM/KMS/MPC signer is still not provisioned; the production release capability remains false and customer-fund processing remains disabled.
+
+## PublicAML provider verification — 2026-12-18
+
+Current official documentation was rechecked and the API was exercised live using only the provider's own public sample data. PublicAML explicitly states production use is permitted for wallets/exchanges/OTC desks and the public API is free/no paid tier. Its current docs describe anonymous quotas of 100 standard units/hour and 20 heavy units/hour; a free read-only key via Telegram `/api` has 2,000 units/hour. Basic calls do not require a key, but a key is recommended for worker-pool throughput. The transaction endpoint `/v1/tx-enrich` remains documented but is a legacy/deprecated v1 endpoint. Provider output is a risk signal, not a legal verdict or replacement for the operator's own compliance program.
+
+Live test results (no customer addresses or transactions):
+- `POST /v2/enrich`, two provider-published ETH sample addresses, no key: HTTP 200. The published OFAC/Lazarus example returned score 100 / CRITICAL / sanctioned / issuer-freeze; the published Binance example returned score 0 / LOW / scored=true.
+- `POST /v1/tx-enrich`, provider-published ETH transaction sample: HTTP 200, `found=true`, exact tx hash/chain/block matched, score 100 / HIGH, focus wallet matched, one transfer and two participants. Response contained one warning; WAYONES adapter rejects any non-empty warnings as partial, so this sample is deliberately not counted as a clean/approved transaction. A complete warning-free known-clean transaction response is still required for production acceptance.
+- Added `docs/security/PUBLICAML-PRODUCTION-VERIFICATION-2026-12-18.md`.
+
+This supersedes the earlier assumption that PublicAML production permission/live connectivity had not been verified. It does NOT remove the KYT release gate: no production API key/quota is configured, the transaction endpoint is legacy, one live sample was partial, Litecoin is unsupported, and PublicAML is not a full regulated compliance program. No production env, secrets, DDL, webhook, financial settings or customer funds were changed.
