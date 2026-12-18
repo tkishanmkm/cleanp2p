@@ -2,7 +2,8 @@
 
 **Date:** 2026-12-18
 **Base candidate:** `e589f5fd7e7d992b3d50f36196839bf7f1ed1643` on `wayones/production-hardening-20261215`
-**Status:** Local candidate follow-up. Not deployed, not merged, and not a production migration.
+**Stage 4 candidate HEAD:** `926a9c8557dfdd11eabcd2849294e05fafd03e54` (pushed to origin and PR #112 head)
+**Status:** Candidate-only follow-up. Not deployed, not merged, and not a production migration.
 
 ## 1. Runtime execution correction
 
