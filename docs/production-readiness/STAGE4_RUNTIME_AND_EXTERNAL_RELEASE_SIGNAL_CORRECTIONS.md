@@ -1,7 +1,7 @@
 # WAYONES — Stage 4 Runtime and External Release Signal Corrections
 
-**Date:** 2026-12-18  
-**Base candidate:** `e589f5fd7e7d992b3d50f36196839bf7f1ed1643` on `wayones/production-hardening-20261215`  
+**Date:** 2026-12-18
+**Base candidate:** `e589f5fd7e7d992b3d50f36196839bf7f1ed1643` on `wayones/production-hardening-20261215`
 **Status:** Local candidate follow-up. Not deployed, not merged, and not a production migration.
 
 ## 1. Runtime execution correction
