@@ -18,6 +18,7 @@ test('every legacy library signing entrypoint has a production guard before read
   const utxo = readFileSync('src/lib/blockchain/utxo-withdrawal.ts', 'utf8');
   const sweeper = readFileSync('src/jobs/sweeperWorker.ts', 'utf8');
   const vault = readFileSync('src/lib/security/custody-vault.ts', 'utf8');
+  const hdEngine = readFileSync('src/lib/crypto/hd-engine.ts', 'utf8');
 
   const evmSigner = providers.slice(providers.indexOf('export async function getEvmHotWalletSigner'));
   assert.match(evmSigner.slice(0, 500), /assertLegacyExportableSigningDisabled\(\)/);
@@ -36,4 +37,7 @@ test('every legacy library signing entrypoint has a production guard before read
 
   assert.match(vault, /process\.env\.NODE_ENV === 'production' && EXPORTABLE_SIGNER_SECRET_NAMES\.has\(secretName\)/);
   assert.doesNotMatch(vault, /isProductionCapabilityReleased/);
+
+  const mnemonicExport = hdEngine.slice(hdEngine.indexOf('export async function deriveUserKeys'));
+  assert.match(mnemonicExport.slice(0, 300), /assertLegacyExportableSigningDisabled\(\)/);
 });

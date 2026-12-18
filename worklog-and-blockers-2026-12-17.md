@@ -185,3 +185,22 @@ Live test results (no customer addresses or transactions):
 This supersedes the earlier assumption that PublicAML production permission/live connectivity had not been verified. It does NOT remove the KYT release gate: no production API key/quota is configured, the transaction endpoint is legacy, one live sample was partial, Litecoin is unsupported, and PublicAML is not a full regulated compliance program. No production env, secrets, DDL, webhook, financial settings or customer funds were changed.
 
 - Additional PublicAML graph diagnostic: a read-only `/v1/address-transactions` query for the provider's high-activity Binance ETH sample address (direction=out, limit=1) exceeded the 25-second client timeout and returned no result. This is a single observation, not a provider-wide outage conclusion, but it reinforces that heavy graph queries can exceed bounded latency. Recorded in the provider verification report; no aggressive retries were made.
+
+## Final custody call-site pass and current Render recheck — 2026-12-18
+
+A repository-wide scan found one additional exported legacy helper, `deriveUserKeys(mnemonic, index)` in `src/lib/crypto/hd-engine.ts`, which returns private keys for EVM, BTC, TRON and LTC. No production call sites were found, but it could be invoked directly. Added the same production-only legacy-exportable-signing guard before it validates/derives keys, and extended `tests/legacy-exportable-signing-disabled.test.ts` to cover this helper. Public-only xpub address derivation remains the production provisioning design; the production provisioning path requires the xpub mode and all four account xpubs, and is separately gated by funds release and explicit provisioning approval.
+
+Latest verification after the additional helper guard:
+- `bun run test:production-hardening`: PASS, 93 tests/assertions across grouped suites, no failures/skips.
+- `bun run typecheck`: PASS.
+- `bun run build:worker`: PASS, 587.1 KB.
+- `bun run build`: PASS, Next.js 15.5.31, 31/31 static pages generated. Build still reports numerous existing ESLint warnings (object-injection, React hook dependencies and raw img use); it is not warning-free.
+- `git diff --check`: PASS.
+
+Fresh Render recheck:
+- `wayones` still tracks `main`, Free plan, one instance, Singapore, no health-check path; latest live deployment remains `445458fd1e053df2b6eb1213ad93d636576ac539`.
+- `/api/ready` returns HTTP 200 `{"status":"ready"}`; this is only the route's declared readiness response and is not proof of custody, KYT, DB schema or transaction readiness.
+- Render environment names include the four public account xpubs and xpub/provisioning control names. Names for `CUSTODY_SIGNER_ENDPOINT`, `CUSTODY_SIGNER_HMAC_SECRET`, `CUSTODY_SIGNER_KEY_ID`, `KYT_SCREENING_API_KEY` and `TRON_SECONDARY_RPC_URL` remain absent. Legacy private-key and deposit mnemonic variable names remain present. No values were read, no secrets changed.
+- The new production Vault guard now refuses those legacy private-key/mnemonic reads regardless of release-flag state, so they cannot become an exportable fallback.
+
+No production deployment, environment change, DDL, cron activation, Didit change or customer-fund operation was performed.
