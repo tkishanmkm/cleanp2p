@@ -49,3 +49,20 @@
 
 - Added `tests/rehearsal-advisors-policy-consolidation.pg17.mjs` to `test:pg17` (`13` tests inside `test:pg17` + `5` standalone `.pg17.mjs` suites = **`18` total local PG `17.12` rehearsals**).
 - Note on Hosted Integration Gate (`scripts/run-financial-integration-tests.mjs`): Because provisioning a new Supabase branch incurs recurring paid charges (`$0.01344/hour`) without explicit billing approval and `eaiwgfxoiwxepinvcykg`/`tazvjyrdondcrdrkggqe` must not be modified, `test:financial-integration` (`PAXONES_TEST_SUPABASE_*`) remains explicitly `[SKIPPED]` (`0` hidden skips; documented transparently as an unexecuted hosted integration gate).
+
+---
+
+## Stage 5 Verification Addendum (2026-12-18)
+
+- **New Suites Registered in `package.json`:**
+  - Under `test:production-hardening`: `tests/custody-threshold-mpc-poc.test.ts` (`4` assertions) and `tests/supabase-totp-mfa-aal2.test.ts` (`3` assertions), plus expanded `tests/publicaml-kyt-adapter.test.ts` (`11` total assertions).
+  - Under `test:pg17`: `tests/rehearsal-supabase-mfa-aal2.pg17.mjs` (`14` suites inside `test:pg17` + `5` standalone `.pg17.mjs` suites = **`19` total local PostgreSQL `17.12` rehearsals**).
+- **Verified Command Results (`wayones/production-hardening-20261215`):**
+  - `bun run test:i18n`: PASS (`62` assertions across `test:i18n` — `34` + `18` + `8` + `2`, zero fail/skip).
+  - `bun run test:all`: exit `0` — `41` `node`/`tsx` test blocks (`365` PASS, `0` fail, `0` internal test skips), `7` `bun test` assertions PASS, **`14/14`** `test:pg17` suites PASS (`137.4s`), standalone TSX scripts exit `0`; `1` explicit `[SKIPPED]` (`scripts/run-financial-integration-tests.mjs` missing `PAXONES_TEST_SUPABASE_*`).
+  - Standalone `5` `.pg17.mjs` suites (`rehearsal-internal-rls`, `rehearsal-legacy-postgres-only-secdef-search-path`, `rehearsal-private-service-table-deny-policy`, `rehearsal-trade-admin-identity-account-hold`, `rehearsal-withdrawal-admin-review-forward-hardening`): **`5/5` PASS** (`51.4s`).
+  - `bun run test:didit`: `22/22` PASS; `bun run test:didit-webhook`: `15/15` PASS; `bun run test:wallet-migration-candidates`: `10/10` PASS; `bun run test:deposit-confirmation-safety`: `22/22` PASS.
+  - `npm run build:worker`: exit `0` (`dist\worker.js` `592.4kb` in `34ms`).
+  - `node scripts/check-migration-versions.mjs`: exit `0` (`644` unique valid prefixes).
+  - `npm audit --omit=dev`: exit `0` (`found 0 vulnerabilities`).
+  - `powershell -ExecutionPolicy Bypass -File .\scripts\agentic-quality-gate.ps1`: re-run as final gate on candidate SHA (logged in `STAGE5_FINAL_LOCAL_REHEARSAL.md`).

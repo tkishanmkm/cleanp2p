@@ -9,10 +9,12 @@ const originalLoad = (Module as any)._load;
 };
 
 import {
+  clearKytScreeningCacheForTests,
   evaluateKytRiskPolicy,
   normalizePublicAmlResponse,
   screenOnchainOperation,
   screenPublicAmlTransaction,
+  toCanonicalKytOutcome,
 } from '../src/lib/compliance/onchain-kyt-screening';
 
 const address = 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE';
@@ -407,5 +409,124 @@ test('deposit KYT combines address and transaction screening; a transaction with
     },
   );
   assert.equal(noBlock.decision, 'SCREENING_UNAVAILABLE');
+  assert.equal(noBlock.outcome, 'UNAVAILABLE');
   assert.ok(noBlock.reasonCodes.includes('KYT_TRANSACTION_BLOCK_NUMBER_REQUIRED'));
+});
+
+test('PublicAML hardening rejects partial UTXO/truncated tx responses, flags warnings as REVIEW, preserves 429 Retry-After, and coalesces concurrent requests', async () => {
+  clearKytScreeningCacheForTests();
+  assert.equal(toCanonicalKytOutcome('APPROVED'), 'APPROVED');
+  assert.equal(toCanonicalKytOutcome('MANUAL_REVIEW'), 'REVIEW');
+  assert.equal(toCanonicalKytOutcome('REJECTED'), 'BLOCKED');
+  assert.equal(toCanonicalKytOutcome('SCREENING_UNAVAILABLE'), 'UNAVAILABLE');
+
+  // 1. /v2/enrich warning escalates clean score to MANUAL_REVIEW / REVIEW
+  const warned = await screenOnchainOperation(
+    { direction: 'withdrawal', asset: 'ETH', networkCode: 'ERC20', address: '0x1111111111111111111111111111111111111111', amountUsd: 50, userId: 'u-warn' },
+    { NODE_ENV: 'test' },
+    async () =>
+      new Response(JSON.stringify({
+        request_id: 'req-warn',
+        warnings: ['upstream_graph_partial'],
+        entities: [{
+          wallet_address: '0x1111111111111111111111111111111111111111',
+          chain: 'ETH',
+          risk: { score: 0, level: 'LOW', scored: true, breakdown: {} },
+          axes: { legal_status: null, asset_control: null },
+        }],
+        not_found: [],
+      }), { status: 200 }),
+  );
+  assert.equal(warned.decision, 'MANUAL_REVIEW');
+  assert.equal(warned.outcome, 'REVIEW');
+  assert.ok(warned.reasonCodes.includes('KYT_PROVIDER_WARNING_PRESENT'));
+
+  // 2. /v1/tx-enrich txs_truncated=true fails closed even when focus risk says allow
+  const input = {
+    direction: 'deposit' as const,
+    networkCode: 'BTC' as const,
+    txHash: transactionHash,
+    blockNumber: 880001,
+    focusAddress: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+    counterpartyAddresses: ['bc1qsender111111111111111111111111111111111'],
+  };
+  const truncated = await screenPublicAmlTransaction(input, { NODE_ENV: 'test' }, async () =>
+    new Response(JSON.stringify({
+      ...transactionResponse({ chain: 'bitcoin', block_number: 880001 }),
+      txs_truncated: true,
+    }), { status: 200 }));
+  assert.equal(truncated.decision, 'SCREENING_UNAVAILABLE');
+  assert.equal(truncated.outcome, 'UNAVAILABLE');
+  assert.ok(truncated.reasonCodes.includes('KYT_TRANSACTION_PARTIAL_PROVIDER_RESULT'));
+
+  // 3. Partial UTXO set: tx has an unscreened second sender paying focusAddress
+  const partialUtxo = await screenPublicAmlTransaction(input, { NODE_ENV: 'test' }, async () =>
+    new Response(JSON.stringify(transactionResponse({
+      chain: 'bitcoin',
+      block_number: 880001,
+      risk: {
+        decision: 'allow',
+        risk_level: 'low',
+        tx_risk_score: 0,
+        focus: {
+          address: input.focusAddress,
+          inbound_counterparties: 2,
+          outbound_counterparties: 0,
+          risky_inbound: [],
+          risky_outbound: [],
+        },
+      },
+      participants: [
+        { address: input.focusAddress, aml_score: 0, risk_level: 'low', sanctioned: false },
+        { address: input.counterpartyAddresses[0], aml_score: 0, risk_level: 'low', sanctioned: false },
+        { address: 'bc1qunscreenedsender222222222222222222222', aml_score: 0, risk_level: 'low', sanctioned: false },
+      ],
+      transfers: [
+        { from_address: input.counterpartyAddresses[0], to_address: input.focusAddress, block_number: '880001' },
+        { from_address: 'bc1qunscreenedsender222222222222222222222', to_address: input.focusAddress, block_number: '880001' },
+      ],
+    })), { status: 200 }));
+  assert.equal(partialUtxo.decision, 'SCREENING_UNAVAILABLE');
+  assert.ok(partialUtxo.reasonCodes.includes('KYT_TRANSACTION_PARTIAL_UTXO_SET'));
+
+  // 4. HTTP 429 Retry-After header preserved
+  const limited = await screenPublicAmlTransaction(input, { NODE_ENV: 'test' }, async () =>
+    new Response('throttle', { status: 429, headers: { 'Retry-After': '45' } }));
+  assert.equal(limited.decision, 'SCREENING_UNAVAILABLE');
+  assert.equal(limited.retryAfterSeconds, 45);
+
+  // 5. Concurrent duplicate screening coalesces single-flight and caches conclusive APPROVED, never UNAVAILABLE
+  let upstreamCount = 0;
+  const cachedReq = {
+    direction: 'withdrawal' as const,
+    asset: 'USDT' as const,
+    networkCode: 'BEP20' as const,
+    address: '0x2222222222222222222222222222222222222222',
+    amountUsd: 100,
+    userId: 'u-cache',
+  };
+  const fetcher = async () => {
+    upstreamCount += 1;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return new Response(JSON.stringify({
+      request_id: 'req-concurrent',
+      entities: [{
+        wallet_address: '0x2222222222222222222222222222222222222222',
+        chain: 'BSC',
+        risk: { score: 8, level: 'LOW', scored: true, breakdown: {} },
+        axes: { legal_status: null, asset_control: null },
+      }],
+      not_found: [],
+    }), { status: 200 });
+  };
+  const [r1, r2, r3] = await Promise.all([
+    screenOnchainOperation(cachedReq, { NODE_ENV: 'test' }, fetcher, { useCache: true, ttlMs: 30_000 }),
+    screenOnchainOperation(cachedReq, { NODE_ENV: 'test' }, fetcher, { useCache: true, ttlMs: 30_000 }),
+    screenOnchainOperation(cachedReq, { NODE_ENV: 'test' }, fetcher, { useCache: true, ttlMs: 30_000 }),
+  ]);
+  assert.equal(upstreamCount, 1);
+  assert.equal(r1.outcome, 'APPROVED');
+  assert.equal(r2.screeningId, 'req-concurrent');
+  assert.equal(r3.screeningId, 'req-concurrent');
+  clearKytScreeningCacheForTests();
 });

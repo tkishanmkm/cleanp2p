@@ -44,3 +44,12 @@ Inspected across `src/` (zero secret values read or logged):
 - **Envelope Key-Encryption Layer (`src/lib/crypto/envelope-encryption.ts`):** Establishes `EnvelopeKeyProvider` separating per-record AES-256-GCM DEKs from master KEKs with AAD domain separation, zero-downtime key-version rotation (`kid`), `*_PREVIOUS` compatibility in 2FA/B2 encryption helpers, and a fail-closed `UnconfiguredExternalKmsEnvelopeProvider` placeholder pending vendor HSM/KMS integration (`CUSTODY_KMS_KEK_ID`).
 - **Post-Quantum Off-Chain Attestation & Backup Architecture (`src/lib/crypto/post-quantum.ts`):** Verified against active Node `v24.20.0` (OpenSSL `3.5.7`) for hybrid `ML-KEM-768 + X25519` key establishment, `ML-DSA-65` (FIPS 204), and `SLH-DSA-SHA2-128s` (FIPS 205) off-chain signatures; explicitly blocked on experimental financial live paths (`isExperimentalLiveFinancialPqBlocked() === true`) and runtime-gated against Bun `1.4.4` (which lacks native `crypto.encapsulate`/`decapsulate` and `slh-dsa-sha2-128s`).
 - **Non-Quantum-Proof Disclosure:** WAYONES does **not** claim end-to-end quantum safety for L1 blockchain broadcasts. Upstream Bitcoin, Litecoin, Ethereum, BNB Smart Chain, and TRON consensus mechanisms validate classical `secp256k1` signatures outside application control.
+
+---
+
+## 5. Stage 5 Addendum — Open-Source Threshold MPC Design & Local Proof-of-Concept (2026-12-18)
+
+- **Design Document:** [CUSTODY_OPEN_SOURCE_MPC_DESIGN.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/CUSTODY_OPEN_SOURCE_MPC_DESIGN.md)
+- **FOSS Compatibility Findings:** OpenBao standard `transit` omits native `secp256k1` wallet signing (`P-256`/`P-384`/`P-521`/`Ed25519` only); SoftHSM2 is a software PKCS#11 emulator only; ZetaChain `tss-lib` (MIT) supports `t`-of-`n` `secp256k1` ECDSA but relies on a Go multi-peer service wrapper and derives from a 2019 Binance `tss-lib` security audit.
+- **Local Proof-of-Concept (`src/lib/custody/threshold-mpc-poc.ts` + `tests/custody-threshold-mpc-poc.test.ts`):** Implements no-dealer Feldman VSS DKG, X25519+HKDF-SHA256+AES-256-GCM peer transport with intent AAD binding, 2-of-3 Paillier homomorphic `MtA` `secp256k1` signing across `ETH`, `BSC`, `BTC`, and `TRON`, zero-sum proactive share resharing, replay rejection, and a hard production gate (`CUSTODY_MPC_POC_FORBIDDEN_IN_PRODUCTION`).
+- **Final Attestation Status:** **`NON-EXPORTABLE SIGNER NOT PRODUCTION ATTESTED`**. `PRODUCTION_FUNDS_CAPABILITIES.nonExportableSigner` remains **`false`**.

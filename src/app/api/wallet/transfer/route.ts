@@ -13,6 +13,7 @@ import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { enforceSupabaseMfaAal2 } from '@/lib/security/supabase-mfa';
 
 function parseTransferAmount(value: unknown): { decimal: string; numeric: number } | null {
   const parsed = parseStrictDecimalAmount(value, {
@@ -165,7 +166,15 @@ export async function POST(req: NextRequest) {
       }, { status: 403 });
     }
 
-    // 2. Conditional 2FA check (only if enabled on sender profile)
+    // 2. Conditional 2FA & Supabase AAL2 check
+    const supabaseMfaGate = await enforceSupabaseMfaAal2(supabase as any, {
+      allowWhenNoVerifiedFactors: process.env.REQUIRE_SUPABASE_MFA_AAL2 !== 'true',
+      actionLabel: 'transfer wallet funds',
+    });
+    if (!supabaseMfaGate.ok) {
+      return supabaseMfaGate.response;
+    }
+
     const is2faActive = Boolean(senderProfile?.is_2fa_enabled || senderProfile?.is_mfa_enabled || senderProfile?.two_factor_enabled);
     const secret = senderProfile?.totp_secret || senderProfile?.two_factor_secret;
 

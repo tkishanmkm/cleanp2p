@@ -5,6 +5,7 @@ import { verifyUserTotpForSensitiveAction } from '@/lib/2fa';
 import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { enforceSupabaseMfaAal2 } from '@/lib/security/supabase-mfa';
 import { recordP2PCancellationAttribution } from '@/lib/p2p-safety/p2p-policy';
 
 export const dynamic = 'force-dynamic';
@@ -355,6 +356,16 @@ export async function POST(
         return NextResponse.json({
           error: 'Escrow can only be released after the buyer marks the trade as paid.'
         }, { status: 400 });
+      }
+
+      // 2FA & Supabase AAL2 check for sensitive trade release operation
+      const supabaseMfaGate = await enforceSupabaseMfaAal2(supabase as any, {
+        allowWhenNoVerifiedFactors: process.env.REQUIRE_SUPABASE_MFA_AAL2 !== 'true',
+        actionLabel: 'release trade escrow',
+        bearerToken,
+      });
+      if (!supabaseMfaGate.ok) {
+        return supabaseMfaGate.response;
       }
 
       // 2FA check for sensitive trade release operation

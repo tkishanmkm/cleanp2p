@@ -65,6 +65,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { LocalizedText } from '@/components/i18n/localized-text';
+import { SupabaseMfaManager } from '@/components/auth/supabase-mfa-manager';
 
 // =========================================================================
 // TYPES & LIST DEFINITIONS
@@ -2379,6 +2380,7 @@ export default function SettingsPage() {
                   {/* Expanded 2FA Setup Form */}
                   {activeSecSub === '2fa' && (
                     <div className="p-5 sm:p-6 border-t border-border bg-card/60 space-y-4 animate-fadeIn">
+                      <SupabaseMfaManager />
                       {is2faEnabled ? (
                         <div className="space-y-4">
                           <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-start gap-3">

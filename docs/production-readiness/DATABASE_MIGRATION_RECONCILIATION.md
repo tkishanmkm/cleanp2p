@@ -107,3 +107,12 @@ Cross-checking every `.rpc()` and `.from()` call in `src/` against live `eaiwgfx
 2. `20261217090000`–`20261217130000` (5 files): Idempotent policy/KYT/KYC tables & triggers (`kyc_identity_fingerprints`, `onchain_kyt_screenings`); keeps LTC `is_enabled=false`; required prior to enabling Didit or any deposit/P2P gate.
 3. `20261218100000_gcra_distributed_rate_limiting.sql`: Depends strictly on `20261216102000`; idempotent (`ADD COLUMN IF NOT EXISTS tat`, `CREATE OR REPLACE FUNCTION`); adds bounded `SKIP LOCKED` cleanup and `purge_expired_api_rate_limit_buckets`.
 4. `20261218110000_consolidate_permissive_select_policies.sql`: Consolidates all 14 live `multiple_permissive_policies` groups into single `TO authenticated` / `TO service_role` / `TO anon` policies; rehearsed **2x idempotently** in `tests/rehearsal-advisors-policy-consolidation.pg17.mjs`.
+
+---
+
+## 6. Stage 5 Reconciliation & Supabase MFA AAL2 Guards (2026-12-18)
+
+- **Updated Local Count:** **644** unique valid `.sql` migration files (`node scripts/check-migration-versions.mjs` -> `PREFLIGHT PASSED`), adding `supabase/migrations/20261218120000_supabase_mfa_aal2_rls_and_rpc_guards.sql`.
+- **Reconciled Reports:** [SUPABASE_PRODUCTION_RECONCILIATION.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/SUPABASE_PRODUCTION_RECONCILIATION.md) & [VAULT_AND_RENDER_ENV_INVENTORY.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/VAULT_AND_RENDER_ENV_INVENTORY.md).
+- **Live Advisor State (`eaiwgfxoiwxepinvcykg`, read-only verified 2026-12-18):** Security (`authenticated_security_definer_function_executable` x10, `auth_leaked_password_protection` x1 accepted per owner policy, `auth_insufficient_mfa_options` x1, `rls_enabled_no_policy` x1 on `private.production_p2p_release_gate`); Performance (`multiple_permissive_policies` x14 addressed in `20261218110000`, `unused_index` x108 retained).
+- **PG 17 Verification:** `tests/rehearsal-supabase-mfa-aal2.pg17.mjs` verified `AS RESTRICTIVE` `aal2` mutation policies, `assert_current_session_aal2`, cross-user factor query protection, and migration idempotency on disposable PG `17.12`.

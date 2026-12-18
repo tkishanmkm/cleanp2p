@@ -2,6 +2,23 @@ import { isProductionCapabilityReleased } from '@/lib/security/production-funds-
 
 export type KytDirection = 'deposit' | 'withdrawal';
 export type KytRiskDecision = 'APPROVED' | 'MANUAL_REVIEW' | 'REJECTED' | 'SCREENING_UNAVAILABLE';
+export type CanonicalKytOutcome = 'APPROVED' | 'REVIEW' | 'BLOCKED' | 'UNAVAILABLE';
+
+export const KYT_POLICY_VERSION = 'publicaml-kyt-2026-12-18' as const;
+
+export function toCanonicalKytOutcome(decision: KytRiskDecision): CanonicalKytOutcome {
+  switch (decision) {
+    case 'APPROVED':
+      return 'APPROVED';
+    case 'MANUAL_REVIEW':
+      return 'REVIEW';
+    case 'REJECTED':
+      return 'BLOCKED';
+    case 'SCREENING_UNAVAILABLE':
+    default:
+      return 'UNAVAILABLE';
+  }
+}
 
 export interface KytScreeningRequest {
   direction: KytDirection;
@@ -31,6 +48,9 @@ export interface KytProviderRawResponse {
 
 export interface KytScreeningEvaluation {
   decision: KytRiskDecision;
+  outcome?: CanonicalKytOutcome;
+  policyVersion?: string;
+  retryAfterSeconds?: number | null;
   reasonCodes: string[];
   screeningId: string | null;
   riskScore: number | null;
@@ -42,6 +62,11 @@ export interface KytScreeningEvaluation {
   transactionDecision?: string | null;
   transactionBlockNumber?: number | null;
   transactionFocusAddress?: string | null;
+}
+
+export interface KytScreeningExecutionOptions {
+  useCache?: boolean;
+  ttlMs?: number;
 }
 
 interface PublicAmlEntity {
@@ -88,9 +113,31 @@ const HIGH_RISK_CATEGORIES = new Set([
 
 const PUBLICAML_BASE_URL = 'https://intelapi.publicaml.org/v2/enrich';
 
-function unavailable(providerName: string, reason: string): KytScreeningEvaluation {
+function parseRetryAfterSeconds(headers: Headers | undefined): number | null {
+  if (!headers) return null;
+  const raw = headers.get('retry-after');
+  if (!raw) return null;
+  const numeric = Number(raw.trim());
+  if (Number.isFinite(numeric) && numeric >= 0) {
+    return Math.min(86_400, Math.ceil(numeric));
+  }
+  const dateMs = Date.parse(raw);
+  if (Number.isFinite(dateMs)) {
+    return Math.max(0, Math.min(86_400, Math.ceil((dateMs - Date.now()) / 1000)));
+  }
+  return null;
+}
+
+function unavailable(
+  providerName: string,
+  reason: string,
+  retryAfterSeconds: number | null = null,
+): KytScreeningEvaluation {
   return {
     decision: 'SCREENING_UNAVAILABLE',
+    outcome: 'UNAVAILABLE',
+    policyVersion: KYT_POLICY_VERSION,
+    retryAfterSeconds,
     reasonCodes: [reason],
     screeningId: null,
     riskScore: null,
@@ -293,9 +340,13 @@ export async function screenPublicAmlTransaction(
     });
 
     if (!response.ok) {
-      return fail(response.status === 429
-        ? 'KYT_TRANSACTION_RATE_LIMITED'
-        : 'KYT_TRANSACTION_HTTP_ERROR_' + response.status);
+      const retryAfterSeconds = response.status === 429 ? parseRetryAfterSeconds(response.headers) : null;
+      return {
+        ...fail(response.status === 429
+          ? 'KYT_TRANSACTION_RATE_LIMITED'
+          : 'KYT_TRANSACTION_HTTP_ERROR_' + response.status),
+        retryAfterSeconds,
+      };
     }
 
     const body: unknown = await response.json();
@@ -312,7 +363,13 @@ export async function screenPublicAmlTransaction(
     if (body.block_number !== undefined && Number(body.block_number) !== input.blockNumber) {
       return fail('KYT_TRANSACTION_BLOCK_MISMATCH');
     }
-    if (Array.isArray(body.warnings) && body.warnings.length > 0) {
+    if (
+      (Array.isArray(body.warnings) && body.warnings.length > 0) ||
+      body.txs_truncated === true ||
+      body.partial === true ||
+      body.degraded === true ||
+      String(body.status ?? '').toLowerCase() === 'degraded'
+    ) {
       return fail('KYT_TRANSACTION_PARTIAL_PROVIDER_RESULT');
     }
 
@@ -337,20 +394,30 @@ export async function screenPublicAmlTransaction(
         .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
         .map((item) => item.trim()),
     ));
-    const matchingTransfer = body.transfers.some((item) => {
+    const focusTransfers = body.transfers.filter((item) => {
       if (!isRecord(item) || Number(item.block_number) !== input.blockNumber) return false;
-      const isFocusTransfer = input.direction === 'deposit'
+      return input.direction === 'deposit'
         ? walletMatches(chain, item.to_address, input.focusAddress.trim())
         : walletMatches(chain, item.from_address, input.focusAddress.trim());
-      if (!isFocusTransfer) return false;
-      // For inbound deposits, require the indexed transaction's sender to be
-      // in the exact independently verified and address-screened source set.
-      if (input.direction === 'deposit' && counterpartyAddresses.length > 0) {
-        return counterpartyAddresses.some((source) => walletMatches(chain, item.from_address, source));
-      }
-      return true;
     });
-    if (!matchingTransfer) return fail('KYT_TRANSACTION_FOCUS_TRANSFER_MISMATCH');
+    if (focusTransfers.length === 0) return fail('KYT_TRANSACTION_FOCUS_TRANSFER_MISMATCH');
+
+    if (input.direction === 'deposit' && counterpartyAddresses.length > 0) {
+      const hasKnownSender = focusTransfers.some((item) =>
+        isRecord(item) &&
+        counterpartyAddresses.some((source) => walletMatches(chain, item.from_address, source)),
+      );
+      if (!hasKnownSender) return fail('KYT_TRANSACTION_FOCUS_TRANSFER_MISMATCH');
+
+      // Reject partial UTXO / omitted-input sets where the tx pays focusAddress
+      // from an input address not present in the independently screened batch.
+      const hasUnscreenedSender = focusTransfers.some((item) =>
+        isRecord(item) &&
+        typeof item.from_address === 'string' &&
+        !counterpartyAddresses.some((source) => walletMatches(chain, item.from_address, source)),
+      );
+      if (hasUnscreenedSender) return fail('KYT_TRANSACTION_PARTIAL_UTXO_SET');
+    }
 
     const requestId = typeof body.request_id === 'string' && body.request_id.trim()
       ? body.request_id.trim().slice(0, 128)
@@ -428,6 +495,9 @@ export async function screenPublicAmlTransaction(
     if (reasons.size === 0) reasons.add('KYT_TRANSACTION_CLEAR');
     return {
       decision,
+      outcome: toCanonicalKytOutcome(decision),
+      policyVersion: KYT_POLICY_VERSION,
+      retryAfterSeconds: null,
       reasonCodes: [...reasons],
       screeningId: requestId,
       riskScore: txScore ?? null,
@@ -495,6 +565,8 @@ export function evaluateKytRiskPolicy(
   ) {
     return {
       decision: 'REJECTED',
+      outcome: 'BLOCKED',
+      policyVersion: KYT_POLICY_VERSION,
       reasonCodes: [
         ...(sanctioned ? ['SANCTIONS_MATCH'] : []),
         ...(issuerFrozen ? ['TOKEN_ISSUER_FREEZE_MATCH'] : []),
@@ -519,6 +591,8 @@ export function evaluateKytRiskPolicy(
   ) {
     return {
       decision: 'MANUAL_REVIEW',
+      outcome: 'REVIEW',
+      policyVersion: KYT_POLICY_VERSION,
       reasonCodes: ['ELEVATED_RISK_REQUIRES_COMPLIANCE_REVIEW'],
       screeningId,
       riskScore,
@@ -530,6 +604,8 @@ export function evaluateKytRiskPolicy(
   if (riskLevel === 'low' || riskLevel === 'none' || (riskScore !== null && riskScore < 50)) {
     return {
       decision: 'APPROVED',
+      outcome: 'APPROVED',
+      policyVersion: KYT_POLICY_VERSION,
       reasonCodes: ['KYT_CLEAR'],
       screeningId,
       riskScore,
@@ -613,10 +689,37 @@ async function screenPublicAmlAddresses(
     });
 
     if (!response.ok) {
-      return unavailable(providerName, `KYT_HTTP_ERROR_${response.status}`);
+      const retryAfterSeconds = response.status === 429 ? parseRetryAfterSeconds(response.headers) : null;
+      return unavailable(
+        providerName,
+        `KYT_HTTP_ERROR_${response.status}`,
+        retryAfterSeconds,
+      );
     }
 
     const body: unknown = await response.json();
+    const bodyRecord = isRecord(body) ? body : {};
+    const warningsPresent =
+      (Array.isArray(bodyRecord.warnings) && bodyRecord.warnings.length > 0) ||
+      bodyRecord.partial === true ||
+      bodyRecord.degraded === true;
+
+    const txChain = publicAmlTransactionChain(request.networkCode);
+    const explicitlyNotFound = txChain && Array.isArray(bodyRecord.not_found)
+      ? bodyRecord.not_found.some((entry) => {
+          if (typeof entry === 'string') {
+            return addresses.some((addr) => walletMatches(txChain, entry, addr));
+          }
+          if (isRecord(entry)) {
+            return addresses.some((addr) => walletMatches(txChain, entry.wallet_address, addr));
+          }
+          return false;
+        })
+      : false;
+    if (explicitlyNotFound) {
+      return unavailable(providerName, 'KYT_ADDRESS_NOT_FOUND_IN_PROVIDER_GRAPH');
+    }
+
     const normalizedResults = addresses.map((address) =>
       normalizePublicAmlResponse(body, address, chain, request.asset),
     );
@@ -628,22 +731,31 @@ async function screenPublicAmlAddresses(
 
     const evaluations = normalizedResults.map((item) => evaluateKytRiskPolicy(item, providerName));
     const decisions = evaluations.map((item) => item.decision);
-    const decision: KytRiskDecision = decisions.includes('REJECTED')
+    let decision: KytRiskDecision = decisions.includes('REJECTED')
       ? 'REJECTED'
       : decisions.includes('MANUAL_REVIEW')
         ? 'MANUAL_REVIEW'
         : decisions.includes('SCREENING_UNAVAILABLE')
           ? 'SCREENING_UNAVAILABLE'
           : 'APPROVED';
+    const reasonCodes = new Set(evaluations.flatMap((item) => item.reasonCodes));
+    if (warningsPresent) {
+      reasonCodes.add('KYT_PROVIDER_WARNING_PRESENT');
+      if (decision === 'APPROVED') {
+        decision = 'MANUAL_REVIEW';
+      }
+    }
     const scores = evaluations
       .map((item) => item.riskScore)
       .filter((score): score is number => typeof score === 'number' && Number.isFinite(score));
-    const bodyRecord = isRecord(body) ? body : {};
     const requestId = typeof bodyRecord.request_id === 'string' ? bodyRecord.request_id.trim().slice(0, 128) : null;
 
     return {
       decision,
-      reasonCodes: Array.from(new Set(evaluations.flatMap((item) => item.reasonCodes))),
+      outcome: toCanonicalKytOutcome(decision),
+      policyVersion: KYT_POLICY_VERSION,
+      retryAfterSeconds: null,
+      reasonCodes: Array.from(reasonCodes),
       screeningId: requestId || evaluations.find((item) => item.screeningId)?.screeningId || null,
       riskScore: scores.length ? Math.max(...scores) : null,
       providerName,
@@ -655,15 +767,41 @@ async function screenPublicAmlAddresses(
 }
 
 
-/**
- * Screens the counterparty address set first. Deposits that provide the exact
- * verified receiving wallet, transaction hash and block must also pass the
- * transaction-level provider check before they can be credited.
- */
-export async function screenOnchainOperation(
+const DEFAULT_KYT_CACHE_TTL_MS = 300_000;
+const MAX_KYT_CACHE_ENTRIES = 1000;
+const kytInFlightRequests = new Map<string, Promise<KytScreeningEvaluation>>();
+const kytResultCache = new Map<string, { expiresAtMs: number; result: KytScreeningEvaluation }>();
+
+export function clearKytScreeningCacheForTests(): void {
+  kytInFlightRequests.clear();
+  kytResultCache.clear();
+}
+
+function buildKytCacheKey(
   request: KytScreeningRequest,
-  env: Readonly<Record<string, string | undefined>> = process.env,
-  fetchImpl: typeof fetch = fetch,
+  env: Readonly<Record<string, string | undefined>>,
+): string {
+  const endpoint = env.KYT_SCREENING_API_URL?.trim() || PUBLICAML_BASE_URL;
+  const sortedAddrs = [...(request.addresses?.length ? request.addresses : [request.address])]
+    .map((a) => a.trim())
+    .sort();
+  return JSON.stringify([
+    request.direction,
+    request.networkCode,
+    request.asset,
+    sortedAddrs,
+    normalizeTransactionHash(request.txHash),
+    request.blockNumber ?? null,
+    request.transactionFocusAddress?.trim() ?? null,
+    endpoint,
+    env.NODE_ENV ?? '',
+  ]);
+}
+
+async function executeScreenOnchainOperationUncached(
+  request: KytScreeningRequest,
+  env: Readonly<Record<string, string | undefined>>,
+  fetchImpl: typeof fetch,
 ): Promise<KytScreeningEvaluation> {
   const addressResult = await screenPublicAmlAddresses(request, env, fetchImpl);
   if (!request.transactionFocusAddress) return addressResult;
@@ -692,6 +830,9 @@ export async function screenOnchainOperation(
 
   return {
     decision,
+    outcome: toCanonicalKytOutcome(decision),
+    policyVersion: KYT_POLICY_VERSION,
+    retryAfterSeconds: transactionResult.retryAfterSeconds ?? addressResult.retryAfterSeconds ?? null,
     reasonCodes: Array.from(new Set([...addressResult.reasonCodes, ...transactionResult.reasonCodes])),
     screeningId: addressResult.screeningId,
     riskScore: scores.length ? Math.max(...scores) : null,
@@ -704,4 +845,60 @@ export async function screenOnchainOperation(
     transactionBlockNumber: transactionResult.transactionBlockNumber ?? null,
     transactionFocusAddress: transactionResult.transactionFocusAddress ?? request.transactionFocusAddress,
   };
+}
+
+/**
+ * Screens the counterparty address set first. Deposits that provide the exact
+ * verified receiving wallet, transaction hash and block must also pass the
+ * transaction-level provider check before they can be credited.
+ *
+ * Uses bounded TTL freshness caching and single-flight request deduplication
+ * when invoked with the runtime fetcher (or explicit `options.useCache`).
+ */
+export async function screenOnchainOperation(
+  request: KytScreeningRequest,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  fetchImpl: typeof fetch = fetch,
+  options?: KytScreeningExecutionOptions,
+): Promise<KytScreeningEvaluation> {
+  const useCache = options?.useCache ?? fetchImpl === fetch;
+  if (!useCache) {
+    return executeScreenOnchainOperationUncached(request, env, fetchImpl);
+  }
+
+  const key = buildKytCacheKey(request, env);
+  const nowMs = Date.now();
+  const cached = kytResultCache.get(key);
+  if (cached && cached.expiresAtMs > nowMs) {
+    return cached.result;
+  }
+  if (cached) {
+    kytResultCache.delete(key);
+  }
+
+  const existingFlight = kytInFlightRequests.get(key);
+  if (existingFlight) {
+    return existingFlight;
+  }
+
+  const ttlMs = Math.max(1_000, Math.min(3_600_000, options?.ttlMs ?? DEFAULT_KYT_CACHE_TTL_MS));
+  const flightPromise = (async () => {
+    try {
+      const result = await executeScreenOnchainOperationUncached(request, env, fetchImpl);
+      // Only cache conclusive decisions; transient outages fail closed and retry on next call.
+      if (result.decision !== 'SCREENING_UNAVAILABLE') {
+        if (kytResultCache.size >= MAX_KYT_CACHE_ENTRIES) {
+          const oldestKey = kytResultCache.keys().next().value;
+          if (oldestKey !== undefined) kytResultCache.delete(oldestKey);
+        }
+        kytResultCache.set(key, { expiresAtMs: Date.now() + ttlMs, result });
+      }
+      return result;
+    } finally {
+      kytInFlightRequests.delete(key);
+    }
+  })();
+
+  kytInFlightRequests.set(key, flightPromise);
+  return flightPromise;
 }

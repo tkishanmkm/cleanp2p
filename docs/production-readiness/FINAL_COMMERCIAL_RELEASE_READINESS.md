@@ -85,3 +85,18 @@ Continuing from `cd0e78af`, the Second-Stage Security Hardening Addendum resolve
 
 - Added Stage 3 closure report [STAGE3_FINAL_RELEASE_GATE_CLOSURE.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/STAGE3_FINAL_RELEASE_GATE_CLOSURE.md), pinned `"engines": { "node": ">=24.20.0" }` in `package.json`, added idempotent forward migration `supabase/migrations/20261218110000_consolidate_permissive_select_policies.sql` resolving all 14 Supabase `multiple_permissive_policies` warnings (`643` total unique local migrations), and verified `tests/rehearsal-advisors-policy-consolidation.pg17.mjs` (`18/18` local PostgreSQL 17 suites passing).
 - **Executive Verdict:** **CONDITIONALLY READY — local engineering and PostgreSQL 17 checks pass; external provider, database rollout, Didit legal/billing, Dashboard Auth, and Render scaling gates remain open before commercial funds release.**
+
+---
+
+## Stage 5 Final Hardening Summary Addendum (2026-12-18)
+
+- **Added Architecture & Owner Guides:**
+  - [CUSTODY_OPEN_SOURCE_MPC_DESIGN.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/CUSTODY_OPEN_SOURCE_MPC_DESIGN.md) (`NON-EXPORTABLE SIGNER NOT PRODUCTION ATTESTED`; OpenBao/SoftHSM2/ZetaChain `tss-lib` analysis + local `threshold-mpc-poc.ts` PoC strictly blocked in production)
+  - [PUBLICAML_CURRENT_API_CONTRACT.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/PUBLICAML_CURRENT_API_CONTRACT.md) (live OpenAPI `3.1.0` contract verification, canonical outcome model, fail-closed UTXO/truncated/warning guards, `LTC` disabled)
+  - [DIDIT_GOGOANIM_OWNER_CONFIGURATION.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/DIDIT_GOGOANIM_OWNER_CONFIGURATION.md) (`5558747f-8c69-4ade-8313-79de853de022` at `$0.65/session <= $0.70`, white-label OFF, minimal `response_attributes`, Sandbox playbook, blank compliance form)
+  - [SUPABASE_PRODUCTION_RECONCILIATION.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/SUPABASE_PRODUCTION_RECONCILIATION.md) (`339` prod vs `644` local migrations, live Security/Performance Advisors, accepted disabled leaked-password warning)
+  - [VAULT_AND_RENDER_ENV_INVENTORY.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/VAULT_AND_RENDER_ENV_INVENTORY.md) (all 26 `vault.secrets` metadata names vs Render env inventory — zero secret values)
+  - [STAGE5_FINAL_LOCAL_REHEARSAL.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/STAGE5_FINAL_LOCAL_REHEARSAL.md) (final verified commit SHA, complete local suite results, and 10-point release decision)
+- **Official Supabase Auth TOTP MFA (`aal2`) Implemented:** Full enrollment/challenge/verify/unenroll UI (`SupabaseMfaManager`), `/api/auth/mfa`, server `enforceSupabaseMfaAal2` gates across admin/withdrawal/transfer/P2P release/factor disable, and `20261218120000_supabase_mfa_aal2_rls_and_rpc_guards.sql` (`AS RESTRICTIVE` RLS + RPCs, rehearsed on PG 17).
+- **Production Safety Locks Preserved:** `NON-EXPORTABLE SIGNER NOT PRODUCTION ATTESTED`, `PRODUCTION_FUNDS_CAPABILITIES` (`nonExportableSigner: false`, `onchainScreening: false`), `LTC` disabled, leaked-password protection disabled per policy, PR #112 unmerged, Render & production Supabase unchanged.
+- **Executive Verdict:** **CONDITIONALLY READY FOR CONTROLLED DEPLOYMENT REVIEW / NOT READY FOR LIVE COMMERCIAL FUNDS** (`NON-EXPORTABLE SIGNER NOT PRODUCTION ATTESTED` + external KYT/Didit/DB/Render gates remain open).

@@ -100,3 +100,20 @@
   - Enforced unified post-auth account-wide rate limiting (`wallet:withdraw:account`) inside `src/lib/services/withdrawalService.ts` before profile/2FA/KYT checks.
   - Fixed non-UUID `.or(id.eq....)` interpolation on legacy `ads` lookup inside `src/app/api/trades/[tradeId]/actions/route.ts`.
   - Added adversarial synthetic test matrix (`tests/ai-assisted-attack-resistance.test.ts`) proving stolen valid credentials, rotating-IP bursts, banned/frozen profiles, malformed amounts, and forged webhooks fail closed across gates.
+
+---
+
+## 4. Stage 5 Security Hardening Addendum (2026-12-18)
+
+### SEC-S5-01 (HIGH): Official Supabase Auth TOTP MFA (`aal2`) UI, API, Server, & RLS Enforcement
+- **Gap Addressed:** Existing 2FA relied solely on custom `profiles` TOTP columns/cookies without official Supabase Auth MFA `aal2` assurance enforcement at the Auth/RLS boundary or self-service enrollment UI.
+- **Fixes Applied:**
+  - Created `src/lib/security/supabase-mfa.ts` (`enforceSupabaseMfaAal2`, `getSupabaseMfaStatus`, `decodeJwtAssuranceLevel`, `sanitizeTotpFactorList`), `/api/auth/mfa/route.ts` (`GET`/`POST` enroll/challenge/verify/unenroll with AAL2 requirement on factor removal and zero secret logging/DB persistence), and `src/components/auth/supabase-mfa-manager.tsx` wired into `/settings`, `/adminnarayan/security`, and `/auth/2fa`.
+  - Wired `enforceSupabaseMfaAal2` server-side across `verifyServerAdmin` (covering `/api/admin/**` including `/api/admin/withdrawals/approve` and `/api/admin/disputes/resolve`), `withdrawalService.ts`, `/api/wallet/transfer`, `/api/p2p/trade/release`, `/api/p2p/trades/[tradeId]/release`, `/api/trades/[tradeId]/actions` (`RELEASE_ESCROW`), `/api/auth/2fa/disable`, and `/api/admin/security/2fa/disable`.
+  - Added `supabase/migrations/20261218120000_supabase_mfa_aal2_rls_and_rpc_guards.sql` (`AS RESTRICTIVE` `aal2` mutation RLS policies on `withdrawal_requests`, `internal_transfers`, `trades` plus `user_has_verified_supabase_totp` and `assert_current_session_aal2` RPCs).
+- **Regression Tests:** `tests/supabase-totp-mfa-aal2.test.ts` + `tests/rehearsal-supabase-mfa-aal2.pg17.mjs` (caught and fixed a `SECURITY DEFINER` `current_user = 'postgres'` cross-user check bug during PG17 testing).
+- **Accepted Auth Warning Policy:** Per explicit WAYONES owner directive, Supabase Auth **Leaked Password Protection** remains **disabled** and is accurately recorded as an accepted Security Advisor warning rather than masked or overstated.
+
+### SEC-S5-02 (CRITICAL CUSTODY): Local Threshold MPC Proof-of-Concept & PublicAML Contract Hardening
+- Added local decentralized `secp256k1` Feldman VSS + Paillier MtA threshold MPC proof-of-concept (`src/lib/custody/threshold-mpc-poc.ts`, `tests/custody-threshold-mpc-poc.test.ts`) with strict production hard-block (`NON-EXPORTABLE SIGNER NOT PRODUCTION ATTESTED`).
+- Hardened `src/lib/compliance/onchain-kyt-screening.ts` against live `intelapi.publicaml.org/openapi.json` (`not_found`, `txs_truncated`/`partial`/`degraded`, partial UTXO sender checks, `429 Retry-After`, single-flight + bounded TTL cache).

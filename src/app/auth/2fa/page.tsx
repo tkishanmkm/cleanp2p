@@ -11,6 +11,7 @@ import { Logo } from "@/components/logo";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import { LocalizedText } from '@/components/i18n/localized-text';
+import { SupabaseMfaManager } from '@/components/auth/supabase-mfa-manager';
 
 function User2FAChallengeForm() {
   const router = useRouter();
@@ -193,6 +194,16 @@ function User2FAChallengeForm() {
               {loggingOut ? "Signing out..." : "Cancel & Return to Login"}
             </button>
           </div>
+
+          <SupabaseMfaManager
+            compact
+            onStatusChange={(mfaState) => {
+              if (mfaState.hasVerifiedTotp && mfaState.aal2Satisfied) {
+                router.push(next);
+                router.refresh();
+              }
+            }}
+          />
         </CardContent>
       </Card>
     </div>

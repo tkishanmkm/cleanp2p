@@ -30,3 +30,14 @@
 - **Double-Entry Ledger (`src/lib/wallet*.ts`, PG17 Concurrency Suite):**
   - Enforced by `available_balance >= 0` & `locked_balance >= 0` constraints, atomic `FOR UPDATE` row locks, immutable `ledger_entries` with unique idempotency keys, and `execute_internal_transfer` concurrency invariants (`tests/rehearsal-financial-concurrency.pg17.mjs`, `tests/rehearsal-load-recovery-adversarial.pg17.mjs`).
 - **Live Cron & Kill Switches (`eaiwgfxoiwxepinvcykg`):** Cron jobs 17/18/19 are `active = false`, `global_kill_switch_active = true`, `withdrawals_enabled = false`, `prevent_withdrawals = true`, `prevent_transfers = true`.
+
+---
+
+## 3. Stage 5 Addendum — Live PublicAML OpenAPI Contract Alignment (`2026-12-18`)
+
+- **Contract Analysis:** [PUBLICAML_CURRENT_API_CONTRACT.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/PUBLICAML_CURRENT_API_CONTRACT.md) (verified against `https://intelapi.publicaml.org/openapi.json`, OpenAPI `3.1.0`).
+- **Code Hardening (`src/lib/compliance/onchain-kyt-screening.ts` + `tests/publicaml-kyt-adapter.test.ts`):**
+  - Added canonical outcome mapping `toCanonicalKytOutcome` (`APPROVED | REVIEW | BLOCKED | UNAVAILABLE`) preserving existing DB enum compatibility, plus `KYT_POLICY_VERSION`.
+  - Rejected explicit `not_found` entries, `warnings` (`MANUAL_REVIEW` / `REVIEW` on `/v2/enrich`), `txs_truncated`/`partial`/`degraded` flags on `/v1/tx-enrich`, missing receiver transfers, and partial UTXO sender sets (`KYT_TRANSACTION_PARTIAL_UTXO_SET`).
+  - Preserved HTTP `429 Retry-After` seconds (`retryAfterSeconds`) and added bounded TTL freshness caching + single-flight request deduplication (`screenOnchainOperation`).
+- **LTC & Release Gate Status:** Litecoin (`LTC`) remains **disabled (`BLOCKED`)**, `/v1/tx-enrich` remains marked `Deprecation: true` upstream without SLA/API key in Render, and `PRODUCTION_FUNDS_CAPABILITIES.onchainScreening` remains **`false`**.

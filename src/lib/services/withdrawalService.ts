@@ -5,6 +5,7 @@ import { parseExactPositiveDecimalString, parseStrictDecimalAmount } from '@/lib
 import { checkPasswordChangeHold } from '@/lib/withdrawal-security';
 import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 import { enforceAccountApiRateLimit } from '@/lib/security/api-rate-limit';
+import { enforceSupabaseMfaAal2 } from '@/lib/security/supabase-mfa';
 import { screenOnchainOperation } from '@/lib/compliance/onchain-kyt-screening';
 import {
   resolveAuthoritativeWithdrawalFee,
@@ -246,6 +247,23 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
       error: `PASSWORD_WITHDRAWAL_HOLD: Withdrawals are temporarily suspended following a recent password change for security reasons. Please try again in ${pwdHold.remainingHours} hour(s).`,
       message: `Withdrawals are temporarily held for security after a password change. Remaining hold: ${pwdHold.remainingHours} hour(s).`,
       statusCode: 403,
+    };
+  }
+
+  // Enforce Supabase Auth TOTP AAL2 whenever the account has verified MFA factors
+  // (or unconditionally when REQUIRE_SUPABASE_MFA_AAL2=true).
+  const supabaseMfaGate = await enforceSupabaseMfaAal2(supabase as any, {
+    allowWhenNoVerifiedFactors: process.env.REQUIRE_SUPABASE_MFA_AAL2 !== 'true',
+    actionLabel: 'create a withdrawal',
+    bearerToken: input.authHeader?.replace(/^Bearer\s+/i, '').trim() || null,
+  });
+  if (!supabaseMfaGate.ok) {
+    return {
+      success: false,
+      status: supabaseMfaGate.code,
+      error: supabaseMfaGate.error,
+      message: supabaseMfaGate.error,
+      statusCode: supabaseMfaGate.httpStatus,
     };
   }
 
