@@ -375,6 +375,19 @@ export async function screenPublicAmlTransaction(
       };
     }
 
+    // PublicAML marks /v1/tx-enrich deprecated. A syntactically complete
+    // response from this endpoint is not sufficient for a commercial clear.
+    // Keep this direct helper aligned with the main evidence aggregator.
+    if (response.headers.get('deprecation')?.trim().toLowerCase() === 'true') {
+      return {
+        ...fail('KYT_TX_ENDPOINT_DEPRECATED_STRICT_GATE'),
+        decision: 'MANUAL_REVIEW',
+        outcome: 'REVIEW',
+        deprecatedEndpointDetected: true,
+        warnings: ['PUBLICAML_TX_ENRICH_DEPRECATED_HEADER'],
+      };
+    }
+
     const body: unknown = await response.json();
     if (!isRecord(body) || body.found !== true) return fail('KYT_TRANSACTION_NOT_FOUND');
     if (normalizeTransactionHash(body.tx_hash) !== normalizedHash) {
