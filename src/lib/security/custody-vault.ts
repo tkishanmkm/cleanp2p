@@ -1,5 +1,4 @@
 import 'server-only';
-import { isProductionCapabilityReleased } from '@/lib/security/production-funds-readiness';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import * as bitcoin from 'bitcoinjs-lib';
@@ -43,7 +42,10 @@ const EXPORTABLE_SIGNER_SECRET_NAMES = new Set<CustodyVaultSecretName>([
 ]);
 
 function assertProductionRemoteSignerRequired(secretName: CustodyVaultSecretName): void {
-  if (!isProductionCapabilityReleased('nonExportableSigner', process.env) && EXPORTABLE_SIGNER_SECRET_NAMES.has(secretName)) {
+  // Never allow decrypted mnemonic/private-key material into a production process.
+  // This remains true even after the remote signer capability is released: the
+  // legacy Vault secrets are not a supported production fallback.
+  if (process.env.NODE_ENV === 'production' && EXPORTABLE_SIGNER_SECRET_NAMES.has(secretName)) {
     throw new Error(
       'CUSTODY_REMOTE_SIGNER_REQUIRED:' + secretName + ':NON_EXPORTABLE_SIGNER_NOT_CONFIGURED'
     );

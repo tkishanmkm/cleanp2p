@@ -157,3 +157,18 @@ Verification on 2026-12-18:
 - PostgreSQL 17 is installed locally and the Windows service is running, but the current elevated Administrator token causes disposable-cluster rehearsal scripts to skip. Docker CLI is unavailable. No attempt was made to bypass the test's non-admin safeguard or mutate the existing PostgreSQL service/data directory.
 
 No production migration, deploy, secret change, webhook change, financial flag change or customer-fund operation was performed. The release gates remain closed and production funds handling remains unapproved.
+
+## Vault exportable-secret fallback permanently blocked — 2026-12-18
+
+A follow-up review found the custody Vault read guard previously depended on `isProductionCapabilityReleased('nonExportableSigner')`. That meant flipping the source release attestation in a future release could permit the legacy decrypted mnemonic/private-key secrets to be loaded into the production process, even though the approved signer architecture is non-exportable.
+
+Changed `src/lib/security/custody-vault.ts` so all exportable signer secrets (deposit HD mnemonic and EVM/TRON/BTC/LTC private keys) remain blocked whenever `NODE_ENV=production`, regardless of the non-exportable signer capability flag. The existing error contract remains stable. Address-only and provider API-key secrets remain separate allowlisted entries. Extended `tests/legacy-exportable-signing-disabled.test.ts` to assert that the Vault guard is independent of the release flag.
+
+Latest verification after this change:
+- `bun run test:production-hardening`: PASS, 93 tests/assertions across grouped suites, no failures/skips.
+- `bun run typecheck`: PASS.
+- `bun run build:worker`: PASS, 587.1 KB.
+- `bun run build`: PASS, Next.js 15.5.31, 31/31 static pages generated; existing lint warnings remain.
+- `git diff --check`: PASS.
+
+This is defence-in-depth only. The actual remote HSM/KMS/MPC signer is still not provisioned; the production release capability remains false and customer-fund processing remains disabled.
