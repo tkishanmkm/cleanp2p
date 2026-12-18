@@ -204,7 +204,7 @@ export class LocalEnvEnvelopeKeyProvider implements EnvelopeKeyProvider {
  */
 export class UnconfiguredExternalKmsEnvelopeProvider implements EnvelopeKeyProvider {
   readonly providerName = 'external-kms-unconfigured';
-  readonly isHardwareBacked = true;
+  readonly isHardwareBacked = false;
   readonly activeKeyId: string;
 
   constructor(keyId = process.env.CUSTODY_KMS_KEK_ID?.trim() || 'kms-unconfigured') {

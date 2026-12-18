@@ -127,8 +127,10 @@ test('EnvelopeKeyProvider seals/unseals with per-record DEKs, AAD context bindin
   assert.deepEqual(openedBin.plaintext, rawBytes);
   await assert.rejects(() => openEnvelopeBuffer(sealedBin, 'b2:kyc-documents/u2/id.enc', binProvider));
 
-  // Unconfigured external KMS fails closed loudly
+  // An unconfigured provider is never represented as a hardware-backed implementation.
+  // It fails closed loudly until a real vendor transport is provisioned and attested.
   const unconfiguredKms = new UnconfiguredExternalKmsEnvelopeProvider();
+  assert.equal(unconfiguredKms.isHardwareBacked, false);
   await assert.rejects(() => sealEnvelopeString('secret', 'ctx', unconfiguredKms), /KMS_ENVELOPE_UNCONFIGURED/);
 });
 
