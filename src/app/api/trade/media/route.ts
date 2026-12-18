@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { decryptPrivateB2Data, isEncryptedPrivateB2Data, getB2Client, getB2Config, detectSafeRasterImageMime } from '@/lib/b2';
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
+import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import zlib from 'zlib';
 
 export const dynamic = 'force-dynamic';
@@ -116,10 +117,15 @@ export async function GET(req: NextRequest) {
       const adminVerification = Array.isArray(adminRows) ? adminRows[0] : null;
       isVerifiedAdmin = adminVerification?.is_valid === true && adminVerification?.suspended_val !== true;
     }
-    const isModerator = !moderatorBlocked && (
-      profile.role === 'moderator' || isVerifiedAdmin
-    );
     const isParticipant = Boolean(trade && (trade.buyer_id === user.id || trade.seller_id === user.id));
+    let hasSupportAdminAccess = false;
+    if (!moderatorBlocked && !isParticipant && !isVerifiedAdmin && profile?.role !== 'admin') {
+      const supportAuth = await verifyServerAdmin(req, { allowSupportReadOnly: true });
+      hasSupportAdminAccess = supportAuth.authorized && supportAuth.supportAdmin === true;
+    }
+    const isModerator = !moderatorBlocked && (
+      isVerifiedAdmin || hasSupportAdminAccess
+    );
     if (!trade || (!isParticipant && !isModerator)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }

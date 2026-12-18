@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
       sitekey: hcaptchaSitekey,
     });
 
-    let verifyData: { success?: boolean };
+    let verifyData: { success?: boolean; hostname?: string };
     try {
       const verifyResponse = await fetch('https://api.hcaptcha.com/siteverify', {
         method: 'POST',
@@ -124,6 +124,37 @@ export async function POST(req: NextRequest) {
         },
         { status: 403 }
       );
+    }
+
+    const returnedHostname = typeof verifyData?.hostname === 'string'
+      ? verifyData.hostname.trim().toLowerCase()
+      : '';
+    if (process.env.NODE_ENV === 'production') {
+      const allowedHostnames = new Set<string>();
+      const reqHost = (req.headers.get('host') || '').split(',')[0]?.trim().toLowerCase().replace(/:\d+$/, '');
+      if (reqHost) allowedHostnames.add(reqHost);
+      for (const siteEnv of [process.env.NEXT_PUBLIC_SITE_URL, process.env.NEXT_PUBLIC_APP_URL]) {
+        if (!siteEnv) continue;
+        try {
+          allowedHostnames.add(new URL(siteEnv).hostname.toLowerCase());
+        } catch {
+          // Ignore invalid optional URL env
+        }
+      }
+      for (const extraHost of (process.env.HCAPTCHA_ALLOWED_HOSTNAMES || '').split(',')) {
+        const cleanExtra = extraHost.trim().toLowerCase();
+        if (cleanExtra) allowedHostnames.add(cleanExtra);
+      }
+      if (!returnedHostname || !allowedHostnames.has(returnedHostname)) {
+        console.error('[ADMIN CAPTCHA] Verified challenge hostname mismatch.');
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Security CAPTCHA verification did not match this site.',
+          },
+          { status: 403 }
+        );
+      }
     }
 
     return NextResponse.json(

@@ -2,6 +2,7 @@ import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { enforceApiRateLimit } from "@/lib/security/api-rate-limit";
 import { isProductionFundsMovementReleased } from "@/lib/security/production-funds-readiness";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,14 @@ export async function GET(
     if (!auth.authorized) {
       return auth.response!;
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: "admin:trade_read",
+      userId: auth.adminId ?? undefined,
+      maxRequests: 120,
+      windowSeconds: 60,
+    });
+    if (rateLimited) return rateLimited;
 
     const resolvedParams = await params;
     const tradeId = resolvedParams.tradeId;
@@ -175,7 +184,7 @@ export async function GET(
   } catch (err: any) {
     console.error("[API/ADMIN/TRADE] Error:", err);
     return NextResponse.json(
-      { success: false, error: err?.message || "Internal server error" },
+      { success: false, error: "Internal server error" },
       { status: 500 }
     );
   }
@@ -191,6 +200,14 @@ export async function POST(
     if (!auth.authorized || !auth.adminId) {
       return auth.response || NextResponse.json({ success: false, error: 'A verified administrator identity is required.' }, { status: 403 });
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: "admin:trade_action",
+      userId: auth.adminId,
+      maxRequests: 60,
+      windowSeconds: 60,
+    });
+    if (rateLimited) return rateLimited;
 
     const adminEmail = auth.adminEmail || auth.user.email || null;
     const adminId = auth.adminId;
@@ -755,7 +772,7 @@ export async function POST(
   } catch (err: any) {
     console.error("[API/ADMIN/TRADE_ACTION] Error:", err);
     return NextResponse.json(
-      { success: false, error: err?.message || "Internal server error" },
+      { success: false, error: "Internal server error" },
       { status: 500 }
     );
   }

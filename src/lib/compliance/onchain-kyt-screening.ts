@@ -672,7 +672,7 @@ function buildKytCacheKey(
     request.blockHash ?? null,
     request.tokenContract ?? null,
     request.transactionFocusAddress?.trim() ?? null,
-    request.strictNonDeprecatedTxApproval ?? false,
+    request.strictNonDeprecatedTxApproval ?? true,
     endpoint,
     env.NODE_ENV ?? '',
   ]);
@@ -703,7 +703,7 @@ async function executeScreenOnchainOperationUncached(
       includeRiskPathTrace: request.includeRiskPathTrace,
       riskPathSources: request.riskPathSources,
       includeSwapThroughCheck: request.includeSwapThroughCheck,
-      strictNonDeprecatedTxApproval: request.strictNonDeprecatedTxApproval,
+      strictNonDeprecatedTxApproval: request.strictNonDeprecatedTxApproval ?? true,
       evidenceTtlMs: request.evidenceTtlMs,
     },
     env,

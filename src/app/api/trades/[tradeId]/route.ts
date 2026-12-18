@@ -99,8 +99,8 @@ export async function GET(
 
     // Moderators are profile-role scoped; full administrators use the canonical
     // database resolver, which includes provisioned app_admins and server-managed roles.
-    let isAdmin = currentProfile.role === 'moderator';
-    if (!isAdmin) {
+    let isAdmin = false;
+    {
       const { data: adminRows, error: adminVerificationError } = await adminSupabase.rpc(
         'verify_admin_login',
         { user_uuid: user.id },

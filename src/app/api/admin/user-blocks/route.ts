@@ -2,6 +2,7 @@ import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { enforceApiRateLimit } from "@/lib/security/api-rate-limit";
 import { adminUnblockUserBlock } from "@/lib/platform-bulk-actions";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +11,13 @@ export async function GET(req: NextRequest) {
   try {
     const auth = await verifyServerAdmin(req, { allowSupportReadOnly: true });
     if (!auth.authorized) return auth.response!;
+    const getRateLimited = await enforceApiRateLimit(req, {
+      scope: "admin:user_blocks_read",
+      userId: auth.adminId ?? undefined,
+      maxRequests: 90,
+      windowSeconds: 60,
+    });
+    if (getRateLimited) return getRateLimited;
     if (auth.supportAdmin === true || auth.supportReadOnly === true) {
       return NextResponse.json(
         { success: false, error: 'Full administrator access is required to view platform-wide user block records.', blocks: [] },
@@ -28,7 +36,8 @@ export async function GET(req: NextRequest) {
         blocked_id,
         created_at
       `)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(500);
 
     if (error) {
       console.error("[GET /api/admin/user-blocks] Error:", error);
@@ -90,6 +99,14 @@ export async function POST(req: NextRequest) {
     if (!auth.authorized || !auth.adminId) {
       return auth.response || NextResponse.json({ success: false, error: 'A verified administrator identity is required.' }, { status: 403 });
     }
+
+    const postRateLimited = await enforceApiRateLimit(req, {
+      scope: "admin:user_blocks_write",
+      userId: auth.adminId,
+      maxRequests: 30,
+      windowSeconds: 60,
+    });
+    if (postRateLimited) return postRateLimited;
 
     if (auth.supportAdmin === true || auth.supportReadOnly === true) {
       return NextResponse.json({ success: false, error: 'Full administrator access is required to change user blocks.' }, { status: 403 });

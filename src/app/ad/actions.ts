@@ -12,6 +12,7 @@ import { checkAdOwnerAvailability } from '@/lib/ad-owner-availability';
 import { isTier2User } from '@/lib/kyc';
 import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 import { normalizeSafePostgrestIdentifier } from '@/lib/security/postgrest-filter';
+import { normalizeMarketplaceTradeType } from '@/lib/security/safe-url';
 import { checkUserP2PTradeCreationGuard, mapP2PRpcErrorToHttp } from '@/lib/p2p-safety/p2p-policy';
 
 export interface ActionResponse<T> {
@@ -40,7 +41,13 @@ function isValidUUID(str: any): boolean {
 export async function getMarketplaceAds(tradeType: 'BUY' | 'SELL' | 'buy' | 'sell'): Promise<ActionResponse<any[]>> {
   try {
     const supabase = await createClient();
-    const queryTradeType = tradeType.toUpperCase();
+    const queryTradeType = normalizeMarketplaceTradeType(tradeType);
+    if (!queryTradeType) {
+      return {
+        data: null,
+        error: { message: 'Invalid trade type filter' },
+      };
+    }
 
     // Public seller details come from the narrow public_profiles projection,
     // not a relationship join to the private profiles table.
@@ -55,10 +62,8 @@ export async function getMarketplaceAds(tradeType: 'BUY' | 'SELL' | 'buy' | 'sel
       return {
         data: null,
         error: {
-          message: error.message,
+          message: 'Unable to load marketplace advertisements.',
           code: error.code,
-          details: error.details,
-          hint: error.hint,
         },
       };
     }
@@ -100,7 +105,7 @@ export async function getMarketplaceAds(tradeType: 'BUY' | 'SELL' | 'buy' | 'sel
     return {
       data: null,
       error: {
-        message: err?.message || 'An unexpected server error occurred while retrieving marketplace offers.',
+        message: 'Unable to retrieve marketplace offers.',
       },
     };
   }
@@ -307,7 +312,7 @@ export async function getAdDetails(adId: string): Promise<ActionResponse<any>> {
     return {
       data: null,
       error: {
-        message: err?.message || 'An unexpected error occurred while fetching ad details.',
+        message: 'Unable to load advertisement details.',
       },
     };
   }
@@ -381,7 +386,7 @@ export async function createAd(formData: any): Promise<ActionResponse<any>> {
     return {
       data: null,
       error: {
-        message: err?.message || 'An unexpected error occurred while creating the ad.',
+        message: 'Unable to create advertisement.',
       },
     };
   }
@@ -838,7 +843,7 @@ export async function createTradeOrderWithEscrow(input: {
     return { data: { orderId: tradeId }, error: null };
   } catch (err: any) {
     console.error('[CreateTradeOrder Exception]:', err);
-    return { data: null, error: { message: err?.message || 'Server error occurred during trade creation.', code: '500' } };
+    return { data: null, error: { message: 'Unable to create trade order right now.', code: '500' } };
   }
 }
 

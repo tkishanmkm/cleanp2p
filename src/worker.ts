@@ -1,5 +1,12 @@
 import 'dotenv/config';
+import { type Server as HttpServer } from 'node:http';
 import cron from 'node-cron';
+import {
+  createScheduledJobRunner,
+  createWorkerHealthServer,
+  drainWorkerForShutdown,
+  type WorkerRuntimeState,
+} from './jobs/worker-runtime';
 import { supabaseAdmin } from './lib/supabaseAdmin';
 import { startDepositIngestionWorker, stopDepositIngestionWorker } from './jobs/depositIngestion';
 import { startConfirmationsWorker, stopConfirmationsWorker } from './jobs/confirmationsWorker';
@@ -17,25 +24,22 @@ console.log('====================================================');
 console.log('  Wayones CRYPTO & ESCROW BACKGROUND WORKER DAEMON  ');
 console.log('====================================================');
 
-interface WorkerState {
-  isDatabaseConnected: boolean;
-  activeEVMListeners: string[];
-  depositWorkerRunning: boolean;
-  confirmationsWorkerRunning: boolean;
-  withdrawalWorkerRunning: boolean;
-  startedAt: string;
-}
-
-const state: WorkerState = {
+const state: WorkerRuntimeState = {
   isDatabaseConnected: false,
   activeEVMListeners: [],
   depositWorkerRunning: false,
   confirmationsWorkerRunning: false,
   withdrawalWorkerRunning: false,
   startedAt: new Date().toISOString(),
+  shuttingDown: false,
+  inFlightScheduledJobs: [],
 };
 
 const scheduledTasks: Array<{ stop: () => void }> = [];
+const inFlightScheduledJobs = new Set<string>();
+const activeJobPromises = new Set<Promise<void>>();
+let healthServer: HttpServer | null = null;
+let shutdownPromise: Promise<void> | null = null;
 
 async function initializeDatabaseConnection(): Promise<boolean> {
   console.log('[Database] Initializing connection pool & Supabase...');
@@ -112,13 +116,16 @@ function scheduleJob(
     return;
   }
 
-  scheduledTasks.push(cron.schedule(expression, async () => {
-    try {
-      await action();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      console.error(`[Cron: ${name}] Job failed:`, message);
-    }
+  const runGuarded = createScheduledJobRunner(name, action, {
+    inFlightJobs: inFlightScheduledJobs,
+    activePromises: activeJobPromises,
+    isShuttingDown: () => state.shuttingDown,
+    onInFlightChange: (jobs) => {
+      state.inFlightScheduledJobs = jobs;
+    },
+  });
+  scheduledTasks.push(cron.schedule(expression, () => {
+    void runGuarded();
   }));
   console.log(`[Cron] ${name} scheduled: ${expression}`);
 }
@@ -196,14 +203,41 @@ function stopScheduledJobs(): void {
   }
 }
 
-function handleGracefulShutdown(signal: string): void {
+function handleGracefulShutdown(signal: string, exitCode = 0): Promise<void> {
+  if (shutdownPromise) return shutdownPromise;
+  state.shuttingDown = true;
   console.log(`\n[Worker] Received ${signal}. Initiating graceful shutdown...`);
-  stopScheduledJobs();
-  if (state.depositWorkerRunning) stopDepositIngestionWorker();
-  if (state.confirmationsWorkerRunning) stopConfirmationsWorker();
-  if (state.withdrawalWorkerRunning) stopWithdrawalWorker();
-  console.log('[Worker] Enabled background loops and schedules stopped.');
-  process.exit(0);
+  shutdownPromise = drainWorkerForShutdown({
+    activePromises: activeJobPromises,
+    stopLoops: () => {
+      stopScheduledJobs();
+      if (state.depositWorkerRunning) stopDepositIngestionWorker();
+      if (state.confirmationsWorkerRunning) stopConfirmationsWorker();
+      if (state.withdrawalWorkerRunning) stopWithdrawalWorker();
+    },
+    closeServer: async () => {
+      if (healthServer) {
+        const serverToClose = healthServer;
+        healthServer = null;
+        await new Promise<void>((resolve) => {
+          serverToClose.close(() => resolve());
+        });
+      }
+    },
+    timeoutMs: 10_000,
+  })
+    .then(({ drained }) => {
+      if (!drained) {
+        console.warn('[Worker] Shutdown drain timeout reached with background job still running.');
+      }
+      console.log('[Worker] Enabled background loops and schedules stopped.');
+      process.exit(exitCode);
+    })
+    .catch((err) => {
+      console.error('[Worker] Shutdown error:', err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    });
+  return shutdownPromise;
 }
 
 export async function startWorkerDaemon(): Promise<void> {
@@ -219,6 +253,25 @@ export async function startWorkerDaemon(): Promise<void> {
   const databaseReady = await initializeDatabaseConnection();
   if (!databaseReady) throw new Error('WORKER_STARTUP_ABORTED_DATABASE_NOT_READY');
 
+  const rawHealthPort = process.env.WORKER_HEALTH_PORT?.trim();
+  if (rawHealthPort) {
+    const parsedPort = Number(rawHealthPort);
+    if (Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535) {
+      healthServer = createWorkerHealthServer(() => ({
+        ...state,
+        activeEVMListeners: [...state.activeEVMListeners],
+        inFlightScheduledJobs: Array.from(inFlightScheduledJobs),
+      }));
+      await new Promise<void>((resolve, reject) => {
+        healthServer!.once('error', reject);
+        healthServer!.listen(parsedPort, '0.0.0.0', () => {
+          console.log(`[Worker] Health/readiness HTTP server listening on :${parsedPort} (/healthz, /readyz).`);
+          resolve();
+        });
+      });
+    }
+  }
+
   await initializeBlockchainListeners(features);
   initializeScheduledJobs(features);
   console.log('[Worker] Enabled features initialized. Disabled features remain stopped.');
@@ -227,13 +280,19 @@ export async function startWorkerDaemon(): Promise<void> {
 // The standalone flag only selects the daemon entrypoint. Individual feature
 // flags (and separate financial approval flags) are still required for work.
 if (typeof require !== 'undefined' && require.main === module && process.env.RUN_STANDALONE_WORKER === 'true') {
-  process.on('SIGINT', () => handleGracefulShutdown('SIGINT'));
-  process.on('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => {
+    void handleGracefulShutdown('SIGINT', 0);
+  });
+  process.on('SIGTERM', () => {
+    void handleGracefulShutdown('SIGTERM', 0);
+  });
   process.on('unhandledRejection', (reason) => {
     console.error('[Worker Unhandled Rejection]:', reason);
+    void handleGracefulShutdown('unhandledRejection', 1);
   });
   process.on('uncaughtException', (error) => {
     console.error('[Worker Uncaught Exception]:', error);
+    void handleGracefulShutdown('uncaughtException', 1);
   });
   startWorkerDaemon().catch((error) => {
     console.error('[Worker Fatal Startup Error]:', error);

@@ -350,7 +350,7 @@ export async function POST(
       }
     }
 
-    const safeFileName = file.name.replace(/[\\r\\n\\0]/g, '_').slice(0, 180) || 'trade-attachment';
+    const safeFileName = file.name.replace(/[\r\n\0]/g, '_').slice(0, 180) || 'trade-attachment';
     const candidateExtension = safeFileName.split('.').pop()?.toLowerCase() || 'bin';
     let fileExt = /^[a-z0-9]{1,10}$/.test(candidateExtension) ? candidateExtension : 'bin';
     let mimeType = String(file.type || 'application/octet-stream').slice(0, 128);

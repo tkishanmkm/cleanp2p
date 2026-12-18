@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
+import { verifyServerAdmin } from '@/lib/server-admin-auth';
 
 
 export const dynamic = 'force-dynamic';
@@ -76,7 +77,7 @@ export async function GET(
     }
 
     let isVerifiedAdmin = false;
-    if (profile.role === 'admin') {
+    if (!accountBlocked) {
       const { data: adminRows, error: adminVerificationError } = await adminSupabase.rpc(
         'verify_admin_login',
         { user_uuid: userId },
@@ -89,7 +90,12 @@ export async function GET(
     }
 
     const isParticipant = trade.buyer_id === userId || trade.seller_id === userId;
-    const isAdmin = isVerifiedAdmin || profile.role === 'moderator';
+    let isSupportAdminSession = false;
+    if (!accountBlocked && !isParticipant && !isVerifiedAdmin && profile.role !== 'admin') {
+      const supportAuth = await verifyServerAdmin(req, { allowSupportReadOnly: true });
+      isSupportAdminSession = supportAuth.authorized && supportAuth.supportAdmin === true;
+    }
+    const isAdmin = !accountBlocked && (isVerifiedAdmin || isSupportAdminSession);
 
     if (!isParticipant && !isAdmin) {
       return NextResponse.json({ error: '403 Forbidden: Access denied' }, { status: 403 });

@@ -2,6 +2,7 @@ import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { enforceApiRateLimit } from "@/lib/security/api-rate-limit";
 import { fetchAllSupabaseRows } from "@/lib/supabase/fetch-all-pages";
 import { normalizePrimaryWalletAssetBalance } from "@/lib/wallet-balance-normalization";
 import { isProductionFundsMovementReleased } from "@/lib/security/production-funds-readiness";
@@ -15,6 +16,13 @@ export async function GET(
   try {
     const auth = await verifyServerAdmin(req, { allowSupportReadOnly: true });
     if (!auth.authorized) return auth.response!;
+    const getRateLimited = await enforceApiRateLimit(req, {
+      scope: "admin:user_read",
+      userId: auth.adminId ?? undefined,
+      maxRequests: 90,
+      windowSeconds: 60,
+    });
+    if (getRateLimited) return getRateLimited;
     if (auth.supportAdmin === true || auth.supportReadOnly === true) {
       return NextResponse.json(
         { success: false, error: "Full administrator access is required to view complete user financial, KYC and audit records." },
@@ -259,7 +267,7 @@ export async function GET(
   } catch (err: any) {
     console.error("[API/ADMIN/USER_DETAILS] Error:", err);
     return NextResponse.json(
-      { success: false, error: err?.message || "Internal server error" },
+      { success: false, error: "Internal server error" },
       { status: 500 }
     );
   }
@@ -277,6 +285,14 @@ export async function POST(
         NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
       );
     }
+
+    const postRateLimited = await enforceApiRateLimit(req, {
+      scope: "admin:user_action",
+      userId: auth.adminId ?? undefined,
+      maxRequests: 40,
+      windowSeconds: 60,
+    });
+    if (postRateLimited) return postRateLimited;
 
     const resolvedParams = await params;
     const userId = resolvedParams.userId;
@@ -512,7 +528,7 @@ export async function POST(
   } catch (err: any) {
     console.error("[API/ADMIN/USER_ACTION] Error:", err);
     return NextResponse.json(
-      { success: false, error: err?.message || "Internal server error" },
+      { success: false, error: "Internal server error" },
       { status: 500 }
     );
   }

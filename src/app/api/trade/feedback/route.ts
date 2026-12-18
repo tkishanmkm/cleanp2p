@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient, createBearerClient, getSupabaseAdminClient } from '@/utils/supabase/server';
 import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,6 +60,14 @@ export async function GET(req: NextRequest) {
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'p2p:trade_feedback_read',
+      userId: user.id,
+      maxRequests: 120,
+      windowSeconds: 60,
+    });
+    if (rateLimited) return rateLimited;
 
     const admin = getSupabaseAdminClient();
     const { data: trade, error: tradeError } = await admin
@@ -128,6 +137,14 @@ export async function POST(req: NextRequest) {
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'p2p:trade_feedback_write',
+      userId: user.id,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     const parsedBody = await readBoundedJsonObject(req, 8192);
     if (!parsedBody.ok) {

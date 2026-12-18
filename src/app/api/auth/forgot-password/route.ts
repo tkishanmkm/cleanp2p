@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
 import { hashSecurityAnswer, verifySecurityAnswer } from '@/lib/security-answer';
 import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { escapePostgresLikePattern } from '@/lib/security/safe-url';
 import { getURL } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -114,8 +115,8 @@ export async function POST(req: Request) {
       .limit(2);
 
     const { data: matchingProfiles, error: profileError } = isEmail
-      ? await profileQuery.ilike('email', cleanIdentifier)
-      : await profileQuery.ilike('username', cleanIdentifier);
+      ? await profileQuery.ilike('email', escapePostgresLikePattern(cleanIdentifier))
+      : await profileQuery.ilike('username', escapePostgresLikePattern(cleanIdentifier));
 
     if (profileError) {
       console.error('[PASSWORD RECOVERY] Profile lookup failed', { code: profileError.code || null });

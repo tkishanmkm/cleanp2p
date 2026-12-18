@@ -670,13 +670,32 @@ export function TradeChat({
 
   const getMediaDisplayUrl = (url?: string) => {
     if (!url) return '';
-    if (url.startsWith('/api/') || url.startsWith('data:') || url.startsWith('blob:')) {
-      return url;
+    const trimmed = url.trim();
+    if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return '';
+    if (trimmed.startsWith('/api/')) {
+      return trimmed;
     }
-    if (url.includes('backblazeb2.com') || url.startsWith('trades/')) {
-      return `/api/trade/media?url=${encodeURIComponent(url)}`;
+    if (trimmed.startsWith('blob:')) {
+      return trimmed;
     }
-    return url;
+    if (/^data:image\/(?:png|jpeg|jpg|gif|webp);base64,/i.test(trimmed)) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('trades/')) {
+      return `/api/trade/media?url=${encodeURIComponent(trimmed)}`;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' && (parsed.hostname.endsWith('.backblazeb2.com') || parsed.hostname === 'backblazeb2.com')) {
+        return `/api/trade/media?url=${encodeURIComponent(trimmed)}`;
+      }
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return trimmed;
+      }
+    } catch {
+      return '';
+    }
+    return '';
   };
 
   const { timezone } = useUserTimezone();

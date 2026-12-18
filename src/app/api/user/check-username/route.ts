@@ -2,6 +2,7 @@ import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { escapePostgresLikePattern } from '@/lib/security/safe-url';
 
 const RESERVED_USERNAMES = ['admin', 'support', 'help', 'system', 'p2p', 'official', 'security'];
 
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
     const { data: existing } = await supabase
       .from('profiles')
       .select('id')
-      .ilike('username', normalized)
+      .ilike('username', escapePostgresLikePattern(normalized))
       .neq('id', user.id)
       .maybeSingle();
 

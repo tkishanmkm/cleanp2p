@@ -35,6 +35,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm run test:i18n
       - name: Didit configuration, initiation and decision contracts
         run: npm run test:didit
@@ -42,3 +43,9 @@ jobs:
         run: npm run test:didit-webhook
       - name: Didit retry and Support Admin contracts
         run: node --test tests/kyc-provider-disabled.test.mjs tests/kyc-support-controlled-retry-limit.test.mjs tests/support-admin-kyc-retry-grant.test.mjs
+      - name: Production security, custody, KYT and worker hardening contracts
+        run: npm run test:production-hardening
+      - name: Build Next.js app and standalone worker bundle
+        run: npm run build:worker && npm run build
+      - name: Audit production runtime dependencies
+        run: npm audit --omit=dev --audit-level=high

@@ -3,6 +3,7 @@ import { LocalizedLink } from '@/components/i18n/localized-native-elements';
 
 import { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { sanitizePostLoginRedirect } from "@/lib/security/safe-redirect";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,7 @@ import { SupabaseMfaManager } from '@/components/auth/supabase-mfa-manager';
 function User2FAChallengeForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") || "/dashboard";
+  const next = sanitizePostLoginRedirect(searchParams.get("next"));
 
   const [code, setCode] = useState("");
   const [recoveryCode, setRecoveryCode] = useState("");
@@ -53,7 +54,10 @@ function User2FAChallengeForm() {
       }
 
       // Successful verification! Redirect to destination
-      const targetDestination = data.redirect || next;
+      const targetDestination =
+        typeof data?.redirect === "string" && data.redirect.trim()
+          ? sanitizePostLoginRedirect(data.redirect, next)
+          : next;
       router.push(targetDestination);
       router.refresh();
 

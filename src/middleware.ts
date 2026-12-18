@@ -7,8 +7,20 @@ import {
   verifyAdmin2FASessionTokenEdge,
   verifyUser2FASessionTokenEdge,
 } from '@/lib/2fa-session-edge';
+import { validateApiCsrfRequest } from '@/lib/security/csrf';
 
 export async function middleware(request: NextRequest) {
+  const csrfCheck = validateApiCsrfRequest(request);
+  if (!csrfCheck.allowed) {
+    return NextResponse.json(
+      {
+        error: csrfCheck.reason || 'Cross-origin request blocked.',
+        code: csrfCheck.code || 'CSRF_BLOCKED',
+      },
+      { status: 403, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+
   let supabaseResponse = NextResponse.next({ request });
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();

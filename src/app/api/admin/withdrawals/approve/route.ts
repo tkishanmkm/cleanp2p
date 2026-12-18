@@ -3,6 +3,7 @@ import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 export const dynamic = 'force-dynamic';
@@ -13,6 +14,13 @@ export async function POST(req: NextRequest) {
     if (!auth.authorized || !auth.adminId) {
       return auth.response || NextResponse.json({ error: 'A verified administrator identity is required.' }, { status: 403 });
     }
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'admin:withdrawals_approve',
+      userId: auth.adminId,
+      maxRequests: 30,
+      windowSeconds: 60,
+    });
+    if (rateLimited) return rateLimited;
     if (auth.supportAdmin === true) {
       return NextResponse.json(
         { success: false, error: 'Support administrators cannot approve withdrawals.' },

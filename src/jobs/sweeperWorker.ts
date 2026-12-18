@@ -2561,6 +2561,8 @@ export async function sweepTronDepositAddress(
       status: 'FAILED',
       error: err?.message || 'Tron sweep failed',
     };
+  } finally {
+    stopHeartbeat();
   }
 }
 
@@ -3074,6 +3076,8 @@ export async function sweepBtcDepositAddress(
       status: 'FAILED',
       error: err?.message || 'BTC sweep failed',
     };
+  } finally {
+    stopHeartbeat();
   }
 }
 
@@ -3404,6 +3408,8 @@ export async function sweepLtcDepositAddress(
       status: 'FAILED',
       error: err?.message || 'LTC sweep failed',
     };
+  } finally {
+    stopHeartbeat();
   }
 }
 
@@ -3443,10 +3449,12 @@ export async function sweepUserDepositAddress(
   const stopHeartbeat = startSweeperHeartbeat(sweepId, workerId);
   let hasAllocatedNonce = false;
   let allocatedNonce: number | null = null;
+  let evmProvider: ethers.JsonRpcProvider | null = null;
 
   try {
     const rpcUrl = getRpcUrlForNetwork(normNet);
     const provider = new ethers.JsonRpcProvider(rpcUrl);
+    evmProvider = provider;
     const expectedChainId = ['BEP20', 'BSC', 'BINANCE'].includes(normNet) ? 56n : 1n;
     const providerNetwork = await provider.getNetwork();
     if (providerNetwork.chainId !== expectedChainId) {
@@ -3972,6 +3980,15 @@ export async function sweepUserDepositAddress(
       error: err.message,
       nonceAllocated: hasAllocatedNonce,
     };
+  } finally {
+    stopHeartbeat();
+    if (evmProvider) {
+      try {
+        evmProvider.destroy();
+      } catch {
+        // Ignore provider teardown noise
+      }
+    }
   }
 }
 
@@ -4286,8 +4303,8 @@ async function observeConfirmedSweepFinality(
       return { status: 'SUSPECTED_REORG', reasonCode: 'TX_HASH_MALFORMED' };
     }
 
+    const provider = new ethers.JsonRpcProvider(getRpcUrlForNetwork(normalizedNetwork));
     try {
-      const provider = new ethers.JsonRpcProvider(getRpcUrlForNetwork(normalizedNetwork));
       const receipt = await provider.getTransactionReceipt(expectedHash);
       if (!receipt) {
         return { status: 'INCONCLUSIVE', reasonCode: 'RECEIPT_UNAVAILABLE' };
@@ -4361,6 +4378,12 @@ async function observeConfirmedSweepFinality(
         reasonCode: 'EVM_PROVIDER_ERROR',
         error: String(error?.message || error).slice(0, 900),
       };
+    } finally {
+      try {
+        provider.destroy();
+      } catch {
+        // Ignore provider teardown noise
+      }
     }
   }
 
@@ -4708,7 +4731,8 @@ export async function reconcileAmbiguousSweep(
 
       const rpcUrl = getRpcUrlForNetwork(net);
       const provider = new ethers.JsonRpcProvider(rpcUrl);
-      const fundingFinality = await getEvmSweepReceiptFinality(provider, childHash, net);
+      try {
+        const fundingFinality = await getEvmSweepReceiptFinality(provider, childHash, net);
 
       if (fundingFinality !== 'CONFIRMED' && childStatus === 'CONFIRMED') {
         // A receipt previously treated as final is no longer visible as
@@ -4806,6 +4830,13 @@ export async function reconcileAmbiguousSweep(
       }
 
       fundingConfirmed = true;
+      } finally {
+        try {
+          provider.destroy();
+        } catch {
+          // Ignore provider teardown noise
+        }
+      }
     }
 
     // Resume the normal sweep pipeline for GAS_FUNDING/GAS_FUNDED rows. This handles:
@@ -5068,6 +5099,12 @@ const txNonce = parsedTx.nonce;
         p_error_message: broadcastErr?.message || 'EVM broadcast ambiguous',
       });
       return false;
+    } finally {
+      try {
+        provider.destroy();
+      } catch {
+        // Ignore provider teardown noise
+      }
     }
   }
 
@@ -5409,7 +5446,8 @@ const txNonce = parsedTx.nonce;
       if (net === 'ERC20' || net === 'BEP20' || net === 'ETH' || net === 'BSC' || net === 'ETHEREUM' || net === 'BINANCE') {
         const rpcUrl = getRpcUrlForNetwork(net);
         const provider = new ethers.JsonRpcProvider(rpcUrl);
-        const finality = await getEvmSweepReceiptFinality(provider, sweep_tx_hash, net);
+        try {
+          const finality = await getEvmSweepReceiptFinality(provider, sweep_tx_hash, net);
         if (finality === 'CONFIRMED') {
           const receipt = await provider.getTransactionReceipt(sweep_tx_hash);
           if (!receipt || receipt.status !== 1 || String(receipt.hash || '').toLowerCase() !== sweep_tx_hash.toLowerCase()) {
@@ -5442,6 +5480,13 @@ const txNonce = parsedTx.nonce;
           isConfirmed = true;
         } else if (finality === 'REVERTED') {
           isFailed = true;
+        }
+        } finally {
+          try {
+            provider.destroy();
+          } catch {
+            // Ignore provider teardown noise
+          }
         }
       } else if (net === 'TRC20' || net === 'TRON') {
         const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
@@ -5842,7 +5887,12 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
     const network = claim.network;
     const assetSymbol = claim.asset_symbol || 'USDT';
 
-    if (!depositAddress) continue;
+    if (!depositAddress) {
+      await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'FAILED', {
+        errorMessage: 'Claimed sweep record is missing a deposit address.',
+      });
+      continue;
+    }
 
     // Re-screen the exact source-wallet set immediately before consolidating
     // customer funds into a shared hot wallet. A missing prior audit record or

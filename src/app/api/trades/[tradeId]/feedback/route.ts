@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient, createBearerClient } from '@/utils/supabase/server';
 import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export async function POST(
   req: Request,
@@ -24,6 +25,14 @@ export async function POST(
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'p2p:trade_feedback_submit',
+      userId: user.id,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     const parsedBody = await readBoundedJsonObject(req, 8192);
     if (!parsedBody.ok) {

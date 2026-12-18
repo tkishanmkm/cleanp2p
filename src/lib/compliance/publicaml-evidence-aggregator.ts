@@ -60,9 +60,9 @@ export interface PublicAmlEvidenceInput {
   includeRawEdgeContext?: boolean;
   includeSwapThroughCheck?: boolean;
   /**
-   * When true (strict commercial gate), a `/v1/tx-enrich` response bearing HTTP
+   * When true (default fail-closed commercial gate), a `/v1/tx-enrich` response bearing HTTP
    * `Deprecation: true` is upgraded from clean to `REVIEW` so deprecated tx endpoints
-   * cannot silently pass commercial finality gates without explicit policy waiver.
+   * cannot silently pass commercial finality gates without explicit non-production opt-out.
    */
   strictNonDeprecatedTxApproval?: boolean;
   evidenceTtlMs?: number;
@@ -1007,7 +1007,7 @@ export async function screenTransactionWithEvidenceAggregator(
       deprecatedEndpointDetected = true;
       sunsetHeader = txCall.sunsetHeader;
       warnings.add('PUBLICAML_TX_ENRICH_DEPRECATED_HEADER');
-      if (input.strictNonDeprecatedTxApproval) {
+      if (input.strictNonDeprecatedTxApproval !== false) {
         reasonCodes.add('KYT_TX_ENDPOINT_DEPRECATED_STRICT_GATE');
         outcome = escalateOutcome(outcome, 'REVIEW');
       }
