@@ -38,3 +38,11 @@
 2. **Supabase Tier & Backup Readiness:** Upgrade `eaiwgfxoiwxepinvcykg` off Free tier to Pro with enabled automated daily backups + PITR, execute a formal pg_dump/PITR restore drill, and configure connection pooling (Supavisor transaction mode limits aligned with worker concurrency).
 3. **Observability & Alerting:** Add external synthetic health/latency checks, Render/Supabase log aggregation, queue backlog alerts (`onchain_withdrawals`, `sweep_operations`, `dlq`/manual-recovery counts), and DB storage/Realtime quota alerts (`docs/FREE-TIER-CAPACITY-PLAN.md`).
 4. **Max Concurrency Posture:** Do **not** project commercial MAU capacity until synthetic load testing runs against a paid Supabase branch/replica and upgraded Render instance.
+
+---
+
+## 4. Stage 3 Runtime & Hosting Closure Addendum (2026-12-18)
+
+- **Node Runtime Pinning:** Added `"engines": { "node": ">=24.20.0" }` in `package.json`, matching `.github/workflows/quality-security.yml` (`node-version: 24`) and OpenSSL `>= 3.5.7` required for native hybrid `ML-KEM-768` / `ML-DSA-65` / `SLH-DSA`.
+- **Worker Daemon & Cron Topology Verified (`src/worker.ts`):** Confirmed fail-closed DB health preflight, opt-in feature-flag matrix (`RUN_STANDALONE_WORKER` alone starts zero financial tasks), graceful `SIGINT`/`SIGTERM` shutdown handlers, and inactive production `cron.job` IDs `17`, `18`, and `19`.
+- **External Render Prerequisites (`RB-04`):** Upgrade Render off Free plan (`512 MiB` RAM / `0.15 vCPU`), configure `/api/health` health-check path, verify linked env groups vs service env vars (`CUSTODY_*`, `KYT_SCREENING_API_KEY`, `TRON_SECONDARY_RPC_URL`), provision standalone worker service if background polling exceeds Cron limits, and update auto-deploy policy cleanly after DB rollout.

@@ -53,3 +53,9 @@
     - Proves mathematical token replenishment after the GCRA emission interval elapses (`1150ms` wait -> recovery allowed).
     - Verifies 50-row bounded `SKIP LOCKED` opportunistic cleanup + explicit `purge_expired_api_rate_limit_buckets(500)` clearing remaining `25` stale rows.
     - Verifies `authenticated` role execution rejection (`42501` permission denied) across separate rolled-back transactions.
+
+---
+
+## 4. Stage 3 PG 17.12 Advisor Policy Consolidation Rehearsal (2026-12-18)
+
+18. `tests/rehearsal-advisors-policy-consolidation.pg17.mjs` **(NEW Stage 3)** — Bootstraps all 14 overlapping policy groups matching live `eaiwgfxoiwxepinvcykg`, confirms `>=14` role/command overlaps before migration, applies `20261218110000_consolidate_permissive_select_policies.sql` **twice** (verifying full idempotency), verifies **`0` remaining permissive overlap groups**, and tests `anon`, `authenticated user A`, and `admin` row isolation (`4.52s`, PASS).

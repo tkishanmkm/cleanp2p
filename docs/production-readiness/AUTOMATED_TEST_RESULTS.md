@@ -42,3 +42,10 @@
   - **Node `v24.20.0` (OpenSSL `3.5.7`):** Supports `crypto.encapsulate`, `crypto.decapsulate`, `ml-kem-768`, `ml-dsa-65`, and `slh-dsa-sha2-128s`. Production Next.js (`next start`) and worker (`node dist/worker.js`) run under Node.
   - **Bun `1.4.4` (CLI script runner only):** Lacks `crypto.encapsulate` / `crypto.decapsulate` (`undefined`) and rejects `slh-dsa-sha2-128s`. `post-quantum.ts` fails closed (`PQ_RUNTIME_UNSUPPORTED`) if called under Bun, and `tsx --test` runs all PQ tests directly under Node `v24.20.0`.
 - **Stage 2 Pre-Commit Suite Checkpoint (`npm audit --omit=dev` clean, ESLint zero warnings on new files):** `test:production-hardening` + `test:pg17` (`12/12`) exited `0`. Complete post-final-commit suite re-run outputs are reported in the final commit verification summary.
+
+---
+
+## Stage 3 Verification Addendum
+
+- Added `tests/rehearsal-advisors-policy-consolidation.pg17.mjs` to `test:pg17` (`13` tests inside `test:pg17` + `5` standalone `.pg17.mjs` suites = **`18` total local PG `17.12` rehearsals**).
+- Note on Hosted Integration Gate (`scripts/run-financial-integration-tests.mjs`): Because provisioning a new Supabase branch incurs recurring paid charges (`$0.01344/hour`) without explicit billing approval and `eaiwgfxoiwxepinvcykg`/`tazvjyrdondcrdrkggqe` must not be modified, `test:financial-integration` (`PAXONES_TEST_SUPABASE_*`) remains explicitly `[SKIPPED]` (`0` hidden skips; documented transparently as an unexecuted hosted integration gate).

@@ -89,3 +89,21 @@ Cross-checking every `.rpc()` and `.from()` call in `src/` against live `eaiwgfx
   - **Dependency:** Requires `20261216102000_distributed_api_rate_limiting.sql` (must be applied sequentially after `20261216102000`).
   - **Changes:** Adds `tat timestamptz` column + `idx_api_rate_limit_buckets_tat` to `public.api_rate_limit_buckets`, upgrades `consume_distributed_rate_limit` to row-locked GCRA anti-boundary-burst accounting with `SKIP LOCKED` 50-row bounded pruning, and adds `purge_expired_api_rate_limit_buckets(integer)` (`service_role` only, empty `search_path = ''`).
   - **PG 17 Verification:** Verified sequentially on disposable PostgreSQL `17.12` in `tests/rehearsal-gcra-rate-limit.pg17.mjs`. Production `eaiwgfxoiwxepinvcykg` remains untouched.
+
+---
+
+## 5. Stage 3 Exact Migration Set Reconciliation & Rollout Matrix (2026-12-18)
+
+- **Machine-Verified Set Comparison (`643` local `.sql` files vs `339` `schema_migrations` rows on `eaiwgfxoiwxepinvcykg`):**
+  - `339`: exact version match.
+  - `107`: pre-bootstrap `< 20261011152650` (already materialized in baseline DB before migration history began).
+  - `46`: post-bootstrap MCP-execution-timestamped name matches.
+  - `4`: zero-byte placeholders (`20261118140009`, `20261118140125`, `20261118140154`, `20261118140221`).
+  - `133`: Oct–Nov hardening/bridge files requiring per-function verification against `eaiwgfxoiwxepinvcykg` (`admin_bulk_ads_action_atomic`, `set_ad_status_atomic_authorized`, `update_ad_content_atomic_authorized`, etc. previously flagged absent in `pg_proc`).
+  - `14`: pending Dec 16–18 forward sequence (`20261216090000` .. `20261217130000` + `20261218100000_gcra_distributed_rate_limiting.sql` + `20261218110000_consolidate_permissive_select_policies.sql`).
+
+### Pending December Sequence Safety & Dependency Classification
+1. `20261216090000`–`20261216103000` (7 files): Idempotent (`IF NOT EXISTS` / `CREATE OR REPLACE` / `DROP TRIGGER IF EXISTS`); requires external PG dump backup prior to execution; archives `4` orphaned `deposit_addresses` non-destructively into `legacy_quarantined_deposit_addresses`; required before candidate web deployment calling `consume_distributed_rate_limit`.
+2. `20261217090000`–`20261217130000` (5 files): Idempotent policy/KYT/KYC tables & triggers (`kyc_identity_fingerprints`, `onchain_kyt_screenings`); keeps LTC `is_enabled=false`; required prior to enabling Didit or any deposit/P2P gate.
+3. `20261218100000_gcra_distributed_rate_limiting.sql`: Depends strictly on `20261216102000`; idempotent (`ADD COLUMN IF NOT EXISTS tat`, `CREATE OR REPLACE FUNCTION`); adds bounded `SKIP LOCKED` cleanup and `purge_expired_api_rate_limit_buckets`.
+4. `20261218110000_consolidate_permissive_select_policies.sql`: Consolidates all 14 live `multiple_permissive_policies` groups into single `TO authenticated` / `TO service_role` / `TO anon` policies; rehearsed **2x idempotently** in `tests/rehearsal-advisors-policy-consolidation.pg17.mjs`.

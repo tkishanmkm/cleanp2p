@@ -20,3 +20,11 @@
 2. **Billing & Published Workflow:** Didit Console balance was observed at `$0.00` and the Individual KYC+AML workflow (`response_attributes` minimization also still unset) was an unpublished draft.
 3. **Production Route Drift:** Live `https://wayones.onrender.com/api/webhooks/didit` currently returns HTTP `410 KYC_PROVIDER_RETIRED` (older `main` build `445458fd`) until the hardened branch is deployed alongside pending migration `20261217100000`.
 4. **Live Webhook Delivery Smoke Test:** Keep `WAYONES_DISABLE_DIDIT_KYC=true` until Steps 1–3 complete, then execute one owner-controlled signed test delivery (`X-Didit-Test-Webhook: true` followed by one sandbox/live owner session) verifying `200` + atomic DB transition.
+
+---
+
+## 3. Stage 3 Didit Portal & Data-Minimization Addendum (2026-12-18)
+
+- **Server-Side Ingestion Minimization Verified (`src/app/api/webhooks/didit/route.ts`):** Webhook persistence retains only `event`, `status`, `event_id`, bounded redacted `warnings`, `nodes_to_resubmit`, HMAC-SHA256 `document_fingerprint_hash`, KYC flags, `full_name`, UTC `date_of_birth`/`dob`, and `issuing_country`. Raw government ID numbers, addresses, and biometric media are discarded at ingestion and never written to `profiles` or `kyc_verifications`.
+- **Required Console Minimal `response_attributes` Set:** Limit the published Didit workflow output to `decision.status`, `id_verifications.{status,first_name,last_name,full_name,date_of_birth,document_number,issuing_country}`, `liveness_checks.status`, `face_matches.status`, `aml_screenings.status`, `ip_analyses.status`, `decision.warnings`, and `nodes_to_resubmit`.
+- **Confirmed Portal Gaps:** Dedicated WAYONES branding (replacing `Gogoanim`), website/terms/privacy URLs, redirect callback allowlist, formal compliance interview profile (legal entity, jurisdictions, industry, individual vs business verification scope — not invented by engineering), webhook destination enablement, and billing funding (`$10` monthly credit currently noted at `$0.65/session`) remain external owner-only tasks.
