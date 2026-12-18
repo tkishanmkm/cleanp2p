@@ -13,6 +13,19 @@ import { ResponsiveHCaptcha, ResponsiveHCaptchaRef } from "@/components/auth/res
 import Link from "next/link";
 import { LocalizedText } from '@/components/i18n/localized-text';
 
+function sanitizeAdminRedirectTarget(raw: string | null): string {
+  const trimmed = (raw || '').trim();
+  if (
+    trimmed.startsWith('/adminnarayan') &&
+    !trimmed.startsWith('//') &&
+    !trimmed.includes('\\') &&
+    !/[\r\n\0]/.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return '/adminnarayan/dashboard';
+}
+
 function AdminLoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -29,7 +42,7 @@ function AdminLoginForm() {
   const [captchaToken, setCaptchaToken] = useState("");
   const captchaRef = useRef<ResponsiveHCaptchaRef>(null);
 
-  const redirectTo = searchParams.get("redirectTo") || "/adminnarayan/dashboard";
+  const redirectTo = sanitizeAdminRedirectTarget(searchParams.get("redirectTo"));
 
   // Check if already authenticated with valid admin role
   useEffect(() => {

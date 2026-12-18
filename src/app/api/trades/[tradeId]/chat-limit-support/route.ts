@@ -20,6 +20,7 @@ async function sendSupportEmail(to: string, subject: string, text: string): Prom
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Email-Function-Secret': emailAuthSecret },
       body: JSON.stringify({ to, subject, text, html: `<pre>${text.replace(/[&<>]/g, (ch) => ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : '&gt;')}</pre>` }),
+      signal: AbortSignal.timeout(10_000),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || result?.success !== true) {

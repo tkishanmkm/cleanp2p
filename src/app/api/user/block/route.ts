@@ -2,6 +2,7 @@ import { createClient, createBearerClient, getSupabaseAdminClient } from '@/util
 import { NextResponse, type NextRequest } from 'next/server';
 import { insertPaxonesSystemMessage } from '@/lib/trade-system-messages';
 import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,6 +36,14 @@ export async function POST(request: NextRequest) {
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rateLimited = await enforceApiRateLimit(request, {
+      scope: 'user:block',
+      userId: user.id,
+      maxRequests: 20,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     const parsedBody = await readBoundedJsonObject(request, 4096);
     if (!parsedBody.ok) {

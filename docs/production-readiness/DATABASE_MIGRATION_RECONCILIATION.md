@@ -1,0 +1,81 @@
+# WAYONES — Database & Migration Reconciliation Report (Phase 11)
+
+**Review Date:** 2026-12-18
+**Production Supabase Project:** `eaiwgfxoiwxepinvcykg` (`paxonesflows`, PG `17.6.1.166`, `tier_free`)
+**Staging Supabase Project:** `tazvjyrdondcrdrkggqe` (`cleanp2p-staging`, PG `17.11.0.003`, `9` migrations — NOT schema-compatible)
+
+---
+
+## 1. Exact Migration Version Inventory Comparison
+
+| Metric | Count | Verification Method |
+|---|---:|---|
+| Local timestamped `.sql` files (`supabase/migrations/`) | **641** | `node scripts/check-migration-versions.mjs` (all 641 prefixes unique & valid) |
+| Production `supabase_migrations.schema_migrations` rows | **339** | Live read-only `execute_sql` against `eaiwgfxoiwxepinvcykg` |
+| Production versions absent from local repo | **0** | Automated comparison |
+| Local versions absent from production `schema_migrations` | **302** | Automated comparison |
+| Breakdown of 302 local-only files by month | Aug: 4 · Sep: 67 · Oct: 107 · Nov: 112 · Dec: 12 | Local vs prod `schema_migrations` |
+
+### Why 302 Local Migrations Are Not Recorded in Production `schema_migrations`
+
+1. **107 Pre-Bootstrap Files (`< 20261011152650`):** Production migration history tracking begins at `20261011152650_wallet_rpc_execute_restrictions`. Earlier base tables, enums (`ad_type`, `blockchain_network`, `kyc_status_enum`, `trade_status`, `user_status_enum`, etc.), and core functions ALREADY exist in `eaiwgfxoiwxepinvcykg` (`113` public/private tables, `368` functions, `298` `SECURITY DEFINER`, `0` RLS-disabled tables). Replaying from `20260831000000_init_schema.sql` onto an empty local PostgreSQL instance confirms this: `201/641` pass and `440/641` fail because `20260831000000_init_schema.sql` lacks original Supabase Dashboard-created columns/tables (`trades.firestore_trade_id`, `p2p_ads`, `disputes`, `user_status_enum`, `supabase_auth_admin` role) and defines a conflicting legacy `asset_networks` schema without `is_deposit_enabled`.
+2. **47 Post-Bootstrap Files Already Applied Under MCP Execution Timestamps:** Compare migration names (`20261108*`, `20261121*`, `20261122*`, `20261129*`, `20261217110000`): Supabase MCP assigned execution-time version numbers (e.g. `20261217080216` for `20261217110000_database_p2p_production_release_interlocks`), leaving the timestamped repo filename outside `schema_migrations` even though the DDL is live.
+3. **4 Zero-Byte Placeholder Files (`20261118*`):**
+   - `20261118140009_secure_dispute_resolution_audit.sql` (0 bytes; real SQL in `20261118135340_*`)
+   - `20261118140125_harden_cancel_trade_admin_identity.sql` (0 bytes; real SQL in `20261118135344_*`)
+   - `20261118140154_admin_trade_intervention_atomic.sql` (0 bytes; real SQL in `20261118135356_*`)
+   - `20261118140221_harden_mark_paid_admin_boundary.sql` (0 bytes; real SQL in `20261118135402_*`)
+4. **1 Historical Syntax Defect Discovered in Replay:**
+   - `20261201105427_admin_atomic_support_dispute_split_settlement.sql` is missing a terminating semicolon at line 369 (`$function$` instead of `$function$;`) before `REVOKE ALL...`, causing PostgreSQL error `42601`. Production `schema_migrations` ALREADY records `20261201105427` (and `20261201105609` recreated the function), so historical files are left immutable.
+
+---
+
+## 2. Live Runtime Schema Gaps vs `src/` Expectations
+
+Cross-checking every `.rpc()` and `.from()` call in `src/` against live `eaiwgfxoiwxepinvcykg` `pg_proc` and `pg_class` confirmed the following **genuinely missing** tables and RPCs in production:
+
+### Missing Production Tables (Confirmed `null` / Absent in `eaiwgfxoiwxepinvcykg`)
+- `public.asset_networks` (`20261216100000`) — required by `withdrawalService.ts`
+- `public.onchain_kyt_screenings` (`20261217130000`) — required by `confirmationsWorker.ts`, `withdrawalWorker.ts`, `sweeperWorker.ts`
+- `public.api_rate_limit_buckets` (`20261216102000`) — required by `enforceApiRateLimit`
+- `public.legacy_quarantined_deposit_addresses` & `public.legacy_quarantined_deposit_events` (`20261216101000`)
+- `public.p2p_policy_config`, `p2p_responsibility_events`, `p2p_user_restrictions`, `p2p_appeals`, `p2p_enforcement_audit_logs`, `p2p_payment_reference_claims` (`20261217091000`, `20261217092000`)
+- `public.account_deletion_cleanup_queue` (`20261108052000`), `public.crypto_deposit_addresses` (`20261108051000`), `public.trade_chat_limit_requests` (`20261108050000`), `public.wallet_provisioning` (`src/app/api/internal/provision/route.ts` queue branch — route degrades to HTTP `503` while direct provisioning remains available)
+
+### Missing Production RPCs (Confirmed Absent in `eaiwgfxoiwxepinvcykg` `pg_proc`)
+- **December 2026 pending RPCs:** `consume_distributed_rate_limit`, `set_user_block_atomic`, `get_user_p2p_trade_capacity`, `compute_user_p2p_30d_reputation`, `record_p2p_responsibility_event`, `record_p2p_payment_proof_claim`, `guard_onchain_deposit_credit_requires_kyt`.
+- **November 2026 unapplied RPCs actively referenced by `src/`:**
+  - `admin_bulk_ads_action_atomic` (`20261108121644`, `src/lib/platform-bulk-actions.ts`)
+  - `set_ad_status_atomic_authorized` (`20261108082000`, `src/app/api/ads/[adId]/toggle/route.ts`)
+  - `update_ad_content_atomic_authorized` (`20261108135907`, `src/lib/ad-content.ts`)
+  - `admin_update_user_kyc_authorized` & `admin_set_user_withdrawal_lock_authorized` (`20261108081000`)
+  - `admin_freeze_user_authorized` & `admin_unfreeze_user_authorized` (`20261108041000`)
+  - `resolve_trade_dispute_with_audit` (`20261118135340`) & `admin_intervene_trade_escrow` (`20261118135356`)
+  - `guard_profile_wallet_identity` & `assign_missing_profile_wallet_indexes` (`20261108080000`, `20261118154249`)
+
+**CRITICAL DEPLOYMENT ORDERING RULE:** Do **not** deploy `wayones/production-hardening-20261215` to Render before applying at least `20261216102000_distributed_api_rate_limiting.sql` (and the prerequisite Nov/Dec migrations), because routes calling `enforceApiRateLimit` fail closed with HTTP `503 RATE_LIMIT_UNAVAILABLE` if `consume_distributed_rate_limit` does not exist.
+
+---
+
+## 3. Recommended Production Rollout & Recovery Plan (Not Executed)
+
+1. **Preconditions:**
+   - Capture an external logical backup (`pg_dump --format=custom --schema=public --schema=private --schema=auth`) of `eaiwgfxoiwxepinvcykg` (since `tier_free` lacks Supabase PITR) and verify restore into a clean PG 17 instance.
+   - Confirm `wallet_assets=0`, `wallets=0`, `ledger_entries=0`, `trades=0`, and all `system_settings`/`platform_settings` locks active (`prevent_withdrawals=true`, `global_kill_switch_active=true`).
+2. **Phase A — Pending Nov 2026 Missing Contracts (Individual Diff Review):**
+   - Review `20261108041000`, `20261108050000`, `20261108051000`, `20261108052000`, `20261108080000`, `20261108081000`, `20261108082000`, `20261108121644`, `20261108135907`, `20261118135340`, `20261118135356`, `20261118154249` against existing production signatures (`verify_admin_login`, `is_active_admin_identity`) before applying via forward-only transaction scripts.
+3. **Phase B — Rehearsed 12 Pending Dec 16–17 Migrations (Strict Chronological Order):**
+   - Verified sequentially on disposable PostgreSQL `17.12` in `tests/rehearsal-migration-reconciliation.pg17.mjs`:
+     1. `20261216090000_trade_chat_server_side_security_guards.sql`
+     2. `20261216091000_atomic_user_block_operation.sql`
+     3. `20261216092000_feedback_ledger_private_reads.sql`
+     4. `20261216100000_create_asset_networks_canonical_registry.sql`
+     5. `20261216101000_archive_legacy_orphaned_deposit_addresses.sql`
+     6. `20261216102000_distributed_api_rate_limiting.sql`
+     7. `20261216103000_harden_expire_p2p_trade_admin_identity.sql`
+     8. `20261217090000_p2p_three_active_trade_cap_and_capacity_ads.sql`
+     9. `20261217091000_p2p_reliability_strikes_cancellations_reputation_appeals.sql`
+     10. `20261217092000_p2p_ad_spam_guard_and_fraud_evidence_registry.sql`
+     11. `20261217100000_kyc_identity_fingerprint_minimisation.sql` (confirms `id_document_number` cleared; current count `0`)
+     12. `20261217130000_publicaml_kyt_audit_and_deposit_credit_gate.sql` (keeps LTC disabled)
+4. **Postconditions & Rollback:** Verify all expected tables/RPCs, RLS on all tables, anon/authenticated privilege revocation, and 4 archived orphaned addresses. Never run destructive `DROP`s on production; restore from verified snapshot or issue forward-only corrective migrations if an invariant check fails.

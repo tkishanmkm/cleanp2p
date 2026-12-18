@@ -232,9 +232,11 @@ export async function middleware(request: NextRequest) {
     }
 
     // Global Maintenance Mode & Prevent User Login Server-Side Enforcement
+    const isDiditOpaqueWebhook = /^\/[A-Za-z0-9._-]{8,128}\/webhook\/didit(?:\/|$)/.test(url.pathname);
     const isMaintenanceOrLoginCheckPath =
       url.pathname !== '/api/health' &&
       url.pathname !== '/api/ready' &&
+      !isDiditOpaqueWebhook &&
       !url.pathname.startsWith('/adminnarayan') &&
       !url.pathname.startsWith('/api/admin') &&
       !url.pathname.startsWith('/api/cron') &&
@@ -604,7 +606,8 @@ export async function middleware(request: NextRequest) {
       pathname.startsWith('/api/cron/') ||
       pathname.startsWith('/api/webhooks/') ||
       pathname.startsWith('/api/didit/webhook') ||
-      pathname.startsWith('/api/kyc/webhook');
+      pathname.startsWith('/api/kyc/webhook') ||
+      /^\/[A-Za-z0-9._-]{8,128}\/webhook\/didit(?:\/|$)/.test(pathname);
 
     if (isStaticAsset || isPublicPage || isSelfAuthenticatingEndpoint) {
       return supabaseResponse;

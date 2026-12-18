@@ -85,8 +85,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         USDT_TRC20: result.addresses.USDT_TRC20,
       },
     });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message || 'Failed to retrieve deposit address' }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to retrieve deposit address' }, { status: 500 });
   }
 }
 

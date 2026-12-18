@@ -542,21 +542,6 @@ export async function PUT(
       authError = cookieAuth.error;
     }
 
-    // 2. Resolve the Ad Record across tables (ads, p2p_ads, offers)
-    const resolved = await findAdById(adId);
-    const existingAd = resolved?.ad || null;
-    const targetTable = resolved?.tableName || null;
-
-    if (!existingAd || !targetTable) {
-      return NextResponse.json({ error: 'Advertisement not found.' }, { status: 404 });
-    }
-
-    // Only an authenticated owner or verified full administrator may edit.
-    const adminAuth = await verifyServerAdmin(request);
-    const isAdmin = adminAuth.authorized &&
-      adminAuth.supportAdmin !== true &&
-      adminAuth.supportReadOnly !== true;
-
     if (!user) {
       return NextResponse.json(
         { error: 'Unauthorized. Please log in to edit your advertisement.' },
@@ -571,6 +556,21 @@ export async function PUT(
       windowSeconds: 300,
     });
     if (putRateLimited) return putRateLimited;
+
+    // 2. Resolve the Ad Record across tables (ads, p2p_ads, offers)
+    const resolved = await findAdById(adId);
+    const existingAd = resolved?.ad || null;
+    const targetTable = resolved?.tableName || null;
+
+    if (!existingAd || !targetTable) {
+      return NextResponse.json({ error: 'Advertisement not found.' }, { status: 404 });
+    }
+
+    // Only an authenticated owner or verified full administrator may edit.
+    const adminAuth = await verifyServerAdmin(request);
+    const isAdmin = adminAuth.authorized &&
+      adminAuth.supportAdmin !== true &&
+      adminAuth.supportReadOnly !== true;
 
     const adOwnerId = existingAd.user_id || existingAd.userId || existingAd.seller_id || existingAd.creator_id;
     if (!adOwnerId) {

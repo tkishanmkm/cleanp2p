@@ -6,6 +6,7 @@ import {
   normalizeDepositAddressForLookup,
 } from '@/lib/wallet/deposit-address-owner';
 import { resolveDepositAddressOwner } from '@/lib/wallet/deposit-address-owner.server';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 import { isTransferAccountBlocked } from '@/lib/transfer-account-status';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +26,14 @@ export async function POST(req: NextRequest) {
         { status: 401, headers: { 'Cache-Control': 'no-store' } }
       );
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'wallet:resolve_deposit_recipient',
+      userId: user.id,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     const contentLength = Number(req.headers.get('content-length') || 0);
     if (Number.isFinite(contentLength) && contentLength > 2048) {

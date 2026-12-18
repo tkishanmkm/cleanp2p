@@ -3,6 +3,7 @@ import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { isTier2User } from '@/lib/kyc';
 import { getDiditConfigurationReadiness, getDiditServerConfig } from '@/lib/didit-config';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -128,6 +129,14 @@ export async function POST(req: NextRequest) {
         { status: 401 }
       );
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'kyc:initiate',
+      userId: user.id,
+      maxRequests: 10,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     const contentLength = Number(req.headers.get('content-length') || 0);
     if (Number.isFinite(contentLength) && contentLength > MAX_KYC_INITIATION_BODY_BYTES) {

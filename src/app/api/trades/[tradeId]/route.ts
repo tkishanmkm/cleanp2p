@@ -204,15 +204,15 @@ export async function GET(
     visibleMessages.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
     // 8. Anonymize chat and decision payload for users (Step 20.1 & 20.14)
-    // Strip moderator/admin email, name, or IDs for client visibility
+    // Only trust DB sender identity for moderator/system attribution; never let
+    // a trade participant spoof system/moderator messages via message substrings.
     const sanitizedMessages = visibleMessages.map((msg: any) => {
+      const senderId = typeof msg.sender_id === 'string' ? msg.sender_id.trim() : null;
+      const isParticipant = senderId !== null && (senderId === trade.buyer_id || senderId === trade.seller_id);
       const isModOrSystem =
-        msg.sender_id === '00000000-0000-0000-0000-000000000000' ||
-        msg.sender_id === null ||
-        msg.message?.includes('Moderator') ||
-        msg.message?.startsWith('[MODERATOR]') ||
-        msg.message?.startsWith('[SYSTEM]') ||
-        msg.message?.startsWith('🛡️');
+        senderId === '00000000-0000-0000-0000-000000000000' ||
+        senderId === null ||
+        !isParticipant;
 
       if (isModOrSystem) {
         return {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createHash } from 'node:crypto';
 import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { getURL } from '@/lib/utils';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
@@ -10,6 +11,13 @@ const MAX_BODY_BYTES = 8 * 1024;
 
 export async function POST(request: NextRequest) {
   try {
+    const rateLimited = await enforceApiRateLimit(request, {
+      scope: 'auth:authorize_oauth',
+      maxRequests: 15,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
     const parsedBody = await readBoundedJsonObject(request, MAX_BODY_BYTES);
     if (!parsedBody.ok) {
       return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
