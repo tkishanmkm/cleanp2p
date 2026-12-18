@@ -61,3 +61,7 @@ WAYONES's current adapter rejects any non-empty `warnings` array as `KYT_TRANSAC
 **KYT is not yet approved as the sole compliance control or as a production deposit-credit release.** The transaction API is legacy/deprecated, the live transaction sample carried a warning and was rejected by the adapter, no production API key/quota is configured, and PublicAML itself disclaims being a replacement for the operator's own regulated compliance program.
 
 No production environment variable, secret, migration, webhook, financial setting or customer-fund operation was changed.
+
+## Additional graph endpoint observation — 2026-12-18
+
+A read-only `POST /v1/address-transactions` request against the provider-published high-activity Binance ETH sample address (direction=out, limit=1) timed out at the client after 25 seconds and returned no result. No address history was retrieved. This is not proof of a provider-wide outage, but it shows that a heavy graph-history query can exceed WAYONES's bounded timeout even with a one-row page request. The current WAYONES adapter does not depend on this endpoint for its core address/transaction screen; it remains a diagnostic/coverage limitation. Do not retry aggressively; observe provider rate limits and preserve fail-closed behavior.

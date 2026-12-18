@@ -183,3 +183,5 @@ Live test results (no customer addresses or transactions):
 - Added `docs/security/PUBLICAML-PRODUCTION-VERIFICATION-2026-12-18.md`.
 
 This supersedes the earlier assumption that PublicAML production permission/live connectivity had not been verified. It does NOT remove the KYT release gate: no production API key/quota is configured, the transaction endpoint is legacy, one live sample was partial, Litecoin is unsupported, and PublicAML is not a full regulated compliance program. No production env, secrets, DDL, webhook, financial settings or customer funds were changed.
+
+- Additional PublicAML graph diagnostic: a read-only `/v1/address-transactions` query for the provider's high-activity Binance ETH sample address (direction=out, limit=1) exceeded the 25-second client timeout and returned no result. This is a single observation, not a provider-wide outage conclusion, but it reinforces that heavy graph queries can exceed bounded latency. Recorded in the provider verification report; no aggressive retries were made.
