@@ -204,3 +204,11 @@ Fresh Render recheck:
 - The new production Vault guard now refuses those legacy private-key/mnemonic reads regardless of release-flag state, so they cannot become an exportable fallback.
 
 No production deployment, environment change, DDL, cron activation, Didit change or customer-fund operation was performed.
+
+## Full repository test run — 2026-12-18
+
+Ran `bun run test:all` on the current branch after the final legacy-key guard:
+- Exit code 0; all executed test groups passed, including i18n, readiness, auth/2FA, admin/support, P2P, escrow, wallet xpub, worker, reconciliation, KYT, custody, API regression and production-hardening suites.
+- The financial integration suite explicitly skipped because a separate disposable Supabase test project and mutation opt-in are not configured. No financial data was mutated.
+- All 9 PostgreSQL 17 disposable-cluster rehearsals skipped because the current Windows process token is elevated Administrator; the scripts explicitly require a standard non-admin Windows identity. No bypass was attempted.
+- This is a green test command with known skipped database suites, not a claim that PG17 SQL or live financial integration passed.
