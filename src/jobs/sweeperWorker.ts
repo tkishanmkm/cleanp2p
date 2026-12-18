@@ -2,6 +2,7 @@ import { safeErrorLabel } from '@/lib/security/safe-log';
 import { getRpcUrlForNetwork } from '@/lib/blockchain/rpc-url';
 import { isValidHexBytes, MAX_UTXO_TRANSACTION_HEX_LENGTH, readBoundedResponseText } from '@/lib/security/bounded-hex';
 import { resolveWorkerFeatureFlags } from './worker-config';
+import { assertLegacyExportableSigningDisabled } from '@/lib/security/production-funds-readiness';
 import { createHash, randomUUID } from 'node:crypto';
 import { ethers } from 'ethers';
 import { supabaseService as supabaseAdmin } from '@/lib/supabase/service-role';
@@ -441,6 +442,7 @@ export async function getDerivedEVMWallet(
   derivationIndex: number,
   provider: ethers.Provider
 ): Promise<ethers.Wallet> {
+  assertLegacyExportableSigningDisabled();
   const mnemonic = await getDepositHdMnemonic();
 
   const signingKey = await deriveSweepSigningKey(mnemonic, derivationIndex, 'EVM');

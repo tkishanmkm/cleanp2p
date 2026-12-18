@@ -17,6 +17,18 @@ export const PRODUCTION_FUNDS_CAPABILITIES: Readonly<Record<ProductionFundsCapab
     onchainScreening: false,
   });
 
+/** Legacy helpers which sign with exportable local keys are never valid production paths.
+ * Keep these blocked even after a remote signer is provisioned; production signing
+ * must be performed by the separately reviewed non-exportable signer integration.
+ */
+export function assertLegacyExportableSigningDisabled(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): void {
+  if (env.NODE_ENV === 'production') {
+    throw new Error('LEGACY_EXPORTABLE_SIGNING_DISABLED: Production signing must use the approved non-exportable signer boundary.');
+  }
+}
+
 export function isProductionCapabilityReleased(
   capability: ProductionFundsCapability,
   env: Readonly<Record<string, string | undefined>> = process.env,

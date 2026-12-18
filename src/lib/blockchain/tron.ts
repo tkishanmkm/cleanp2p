@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { assertLegacyExportableSigningDisabled } from '@/lib/security/production-funds-readiness';
 import { parsePlainDecimalParts } from '@/lib/security/bounded-amount';
 import { TronWeb } from 'tronweb';
 import {
@@ -34,6 +35,7 @@ let cachedReadOnlyTronWeb: { host: string; apiKey: string | undefined; instance:
  * are loaded only when `withSigner` is true.
  */
 export async function getTronWeb(withSigner: boolean = false): Promise<TronWeb> {
+  if (withSigner) assertLegacyExportableSigningDisabled();
   const apiKey = await getTronProviderApiKey();
   const headers: Record<string, string> = {};
   if (apiKey) {
@@ -140,6 +142,7 @@ export async function prepareSignedTrc20Transfer(params: {
   signedTransaction: Record<string, unknown>;
   signerAddress: string;
 }> {
+  assertLegacyExportableSigningDisabled();
   const { toAddress, amount, contractAddress } = params;
 
   if (contractAddress && contractAddress !== TRON_CONFIG.usdtContract) {

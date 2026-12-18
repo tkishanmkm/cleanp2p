@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { assertLegacyExportableSigningDisabled } from '@/lib/security/production-funds-readiness';
+
 import { parsePlainDecimalParts } from '@/lib/security/bounded-amount';
 import { isValidHexBytes, MAX_UTXO_TRANSACTION_HEX_LENGTH, readBoundedResponseText } from '@/lib/security/bounded-hex';
 import { createHash } from 'node:crypto';
@@ -605,6 +607,7 @@ export async function prepareUtxoWithdrawalPlan(params: {
 }
 
 export async function signUtxoWithdrawalPlan(plan: UtxoWithdrawalPlan): Promise<SignedUtxoWithdrawal> {
+  assertLegacyExportableSigningDisabled();
   const { network, destinationAddress, hotWalletAddress } = plan;
   const selectedNetwork = networkConfig(network);
   const wallet = await getHotWallet(network);

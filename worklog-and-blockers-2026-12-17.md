@@ -137,3 +137,23 @@ Test limitations:
 ## Migration rollout review artifact — 2026-12-17
 
 Added `docs/release/migration-drift-review-2026-12-17.md` and the machine-readable `docs/release/migration-drift-302.csv`. The report documents the exact 302-version migration drift, the 12 December-only release migrations, dependencies among canonical asset registry/address quarantine/rate limiting/KYC minimisation/KYT gate, data effects, and a safe rollout sequence. The static SQL keyword scan is explicitly labelled heuristic/overlapping and not a destructive-operation classification. No SQL was executed against either Supabase project.
+
+## Additional custody hardening — 2026-12-18
+
+A new call-site audit found legacy exported helper APIs which still constructed signers from exportable keys directly, separate from the main worker's non-exportable signer adapter. Added `assertLegacyExportableSigningDisabled` in `src/lib/security/production-funds-readiness.ts` and applied it at the entry of:
+- `getEvmHotWalletSigner` (legacy EVM private-key signer helper),
+- `getTronWeb(true)` and `prepareSignedTrc20Transfer` (legacy TRON local-key signing),
+- `signUtxoWithdrawalPlan` (legacy UTXO local-key PSBT signer),
+- `getDerivedEVMWallet` (exported HD child-key helper).
+
+The guard is production-only, leaves test/development flows available, and is intentionally independent of the remote signer release flag: these legacy helper APIs do not themselves implement the remote signer boundary and must never become a fallback after a future signer release. Added `tests/legacy-exportable-signing-disabled.test.ts` and included it in `test:production-hardening`.
+
+Verification on 2026-12-18:
+- `bun run test:production-hardening`: PASS, 83 tests in grouped suites (9 + 11 + 5 + 3 + 10 + 4 + 19 + 11 + 3 + 18); all executed tests passed.
+- `bun run typecheck`: PASS.
+- `bun run build:worker`: PASS (587.7 KB).
+- `bun run build`: PASS, Next.js 15.5.31 compiled and generated 31/31 static pages. Existing ESLint warnings remain; build is not warning-free.
+- `git diff --check`: PASS.
+- PostgreSQL 17 is installed locally and the Windows service is running, but the current elevated Administrator token causes disposable-cluster rehearsal scripts to skip. Docker CLI is unavailable. No attempt was made to bypass the test's non-admin safeguard or mutate the existing PostgreSQL service/data directory.
+
+No production migration, deploy, secret change, webhook change, financial flag change or customer-fund operation was performed. The release gates remain closed and production funds handling remains unapproved.

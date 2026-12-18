@@ -1,4 +1,5 @@
 import { ethers } from 'ethers';
+import { assertLegacyExportableSigningDisabled } from '@/lib/security/production-funds-readiness';
 import { createPublicClient, http } from 'viem';
 import { mainnet } from 'viem/chains';
 import {
@@ -154,6 +155,7 @@ export async function getEvmHotWalletSigner(network: string = 'ERC20'): Promise<
   signer: ethers.Wallet | null;
   address: string | null;
 }> {
+  assertLegacyExportableSigningDisabled();
   const provider = getEvmProvider(network);
 
   try {
