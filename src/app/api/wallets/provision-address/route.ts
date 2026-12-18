@@ -4,7 +4,10 @@ import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
-import { getOrDeriveUserDepositAddresses } from '@/lib/hd-derivation-engine';
+import {
+  getOrDeriveUserDepositAddresses,
+  isDepositAddressProvisioningEnabled,
+} from '@/lib/hd-derivation-engine';
 import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 /**
@@ -163,6 +166,15 @@ async function handleProvisioning(req: NextRequest) {
       );
     }
 
+    // Return the same explicit locked response as the canonical deposit-address
+    // endpoint. The derivation engine retains its own gate as defense in depth.
+    if (!isDepositAddressProvisioningEnabled()) {
+      return NextResponse.json(
+        { success: false, error: 'Deposit address provisioning is not enabled.' },
+        { status: 423, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
     // Never return a legacy active address directly. Always run the canonical
     // xpub-guarded derivation and atomic ownership/index verification path.
     // This prevents orphaned or stale rows from bypassing custody derivation.
@@ -180,14 +192,21 @@ async function handleProvisioning(req: NextRequest) {
       asset: rawAsset || chainCategory,
     }, { status: 200 });
 
-  } catch (err: any) {
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message === 'DEPOSIT_ADDRESS_PROVISIONING_DISABLED') {
+      return NextResponse.json(
+        { success: false, error: 'Deposit address provisioning is not enabled.' },
+        { status: 423, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
     console.error("Error in /api/wallets/provision-address route:", err);
     return NextResponse.json(
       {
         success: false,
         error: 'Failed to provision deposit address. Please try again.',
       },
-      { status: 500 }
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }
