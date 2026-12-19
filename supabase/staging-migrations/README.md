@@ -1,4 +1,4 @@
-# Staging-only migrations
+﻿# Staging-only migrations
 
 This directory contains staging/test-only SQL and is deliberately outside the
 default Supabase CLI production migration path.
@@ -32,3 +32,5 @@ for lineage completeness and disposable-clone rehearsal only. Production
 paxonesflows has a separate migration history and is not schema-equivalent to
 staging. Any production migration must be separately authored, reviewed and
 rehearsed against a disposable production-schema clone.
+
+Raw SQL statement strings independently extracted from the staging migration ledger are archived under supabase/staging-migration-ledger-evidence/ for provenance/audit evidence only. That directory is not a migration source and must not be executed. The guarded recovered-equivalent scripts in this directory remain the only candidates for disposable-clone rehearsal.

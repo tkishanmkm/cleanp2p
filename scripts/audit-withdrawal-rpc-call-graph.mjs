@@ -4,8 +4,10 @@ import { join, relative, resolve } from 'node:path';
 const root = resolve(process.argv[2] ?? '.');
 const roots = ['src/app/api', 'src/jobs', 'src/worker.ts', 'src/lib'];
 const targetNames = new Set([
-  'request_withdrawal', 'request_withdrawal_idempotent', 'lookup_withdrawal_idempotency_replay',
-  'get_withdrawal_idempotency_replay', 'process_failed_withdrawal', 'process_failed_withdrawal_with_dispatch_lease', 'process_failed_withdrawal_with_confirmation_lease', 'claim_pending_withdrawals',
+  'request_withdrawal', 'request_withdrawal_v2', 'process_withdrawal_request',
+  'complete_onchain_withdrawal', 'lock_funds_for_withdrawal', 'allocate_hot_wallet_nonce',
+  'request_withdrawal_idempotent', 'lookup_withdrawal_idempotency_replay',
+  'get_withdrawal_idempotency_replay', 'process_failed_withdrawal', 'process_failed_withdrawal_with_dispatch_lease', 'process_failed_withdrawal_with_confirmation_lease', 'complete_onchain_withdrawal_with_confirmation_lease', 'claim_pending_withdrawals',
   'record_withdrawal_broadcast', 'record_onchain_withdrawal_broadcast',
   'record_ambiguous_withdrawal_broadcast', 'mark_withdrawal_ambiguous_broadcast',
   'approve_withdrawal', 'admin_reject_withdrawal', 'reject_withdrawal_pending_approval',

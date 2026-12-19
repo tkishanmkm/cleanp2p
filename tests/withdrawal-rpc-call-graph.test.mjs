@@ -37,6 +37,30 @@ test('worker refunds use dispatch/confirmation lease wrappers, never the unlease
   assert.ok(r.missingCallSites.includes('process_failed_withdrawal'), 'worker must not call the raw refund primitive directly');
 });
 
+test('application never invokes retired unleased withdrawal RPC entrypoints directly', () => {
+  const r = report();
+  const forbidden = [
+    'request_withdrawal',
+    'request_withdrawal_v2',
+    'process_withdrawal_request',
+    'complete_onchain_withdrawal',
+    'process_failed_withdrawal',
+    'lock_funds_for_withdrawal',
+    'allocate_hot_wallet_nonce',
+  ];
+  for (const rpc of forbidden) {
+    assert.equal(
+      r.calls.some((call) => call.rpc === rpc),
+      false,
+      `retired unleased RPC must not be called directly by app code: ${rpc}`,
+    );
+  }
+  assert.ok(r.calls.some((call) => call.rpc === 'request_withdrawal_idempotent'));
+  assert.ok(r.calls.some((call) => call.rpc === 'process_failed_withdrawal_with_dispatch_lease'));
+  assert.ok(r.calls.some((call) => call.rpc === 'process_failed_withdrawal_with_confirmation_lease'));
+  assert.ok(r.calls.some((call) => call.rpc === 'complete_onchain_withdrawal_with_confirmation_lease'));
+});
+
 test('inventory captures worker-ID-fenced claim and durable broadcast calls', () => {
   const r = report();
   assert.ok(r.calls.some((c) => c.rpc === 'claim_pending_withdrawals' && c.argumentKeys.includes('p_worker_id')), 'claim RPC must forward the worker ID');
