@@ -6029,7 +6029,7 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
       .maybeSingle();
     const { data: previousKyt, error: previousKytError } = await supabaseAdmin
       .from('onchain_kyt_screenings')
-      .select('counterparty_addresses')
+      .select('counterparty_addresses, participant_addresses')
       .eq('operation_type', 'deposit')
       .eq('operation_id', depositId)
       .eq('decision', 'APPROVED')
@@ -6042,6 +6042,18 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
           typeof value === 'string' && value.trim().length > 0
         )
       : [];
+    const priorParticipantAddresses = Array.isArray(previousKyt?.participant_addresses)
+      ? Array.from(new Set(previousKyt.participant_addresses.filter((value: unknown): value is string =>
+          typeof value === 'string' && value.trim().length > 0
+        ).map((value: string) => value.trim())))
+      : [];
+    const expectedSweepParticipants = [
+      ...priorSourceAddresses,
+      String(depositForKyt?.to_address || '').trim(),
+    ].filter(Boolean);
+    const completePriorParticipantSet =
+      priorParticipantAddresses.length >= 2 &&
+      expectedSweepParticipants.every((expected) => priorParticipantAddresses.includes(expected));
     if (
       depositForKytError ||
       previousKytError ||
@@ -6050,7 +6062,9 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
       !depositForKyt.to_address ||
       !Number.isSafeInteger(Number(depositForKyt.block_number)) ||
       priorSourceAddresses.length === 0 ||
-      priorSourceAddresses.length > 100
+      priorSourceAddresses.length > 100 ||
+      !completePriorParticipantSet ||
+      priorParticipantAddresses.length > 100
     ) {
       await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'FAILED', {
         errorMessage: 'KYT pre-sweep evidence is incomplete; no funds were swept.',
@@ -6067,17 +6081,18 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
           ? 'TRC20'
           : rawSweepNetwork;
     const kytSweepAsset = String(depositForKyt.asset_symbol || assetSymbol || 'USDT').toUpperCase().trim();
+    // The prior approved KYT audit was created only after the confirmation worker
+    // independently verified the exact transaction/event and persisted its complete
+    // participant set. Re-screen those addresses for current risk immediately before
+    // sweep; do not pretend this address-only refresh is a second tx-level verdict.
     const sweepKytResult = await screenOnchainOperation({
       direction: 'deposit',
       asset: kytSweepAsset as 'BTC' | 'LTC' | 'ETH' | 'USDT',
       networkCode: kytSweepNetwork as 'BTC' | 'LTC' | 'ETH' | 'ERC20' | 'BEP20' | 'BSC' | 'TRC20' | 'TRON',
-      address: priorSourceAddresses[0],
-      addresses: priorSourceAddresses,
-      txHash: String(depositForKyt.tx_hash),
+      address: priorParticipantAddresses[0],
+      addresses: priorParticipantAddresses,
       amountUsd: kytSweepAsset === 'USDT' ? Number(depositForKyt.amount) : 0,
       userId: String(depositForKyt.user_id),
-      transactionFocusAddress: String(depositForKyt.to_address),
-      blockNumber: Number(depositForKyt.block_number),
     });
 
     const { error: sweepKytAuditError } = await supabaseAdmin
@@ -6100,7 +6115,7 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
         warnings: sweepKytResult.warnings ?? [],
         partial_evidence: sweepKytResult.partialEvidence ?? false,
         deprecated_endpoint_detected: sweepKytResult.deprecatedEndpointDetected ?? false,
-        participant_addresses: sweepKytResult.participantAddresses ?? priorSourceAddresses,
+        participant_addresses: sweepKytResult.participantAddresses ?? priorParticipantAddresses,
         expires_at: sweepKytResult.expiresAtIso ?? null,
         risk_score: sweepKytResult.riskScore,
         reason_codes: sweepKytResult.reasonCodes,
