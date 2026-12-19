@@ -445,7 +445,7 @@ test('Stage 7 KYT: deprecated /v1/tx-enrich fails closed to REVIEW by default wi
   );
   assert.equal(aggRes.deprecatedEndpointDetected, true);
   assert.equal(aggRes.outcome, 'REVIEW');
-  assert.ok(aggRes.reasonCodes.includes('KYT_TX_ENDPOINT_DEPRECATED_STRICT_GATE'));
+  assert.ok(aggRes.reasonCodes.includes('KYT_TRANSACTION_EVIDENCE_DEPRECATED_STRICT_GATE'));
 
   const opRes = await screenOnchainOperation(
     {
