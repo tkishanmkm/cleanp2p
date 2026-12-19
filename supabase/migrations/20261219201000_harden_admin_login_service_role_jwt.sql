@@ -43,7 +43,7 @@ BEGIN
   IF v_hardened_count <> 1
      OR pg_catalog.strpos(v_definition, 'current_setting(''role'', true)') > 0
      OR pg_catalog.regexp_count(v_definition, 'p_user_uuid[[:space:]]+<>[[:space:]]+v_auth_uid') <> 1
-     OR pg_catalog.regexp_count(v_definition, 'user_uuid[[:space:]]+<>[[:space:]]+v_auth_uid') <> 1
+     OR pg_catalog.regexp_count(v_definition, '(^|[^[:alnum:]_])user_uuid[[:space:]]+<>[[:space:]]+v_auth_uid') <> 1
      OR pg_catalog.strpos(v_definition, 'public.is_active_admin_identity(v_uid)') = 0 THEN
     RAISE EXCEPTION
       'Admin-login service-role guard or self-scope verification failed after patch.';
