@@ -224,6 +224,7 @@ export async function screenPublicAmlTransactionHistory(
   const apiKey = env.KYT_SCREENING_API_KEY?.trim() || undefined;
   const allMatchingRows: Array<Record<string, unknown>> = [];
   const historyRequestIds: string[] = [];
+  const historyPageBodies: Record<string, unknown>[] = [];
   const seenCursors = new Set<string>();
   let historyDeprecated = false;
   let historySunset: string | null = null;
@@ -258,6 +259,7 @@ export async function screenPublicAmlTransactionHistory(
     }
 
     historyStatus = history.status;
+    historyPageBodies.push(history.body);
     historyDeprecated ||= history.deprecatedHeader;
     historySunset ||= history.sunsetHeader;
     if (
@@ -392,7 +394,7 @@ export async function screenPublicAmlTransactionHistory(
     if (input.blockHash) {
       const providerBlockHash = fieldString(row, 'block_hash', 'blockHash');
       if (providerBlockHash && providerBlockHash.toLowerCase() !== input.blockHash.toLowerCase()) {
-        return failure('KYT_TRANSACTION_BLOCK_HASH_MISMATCH', history.status);
+        return failure('KYT_TRANSACTION_BLOCK_HASH_MISMATCH', historyStatus);
       }
     }
 
@@ -435,10 +437,10 @@ export async function screenPublicAmlTransactionHistory(
   }
 
   if (!focusDirectionMatched || transfers.length === 0) {
-    return failure('KYT_TRANSACTION_FOCUS_TRANSFER_MISMATCH', history.status);
+    return failure('KYT_TRANSACTION_FOCUS_TRANSFER_MISMATCH', historyStatus);
   }
   if (!matchingTokenTransfer) {
-    return failure('KYT_TRANSACTION_TOKEN_CONTRACT_MISMATCH', history.status);
+    return failure('KYT_TRANSACTION_TOKEN_CONTRACT_MISMATCH', historyStatus);
   }
 
   const expectedCounterparties = Array.from(new Set(
@@ -449,13 +451,13 @@ export async function screenPublicAmlTransactionHistory(
   ));
   for (const expected of expectedCounterparties) {
     if (![...participants].some((actual) => addressEquals(chains.transaction, actual, expected))) {
-      return failure('KYT_TRANSACTION_EXPECTED_COUNTERPARTY_MISSING', history.status);
+      return failure('KYT_TRANSACTION_EXPECTED_COUNTERPARTY_MISSING', historyStatus);
     }
   }
 
   const participantAddresses = Array.from(participants);
   if (participantAddresses.length < 2 || participantAddresses.length > MAX_PARTICIPANTS) {
-    return failure('KYT_TRANSACTION_PARTICIPANT_SET_INVALID', history.status);
+    return failure('KYT_TRANSACTION_PARTICIPANT_SET_INVALID', historyStatus);
   }
 
   const enrichment = await postJson(
@@ -601,7 +603,7 @@ export async function screenPublicAmlTransactionHistory(
     })),
     transfers,
   };
-  const rawText = JSON.stringify({ addressHistory: history.body, participantEnrichment: enrichment.body });
+  const rawText = JSON.stringify({ addressHistoryPages: historyPageBodies, participantEnrichment: enrichment.body });
   const rawResponseSha256 = createHash('sha256').update(rawText).digest('hex');
   body.raw_response_sha256 = rawResponseSha256;
 
