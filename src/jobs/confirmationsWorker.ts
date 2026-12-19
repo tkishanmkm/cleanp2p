@@ -431,7 +431,15 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             .map((value) => value.trim())
             .filter(Boolean),
         ));
-        if (sourceAddresses.length === 0 || sourceAddresses.length > 100) {
+        const transactionParticipants = Array.from(new Set([
+          ...sourceAddresses,
+          ...(typeof destinationAddress === 'string' ? [destinationAddress.trim()] : []),
+        ].filter(Boolean)));
+        if (
+          sourceAddresses.length === 0 ||
+          transactionParticipants.length < 2 ||
+          transactionParticipants.length > 100
+        ) {
           result.pendingCount++;
           result.details.push({
             depositId: deposit.id,
@@ -560,7 +568,7 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             asset: assetSymbol as 'BTC' | 'LTC' | 'ETH' | 'USDT',
             networkCode: normNet as 'BTC' | 'LTC' | 'ETH' | 'ERC20' | 'BEP20' | 'BSC' | 'TRC20' | 'TRON',
             address: sourceAddresses[0],
-            addresses: sourceAddresses,
+            addresses: transactionParticipants,
             txHash: deposit.tx_hash,
             // PublicAML screens addresses; the exact transaction amount is verified
             // from chain data separately. USDT is approximately USD-parity here.
@@ -570,6 +578,19 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             blockNumber: typeof blockNumber === 'number' ? blockNumber : Number.NaN,
             blockHash: blockHash ?? undefined,
             tokenContract: tokenContract ?? null,
+            verifiedTransactionEvidence: {
+              verificationMethod: normNet === 'BTC'
+                ? 'UTXO_CANONICAL_TRANSACTION_AND_OUTPUT'
+                : normNet === 'TRC20'
+                  ? 'TRON_SOLIDITY_RECEIPT_AND_TRANSFER'
+                  : 'EVM_CANONICAL_RECEIPT_AND_TRANSFER',
+              txHash: deposit.tx_hash,
+              blockNumber: typeof blockNumber === 'number' ? blockNumber : Number.NaN,
+              blockHash: blockHash ?? '',
+              focusAddress: destinationAddress,
+              participantAddresses: transactionParticipants,
+              tokenContract: tokenContract ?? null,
+            },
           });
 
           const { error: kytAuditError } = await supabaseAdmin.from('onchain_kyt_screenings').insert({
