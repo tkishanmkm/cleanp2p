@@ -306,6 +306,12 @@ export async function screenPublicAmlTransactionHistory(
       return failure('KYT_TRANSACTION_HISTORY_PARTIAL', history.status, null, historyDeprecated, historySunset);
     }
 
+    if (matchesOnPage.length === 0 && allMatchingRows.length > 0) {
+      // The next cursor page begins with an older transaction, so the target
+      // transaction's transfer group ended at the prior page boundary.
+      historyComplete = true;
+      break;
+    }
     const lastRowHash = normalizeHash(rows[rows.length - 1]?.tx_hash);
     const targetAtPageBoundary = matchesOnPage.length > 0 && lastRowHash === hash;
     if (matchesOnPage.length > 0 && !targetAtPageBoundary) {
