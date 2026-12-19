@@ -38,6 +38,9 @@ test('sweep requires a matching canonical deposit transaction proof before a fre
   assert.match(worker, /previousKyt\?\.transaction_focus_address/);
   assert.match(worker, /transactionEvidenceMode === 'CHAIN_VERIFIED_PARTICIPANT_V2_ENRICH'/);
   assert.match(worker, /transactionEvidenceParticipantsComplete === true/);
+  assert.match(worker, /transactionParticipantCount\) === priorParticipantAddresses\.length/);
+  assert.match(worker, /partial_evidence === false/);
+  assert.match(worker, /deprecated_endpoint_detected === false/);
   assert.match(worker, /transactionVerificationMethod === expectedVerificationMethod/);
   assert.match(worker, /KYT_TRANSACTION_CHAIN_EVIDENCE_VERIFIED/);
   assert.match(worker, /KYT_TRANSACTION_PARTICIPANTS_SCORED/);
