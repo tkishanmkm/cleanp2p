@@ -290,7 +290,7 @@ test('wrong tx hash, block, focus direction, token contract, and partial history
     { body: historyBody({ has_more: true }) },
   ]);
   assert.equal((await screenPublicAmlTransactionHistory(input(), { NODE_ENV: 'test' }, partial.fetchImpl as typeof fetch)).errorCode,
-    'KYT_TRANSACTION_HISTORY_PARTIAL');
+    'KYT_TRANSACTION_HISTORY_PAGINATION_INCOMPLETE');
 });
 
 test('provider outages, unsunset deprecation review, sunset and unsupported Litecoin fail closed', async () => {
