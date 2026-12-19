@@ -1026,14 +1026,14 @@ export async function screenTransactionWithEvidenceAggregator(
     if (txCall.deprecatedHeader) {
       deprecatedEndpointDetected = true;
       sunsetHeader = txCall.sunsetHeader;
-      warnings.add('PUBLICAML_TX_ENRICH_DEPRECATED_HEADER');
+      warnings.add('PUBLICAML_TRANSACTION_EVIDENCE_DEPRECATED_HEADER');
       // The explicit opt-out exists only for isolated test/development fixtures.
       // It must never weaken the production release posture if a future caller
       // accidentally passes false after the provider integration is enabled.
       const requireNonDeprecatedTxApproval =
         env.NODE_ENV === 'production' || input.strictNonDeprecatedTxApproval !== false;
       if (requireNonDeprecatedTxApproval) {
-        reasonCodes.add('KYT_TX_ENDPOINT_DEPRECATED_STRICT_GATE');
+        reasonCodes.add('KYT_TRANSACTION_EVIDENCE_DEPRECATED_STRICT_GATE');
         outcome = escalateOutcome(outcome, 'REVIEW');
       }
     }
