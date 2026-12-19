@@ -36,10 +36,10 @@ use crate::transport::{
     DkgPhase1Response, DkgPhase2Request, DkgPhase2Response, DkgPhase3Request, DkgPhase3Response,
     DkgPhase4Request, PeerRound1Request, PeerRound1Response, PeerRound2Request, PeerRound2Response,
     PeerRound3Request, PeerRound3Response, PeerRound4Request, PeerRound4Response,
-    PeerRpcAuthEnvelope, PeerTransport,
-    RefreshPhase1Request, RefreshPhase2Request, RefreshPhase2Response, RefreshPhase3Request,
-    RefreshPhase3Response, RefreshPhase4Request, RepairAssembleRequest, RepairAssembleResponse,
-    RepairTermRequest, RepairTermResponse, VerifiedClientCert, MAX_PEER_MESSAGE_BYTES,
+    PeerRpcAuthEnvelope, PeerTransport, RefreshPhase1Request, RefreshPhase2Request,
+    RefreshPhase2Response, RefreshPhase3Request, RefreshPhase3Response, RefreshPhase4Request,
+    RepairAssembleRequest, RepairAssembleResponse, RepairTermRequest, RepairTermResponse,
+    VerifiedClientCert, MAX_PEER_MESSAGE_BYTES,
 };
 
 struct ActivePeerSigningSession {
