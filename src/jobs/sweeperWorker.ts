@@ -6024,12 +6024,12 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
 
     const { data: depositForKyt, error: depositForKytError } = await supabaseAdmin
       .from('onchain_deposits')
-      .select('id, user_id, tx_hash, network, asset_symbol, amount, block_number, to_address')
+      .select('id, user_id, tx_hash, network, asset_symbol, amount, block_number, block_hash, to_address')
       .eq('id', depositId)
       .maybeSingle();
     const { data: previousKyt, error: previousKytError } = await supabaseAdmin
       .from('onchain_kyt_screenings')
-      .select('counterparty_addresses, participant_addresses')
+      .select('id, tx_hash, block_hash, network_code, asset_code, canonical_outcome, partial_evidence, deprecated_endpoint_detected, participant_addresses, counterparty_addresses, transaction_screening_reference, transaction_decision, transaction_block_number, transaction_focus_address, token_contract, raw_response_sha256, reason_codes, evaluated_at')
       .eq('operation_type', 'deposit')
       .eq('operation_id', depositId)
       .eq('decision', 'APPROVED')
@@ -6042,6 +6042,57 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
           typeof value === 'string' && value.trim().length > 0
         )
       : [];
+    const priorKytReasons = Array.isArray(previousKyt?.reason_codes)
+      ? previousKyt.reason_codes.filter((value: unknown): value is string => typeof value === 'string')
+      : [];
+    const rawSweepNetworkForAudit = String(depositForKyt?.network || network || '').toUpperCase().trim();
+    const expectedKytNetwork = rawSweepNetworkForAudit === 'ETHEREUM'
+      ? 'ETH'
+      : rawSweepNetworkForAudit === 'BINANCE' || rawSweepNetworkForAudit === 'BSC'
+        ? 'BEP20'
+        : rawSweepNetworkForAudit === 'TRON'
+          ? 'TRC20'
+          : rawSweepNetworkForAudit;
+    const expectedKytAsset = String(depositForKyt?.asset_symbol || assetSymbol || 'USDT').toUpperCase().trim();
+    const isEvmKytNetwork = ['ETH', 'ERC20', 'BEP20', 'BSC'].includes(expectedKytNetwork);
+    const normalizeKytParticipant = (value: string): string =>
+      isEvmKytNetwork ? value.trim().toLowerCase() : value.trim();
+    const priorParticipantSet = new Set(priorParticipantAddresses.map(normalizeKytParticipant));
+    const expectedSweepParticipants = [
+      ...priorSourceAddresses,
+      String(depositForKyt?.to_address || '').trim(),
+    ].filter(Boolean);
+    const completePriorParticipantSet =
+      priorParticipantAddresses.length >= 2 &&
+      expectedSweepParticipants.every((expected) => priorParticipantSet.has(normalizeKytParticipant(expected)));
+    const previousKytBlockHash = typeof previousKyt?.block_hash === 'string'
+      ? previousKyt.block_hash.trim()
+      : '';
+    const depositBlockHash = typeof depositForKyt?.block_hash === 'string'
+      ? depositForKyt.block_hash.trim()
+      : '';
+    const previousKytTransactionProofComplete =
+      previousKyt?.decision === 'APPROVED' &&
+      previousKyt?.canonical_outcome === 'APPROVED' &&
+      previousKyt?.partial_evidence !== true &&
+      previousKyt?.deprecated_endpoint_detected !== true &&
+      String(previousKyt?.network_code || '').toUpperCase().trim() === expectedKytNetwork &&
+      String(previousKyt?.asset_code || '').toUpperCase().trim() === expectedKytAsset &&
+      typeof previousKyt?.tx_hash === 'string' &&
+      previousKyt.tx_hash.trim().toLowerCase() === String(depositForKyt?.tx_hash || '').trim().toLowerCase() &&
+      typeof previousKyt?.transaction_screening_reference === 'string' &&
+      previousKyt.transaction_screening_reference.trim().length > 0 &&
+      previousKyt?.transaction_decision === 'allow' &&
+      Number(previousKyt?.transaction_block_number) === Number(depositForKyt?.block_number) &&
+      typeof previousKyt?.transaction_focus_address === 'string' &&
+      normalizeKytParticipant(previousKyt.transaction_focus_address) === normalizeKytParticipant(String(depositForKyt?.to_address || '')) &&
+      previousKytBlockHash.length >= 64 &&
+      depositBlockHash.length >= 64 &&
+      previousKytBlockHash.toLowerCase() === depositBlockHash.toLowerCase() &&
+      typeof previousKyt?.raw_response_sha256 === 'string' &&
+      /^[a-f0-9]{64}$/i.test(previousKyt.raw_response_sha256) &&
+      priorKytReasons.includes('KYT_TRANSACTION_CHAIN_EVIDENCE_VERIFIED') &&
+      priorKytReasons.includes('KYT_TRANSACTION_PARTICIPANTS_SCORED');
     const priorParticipantAddresses = Array.isArray(previousKyt?.participant_addresses)
       ? Array.from(new Set(previousKyt.participant_addresses.filter((value: unknown): value is string =>
           typeof value === 'string' && value.trim().length > 0
@@ -6064,23 +6115,17 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
       priorSourceAddresses.length === 0 ||
       priorSourceAddresses.length > 100 ||
       !completePriorParticipantSet ||
+      !previousKytTransactionProofComplete ||
       priorParticipantAddresses.length > 100
     ) {
       await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'FAILED', {
-        errorMessage: 'KYT pre-sweep evidence is incomplete; no funds were swept.',
+        errorMessage: 'KYT pre-sweep evidence is incomplete or does not match the original canonical deposit screening; no funds were swept.',
       });
       continue;
     }
 
-    const rawSweepNetwork = String(depositForKyt.network || network || '').toUpperCase().trim();
-    const kytSweepNetwork = rawSweepNetwork === 'ETHEREUM'
-      ? 'ETH'
-      : rawSweepNetwork === 'BINANCE' || rawSweepNetwork === 'BSC'
-        ? 'BEP20'
-        : rawSweepNetwork === 'TRON'
-          ? 'TRC20'
-          : rawSweepNetwork;
-    const kytSweepAsset = String(depositForKyt.asset_symbol || assetSymbol || 'USDT').toUpperCase().trim();
+    const kytSweepNetwork = expectedKytNetwork;
+    const kytSweepAsset = expectedKytAsset;
     // The prior approved KYT audit was created only after the confirmation worker
     // independently verified the exact transaction/event and persisted its complete
     // participant set. Re-screen those addresses for current risk immediately before
@@ -6106,6 +6151,14 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
         asset_code: kytSweepAsset,
         counterparty_addresses: priorSourceAddresses,
         tx_hash: depositForKyt.tx_hash,
+        block_hash: previousKyt.block_hash,
+        token_contract: previousKyt.token_contract ?? null,
+        transaction_screening_reference: previousKyt.transaction_screening_reference,
+        transaction_risk_score: previousKyt.transaction_risk_score ?? null,
+        transaction_risk_level: previousKyt.transaction_risk_level ?? null,
+        transaction_decision: previousKyt.transaction_decision,
+        transaction_block_number: previousKyt.transaction_block_number,
+        transaction_focus_address: previousKyt.transaction_focus_address,
         provider_name: sweepKytResult.providerName,
         decision: sweepKytResult.decision,
         canonical_outcome: sweepKytResult.outcome ?? null,
@@ -6118,14 +6171,11 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
         participant_addresses: sweepKytResult.participantAddresses ?? priorParticipantAddresses,
         expires_at: sweepKytResult.expiresAtIso ?? null,
         risk_score: sweepKytResult.riskScore,
-        reason_codes: sweepKytResult.reasonCodes,
+        reason_codes: Array.from(new Set([
+          ...priorKytReasons,
+          ...(sweepKytResult.reasonCodes ?? []),
+        ].filter((value): value is string => typeof value === 'string'))),
         screening_reference: sweepKytResult.screeningId,
-        transaction_screening_reference: sweepKytResult.transactionScreeningReference ?? null,
-        transaction_risk_score: sweepKytResult.transactionRiskScore ?? null,
-        transaction_risk_level: sweepKytResult.transactionRiskLevel ?? null,
-        transaction_decision: sweepKytResult.transactionDecision ?? null,
-        transaction_block_number: sweepKytResult.transactionBlockNumber ?? null,
-        transaction_focus_address: sweepKytResult.transactionFocusAddress ?? null,
         evaluated_at: sweepKytResult.evaluatedAtIso,
       });
 
