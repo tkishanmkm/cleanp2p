@@ -24,7 +24,7 @@ function requireSupabaseAnonKey(): string {
   return value;
 }
 
-export async function createClient() {
+export async function createClient(accessToken?: string | null) {
   const { cookies } = await import("next/headers");
   const cookieStore = await cookies();
 
@@ -40,6 +40,7 @@ export async function createClient() {
         secure: true,
         path: "/",
       },
+      ...(accessToken?.trim() ? { global: { headers: { Authorization: `Bearer ${accessToken.trim()}` } } } : {}),
       cookies: {
         getAll() {
           return cookieStore.getAll();

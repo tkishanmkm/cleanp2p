@@ -7,14 +7,16 @@ import {
   assertNonExportableSignerAvailable,
   buildUnsignedBitcoinPsbtForIntent,
   CANONICAL_CHAIN_CONTRACTS,
-  computeCanonicalSigningIntentDigest,
   LITECOIN_MAINNET_PARAMS,
   resolveNonExportableSigner,
-  verifySigningIntentPolicy,
   type NonExportableSignerProvider,
   type SigningIntentContract,
 } from '@/lib/custody/non-exportable-signer';
-import { resolveOptionalDurableSignerStore } from '@/lib/custody/durable-signer-store';
+import { type PolicyAttestorClient } from '@/lib/custody/policy-attestor-client';
+import {
+  resolveWorkerDurableSignerStore,
+  signCanonicalIntentWithAttestor,
+} from '@/lib/custody/worker-signing-helper';
 import { KYT_POLICY_VERSION, screenOnchainOperation } from '@/lib/compliance/onchain-kyt-screening';
 import { getTronHotWalletAddress } from '@/lib/security/custody-vault';
 import {
@@ -443,7 +445,7 @@ export async function processWithdrawalQueue(workerId: string = randomUUID()): P
 
 export async function processWithdrawalQueueWithSigner(
   workerId: string = randomUUID(),
-  options?: { signerProvider?: NonExportableSignerProvider },
+  options?: { signerProvider?: NonExportableSignerProvider; attestorClient?: PolicyAttestorClient },
 ): Promise<WithdrawalProcessResult> {
   if (!workerId || workerId.trim().length === 0 || workerId.length > 128) {
     return { processed: false, error: 'WITHDRAWAL_WORKER_ID_REQUIRED' };
@@ -456,9 +458,10 @@ export async function processWithdrawalQueueWithSigner(
   }
 
   // Fail closed before claiming a queue row or allocating nonces when a
-  // production/remote non-exportable signer is required but unprovisioned.
-  const durableSignerStore = resolveOptionalDurableSignerStore(process.env);
+  // production/remote non-exportable signer or durable store is required but unprovisioned.
+  let durableSignerStore;
   try {
+    durableSignerStore = resolveWorkerDurableSignerStore(process.env);
     assertNonExportableSignerAvailable(process.env, options?.signerProvider, durableSignerStore);
   } catch (signerErr: unknown) {
     return {
@@ -507,7 +510,7 @@ export async function processWithdrawalQueueWithSigner(
   // that cannot be persisted/reconciled atomically.
   const { data: pairedWithdrawal, error: pairedWithdrawalError } = await supabaseAdmin
     .from('withdrawals')
-    .select('id, status')
+    .select('id, status, usd_equivalent')
     .eq('id', withdrawal.id)
     .maybeSingle();
 
@@ -815,6 +818,7 @@ export async function processWithdrawalQueueWithSigner(
                 timestampMs: Number.isFinite(Number(rawMeta.timestamp)) ? Number(rawMeta.timestamp) : undefined,
               }
             : undefined;
+        const rawUsd = Number((pairedWithdrawal as { usd_equivalent?: unknown }).usd_equivalent);
         const intent: SigningIntentContract = {
           requestId: randomUUID(),
           idempotencyKey: `wd:${withdrawal.id}:trc20:${txHash.slice(0, 16)}`,
@@ -832,6 +836,8 @@ export async function processWithdrawalQueueWithSigner(
           approvalDigest: buildApprovalDigest(),
           expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
           policyContext: {
+            initiatorUserId: String(withdrawal.user_id || '').trim() || undefined,
+            ...(Number.isFinite(rawUsd) && rawUsd > 0 ? { usdAmount: rawUsd } : {}),
             kytDecision: 'APPROVED',
             kytOutcome: 'APPROVED',
             kytScreeningId: kytAudit.screeningId,
@@ -842,12 +848,12 @@ export async function processWithdrawalQueueWithSigner(
             ...(tronMetadata ? { tronMetadata } : {}),
           },
         };
-        const intentDigest = computeCanonicalSigningIntentDigest(intent);
-        const policyCheck = verifySigningIntentPolicy(intent, intentDigest);
-        if (!policyCheck.valid) {
-          throw new Error(`WITHDRAWAL_SIGNING_POLICY_REJECTED: ${policyCheck.reason}`);
-        }
-        const envelope = await remoteSigner.signCanonicalIntent(intent, intentDigest);
+        const envelope = await signCanonicalIntentWithAttestor({
+          signer: remoteSigner,
+          intent,
+          attestorClient: options?.attestorClient,
+          expectedTxHash: txHash,
+        });
         const signedTransaction: Record<string, unknown> = {
           ...txJson,
           txID: txHash,
@@ -1020,6 +1026,7 @@ export async function processWithdrawalQueueWithSigner(
                 outputs: utxoOutputsSpec,
               })
             : null;
+        const rawUtxoUsd = Number((pairedWithdrawal as { usd_equivalent?: unknown }).usd_equivalent);
         const intent: SigningIntentContract = {
           requestId: randomUUID(),
           idempotencyKey: `wd:${withdrawal.id}:${utxoNetwork.toLowerCase()}:${nonceOrUtxoDigest.slice(0, 16)}`,
@@ -1037,6 +1044,8 @@ export async function processWithdrawalQueueWithSigner(
           approvalDigest: buildApprovalDigest(),
           expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
           policyContext: {
+            initiatorUserId: String(withdrawal.user_id || '').trim() || undefined,
+            ...(Number.isFinite(rawUtxoUsd) && rawUtxoUsd > 0 ? { usdAmount: rawUtxoUsd } : {}),
             kytDecision: 'APPROVED',
             kytOutcome: 'APPROVED',
             kytScreeningId: kytAudit.screeningId,
@@ -1049,12 +1058,11 @@ export async function processWithdrawalQueueWithSigner(
               : {}),
           },
         };
-        const intentDigest = computeCanonicalSigningIntentDigest(intent);
-        const policyCheck = verifySigningIntentPolicy(intent, intentDigest);
-        if (!policyCheck.valid) {
-          throw new Error(`WITHDRAWAL_SIGNING_POLICY_REJECTED: ${policyCheck.reason}`);
-        }
-        const envelope = await remoteSigner.signCanonicalIntent(intent, intentDigest);
+        const envelope = await signCanonicalIntentWithAttestor({
+          signer: remoteSigner,
+          intent,
+          attestorClient: options?.attestorClient,
+        });
         const rawTransactionHex = envelope.rawSignedTxHex.replace(/^0x/i, '').toLowerCase();
         const txid = envelope.txHash.toLowerCase();
         const signedIntent: SignedUtxoIntent = {
@@ -1261,6 +1269,7 @@ export async function processWithdrawalQueueWithSigner(
           ? { gasPrice: BigInt(unsignedTx.gasPrice).toString() }
           : {}),
       };
+      const rawEvmUsd = Number((pairedWithdrawal as { usd_equivalent?: unknown }).usd_equivalent);
       const intent: SigningIntentContract = {
         requestId: randomUUID(),
         idempotencyKey: `wd:${withdrawal.id}:${normNet.toLowerCase()}:nonce:${nonce}`,
@@ -1280,6 +1289,8 @@ export async function processWithdrawalQueueWithSigner(
         approvalDigest: buildApprovalDigest(),
         expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
         policyContext: {
+          initiatorUserId: String(withdrawal.user_id || '').trim() || undefined,
+          ...(Number.isFinite(rawEvmUsd) && rawEvmUsd > 0 ? { usdAmount: rawEvmUsd } : {}),
           kytDecision: 'APPROVED',
           kytOutcome: 'APPROVED',
           kytScreeningId: kytAuditForRemote!.screeningId,
@@ -1289,12 +1300,11 @@ export async function processWithdrawalQueueWithSigner(
           gasParameters,
         },
       };
-      const intentDigest = computeCanonicalSigningIntentDigest(intent);
-      const policyCheck = verifySigningIntentPolicy(intent, intentDigest);
-      if (!policyCheck.valid) {
-        throw new Error(`WITHDRAWAL_SIGNING_POLICY_REJECTED: ${policyCheck.reason}`);
-      }
-      const envelope = await remoteSigner.signCanonicalIntent(intent, intentDigest);
+      const envelope = await signCanonicalIntentWithAttestor({
+        signer: remoteSigner,
+        intent,
+        attestorClient: options?.attestorClient,
+      });
       signedTransaction = envelope.rawSignedTxHex.startsWith('0x')
         ? envelope.rawSignedTxHex
         : `0x${envelope.rawSignedTxHex}`;
@@ -2499,26 +2509,33 @@ let isWorkerRunning = false;
 /**
  * Starts continuous background withdrawal worker loop
  */
-export function startWithdrawalWorker(intervalMs: number = 15000): void {
+export function startWithdrawalWorker(
+  intervalMs: number = 15000,
+  trackActivePromise?: (promise: Promise<void>) => void,
+): void {
   if (workerTimer) return;
   isWorkerRunning = true;
   console.log(`[Withdrawal Worker] Service started with interval ${intervalMs}ms`);
 
   const runLoop = async () => {
     if (!isWorkerRunning) return;
-    try {
-      const batchResult = await processAllPendingWithdrawals(10);
-      if (batchResult.error) {
-        console.error("[Withdrawal Worker Loop] Dispatch stopped:", batchResult.error);
+    const tick = (async () => {
+      try {
+        const batchResult = await processAllPendingWithdrawals(10);
+        if (batchResult.error) {
+          console.error("[Withdrawal Worker Loop] Dispatch stopped:", batchResult.error);
+        }
+        await checkSubmittedWithdrawals();
+      } catch (err) {
+        console.error('[Withdrawal Worker Loop Error]:', safeErrorLabel(err));
+      } finally {
+        if (isWorkerRunning) {
+          workerTimer = setTimeout(runLoop, intervalMs);
+        }
       }
-      await checkSubmittedWithdrawals();
-    } catch (err) {
-      console.error('[Withdrawal Worker Loop Error]:', safeErrorLabel(err));
-    } finally {
-      if (isWorkerRunning) {
-        workerTimer = setTimeout(runLoop, intervalMs);
-      }
-    }
+    })();
+    trackActivePromise?.(tick);
+    await tick;
   };
 
   workerTimer = setTimeout(runLoop, 1000);

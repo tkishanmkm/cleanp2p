@@ -101,6 +101,14 @@ BEGIN
       USING ERRCODE = 'P0001';
   END IF;
 
+  IF NEW.revoked_by_user_id IS DISTINCT FROM OLD.revoked_by_user_id AND OLD.revoked_by_user_id IS NOT NULL THEN
+    RAISE EXCEPTION 'CUSTODY_APPROVAL_REVOKER_IMMUTABLE' USING ERRCODE = 'P0001';
+  END IF;
+
+  IF NEW.revoked_by_user_id IS NOT NULL AND NEW.revoked_at IS NULL THEN
+    RAISE EXCEPTION 'CUSTODY_APPROVAL_REVOKER_REQUIRES_REVOCATION' USING ERRCODE = 'P0001';
+  END IF;
+
   IF OLD.revoked_at IS NOT NULL OR OLD.consumed_at IS NOT NULL THEN
     RAISE EXCEPTION 'CUSTODY_APPROVAL_ALREADY_FINALIZED'
       USING ERRCODE = 'P0001';
@@ -307,7 +315,7 @@ BEGIN
   FROM public.platform_settings ps
   LIMIT 1;
 
-  IF p_usd_amount IS NOT NULL AND p_usd_amount >= COALESCE(v_dual_threshold, 2000.00) THEN
+  IF p_usd_amount IS NULL OR p_usd_amount <= 0 OR p_usd_amount >= COALESCE(v_dual_threshold, 2000.00) THEN
     v_required := 2;
   ELSE
     v_required := 1;

@@ -280,21 +280,11 @@ export function computeCanonicalSigningIntentDigest(intent: SigningIntentContrac
     ctx.perTxLimitUsd ?? null,
     ctx.dailyWindowLimitUsd ?? null,
     ctx.dailySpentUsd ?? null,
-    ctx.dualApprovalThresholdUsd ?? null,
     Array.isArray(ctx.allowlistedDestinations)
       ? [...ctx.allowlistedDestinations].sort()
       : null,
     ctx.kytDecision ?? null,
     ctx.kytScreeningId ?? null,
-    Array.isArray(ctx.approvals)
-      ? ctx.approvals.map((approval) => approval && typeof approval === 'object' ? [
-          approval.approverId ?? null,
-          approval.role ?? null,
-          approval.totpVerified ?? null,
-          approval.approvedAtIso ?? null,
-          approval.approvalSignatureDigest ?? null,
-        ] : null).sort((a, b) => String(a?.[0] ?? '').localeCompare(String(b?.[0] ?? '')))
-      : null,
     typeof ctx.calldataHex === 'string' ? ctx.calldataHex.trim().toLowerCase() : null,
     Array.isArray(ctx.utxoInputs)
       ? ctx.utxoInputs.map((input) => input && typeof input === 'object'
@@ -495,46 +485,8 @@ function validatePolicyContext(
     }
   }
 
-  // 4. Dual-person non-support admin approval quorum above threshold
-  const threshold = ctx.dualApprovalThresholdUsd ?? 2000;
-  if (ctx.approvals !== undefined || (ctx.usdAmount !== undefined && ctx.usdAmount >= threshold && ctx.initiatorUserId !== undefined)) {
-    if (ctx.approvals !== undefined && !Array.isArray(ctx.approvals)) {
-      return { valid: false, reason: 'SIGNING_APPROVAL_RECORD_INVALID' };
-    }
-    const approvals = ctx.approvals ?? [];
-    const requiredCount = ctx.usdAmount !== undefined && ctx.usdAmount >= threshold ? 2 : 1;
-    const seenApprovers = new Set<string>();
-    for (const approval of approvals) {
-      if (!approval || typeof approval !== 'object') {
-        return { valid: false, reason: 'SIGNING_APPROVAL_RECORD_INVALID' };
-      }
-      const approverId = String(approval.approverId || '').trim();
-      const role = String(approval.role || '').trim().toLowerCase();
-      if (!approverId || approverId === ctx.initiatorUserId) {
-        return { valid: false, reason: 'SIGNING_SELF_APPROVAL_FORBIDDEN' };
-      }
-      if (!role || /support|user|customer|read_only|readonly/.test(role)) {
-        return { valid: false, reason: 'SIGNING_APPROVER_ROLE_INSUFFICIENT' };
-      }
-      if (approval.totpVerified !== true) {
-        return { valid: false, reason: 'SIGNING_APPROVER_2FA_REQUIRED' };
-      }
-      const approvedMs = Date.parse(approval.approvedAtIso || '');
-      if (!Number.isFinite(approvedMs) || approvedMs > nowMs + 5_000) {
-        return { valid: false, reason: 'SIGNING_APPROVAL_TIMESTAMP_INVALID' };
-      }
-      if (!/^[0-9a-f]{64}$/i.test(approval.approvalSignatureDigest || '')) {
-        return { valid: false, reason: 'SIGNING_APPROVAL_SIGNATURE_INVALID' };
-      }
-      if (seenApprovers.has(approverId)) {
-        return { valid: false, reason: 'SIGNING_DUPLICATE_APPROVER_QUORUM' };
-      }
-      seenApprovers.add(approverId);
-    }
-    if (seenApprovers.size < requiredCount) {
-      return { valid: false, reason: 'SIGNING_INSUFFICIENT_APPROVAL_QUORUM' };
-    }
-  }
+  // Approval authority is deliberately excluded from caller-controlled policy context.
+  // The gateway requires a separately signed PolicyAuthorization from the isolated attestor.
 
   // 5. Anti-blind-signing EVM calldata verification (never allow ERC20 approve or arbitrary calldata)
   if (ctx.calldataHex !== undefined && (intent.networkCode === 'ERC20' || intent.networkCode === 'BEP20')) {

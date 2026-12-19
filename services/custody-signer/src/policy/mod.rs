@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, HashSet};
 use std::str::FromStr;
 
 use alloy_rlp::{Encodable, Header};
-use ed25519_dalek::{Signature as Ed25519Sig, VerifyingKey as Ed25519VerifyingKey};
 use bitcoin::base64::Engine as _;
 use bitcoin::hashes::Hash as BtcHash;
 use bitcoin::psbt::Psbt;
@@ -13,6 +12,7 @@ use bitcoin::{
 };
 use chrono::{DateTime, Utc};
 use dkls23_secp256k1::{compute_btc_address, compute_eth_address, compute_tron_address};
+use ed25519_dalek::{Signature as Ed25519Sig, VerifyingKey as Ed25519VerifyingKey};
 use k256::ecdsa::{RecoveryId, Signature as K256Sig, VerifyingKey};
 use k256::elliptic_curve::scalar::IsHigh;
 use k256::AffinePoint;
@@ -219,11 +219,17 @@ pub fn canonical_policy_authorization_bytes(payload: &PolicyAuthorizationPayload
         payload.key_id.trim(),
         payload.operation_id.trim(),
         payload.operation_type,
-        payload.initiator_user_id.as_ref().map(|s| s.trim().to_string()),
+        payload
+            .initiator_user_id
+            .as_ref()
+            .map(|s| s.trim().to_string()),
         payload.asset,
         payload.network_code,
         payload.chain_id,
-        payload.token_contract.as_ref().map(|s| s.trim().to_string()),
+        payload
+            .token_contract
+            .as_ref()
+            .map(|s| s.trim().to_string()),
         payload.source_hot_wallet_address.trim(),
         payload.destination_address.trim(),
         payload.amount_base_units.trim(),
@@ -243,8 +249,11 @@ pub fn canonical_policy_authorization_bytes(payload: &PolicyAuthorizationPayload
         payload.expires_at_iso.trim(),
     ]);
 
-    format!("wayones-policy-attestation-v1|{}", serde_json::to_string(&tuple).unwrap_or_default())
-        .into_bytes()
+    format!(
+        "wayones-policy-attestation-v1|{}",
+        serde_json::to_string(&tuple).unwrap_or_default()
+    )
+    .into_bytes()
 }
 
 pub fn verify_signed_policy_authorization(
@@ -260,8 +269,8 @@ pub fn verify_signed_policy_authorization(
     let pub_hex = trusted_attestor_pubkeys
         .get(attestor_key_id)
         .ok_or_else(|| "POLICY_ATTESTOR_KEY_UNTRUSTED".to_string())?;
-    let pub_bytes = hex::decode(pub_hex.trim())
-        .map_err(|_| "POLICY_ATTESTOR_PUBKEY_INVALID".to_string())?;
+    let pub_bytes =
+        hex::decode(pub_hex.trim()).map_err(|_| "POLICY_ATTESTOR_PUBKEY_INVALID".to_string())?;
     if pub_bytes.len() != 32 {
         return Err("POLICY_ATTESTOR_PUBKEY_LEN_INVALID".to_string());
     }
@@ -294,7 +303,10 @@ pub fn verify_signed_policy_authorization(
         return Err("POLICY_ATTESTATION_KEY_ID_MISMATCH".to_string());
     }
 
-    let intent_contract_norm = intent.token_contract.as_deref().map(|s| s.trim().to_lowercase());
+    let intent_contract_norm = intent
+        .token_contract
+        .as_deref()
+        .map(|s| s.trim().to_lowercase());
     let att_contract_norm = p.token_contract.as_deref().map(|s| s.trim().to_lowercase());
     if p.operation_id.trim() != intent.operation_id.trim()
         || p.operation_type != intent.operation_type
@@ -302,11 +314,20 @@ pub fn verify_signed_policy_authorization(
         || p.network_code != intent.network_code
         || p.chain_id != intent.chain_id
         || att_contract_norm != intent_contract_norm
-        || !p.source_hot_wallet_address.trim().eq_ignore_ascii_case(intent.source_hot_wallet_address.trim())
-        || !p.destination_address.trim().eq_ignore_ascii_case(intent.destination_address.trim())
+        || !p
+            .source_hot_wallet_address
+            .trim()
+            .eq_ignore_ascii_case(intent.source_hot_wallet_address.trim())
+        || !p
+            .destination_address
+            .trim()
+            .eq_ignore_ascii_case(intent.destination_address.trim())
         || p.amount_base_units.trim() != intent.amount_base_units.trim()
         || p.max_fee_base_units.trim() != intent.max_fee_base_units.trim()
-        || !p.intent_digest.trim().eq_ignore_ascii_case(expected_intent_digest.trim())
+        || !p
+            .intent_digest
+            .trim()
+            .eq_ignore_ascii_case(expected_intent_digest.trim())
     {
         return Err("POLICY_ATTESTATION_INTENT_MISMATCH".to_string());
     }
@@ -337,10 +358,10 @@ pub fn verify_signed_policy_authorization(
         return Err("POLICY_ATTESTATION_KYT_STALE".to_string());
     }
 
-    let issued_ms = parse_iso_ms(&p.issued_at_iso)
-        .map_err(|_| "POLICY_ATTESTATION_EXPIRED".to_string())?;
-    let exp_ms = parse_iso_ms(&p.expires_at_iso)
-        .map_err(|_| "POLICY_ATTESTATION_EXPIRED".to_string())?;
+    let issued_ms =
+        parse_iso_ms(&p.issued_at_iso).map_err(|_| "POLICY_ATTESTATION_EXPIRED".to_string())?;
+    let exp_ms =
+        parse_iso_ms(&p.expires_at_iso).map_err(|_| "POLICY_ATTESTATION_EXPIRED".to_string())?;
     if issued_ms > now_ms + 5_000 || exp_ms <= now_ms {
         return Err("POLICY_ATTESTATION_EXPIRED".to_string());
     }
@@ -582,15 +603,21 @@ pub fn compute_canonical_signing_intent_digest(intent: &SigningIntentContract) -
                 ctx.calldata_hex.as_ref().map(|s| s.trim().to_lowercase()),
                 utxo_inputs.unwrap_or(serde_json::Value::Null),
                 utxo_outputs.unwrap_or(serde_json::Value::Null),
-                ctx.tron_raw_data_hex
-                    .as_ref()
-                    .map(|s| s.trim().trim_start_matches("0x").trim_start_matches("0X").trim().to_lowercase()),
+                ctx.tron_raw_data_hex.as_ref().map(|s| s
+                    .trim()
+                    .trim_start_matches("0x")
+                    .trim_start_matches("0X")
+                    .trim()
+                    .to_lowercase()),
                 ctx.tron_contract_type,
                 ctx.derivation_index,
                 ctx.derivation_path.as_ref().map(|s| s.trim().to_string()),
-                ctx.expected_signer_public_key_hex
-                    .as_ref()
-                    .map(|s| s.trim().trim_start_matches("0x").trim_start_matches("0X").trim().to_lowercase()),
+                ctx.expected_signer_public_key_hex.as_ref().map(|s| s
+                    .trim()
+                    .trim_start_matches("0x")
+                    .trim_start_matches("0X")
+                    .trim()
+                    .to_lowercase()),
             ])
         }
     };
@@ -606,16 +633,18 @@ pub fn compute_canonical_signing_intent_digest(intent: &SigningIntentContract) -
         || intent.key_id.is_some()
         || intent.token_decimals.is_some()
         || intent.tx_nonce.is_some()
-        || ctx.map(|c| {
-            c.kyt_outcome.is_some()
-                || c.kyt_policy_version.is_some()
-                || c.kyt_evaluated_at_iso.is_some()
-                || c.kyt_max_age_ms.is_some()
-                || c.gas_parameters.is_some()
-                || c.psbt_base64.is_some()
-                || c.psbt_digest.is_some()
-                || c.tron_metadata.is_some()
-        }).unwrap_or(false)
+        || ctx
+            .map(|c| {
+                c.kyt_outcome.is_some()
+                    || c.kyt_policy_version.is_some()
+                    || c.kyt_evaluated_at_iso.is_some()
+                    || c.kyt_max_age_ms.is_some()
+                    || c.gas_parameters.is_some()
+                    || c.psbt_base64.is_some()
+                    || c.psbt_digest.is_some()
+                    || c.tron_metadata.is_some()
+            })
+            .unwrap_or(false)
         || has_extended_input_fields;
 
     let mut payload = vec![
@@ -637,9 +666,9 @@ pub fn compute_canonical_signing_intent_digest(intent: &SigningIntentContract) -
     ];
 
     if has_extended_fields {
-        let psbt_sha = ctx.and_then(|c| c.psbt_base64.as_ref()).map(|b| {
-            hex::encode(Sha256::digest(b.trim().as_bytes()))
-        });
+        let psbt_sha = ctx
+            .and_then(|c| c.psbt_base64.as_ref())
+            .map(|b| hex::encode(Sha256::digest(b.trim().as_bytes())));
         let script_list: serde_json::Value = if has_extended_input_fields {
             serde_json::Value::Array(
                 ctx.and_then(|c| c.utxo_inputs.as_ref())
@@ -662,18 +691,30 @@ pub fn compute_canonical_signing_intent_digest(intent: &SigningIntentContract) -
         payload.extend([
             serde_json::Value::String("wayones-signing-intent-ext-v1".to_string()),
             serde_json::json!(intent.request_id.as_ref().map(|s| s.trim().to_string())),
-            serde_json::json!(intent.idempotency_key.as_ref().map(|s| s.trim().to_string())),
+            serde_json::json!(intent
+                .idempotency_key
+                .as_ref()
+                .map(|s| s.trim().to_string())),
             serde_json::json!(intent.key_id.as_ref().map(|s| s.trim().to_string())),
             serde_json::json!(intent.token_decimals),
             serde_json::json!(intent.tx_nonce),
             serde_json::json!(ctx.and_then(|c| c.kyt_outcome.clone())),
-            serde_json::json!(ctx.and_then(|c| c.kyt_policy_version.as_ref().map(|s| s.trim().to_string()))),
-            serde_json::json!(ctx.and_then(|c| c.kyt_evaluated_at_iso.as_ref().map(|s| s.trim().to_string()))),
+            serde_json::json!(
+                ctx.and_then(|c| c.kyt_policy_version.as_ref().map(|s| s.trim().to_string()))
+            ),
+            serde_json::json!(ctx.and_then(|c| c
+                .kyt_evaluated_at_iso
+                .as_ref()
+                .map(|s| s.trim().to_string()))),
             serde_json::json!(ctx.and_then(|c| c.kyt_max_age_ms)),
-            ctx.and_then(|c| c.gas_parameters.clone()).unwrap_or(serde_json::Value::Null),
-            serde_json::json!(ctx.and_then(|c| c.psbt_digest.as_ref().map(|s| s.trim().to_lowercase()))),
+            ctx.and_then(|c| c.gas_parameters.clone())
+                .unwrap_or(serde_json::Value::Null),
+            serde_json::json!(
+                ctx.and_then(|c| c.psbt_digest.as_ref().map(|s| s.trim().to_lowercase()))
+            ),
             serde_json::json!(psbt_sha),
-            ctx.and_then(|c| c.tron_metadata.clone()).unwrap_or(serde_json::Value::Null),
+            ctx.and_then(|c| c.tron_metadata.clone())
+                .unwrap_or(serde_json::Value::Null),
             script_list,
         ]);
     }
@@ -880,22 +921,19 @@ pub fn verify_signing_intent_policy(
         }
     }
 
-    // Dual approval quorum check
+    // Dual approval quorum check (missing or non-positive USD never lowers required quorum)
     let threshold_usd = ctx
         .dual_approval_threshold_usd
         .as_ref()
         .and_then(|n| n.as_f64())
         .unwrap_or(2000.0);
     let usd_amt = ctx.usd_amount.as_ref().and_then(|n| n.as_f64());
-    if ctx.approvals.is_some()
-        || (usd_amt.map(|v| v >= threshold_usd).unwrap_or(false) && ctx.initiator_user_id.is_some())
-    {
+    let usd_missing_or_high = usd_amt
+        .map(|v| !v.is_finite() || v <= 0.0 || v >= threshold_usd)
+        .unwrap_or(true);
+    if ctx.approvals.is_some() || (usd_missing_or_high && ctx.initiator_user_id.is_some()) {
         let approvals = ctx.approvals.as_deref().unwrap_or(&[]);
-        let required_count = if usd_amt.map(|v| v >= threshold_usd).unwrap_or(false) {
-            2
-        } else {
-            1
-        };
+        let required_count = if usd_missing_or_high { 2 } else { 1 };
         let mut seen_approvers = HashSet::new();
         for a in approvals {
             let approver_id = a.approver_id.trim();
@@ -1043,7 +1081,8 @@ pub fn verify_signing_intent_policy(
             outputs.iter().filter(|o| o.role == "payout").collect();
         let changes: Vec<&CustodyUtxoOutputSpec> =
             outputs.iter().filter(|o| o.role == "change").collect();
-        if payouts.len() != 1 || outputs.len() > 2 || payouts.len() + changes.len() != outputs.len() {
+        if payouts.len() != 1 || outputs.len() > 2 || payouts.len() + changes.len() != outputs.len()
+        {
             return Err("SIGNING_UTXO_OUTPUT_STRUCTURE_INVALID".to_string());
         }
         let mut output_sum: u128 = 0;
@@ -1081,7 +1120,10 @@ pub fn verify_signing_intent_policy(
                 .trim_start_matches("0x")
                 .trim_start_matches("0X")
                 .to_lowercase();
-            if clean.len() < 16 || clean.len() % 2 != 0 || !clean.bytes().all(|b| b.is_ascii_hexdigit()) {
+            if clean.len() < 16
+                || clean.len() % 2 != 0
+                || !clean.bytes().all(|b| b.is_ascii_hexdigit())
+            {
                 return Err("SIGNING_TRON_RAW_DATA_HEX_INVALID".to_string());
             }
             let raw_bytes = hex::decode(&clean).map_err(|_| "SIGNING_TRON_RAW_DATA_HEX_INVALID")?;
@@ -1230,10 +1272,7 @@ fn verify_signer_matches_source_address(
 }
 
 fn parse_evm_addr20(s: &str) -> Result<[u8; 20], String> {
-    let clean = s
-        .trim()
-        .trim_start_matches("0x")
-        .trim_start_matches("0X");
+    let clean = s.trim().trim_start_matches("0x").trim_start_matches("0X");
     let bytes = hex::decode(clean).map_err(|_| "EVM_ADDRESS_HEX_INVALID".to_string())?;
     if bytes.len() != 20 {
         return Err("EVM_ADDRESS_LEN_INVALID".to_string());
@@ -1377,7 +1416,8 @@ pub fn reconstruct_chain_signing_task(
                 .trim()
                 .trim_start_matches("0x")
                 .trim_start_matches("0X");
-            let raw_bytes = hex::decode(raw_hex).map_err(|_| "SIGNING_TRON_RAW_DATA_HEX_INVALID")?;
+            let raw_bytes =
+                hex::decode(raw_hex).map_err(|_| "SIGNING_TRON_RAW_DATA_HEX_INVALID")?;
             let tx_id: [u8; 32] = Sha256::digest(&raw_bytes).into();
             let tx_hash_hex = hex::encode(tx_id);
             let permission_id = ctx
@@ -1405,7 +1445,9 @@ pub fn reconstruct_chain_signing_task(
                 .map_err(|_| "BTC_PUBKEY_INVALID".to_string())?;
             let comp_bytes = comp_pk.to_sec1_bytes();
             let pk_hash160: [u8; 20] = Ripemd160::digest(Sha256::digest(&comp_bytes)).into();
-            let expected_spk = ScriptBuf::new_p2wpkh(&bitcoin::WPubkeyHash::from_slice(&pk_hash160).map_err(|e| e.to_string())?);
+            let expected_spk = ScriptBuf::new_p2wpkh(
+                &bitcoin::WPubkeyHash::from_slice(&pk_hash160).map_err(|e| e.to_string())?,
+            );
 
             let mut tx_ins = Vec::with_capacity(inputs.len());
             let mut input_values_sat = Vec::with_capacity(inputs.len());
@@ -1514,7 +1556,8 @@ pub fn verify_low_s_and_pubkey(
     let mut sig_bytes = [0u8; 64];
     sig_bytes[..32].copy_from_slice(r);
     sig_bytes[32..].copy_from_slice(s);
-    let sig = K256Sig::from_slice(&sig_bytes).map_err(|_| "SIGNATURE_INVALID_SCALAR".to_string())?;
+    let sig =
+        K256Sig::from_slice(&sig_bytes).map_err(|_| "SIGNATURE_INVALID_SCALAR".to_string())?;
     if k256::ecdsa::signature::hazmat::PrehashVerifier::verify_prehash(
         &VerifyingKey::from_affine(*expected_pk).map_err(|_| "PUBKEY_INVALID".to_string())?,
         msg_digest32,
@@ -1540,7 +1583,16 @@ pub fn finalize_signed_task(
     task: ChainSigningTask,
     signatures: &[([u8; 32], [u8; 32], u8)],
     derived_pk: &AffinePoint,
-) -> Result<(String, String, Option<String>, Option<Vec<String>>, Option<u32>), String> {
+) -> Result<
+    (
+        String,
+        String,
+        Option<String>,
+        Option<Vec<String>>,
+        Option<u32>,
+    ),
+    String,
+> {
     match task {
         ChainSigningTask::Evm {
             prehash,
@@ -1649,10 +1701,8 @@ pub fn finalize_signed_task(
                 der_with_sighash.extend_from_slice(der.as_bytes());
                 der_with_sighash.push(EcdsaSighashType::All as u8);
 
-                unsigned_tx.input[i].witness = Witness::from_slice(&[
-                    der_with_sighash.as_slice(),
-                    comp_sec1.as_ref(),
-                ]);
+                unsigned_tx.input[i].witness =
+                    Witness::from_slice(&[der_with_sighash.as_slice(), comp_sec1.as_ref()]);
 
                 if let Some(ref mut psbt_obj) = updated_psbt {
                     if let Some(psbt_in) = psbt_obj.inputs.get_mut(i) {
@@ -1667,9 +1717,8 @@ pub fn finalize_signed_task(
 
             let raw_hex = hex::encode(bitcoin::consensus::serialize(&unsigned_tx));
             let txid = unsigned_tx.compute_txid().to_string();
-            let psbt_b64 = updated_psbt.map(|p| {
-                bitcoin::base64::engine::general_purpose::STANDARD.encode(p.serialize())
-            });
+            let psbt_b64 = updated_psbt
+                .map(|p| bitcoin::base64::engine::general_purpose::STANDARD.encode(p.serialize()));
             Ok((raw_hex, txid, psbt_b64, None, None))
         }
     }

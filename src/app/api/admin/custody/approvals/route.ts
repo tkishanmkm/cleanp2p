@@ -1,13 +1,17 @@
-import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { ADMIN_2FA_COOKIE_NAME, verifyAdmin2FASessionToken } from '@/lib/admin-2fa-session';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 import { safeErrorLabel } from '@/lib/security/safe-log';
 import { decodeJwtAssuranceLevel } from '@/lib/security/supabase-mfa';
-import { getSupabaseAdminClient } from '@/lib/supabase/server';
+import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
+import type { SigningOperationType, SupportedCustodyAsset, SupportedCustodyNetwork } from '@/lib/custody/non-exportable-signer';
+import {
+  loadAuthoritativeOperationDetails,
+  normalizeChainAddressForKyt,
+  normalizeKytNetworkCode,
+} from '@/lib/custody/policy-authorization-attestor';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,6 +59,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const authorizationHeader = req.headers.get('authorization');
+    const bearerToken = authorizationHeader ? /^Bearer\s+(.+)$/i.exec(authorizationHeader)?.[1]?.trim() : undefined;
+    const supabaseUser = await createClient(bearerToken);    const { data: sessionUser, error: sessionUserError } = bearerToken
+      ? await supabaseUser.auth.getUser(bearerToken)
+      : await supabaseUser.auth.getUser();
+    if (sessionUserError || sessionUser.user?.id !== auth.adminId) {
+      return NextResponse.json({ error: 'Authenticated administrator session is required.' }, { status: 401 });
+    }
+    const aal2Level = bearerToken
+      ? decodeJwtAssuranceLevel(bearerToken)
+      : (await supabaseUser.auth.mfa.getAuthenticatorAssuranceLevel()).data?.currentLevel ?? null;
+    if (aal2Level !== 'aal2') {
+      return NextResponse.json({ error: 'A Supabase Auth AAL2 session is required for custody approvals.' }, { status: 403 });
+    }
     const bounded = await readBoundedJsonObject(req, 32 * 1024);
     if (!bounded.ok) {
       return NextResponse.json({ error: bounded.error }, { status: bounded.status });
@@ -63,14 +81,15 @@ export async function POST(req: NextRequest) {
     const action = body.action === 'REVOKE' ? 'REVOKE' : 'APPROVE';
     const supabaseAdmin = getSupabaseAdminClient();
 
+
     if (action === 'REVOKE') {
       const approvalId = typeof body.approvalId === 'string' ? body.approvalId.trim() : '';
       const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 250) : 'REVOKED_BY_ADMIN';
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(approvalId)) {
         return NextResponse.json({ error: 'Valid approvalId UUID is required.' }, { status: 400 });
       }
-      const { data: revoked, error: revokeErr } = await supabaseAdmin.rpc(
-        'revoke_authoritative_custody_approval',
+      const { data: revoked, error: revokeErr } = await supabaseUser.rpc(
+        'revoke_authoritative_custody_approval_authenticated',
         { p_approval_id: approvalId, p_reason: reason },
       );
       if (revokeErr || revoked !== true) {
@@ -79,87 +98,95 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, revoked: true, approvalId });
     }
 
-    // Derive server-verified AAL2 evidence timestamp & reference strictly from verified tokens/cookies
-    let aal2VerifiedAtIso: string | null = null;
-    let aal2EvidenceMethod: 'supabase_aal2_jwt' | 'admin_2fa_hmac_session' | null = null;
-    let aal2EvidenceRef: string | null = null;
-
-    const sessionCookie = req.cookies.get(ADMIN_2FA_COOKIE_NAME)?.value;
-    if (sessionCookie) {
-      const tokenCheck = verifyAdmin2FASessionToken(sessionCookie, auth.adminId);
-      if (tokenCheck.valid) {
-        const parts = sessionCookie.split(':');
-        const tsMs = Number.parseInt(parts[3] || '', 10);
-        if (Number.isFinite(tsMs) && tsMs > 0) {
-          aal2VerifiedAtIso = new Date(tsMs).toISOString();
-          aal2EvidenceMethod = 'admin_2fa_hmac_session';
-          aal2EvidenceRef = createHash('sha256').update(sessionCookie).digest('hex');
-        }
-      }
-    }
-
-    const authHeader = req.headers.get('authorization');
-    const bearer = authHeader && /^Bearer\s+(.+)$/i.exec(authHeader)?.[1]?.trim();
-    if (!aal2EvidenceMethod && bearer && decodeJwtAssuranceLevel(bearer) === 'aal2') {
-      aal2VerifiedAtIso = new Date().toISOString();
-      aal2EvidenceMethod = 'supabase_aal2_jwt';
-      aal2EvidenceRef = createHash('sha256').update(bearer).digest('hex');
-    }
-
-    if (!aal2VerifiedAtIso || !aal2EvidenceMethod || !aal2EvidenceRef) {
-      return NextResponse.json(
-        { error: 'Verified server-side AAL2 administrator session evidence is required.' },
-        { status: 403 },
-      );
-    }
-
     const operationId = typeof body.operationId === 'string' ? body.operationId.trim() : '';
-    const operationType = typeof body.operationType === 'string' ? body.operationType.trim() : '';
+    const operationTypeRaw = typeof body.operationType === 'string' ? body.operationType.trim().toUpperCase() : '';
+    const allowedOpTypes = new Set([
+      'WITHDRAWAL',
+      'SWEEP',
+      'GAS_FUNDING',
+      'RESOURCE_DELEGATION',
+      'RESOURCE_UNDELEGATION',
+    ]);
+    if (!operationId || !allowedOpTypes.has(operationTypeRaw)) {
+      return NextResponse.json({ error: 'Valid operationId and operationType are required.' }, { status: 400 });
+    }
+    const operationType = operationTypeRaw as SigningOperationType;
     const intentDigest = typeof body.intentDigest === 'string' ? body.intentDigest.trim().toLowerCase() : '';
-    const initiatorUserId =
-      typeof body.initiatorUserId === 'string' &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-        body.initiatorUserId.trim(),
-      )
-        ? body.initiatorUserId.trim()
-        : null;
-    const assetCode = typeof body.assetCode === 'string' ? body.assetCode.trim().toUpperCase() : '';
-    const networkCode = typeof body.networkCode === 'string' ? body.networkCode.trim().toUpperCase() : '';
     const tokenContract = typeof body.tokenContract === 'string' && body.tokenContract.trim() ? body.tokenContract.trim() : null;
     const sourceAddress = typeof body.sourceAddress === 'string' ? body.sourceAddress.trim() : '';
-    const destinationAddress = typeof body.destinationAddress === 'string' ? body.destinationAddress.trim() : '';
-    const amountBaseUnits = typeof body.amountBaseUnits === 'string' ? body.amountBaseUnits.trim() : '';
     const maxFeeBaseUnits = typeof body.maxFeeBaseUnits === 'string' ? body.maxFeeBaseUnits.trim() : '';
 
     if (
-      !operationId ||
       !/^[0-9a-f]{64}$/.test(intentDigest) ||
-      !assetCode ||
-      !networkCode ||
       !sourceAddress ||
-      !destinationAddress ||
-      !amountBaseUnits ||
-      !maxFeeBaseUnits
+      !/^\d+$/.test(maxFeeBaseUnits)
     ) {
       return NextResponse.json({ error: 'Malformed custody approval payload.' }, { status: 400 });
     }
 
-    const { data, error } = await supabaseAdmin.rpc('record_authoritative_custody_approval', {
+    // Load authoritative operation details directly from DB; reject any mismatched caller fields.
+    let dbSnapshot: Awaited<ReturnType<typeof loadAuthoritativeOperationDetails>>;
+    try {
+      dbSnapshot = await loadAuthoritativeOperationDetails(supabaseAdmin, {
+        operationId,
+        operationType,
+      });
+    } catch {
+      return NextResponse.json(
+        { error: 'Operation record could not be verified for custody approval.' },
+        { status: 409 },
+      );
+    }
+
+    const callerAsset = typeof body.assetCode === 'string' ? body.assetCode.trim().toUpperCase() : '';
+    const callerNet = typeof body.networkCode === 'string' ? normalizeKytNetworkCode(body.networkCode) : '';
+    const callerDest = typeof body.destinationAddress === 'string' ? body.destinationAddress.trim() : '';
+    const callerAmount = typeof body.amountBaseUnits === 'string' ? body.amountBaseUnits.trim() : '';
+    const callerInitiator = typeof body.initiatorUserId === 'string' ? body.initiatorUserId.trim() : '';
+
+    if (
+      (callerAsset && callerAsset !== dbSnapshot.assetCode) ||
+      (callerNet && callerNet !== dbSnapshot.networkCode) ||
+      (callerDest &&
+        dbSnapshot.destinationAddress &&
+        normalizeChainAddressForKyt(dbSnapshot.networkCode, callerDest) !==
+          normalizeChainAddressForKyt(dbSnapshot.networkCode, dbSnapshot.destinationAddress)) ||
+      (callerAmount && dbSnapshot.amountBaseUnits && callerAmount !== dbSnapshot.amountBaseUnits) ||
+      (callerInitiator &&
+        dbSnapshot.initiatorUserId &&
+        callerInitiator.toLowerCase() !== dbSnapshot.initiatorUserId.toLowerCase())
+    ) {
+      return NextResponse.json(
+        { error: 'CUSTODY_APPROVAL_DB_MISMATCH: Request parameters do not match authoritative database record.' },
+        { status: 409 },
+      );
+    }
+
+    const effectiveDestination = dbSnapshot.destinationAddress || callerDest;
+    const effectiveAmountBaseUnits = dbSnapshot.amountBaseUnits || callerAmount;
+    const effectiveSource = dbSnapshot.sourceAddress || sourceAddress;
+    if (
+      !effectiveDestination ||
+      !/^\d+$/.test(effectiveAmountBaseUnits) ||
+      (dbSnapshot.sourceAddress &&
+        normalizeChainAddressForKyt(dbSnapshot.networkCode, sourceAddress) !==
+          normalizeChainAddressForKyt(dbSnapshot.networkCode, dbSnapshot.sourceAddress))
+    ) {
+      return NextResponse.json({ error: 'Authoritative operation amounts or addresses are incomplete.' }, { status: 409 });
+    }
+
+    const { data, error } = await supabaseUser.rpc('record_authoritative_custody_approval_authenticated', {
       p_operation_id: operationId,
       p_operation_type: operationType,
       p_intent_digest: intentDigest,
-      p_initiator_user_id: initiatorUserId,
-      p_approver_user_id: auth.adminId,
-      p_asset_code: assetCode,
-      p_network_code: networkCode,
-      p_token_contract: tokenContract,
-      p_source_address: sourceAddress,
-      p_destination_address: destinationAddress,
-      p_amount_base_units: amountBaseUnits,
+      p_initiator_user_id: dbSnapshot.initiatorUserId,
+      p_asset_code: dbSnapshot.assetCode as SupportedCustodyAsset,
+      p_network_code: dbSnapshot.networkCode as SupportedCustodyNetwork,
+      p_token_contract: tokenContract ?? dbSnapshot.tokenContract,
+      p_source_address: effectiveSource,
+      p_destination_address: effectiveDestination,
+      p_amount_base_units: effectiveAmountBaseUnits,
       p_max_fee_base_units: maxFeeBaseUnits,
-      p_aal2_verified_at: aal2VerifiedAtIso,
-      p_aal2_evidence_method: aal2EvidenceMethod,
-      p_aal2_evidence_ref: aal2EvidenceRef,
     });
 
     if (error || !data) {
