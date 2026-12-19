@@ -4,7 +4,6 @@ type Direction = 'deposit' | 'withdrawal';
 type NetworkCode = 'BTC' | 'LTC' | 'ETH' | 'ERC20' | 'BEP20' | 'BSC' | 'TRC20' | 'TRON';
 type Asset = 'BTC' | 'LTC' | 'ETH' | 'BNB' | 'TRX' | 'USDT';
 type TxChain = 'bitcoin' | 'ethereum' | 'bsc' | 'tron';
-type CanonicalOutcome = 'APPROVED' | 'REVIEW' | 'BLOCKED' | 'UNAVAILABLE';
 
 export interface PublicAmlTransactionHistoryInput {
   direction: Direction;
@@ -200,10 +199,11 @@ function normalizeEntityAddress(entity: Record<string, unknown>): string | null 
 }
 
 /**
- * Builds a transaction-specific risk decision from PublicAML's current, non-deprecated
- * address-history and address-enrichment contracts. Raw graph edges are not treated as
- * verdicts: every observed participant must separately have a scored /v2/enrich record.
- * Unknown participants, partial history, feed degradation, and identity mismatches fail closed.
+ * Builds a transaction-specific risk signal from the currently published PublicAML history and
+ * address-enrichment contracts. The history feed is cursor-paged (100 rows per page) until the
+ * target transaction's contiguous transfer group is complete, with a strict ten-page cap.
+ * Deprecation markers are preserved for the caller to demote to manual review; Sunset responses,
+ * incomplete pages, unknown participants, feed degradation and identity mismatches fail closed.
  */
 export async function screenPublicAmlTransactionHistory(
   input: PublicAmlTransactionHistoryInput,
