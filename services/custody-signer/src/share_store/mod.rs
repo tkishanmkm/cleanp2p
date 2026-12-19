@@ -187,7 +187,16 @@ pub fn seal_party_share(
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600));
+        if let Err(error) = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600)) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("CUSTODY_SHARE_PERMISSIONS_FAILED:{}", error.kind()));
+        }
+        let metadata = fs::metadata(&tmp_path)
+            .map_err(|_| "CUSTODY_SHARE_PERMISSIONS_VERIFY_FAILED".to_string())?;
+        if metadata.permissions().mode() & 0o777 != 0o600 {
+            let _ = fs::remove_file(&tmp_path);
+            return Err("CUSTODY_SHARE_PERMISSIONS_NOT_PRIVATE".to_string());
+        }
     }
     fs::rename(&tmp_path, out_path).map_err(|e| format!("CUSTODY_SHARE_RENAME_FAILED:{e}"))?;
 
@@ -263,6 +272,12 @@ pub fn unseal_party_share(
     }
     if party_compressed_pk_hex(&party) != envelope.pk_hex {
         return Err("CUSTODY_SHARE_PK_BINDING_MISMATCH".to_string());
+    }
+    if hex::encode(party.session_id) != envelope.session_id_hex {
+        return Err("CUSTODY_SHARE_SESSION_ID_BINDING_MISMATCH".to_string());
+    }
+    if hex::encode(party.derivation_data.chain_code) != envelope.chain_code_hex {
+        return Err("CUSTODY_SHARE_CHAIN_CODE_BINDING_MISMATCH".to_string());
     }
     Ok(party)
 }
