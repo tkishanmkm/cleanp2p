@@ -6029,7 +6029,7 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
       .maybeSingle();
     const { data: previousKyt, error: previousKytError } = await supabaseAdmin
       .from('onchain_kyt_screenings')
-      .select('id, tx_hash, block_hash, network_code, asset_code, decision, canonical_outcome, partial_evidence, deprecated_endpoint_detected, participant_addresses, counterparty_addresses, transaction_screening_reference, transaction_decision, transaction_block_number, transaction_focus_address, token_contract, raw_response_sha256, reason_codes, sanitized_evidence, evaluated_at')
+      .select('id, tx_hash, block_hash, network_code, asset_code, decision, canonical_outcome, partial_evidence, deprecated_endpoint_detected, participant_addresses, counterparty_addresses, transaction_screening_reference, transaction_risk_score, transaction_risk_level, transaction_decision, transaction_block_number, transaction_focus_address, token_contract, raw_response_sha256, reason_codes, sanitized_evidence, evaluated_at')
       .eq('operation_type', 'deposit')
       .eq('operation_id', depositId)
       .eq('decision', 'APPROVED')
