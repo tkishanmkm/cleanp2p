@@ -82,6 +82,17 @@ test('disposable PG17 Supabase MFA AAL2 rehearsal: AS RESTRICTIVE RLS & RPC guar
     await pool.query(sql);
     await pool.query(sql);
 
+    const searchPathHardeningSql = readFileSync('supabase/migrations/20261219180000_harden_mfa_security_definer_search_path.sql', 'utf8');
+    await pool.query(searchPathHardeningSql);
+    await pool.query(searchPathHardeningSql);
+    const hardenedSearchPaths = await pool.query(
+      "SELECT proname, proconfig FROM pg_proc JOIN pg_namespace ON pg_namespace.oid = pronamespace WHERE nspname = 'public' AND proname IN ('assert_current_session_aal2', 'user_has_verified_supabase_totp') ORDER BY proname",
+    );
+    assert.equal(hardenedSearchPaths.rows.length, 2);
+    for (const fn of hardenedSearchPaths.rows) {
+      assert.deepEqual(fn.proconfig, ['search_path=""'], fn.proname + ': empty SECURITY DEFINER search_path');
+    }
+
     const client = await pool.connect();
     try {
       // 1. User without a verified factor can insert on AAL1 (not locked out prior to opt-in)
