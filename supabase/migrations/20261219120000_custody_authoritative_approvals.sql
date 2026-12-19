@@ -160,9 +160,14 @@ DECLARE
   v_profile public.profiles%ROWTYPE;
   v_is_support boolean := false;
   v_role text;
+  v_now timestamptz := pg_catalog.clock_timestamp();
   v_digest text := pg_catalog.lower(pg_catalog.btrim(COALESCE(p_intent_digest, '')));
   v_approval_digest text;
-  v_exp timestamptz := COALESCE(p_expires_at, pg_catalog.clock_timestamp() + interval '15 minutes');
+  -- Admin approval is short-lived even when a client supplies a later expiry.
+  v_exp timestamptz := LEAST(
+    COALESCE(p_expires_at, v_now + interval '15 minutes'),
+    v_now + interval '15 minutes'
+  );
   v_row public.custody_operation_approvals%ROWTYPE;
 BEGIN
   IF p_approver_user_id IS NULL THEN
