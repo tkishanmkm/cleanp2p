@@ -81,6 +81,32 @@ function makeMockAdminClient(options: {
   };
 }
 
+test('P2P capacity SECURITY DEFINER RPCs reject missing subjects and cross-user reads while preserving trigger-only participant evaluation', () => {
+  const countRpcMigration = fs.readFileSync(
+    path.join(process.cwd(), 'supabase/migrations/20261219190000_fail_closed_active_trade_count_rpc.sql'),
+    'utf8',
+  );
+  const capacityRpcMigration = fs.readFileSync(
+    path.join(process.cwd(), 'supabase/migrations/20261219191000_fail_closed_p2p_capacity_rpc.sql'),
+    'utf8',
+  );
+
+  assert.ok(countRpcMigration.includes("IF v_role = 'authenticated'"));
+  assert.ok(countRpcMigration.includes('v_caller IS NULL'));
+  assert.ok(countRpcMigration.includes('v_caller IS DISTINCT FROM p_user_id'));
+  assert.ok(countRpcMigration.includes('pg_catalog.pg_trigger_depth() = 0'));
+  assert.ok(countRpcMigration.includes("v_role NOT IN ('service_role', 'postgres')"));
+
+  assert.ok(capacityRpcMigration.includes('v_auth_uid IS NULL OR v_target IS DISTINCT FROM v_auth_uid'));
+  assert.ok(capacityRpcMigration.includes("v_role NOT IN ('service_role', 'postgres')"));
+  assert.ok(capacityRpcMigration.includes('REVOKE ALL ON FUNCTION public.get_user_p2p_trade_capacity(uuid) FROM PUBLIC, anon'));
+  assert.ok(capacityRpcMigration.includes('GRANT EXECUTE ON FUNCTION public.get_user_p2p_trade_capacity(uuid) TO authenticated, service_role'));
+
+  assert.ok(capacityRpcMigration.includes('public.compute_user_p2p_30d_reputation(uuid)'));
+  assert.ok(capacityRpcMigration.includes('pg_catalog.pg_trigger_depth() = 0'));
+  assert.ok(capacityRpcMigration.includes('Unexpected compute_user_p2p_30d_reputation definition'));
+});
+
 test('P2P policy constants enforce 3 active trades, 3 ads per pair, and 80% 30-day floor', () => {
   assert.equal(MAX_ACTIVE_P2P_TRADES, 3);
   assert.equal(MAX_ACTIVE_ADS_PER_PAIR, 3);
