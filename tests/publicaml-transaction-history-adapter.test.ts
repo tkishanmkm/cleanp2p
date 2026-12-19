@@ -189,7 +189,7 @@ test('history cursor pagination fails closed when a cursor is absent, repeated o
 
   const repeatedCursor = sequentialFetch([
     { body: firstPage },
-    { body: historyBody({ transactions: [{ ...historyBody().transactions[0], tx_hash: '0x' + 'b'.repeat(64) }], has_more: true, next_cursor: 'cursor-one' }) },
+    { body: historyBody({ transactions: [{ ...historyBody().transactions[0], log_index: 1 }], has_more: true, next_cursor: 'cursor-one' }) },
   ]);
   assert.equal(
     (await screenPublicAmlTransactionHistory(input(), { NODE_ENV: 'test' }, repeatedCursor.fetchImpl as typeof fetch)).errorCode,
