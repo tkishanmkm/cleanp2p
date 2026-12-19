@@ -4,6 +4,7 @@ import {
   PUBLICAML_ENDPOINTS,
   resetPublicAmlAggregatorRuntimeForTests,
   screenTransactionWithEvidenceAggregator,
+  type VerifiedOnchainTransactionEvidence,
 } from '@/lib/compliance/publicaml-evidence-aggregator';
 
 export type KytDirection = 'deposit' | 'withdrawal';
@@ -44,6 +45,8 @@ export interface KytScreeningRequest {
   blockHash?: string;
   /** Canonical token contract address verified on-chain (null for native assets). */
   tokenContract?: string | null;
+  /** Server-only chain-verified transaction envelope. Required for production tx-level KYT. */
+  verifiedTransactionEvidence?: VerifiedOnchainTransactionEvidence;
   includeRiskPathTrace?: boolean;
   riskPathSources?: Array<{ src: string; direction: 'in' | 'out' }>;
   includeSwapThroughCheck?: boolean;
@@ -691,6 +694,7 @@ function buildKytCacheKey(
     request.blockHash ?? null,
     request.tokenContract ?? null,
     request.transactionFocusAddress?.trim() ?? null,
+    request.verifiedTransactionEvidence ?? null,
     request.strictNonDeprecatedTxApproval ?? true,
     endpoint,
     env.NODE_ENV ?? '',
@@ -718,6 +722,7 @@ async function executeScreenOnchainOperationUncached(
       tokenContract: request.tokenContract,
       focusAddress: request.transactionFocusAddress,
       counterpartyAddresses: request.addresses?.length ? request.addresses : [request.address],
+      verifiedTransactionEvidence: request.verifiedTransactionEvidence,
       userId: request.userId,
       includeRiskPathTrace: request.includeRiskPathTrace,
       riskPathSources: request.riskPathSources,
