@@ -189,6 +189,9 @@ test(
           env: {
             ...process.env,
             CUSTODY_ENV: 'test',
+            // Explicit test-only exception for isolated 127.0.0.1 peer daemons.
+            // Production peer configuration still rejects plaintext HTTP.
+            CUSTODY_ALLOW_INSECURE_LOOPBACK: 'true',
             CUSTODY_PEER_INDEX: String(partyIdx),
             CUSTODY_PEER_LISTEN: `127.0.0.1:${peerPorts[partyIdx - 1]}`,
             CUSTODY_PEER_ED25519_KEY_FILE: pk.edFile,
