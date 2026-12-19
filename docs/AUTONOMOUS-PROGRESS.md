@@ -2591,3 +2591,20 @@ Not completed: full replay of all 640 production migrations on a schema-matched 
 - Focused suite: 35/35 passed. Transaction-only staging rehearsal verified the ACL matrix, then rolled back. Post-rollback catalog verification found all test fixture functions absent and both original staging caller functions unchanged by body MD5, argument names, owner, definer mode and search path.
 - Standalone PostgreSQL 17 rehearsal intentionally skipped because the connected Windows session is running as Administrator; it requires a standard non-admin identity. Do not count this skipped run as a pass.
 - Candidate is not applied to production or staging. Production financial/release locks remain untouched.
+
+
+### 2026-12-19 ? Ordered withdrawal ACL + JWT migration rehearsal
+
+- Ran the new raw-reservation ACL migration and the dependent JWT-only reservation migration together in one transaction against staging using temporary function fixtures matching the required production signatures. The two staging-only legacy callers were made inert inside that transaction while preserving their signatures/defaults.
+- Both migrations completed in order. Verified raw RPC EXECUTE denied to anon/authenticated/service_role and retained for postgres; idempotent wrapper remained service-role executable. Called the wrapper under service_role and confirmed its postgres-owned SECURITY DEFINER context invoked the raw inner RPC successfully after JWT-only guard rewriting.
+- Confirmed raw and wrapper function bodies use the JWT-only service-role guard. Rolled back the transaction. Post-rollback verification found all five fixture functions absent and original staging legacy caller MD5 hashes, arguments/defaults, ownership, SECURITY DEFINER mode, and search_path unchanged.
+- Standalone PG17 harness remains skipped under the current Windows administrator account; no bypass or local user creation was performed. The PG17 rehearsal is still wired into `test:pg17`.
+- No production or persistent staging changes were made.
+
+
+### 2026-12-19 ? Full production-hardening quality gate
+
+- Ran `bun run test:production-hardening` on the branch after the raw withdrawal ACL migration and JWT-dependent migration adjustment. **Passed, exit code 0, 55.39 seconds.**
+- Passed edge-worker TypeScript/build, Render runtime, attestor mTLS/policy, UTXO validation, custody signing/threshold-MPC, non-exportable signer, API, rate-limit/MFA, PublicAML/KYT adversarial, Vault/worker configuration, AML/deposit confirmation, production funds/P2P release interlocks, deposit provisioning, Stage 7 security/worker, staging ACL recovery, withdrawal valuation, and the new raw-reservation privilege regression gate.
+- This confirms source/build/automated-test readiness only; it does not provision or verify live Didit, KYT, signer/KMS, RPC credentials, production migrations, or hosted workers.
+- Standalone PG17 ACL harness remains skipped under the Administrator identity; both candidate migrations were nevertheless executed together in an isolated staging transaction and rolled back successfully.
