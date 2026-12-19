@@ -225,7 +225,48 @@ The separate sandbox application was used for one no-billing session-creation sm
 
 **Didit status: CONFIGURED, NOT RELEASE-READY.** The $0.65 workflow is within the $0.70 cap, but the live webhook is disabled, production code is stale, the compliance profile and legal URLs are absent, returned-data minimization is unset, transaction-monitoring rules are absent, and exact PEP/sanctions coverage is unverified. No live sessions, workflow edits, webhook changes, secret changes, purchases/top-ups, or production releases were performed.
 
-## 11. Required safe sequence before any mainnet release
+## 11. Recovered production migration effects and live P2P trigger-context blocker (2026-12-19)
+
+### Reconciled effects of five production-only migration records
+
+The five production-only migration statement arrays were read from `supabase_migrations.schema_migrations.statements` (read-only) and compared with the current PostgreSQL catalog. This confirms the following effects; it does not make the recovered payloads part of the default local migration chain.
+
+| Production version | Recovered payload | Live catalog result | Reconciliation |
+|---|---|---|---|
+| `20261218120848` | Restore account-deletion grace period, private cleanup queue and postgres-only finalizer; do not schedule cron automatically | Queue exists with RLS enabled and expected columns; profile trigger exists; four functions exist with empty search path; finalizer/scheduler are postgres-only; no account-deletion cron job exists | Applied effect present; external media-cleanup secrets and deliberate scheduler activation remain owner-controlled |
+| `20261218121435` | Current-schema private profile wallet-identity trigger | Trigger exists on profile ID, wallet index and four chain-address columns; function is postgres-owned, invoker-security, empty search path, and not browser-executable | Applied effect present; do not replay obsolete `20261118154249_enforce_wallet_provisioning_identity.sql` (its old schema assumptions were explicitly retired) |
+| `20261218121925` | Five user-scoped RLS optimizations and ten FK indexes | All ten indexes exist with the expected table/column definitions; all five feedback/P2P read predicates use statement-level `auth.uid()` | Applied effect present |
+| `20261218122121` | Authenticated self-scope for 30-day P2P reputation | Function exists, postgres-owned SECURITY DEFINER, empty search path, anon execution denied; the body rejects authenticated cross-user targets | Applied effect present, but the later local-only trigger-context refinement below is still missing from production |
+| `20261218122210` | Route six TOTP-enrolled trade/transfer policies through AAL2 helper | All six policies now call `assert_current_session_aal2(false)` and remain scoped to authenticated; helper is postgres-owned SECURITY DEFINER, anon execution denied | Applied effect present; local-only `20261219180000` still needs to set the helper's search path to empty (live config is currently `search_path=public, auth, pg_temp`) |
+
+The recovered `20261218121925` payload does **not** alter the platform-ledger admin policy. The current production policy remains `is_admin()`; do not attribute a platform-ledger policy discrepancy to this recovered record. Separately, local-only `20261101120000_fix_database_advisor_findings.sql` adds a raw `auth.users.raw_app_meta_data.role='admin'` fallback to that policy, which is not present in production and requires separate security review because it may not enforce the active-profile checks in `is_admin()`.
+
+### Confirmed production trade-trigger compatibility issue
+
+Read-only catalog inspection confirms this live trigger chain:
+
+1. `trg_sync_user_ad_capacity_visibility` fires after trade insert/delete or updates to trade status, escrow status or dispute state.
+2. Its SECURITY DEFINER function `trg_fn_sync_user_ad_capacity_visibility()` loops over **both** NEW buyer and seller IDs (and OLD buyer/seller IDs for update/delete), then calls `sync_user_ad_capacity_visibility_for_user()` for each participant.
+3. The synchronizer is SECURITY DEFINER and is not directly executable by browser roles. It calls `count_user_active_trades(p_user_id)` and, when the advertiser is below capacity, `compute_user_p2p_30d_reputation(p_user_id)`.
+4. The current production count function rejects an authenticated caller whose target differs from `auth.uid()`, but does not reject an authenticated context with a missing UID and does not allow a trusted trigger-depth counterparty evaluation. The current capacity RPC only rejects cross-user inspection when `auth.uid()` is non-null, so an authenticated context with a missing UID is not rejected. The current reputation function rejects both missing UID and cross-user targets for any non-service/non-postgres role, with no trigger-context exception.
+5. Therefore the trigger's evaluation of the other trade participant can raise SQLSTATE `42501` inside the trade transaction. This is a real compatibility risk for authenticated trade insert/update/delete paths, even though new trades are currently globally locked.
+
+The exact local forward fixes are:
+- `20261219190000_fail_closed_active_trade_count_rpc.sql`: reject missing-subject authenticated requests and allow cross-user evaluation only when a trusted database trigger is on-stack.
+- `20261219191000_fail_closed_p2p_capacity_rpc.sql`: make the capacity RPC fail closed when the authenticated subject is missing, retain direct self-only checks, and add the same narrow trigger-depth exception to reputation evaluation.
+- `tests/rehearsal-p2p-safety-controls.pg17.mjs`: explicitly checks own-user success, direct cross-user denial, missing-subject denial, and an authenticated trade insert where the database trigger evaluates both participants successfully.
+
+A transactional PostgreSQL 17.11 staging rehearsal of the active-trade count/capacity/reputation SQL previously passed these cases and was rolled back; a read-only residue check found no temporary function/table/trigger/column changes. The local disposable-PG17 test harness is also present, but its runner deliberately skips under an elevated Windows Administrator identity and should be run under a standard identity for independent full-cluster verification.
+
+**Production action remains blocked:** the count/capacity/reputation fixes must be applied in chronological order through the reviewed migration path (including `20261219190000` before `20261219191000`), after backup/restore readiness and migration-history reconciliation. Do not execute the SQL bodies manually and do not edit migration history by hand. Keep trade, ad and financial release locks active until the forward deployment and post-deploy regression checks pass.
+
+### Interpretation of the 181-file local-only inventory
+
+The static CSV classifier flags 144 of 181 local-only files as high risk and 37 as not high risk. That flag is a triage label, **not** a replay authorization or a finding that the 37 files are harmless. The latter group still includes financial/escrow, withdrawal idempotency, wallet/chat write restrictions, RLS policy changes and P2P appeal indexes.
+
+One narrowly scoped semantic match is confirmed: `20261019100000_add_financial_fk_indexes.sql` contains five `CREATE INDEX IF NOT EXISTS` statements, and all five exact index names/definitions already exist in production. A later local file, `20261101120000_fix_database_advisor_findings.sql`, repeats those five indexes but also contains platform-ledger policy and service-only table policy changes; the five indexes being present does not mean that whole migration is satisfied. All remaining local-only files require object-by-object and behavior-by-behavior review.
+
+## 12. Required safe sequence before any mainnet release
 
 1. Complete per-file/statement-level reconciliation of the 181 remaining local-only unmatched migrations and the 26 alternate-timestamp name matches. Compare final live definitions, constraints, indexes, triggers, policies, owners, ACLs, and settings; classify historical and superseded files separately.
 2. Restore/rebuild a dedicated non-production staging database from the production migration baseline/schema, not the existing nine-migration staging project. Preserve production data confidentiality; use scrubbed/minimal representative data.
