@@ -230,11 +230,19 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
         "SELECT id FROM public.p2p_responsibility_events WHERE event_dedupe_key = 'appeal_unlinked_event'",
       )).rows[0].id;
 
-      const serviceRoleActiveCount = await client.query(
-        'SELECT public.count_user_active_trades($1) AS count',
-        [buyer2],
-      );
-      assert.ok(Number.isInteger(serviceRoleActiveCount.rows[0].count), 'service_role can query active trade count');
+      const serviceRoleCheck = await pool.connect();
+      try {
+        await serviceRoleCheck.query("SELECT set_config('request.jwt.claim.role', 'service_role', false)");
+        await serviceRoleCheck.query('SET ROLE service_role');
+        const serviceRoleActiveCount = await serviceRoleCheck.query('SELECT public.count_user_active_trades($1) AS count', [buyer2]);
+        assert.ok(Number.isInteger(serviceRoleActiveCount.rows[0].count), 'service_role can query active trade count');
+        const serviceRoleCapacity = await serviceRoleCheck.query('SELECT public.get_user_p2p_trade_capacity($1) AS capacity', [buyer1]);
+        assert.equal(serviceRoleCapacity.rows[0].capacity.user_id, buyer1, 'service_role can query capacity');
+        assert.equal((await serviceRoleCheck.query("SELECT has_function_privilege('service_role', 'public.compute_user_p2p_30d_reputation(uuid)', 'EXECUTE') AS allowed")).rows[0].allowed, true, 'service_role retains reputation RPC execution');
+      } finally {
+        await serviceRoleCheck.query('RESET ROLE').catch(() => undefined);
+        serviceRoleCheck.release();
+      }
 
       const appealClient = await pool.connect();
       try {
@@ -256,38 +264,21 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
           (err) => err.code === '23505' && String(err.constraint || '').startsWith('p2p_appeals_one_pending_per_'),
         );
 
-        const ownActiveCount = await appealClient.query(
-          'SELECT public.count_user_active_trades($1) AS count',
-          [buyer1],
-        );
-        assert.ok(Number.isInteger(ownActiveCount.rows[0].count), 'authenticated user can query own active trade count');
         await assert.rejects(
-          () => appealClient.query('SELECT public.count_user_active_trades($1)', [buyer2]),
-          (err) => err.code === '42501' && err.message.includes('another user active trade count'),
+          () => appealClient.query('SELECT public.count_user_active_trades($1)', [buyer1]),
+          (err) => err.code === '42501' || err.code === '0A000',
+          'authenticated browser role cannot directly execute the internal count helper',
         );
-        await appealClient.query("SELECT set_config('request.jwt.claim.sub', '', false)");
         await assert.rejects(
-          () => appealClient.query('SELECT public.count_user_active_trades($1)', [buyer2]),
-          (err) => err.code === '42501' && err.message.includes('another user active trade count'),
+          () => appealClient.query('SELECT public.get_user_p2p_trade_capacity($1)', [buyer1]),
+          (err) => err.code === '42501' || err.code === '0A000',
+          'authenticated browser role cannot directly execute the service-only capacity RPC',
         );
-        await appealClient.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [buyer1]);
-
-        const ownCapacity = await appealClient.query(
-          'SELECT public.get_user_p2p_trade_capacity($1) AS capacity',
-          [buyer1],
+        assert.equal(
+          (await appealClient.query("SELECT has_function_privilege('authenticated', 'public.compute_user_p2p_30d_reputation(uuid)', 'EXECUTE') AS allowed")).rows[0].allowed,
+          false,
+          'authenticated browser role has no direct reputation RPC grant',
         );
-        assert.equal(ownCapacity.rows[0].capacity.user_id, buyer1);
-        assert.ok(Number.isInteger(ownCapacity.rows[0].capacity.active_count));
-        await assert.rejects(
-          () => appealClient.query('SELECT public.get_user_p2p_trade_capacity($1)', [buyer2]),
-          (err) => err.code === '42501' && err.message.includes('another user trade capacity'),
-        );
-        await appealClient.query("SELECT set_config('request.jwt.claim.sub', '', false)");
-        await assert.rejects(
-          () => appealClient.query('SELECT public.get_user_p2p_trade_capacity($1)', [buyer2]),
-          (err) => err.code === '42501' && err.message.includes('another user trade capacity'),
-        );
-        await appealClient.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [buyer1]);
 
         await assert.rejects(
           () => appealClient.query(

@@ -50,7 +50,9 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.count_user_active_trades(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.count_user_active_trades(uuid) TO authenticated, service_role;
+-- This helper is called internally by postgres-owned SECURITY DEFINER triggers.
+-- Application reads use the service-role capacity endpoint; no browser RPC needs it.
+REVOKE ALL ON FUNCTION public.count_user_active_trades(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.count_user_active_trades(uuid) TO service_role;
 
 COMMIT;

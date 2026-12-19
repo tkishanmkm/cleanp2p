@@ -96,11 +96,18 @@ test('P2P capacity SECURITY DEFINER RPCs reject missing subjects and cross-user 
   assert.ok(countRpcMigration.includes('v_caller IS DISTINCT FROM p_user_id'));
   assert.ok(countRpcMigration.includes('pg_catalog.pg_trigger_depth() = 0'));
   assert.ok(countRpcMigration.includes("v_role NOT IN ('service_role', 'postgres')"));
+  assert.ok(countRpcMigration.includes('FROM PUBLIC, anon, authenticated'));
+  assert.ok(countRpcMigration.includes('TO service_role'));
+  assert.equal(/TO authenticated, service_role/.test(countRpcMigration), false);
 
   assert.ok(capacityRpcMigration.includes('v_auth_uid IS NULL OR v_target IS DISTINCT FROM v_auth_uid'));
   assert.ok(capacityRpcMigration.includes("v_role NOT IN ('service_role', 'postgres')"));
   assert.ok(capacityRpcMigration.includes('REVOKE ALL ON FUNCTION public.get_user_p2p_trade_capacity(uuid) FROM PUBLIC, anon'));
-  assert.ok(capacityRpcMigration.includes('GRANT EXECUTE ON FUNCTION public.get_user_p2p_trade_capacity(uuid) TO authenticated, service_role'));
+  assert.ok(capacityRpcMigration.includes('FROM PUBLIC, anon, authenticated'));
+  assert.ok(capacityRpcMigration.includes('GRANT EXECUTE ON FUNCTION public.get_user_p2p_trade_capacity(uuid) TO service_role'));
+  assert.ok(capacityRpcMigration.includes('REVOKE ALL ON FUNCTION public.compute_user_p2p_30d_reputation(uuid) FROM PUBLIC, anon, authenticated'));
+  assert.ok(capacityRpcMigration.includes('GRANT EXECUTE ON FUNCTION public.compute_user_p2p_30d_reputation(uuid) TO service_role'));
+  assert.equal(/GRANT EXECUTE ON FUNCTION public.get_user_p2p_trade_capacity\(uuid\) TO authenticated/.test(capacityRpcMigration), false);
 
   assert.ok(capacityRpcMigration.includes('public.compute_user_p2p_30d_reputation(uuid)'));
   assert.ok(capacityRpcMigration.includes('pg_catalog.pg_trigger_depth() = 0'));
@@ -380,4 +387,30 @@ test('all P2P order, ad, action alias, proof, appeal, and admin risk routes enfo
   assert.ok(riskRoute.includes('FULL_ADMIN_REQUIRED'), 'Admin P2P risk POST must explicitly block support admins');
   assert.ok(riskRoute.includes('is_active_admin_identity'), 'Admin P2P risk POST must verify active admin identity in DB');
   assert.ok(riskRoute.includes('p2p_enforcement_audit_logs'), 'Admin P2P risk POST must write immutable enforcement audit logs');
+});
+
+test('appeal submission API delegates persistence to the authenticated ownership-checking RPC', () => {
+  const route = fs.readFileSync(path.join(process.cwd(), 'src/app/api/p2p/appeals/route.ts'), 'utf8');
+  const post = route.slice(route.indexOf('export async function POST'));
+  assert.ok(post.includes("supabase.rpc('submit_p2p_appeal'"));
+  assert.ok(post.includes('p_restriction_id: restrictionId'));
+  assert.ok(post.includes('p_event_id: eventId'));
+  assert.ok(post.includes('p_trade_id: tradeId'));
+  assert.ok(post.includes('p_evidence_refs: evidenceRefs'));
+  assert.ok(post.includes('APPEAL_REFERENCE_REQUIRED'));
+  assert.ok(post.includes('INVALID_APPEAL_REFERENCE'));
+  assert.doesNotMatch(post, /getSupabaseAdminClient/);
+  assert.doesNotMatch(post, /\.from\(['"]p2p_appeals['"]\)\s*\.insert/);
+  assert.doesNotMatch(post, /\.from\(['"]p2p_user_restrictions['"]\)/);
+});
+
+test('P2P capacity and reputation SECURITY DEFINER RPCs are backend-only while triggers retain owner execution', () => {
+  const countRpcMigration = fs.readFileSync(path.join(process.cwd(), 'supabase/migrations/20261219190000_fail_closed_active_trade_count_rpc.sql'), 'utf8');
+  const capacityRpcMigration = fs.readFileSync(path.join(process.cwd(), 'supabase/migrations/20261219191000_fail_closed_p2p_capacity_rpc.sql'), 'utf8');
+  assert.match(countRpcMigration, /REVOKE ALL ON FUNCTION public\.count_user_active_trades\(uuid\) FROM PUBLIC, anon, authenticated/);
+  assert.match(countRpcMigration, /GRANT EXECUTE ON FUNCTION public\.count_user_active_trades\(uuid\) TO service_role/);
+  assert.match(capacityRpcMigration, /REVOKE ALL ON FUNCTION public\.get_user_p2p_trade_capacity\(uuid\) FROM PUBLIC, anon, authenticated/);
+  assert.match(capacityRpcMigration, /GRANT EXECUTE ON FUNCTION public\.get_user_p2p_trade_capacity\(uuid\) TO service_role/);
+  assert.match(capacityRpcMigration, /REVOKE ALL ON FUNCTION public\.compute_user_p2p_30d_reputation\(uuid\) FROM PUBLIC, anon, authenticated/);
+  assert.match(capacityRpcMigration, /GRANT EXECUTE ON FUNCTION public\.compute_user_p2p_30d_reputation\(uuid\) TO service_role/);
 });

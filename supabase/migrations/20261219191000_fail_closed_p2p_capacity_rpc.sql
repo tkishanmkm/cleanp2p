@@ -64,8 +64,10 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.get_user_p2p_trade_capacity(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.get_user_p2p_trade_capacity(uuid) TO authenticated, service_role;
+-- Capacity and reputation are read through authenticated server routes using
+-- the service-role client. The browser does not need arbitrary RPC execution.
+REVOKE ALL ON FUNCTION public.get_user_p2p_trade_capacity(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_user_p2p_trade_capacity(uuid) TO service_role;
 
 -- The 30-day reputation RPC is directly callable only for the caller's own
 -- identity (or trusted service/database roles). Its internal trigger caller
@@ -105,5 +107,10 @@ BEGIN
 END;
 $migration$;
 
+-- Reputation is consumed by the authenticated safety-status API through its
+-- service-role client and by postgres-owned trigger functions. Do not expose
+-- a separately callable SECURITY DEFINER reputation oracle to browser roles.
+REVOKE ALL ON FUNCTION public.compute_user_p2p_30d_reputation(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.compute_user_p2p_30d_reputation(uuid) TO service_role;
 
 COMMIT;

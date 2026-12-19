@@ -80,55 +80,72 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const restrictionId = typeof body.restrictionId === 'string' && UUID_RE.test(body.restrictionId.trim())
-      ? body.restrictionId.trim()
-      : null;
-    const eventId = typeof body.eventId === 'string' && UUID_RE.test(body.eventId.trim())
-      ? body.eventId.trim()
-      : null;
-    const tradeId = typeof body.tradeId === 'string' && UUID_RE.test(body.tradeId.trim())
-      ? body.tradeId.trim()
-      : null;
-    const evidenceRefs = Array.isArray(body.evidenceRefs)
-      ? body.evidenceRefs.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).slice(0, 10)
-      : [];
-
-    const admin = getSupabaseAdminClient();
-    if (restrictionId) {
-      const { data: restriction } = await admin
-        .from('p2p_user_restrictions')
-        .select('id, user_id')
-        .eq('id', restrictionId)
-        .maybeSingle();
-      if (!restriction || restriction.user_id !== user.id) {
-        return NextResponse.json({ error: 'You can only appeal restrictions assigned to your own account.' }, { status: 403 });
+    const parseOptionalUuid = (value: unknown, field: string): string | null => {
+      if (value === undefined || value === null) return null;
+      if (typeof value !== 'string' || !UUID_RE.test(value.trim())) {
+        throw new Error('INVALID_REFERENCE:' + field);
       }
+      return value.trim();
+    };
+
+    let restrictionId: string | null;
+    let eventId: string | null;
+    let tradeId: string | null;
+    try {
+      restrictionId = parseOptionalUuid(body.restrictionId, 'restrictionId');
+      eventId = parseOptionalUuid(body.eventId, 'eventId');
+      tradeId = parseOptionalUuid(body.tradeId, 'tradeId');
+    } catch {
+      return NextResponse.json(
+        { error: 'Restriction, event, and trade references must be valid identifiers.', code: 'INVALID_APPEAL_REFERENCE' },
+        { status: 400 },
+      );
     }
 
-    // Users are never penalized for filing a legitimate appeal.
-    const { data: inserted, error } = await admin
-      .from('p2p_appeals')
-      .insert({
-        user_id: user.id,
-        restriction_id: restrictionId,
-        event_id: eventId,
-        trade_id: tradeId,
-        reason,
-        evidence_refs: evidenceRefs,
-        status: 'pending',
-      })
-      .select('id, status, created_at')
-      .single();
+    if (!restrictionId && !eventId && !tradeId) {
+      return NextResponse.json(
+        { error: 'An appeal must reference a restriction, responsibility event, or trade.', code: 'APPEAL_REFERENCE_REQUIRED' },
+        { status: 400 },
+      );
+    }
 
-    if (error || !inserted) {
-      console.error('[POST /api/p2p/appeals] insert error:', error?.code || 'UNKNOWN');
-      return NextResponse.json({ error: 'Unable to submit your appeal right now.' }, { status: 503 });
+    const rawEvidenceRefs = body.evidenceRefs ?? [];
+    if (!Array.isArray(rawEvidenceRefs) || rawEvidenceRefs.length > 20 ||
+        rawEvidenceRefs.some((value) =>
+          typeof value !== 'string' || value.trim().length === 0 || value.trim().length > 2048
+        )) {
+      return NextResponse.json(
+        { error: 'Evidence references must be an array of at most 20 non-empty strings (maximum 2048 characters each).', code: 'INVALID_APPEAL_EVIDENCE' },
+        { status: 400 },
+      );
+    }
+    const evidenceRefs = rawEvidenceRefs.map((value: string) => value.trim());
+
+    // The authenticated RPC derives user_id from auth.uid() and atomically checks
+    // ownership/linkage for every supplied reference. Do not use the service-role
+    // client to insert this row: that would bypass the database ownership boundary.
+    const { data: submitted, error } = await supabase.rpc('submit_p2p_appeal', {
+      p_restriction_id: restrictionId,
+      p_event_id: eventId,
+      p_trade_id: tradeId,
+      p_reason: reason,
+      p_evidence_refs: evidenceRefs,
+    });
+
+    if (error || !submitted || submitted.success !== true || !submitted.appeal_id) {
+      const code = String(error?.code || '');
+      console.error('[POST /api/p2p/appeals] submission RPC failed:', code || 'INVALID_RESPONSE');
+      const status = code === '42501' ? 403 : code === '22023' ? 400 : code === '23505' ? 409 : 503;
+      return NextResponse.json(
+        { error: 'Unable to submit your appeal with the supplied references.', code: 'APPEAL_SUBMISSION_REJECTED' },
+        { status },
+      );
     }
 
     return NextResponse.json(
       {
         success: true,
-        appeal: inserted,
+        appeal: { id: submitted.appeal_id, status: submitted.status || 'pending' },
         message: 'Your appeal has been logged for moderator review. Submitting an appeal never penalizes your reputation score.',
       },
       { status: 201 },
