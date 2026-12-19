@@ -45,7 +45,7 @@ test('strict signer recovery requires durable attestation fields and verifies al
   assert.ok(sql.includes('trg_guard_custody_signer_ops_attestation_required'));
   assert.ok(sql.includes('reserve_custody_signer_operation_v2'));
   assert.ok(sql.includes('CUSTODY_SIGNER_ATTESTATION_REPLAY_DETECTED'));
-  assert.ok(sql.includes('REVOKE ALL ON FUNCTION public.reserve_custody_signer_operation_v2'));
+  assert.ok(sql.includes('REVOKE ALL ON FUNCTION public.reserve_custody_signer_operation_v2('));
 });
 
 test('authoritative withdrawal and durable attestor migrations are backend-only and fail closed', () => {
