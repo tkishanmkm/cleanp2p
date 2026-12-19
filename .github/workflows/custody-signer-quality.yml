@@ -1,0 +1,55 @@
+name: Custody signer Rust quality gate
+
+on:
+  pull_request:
+    paths:
+      - "services/custody-signer/**"
+      - ".github/workflows/custody-signer-quality.yml"
+  push:
+    branches:
+      - "wayones/full-app-production-closure-20261219"
+    paths:
+      - "services/custody-signer/**"
+      - ".github/workflows/custody-signer-quality.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: custody-signer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  custody-signer:
+    name: Build, test and lint isolated 2-of-3 signer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/custody-signer
+
+      - name: Verify formatting
+        working-directory: services/custody-signer
+        run: cargo fmt --all -- --check
+
+      - name: Run all signer tests
+        working-directory: services/custody-signer
+        run: cargo test --locked --all-targets --no-fail-fast
+
+      - name: Run Clippy with warnings denied
+        working-directory: services/custody-signer
+        run: cargo clippy --locked --all-targets -- -D warnings
