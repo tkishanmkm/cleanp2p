@@ -653,6 +653,8 @@
 "local_only_unmatched","20261219160000","20261219160000_custody_durable_attestor_replay.sql","3654","","",""
 "local_only_unmatched","20261219170000","20261219170000_harden_p2p_appeal_reference_ownership.sql","5174","","",""
 "local_only_unmatched","20261219180000","20261219180000_harden_mfa_security_definer_search_path.sql","381","","",""
+"local_only_unmatched","20261219190000","20261219190000_fail_closed_active_trade_count_rpc.sql","1530","","",""
+"local_only_unmatched","20261219191000","20261219191000_fail_closed_p2p_capacity_rpc.sql","3520","","",""
 "production_only_unmapped_source_recovered","","","","20261218120848","restore_account_deletion_grace_period_no_cron","supabase/recovered-production-migrations/20261218120848_restore_account_deletion_grace_period_no_cron.sql"
 "production_only_unmapped_source_recovered","","","","20261218121435","profile_wallet_identity_guard_current_schema","supabase/recovered-production-migrations/20261218121435_profile_wallet_identity_guard_current_schema.sql"
 "production_only_unmapped_source_recovered","","","","20261218121925","optimize_auth_rls_and_index_new_foreign_keys","supabase/recovered-production-migrations/20261218121925_optimize_auth_rls_and_index_new_foreign_keys.sql"

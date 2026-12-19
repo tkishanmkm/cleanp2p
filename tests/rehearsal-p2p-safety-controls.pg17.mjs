@@ -72,15 +72,18 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
       "CREATE TABLE public.disputes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), trade_id uuid REFERENCES public.trades(id), status text DEFAULT 'open', winner_id uuid, created_at timestamptz DEFAULT now());",
       "CREATE TABLE public.notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, title text, message text, type text, read boolean DEFAULT false, is_read boolean DEFAULT false, dedupe_key text, metadata jsonb DEFAULT '{}'::jsonb, created_at timestamptz DEFAULT now(), UNIQUE(user_id, dedupe_key));",
       "GRANT SELECT, INSERT, UPDATE ON public.p2p_ads, public.ads, public.trades, public.profiles, public.notifications TO service_role;",
+      "GRANT SELECT, INSERT ON public.trades TO authenticated;",
     ].join('\n'));
     await pool.query("INSERT INTO public.profiles (id) VALUES ($1), ($2), ($3), ($4), ($5);", [sellerId, buyer1, buyer2, buyer3, buyer4]);
 
-    // Apply P2P safety migrations followed by appeal-reference ownership hardening
+    // Apply P2P safety, appeal ownership, active-trade count, and capacity RPC hardening migrations
     for (const migFile of [
       'supabase/migrations/20261217090000_p2p_three_active_trade_cap_and_capacity_ads.sql',
       'supabase/migrations/20261217091000_p2p_reliability_strikes_cancellations_reputation_appeals.sql',
       'supabase/migrations/20261217092000_p2p_ad_spam_guard_and_fraud_evidence_registry.sql',
       'supabase/migrations/20261219170000_harden_p2p_appeal_reference_ownership.sql',
+      'supabase/migrations/20261219190000_fail_closed_active_trade_count_rpc.sql',
+      'supabase/migrations/20261219191000_fail_closed_p2p_capacity_rpc.sql',
     ]) {
       const sql = readFileSync(migFile, 'utf8');
       await pool.query(sql);
@@ -226,6 +229,12 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
         "SELECT id FROM public.p2p_responsibility_events WHERE event_dedupe_key = 'appeal_unlinked_event'",
       )).rows[0].id;
 
+      const serviceRoleActiveCount = await client.query(
+        'SELECT public.count_user_active_trades($1) AS count',
+        [buyer2],
+      );
+      assert.ok(Number.isInteger(serviceRoleActiveCount.rows[0].count), 'service_role can query active trade count');
+
       const appealClient = await pool.connect();
       try {
         await appealClient.query("SELECT set_config('request.jwt.claim.role', 'authenticated', false)");
@@ -238,6 +247,39 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
         );
         assert.equal(validAppeal.rows[0].result.success, true);
         assert.equal(validAppeal.rows[0].result.status, 'pending');
+
+        const ownActiveCount = await appealClient.query(
+          'SELECT public.count_user_active_trades($1) AS count',
+          [buyer1],
+        );
+        assert.ok(Number.isInteger(ownActiveCount.rows[0].count), 'authenticated user can query own active trade count');
+        await assert.rejects(
+          () => appealClient.query('SELECT public.count_user_active_trades($1)', [buyer2]),
+          (err) => err.code === '42501' && err.message.includes('another user active trade count'),
+        );
+        await appealClient.query("SELECT set_config('request.jwt.claim.sub', '', false)");
+        await assert.rejects(
+          () => appealClient.query('SELECT public.count_user_active_trades($1)', [buyer2]),
+          (err) => err.code === '42501' && err.message.includes('another user active trade count'),
+        );
+        await appealClient.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [buyer1]);
+
+        const ownCapacity = await appealClient.query(
+          'SELECT public.get_user_p2p_trade_capacity($1) AS capacity',
+          [buyer1],
+        );
+        assert.equal(ownCapacity.rows[0].capacity.user_id, buyer1);
+        assert.ok(Number.isInteger(ownCapacity.rows[0].capacity.active_count));
+        await assert.rejects(
+          () => appealClient.query('SELECT public.get_user_p2p_trade_capacity($1)', [buyer2]),
+          (err) => err.code === '42501' && err.message.includes('another user trade capacity'),
+        );
+        await appealClient.query("SELECT set_config('request.jwt.claim.sub', '', false)");
+        await assert.rejects(
+          () => appealClient.query('SELECT public.get_user_p2p_trade_capacity($1)', [buyer2]),
+          (err) => err.code === '42501' && err.message.includes('another user trade capacity'),
+        );
+        await appealClient.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [buyer1]);
 
         await assert.rejects(
           () => appealClient.query(
@@ -316,6 +358,33 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
       () => pool.query("INSERT INTO public.p2p_ads (public_ad_id, user_id, ad_type, type, asset_symbol, crypto_currency, coin, fiat_symbol, fiat_currency, price, min_limit, max_limit, active, is_active, status) VALUES ('PAIR_4', $1, 'buy', 'BUY', 'USDT', 'USDT', 'USDT', 'USD', 'USD', 1.03, 10, 500, true, true, 'ACTIVE')", [buyer3]),
       /Maximum of 3 active BUY USDT\/USD advertisements/,
     );
+
+    // Authenticated trade creation must still count both counterparties inside
+    // the database trigger while direct cross-user RPC inspection stays denied.
+    const triggerClient = await pool.connect();
+    try {
+      await triggerClient.query('BEGIN');
+      await triggerClient.query('SET LOCAL ROLE authenticated');
+      await triggerClient.query(
+        "SELECT set_config('request.jwt.claim.role', 'authenticated', true), set_config('request.jwt.claim.sub', $1, true)",
+        [buyer4],
+      );
+      await assert.rejects(
+        () => triggerClient.query('SELECT public.compute_user_p2p_30d_reputation($1)', [buyer3]),
+        (err) => err.code === '42501' && err.message.includes('another user P2P reputation'),
+      );
+      const triggerTrade = await triggerClient.query(
+        "INSERT INTO public.trades (buyer_id, seller_id, crypto, fiat_currency, status, escrow_status) VALUES ($1, $2, 'USDT', 'USD', 'created', 'escrow_locked') RETURNING id",
+        [buyer4, buyer3],
+      );
+      assert.ok(triggerTrade.rows[0].id, 'authenticated trigger can count the other trade participant without exposing the count RPC');
+      await triggerClient.query('COMMIT');
+    } catch (error) {
+      await triggerClient.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      triggerClient.release();
+    }
   } finally {
     await pool.end().catch(() => undefined);
     if (pgProc && pgProc.exitCode === null) {
