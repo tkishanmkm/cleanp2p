@@ -7,7 +7,6 @@ import {
   resetPublicAmlAggregatorRuntimeForTests,
   screenTransactionWithEvidenceAggregator,
 } from '../src/lib/compliance/publicaml-evidence-aggregator';
-import { screenOnchainOperation } from '../src/lib/compliance/onchain-kyt-screening';
 
 const focus = '0x1111111111111111111111111111111111111111';
 const sender = '0x2222222222222222222222222222222222222222';
@@ -186,7 +185,7 @@ test('elevated and partial provider participant evidence cannot become an automa
   const partial = await screenTransactionWithEvidenceAggregator(
     request(),
     { NODE_ENV: 'test' },
-    mockFetch(enrichResponse(), [], { warnings: ['graph_partial'] }) as typeof fetch,
+    mockFetch(enrichResponse({}, {}, { warnings: ['graph_partial'] })) as typeof fetch,
     { maxRetries: 0, bypassCircuitBreaker: true },
   );
   assert.equal(partial.outcome, 'REVIEW');
