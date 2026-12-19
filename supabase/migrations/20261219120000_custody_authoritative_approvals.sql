@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS public.custody_operation_approvals (
   expires_at timestamptz NOT NULL,
   revoked_at timestamptz,
   revoked_reason text,
+  revoked_by_user_id uuid REFERENCES auth.users(id) ON DELETE RESTRICT,
   consumed_at timestamptz,
   consumed_by_attestation_id text,
   CONSTRAINT custody_operation_approvals_no_self_approval CHECK (
@@ -46,6 +47,11 @@ CREATE TABLE IF NOT EXISTS public.custody_operation_approvals (
     approver_user_id
   )
 );
+
+-- The immutability trigger created below reads this nullable revocation actor.
+-- Add it here (not only in the next migration) so the trigger is valid immediately.
+ALTER TABLE public.custody_operation_approvals
+  ADD COLUMN IF NOT EXISTS revoked_by_user_id uuid REFERENCES auth.users(id) ON DELETE RESTRICT;
 
 CREATE INDEX IF NOT EXISTS idx_custody_operation_approvals_op_digest
   ON public.custody_operation_approvals (operation_id, intent_digest)
