@@ -129,6 +129,10 @@ pub fn sign_caller_rpc_ed25519(
 
 // These scalar fields form the signed RPC envelope and are kept explicit at this boundary.
 #[allow(clippy::too_many_arguments)]
+fn timestamp_within_peer_rpc_window(now_sec: i64, supplied_sec: i64) -> bool {
+    now_sec.abs_diff(supplied_sec) <= 30
+}
+
 pub fn verify_caller_rpc_ed25519(
     trusted_pubkey: &VerifyingKey,
     caller_role: &str,
@@ -140,7 +144,7 @@ pub fn verify_caller_rpc_ed25519(
     provided_sig_hex: &str,
     now_sec: i64,
 ) -> bool {
-    if (now_sec - ts_sec).abs() > 30 {
+    if !timestamp_within_peer_rpc_window(now_sec, ts_sec) {
         return false;
     }
     let Ok(sig_bytes) = hex::decode(provided_sig_hex.trim()) else {
@@ -1446,4 +1450,20 @@ pub async fn coordinate_distributed_repair(
     }
 
     coordinate_distributed_refresh(transport, all_party_indices, key_id).await
+}
+
+
+#[cfg(test)]
+mod peer_rpc_timestamp_tests {
+    use super::timestamp_within_peer_rpc_window;
+
+    #[test]
+    fn peer_rpc_timestamp_guard_handles_i64_extremes() {
+        assert!(timestamp_within_peer_rpc_window(1_800_000_000, 1_800_000_030));
+        assert!(!timestamp_within_peer_rpc_window(1_800_000_000, 1_800_000_031));
+        assert!(!timestamp_within_peer_rpc_window(1_800_000_000, i64::MIN));
+        assert!(!timestamp_within_peer_rpc_window(1_800_000_000, i64::MAX));
+        assert!(timestamp_within_peer_rpc_window(i64::MIN, i64::MIN));
+        assert!(timestamp_within_peer_rpc_window(i64::MAX, i64::MAX));
+    }
 }
