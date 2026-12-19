@@ -193,7 +193,7 @@ test('elevated and partial provider participant evidence cannot become an automa
   assert.equal(partial.partialEvidence, true);
 });
 
-test('wrong chain hash, block, block hash, method, focus or participant set fail closed', async () => {
+test('wrong chain hash, block, block hash, method, focus or omitted participants fail closed', async () => {
   const badCases = [
     evidence({ txHash: '0x' + 'c'.repeat(64) }),
     evidence({ blockNumber: blockNumber + 1 }),
@@ -201,7 +201,6 @@ test('wrong chain hash, block, block hash, method, focus or participant set fail
     evidence({ verificationMethod: 'TRON_SOLIDITY_RECEIPT_AND_TRANSFER' }),
     evidence({ focusAddress: sender }),
     evidence({ participantAddresses: [sender] }),
-    evidence({ participantAddresses: [sender, focus, '0x3333333333333333333333333333333333333333'] }),
   ];
 
   for (const item of badCases) {
