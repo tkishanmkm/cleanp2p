@@ -9,6 +9,8 @@ DECLARE
   v_target record;
   v_signature regprocedure;
   v_definition text;
+  v_config text[];
+  v_is_definer boolean;
   v_legacy_pattern text := $pattern$IF[[:space:]]+auth[.]role[(][)][[:space:]]+IS[[:space:]]+DISTINCT[[:space:]]+FROM[[:space:]]+'service_role'[[:space:]]+AND[[:space:]]+current_setting[(]'role',[[:space:]]*true[)][[:space:]]+IS[[:space:]]+DISTINCT[[:space:]]+FROM[[:space:]]+'service_role'[[:space:]]+THEN$pattern$;
   v_hardened_guard text := $hardened$IF auth.role() IS DISTINCT FROM 'service_role' THEN$hardened$;
   v_legacy_count integer;
@@ -45,22 +47,15 @@ BEGIN
       RAISE EXCEPTION 'Unexpected execute ACL on withdrawal worker RPC: %', v_target.signature;
     END IF;
 
-    SELECT p.proconfig
-      INTO v_definition
+    SELECT p.proconfig, p.prosecdef
+      INTO v_config, v_is_definer
       FROM pg_catalog.pg_proc AS p
      WHERE p.oid = v_signature;
 
-    IF v_definition IS NULL OR NOT (v_definition = ANY(ARRAY['search_path=""'])) THEN
-      -- proconfig is checked again below using an independent catalog lookup;
-      -- fail closed unless the SECURITY DEFINER path remains empty.
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_catalog.pg_proc AS p
-         WHERE p.oid = v_signature
-           AND p.proconfig @> ARRAY['search_path=""']
-           AND p.prosecdef
-      ) THEN
-        RAISE EXCEPTION 'Withdrawal worker RPC is not SECURITY DEFINER with an empty search_path: %', v_target.signature;
-      END IF;
+    IF NOT v_is_definer
+       OR v_config IS NULL
+       OR NOT (v_config @> ARRAY['search_path=""']) THEN
+      RAISE EXCEPTION 'Withdrawal worker RPC is not SECURITY DEFINER with an empty search_path: %', v_target.signature;
     END IF;
 
     v_definition := pg_catalog.pg_get_functiondef(v_signature);
