@@ -108,9 +108,9 @@ test('chain-verified deposit uses only v2 participant enrichment and returns a t
   assert.equal(result.outcome, 'APPROVED');
   assert.equal(result.legacyDecision, 'APPROVED');
   assert.equal(result.transactionDecision, 'allow');
-  assert.equal(result.transactionBlockNumber, blockNumber);
+  assert.equal(result.sanitizedEvidence.blockNumber, blockNumber);
   assert.equal(result.transactionRiskScore, 4);
-  assert.equal(result.transactionFocusAddress, focus);
+  assert.equal(result.sanitizedEvidence.transactionFocusAddress, focus);
   assert.equal(result.transactionScreeningReference, 'v2-enrich-chain-verified');
   assert.equal(result.deprecatedEndpointDetected, false);
   assert.ok(result.reasonCodes.includes('KYT_TRANSACTION_CHAIN_EVIDENCE_VERIFIED'));
@@ -213,7 +213,7 @@ test('wrong chain hash, block, block hash, method, focus or participant set fail
       { maxRetries: 0, bypassCircuitBreaker: true },
     );
     assert.equal(result.outcome, 'UNAVAILABLE');
-    assert.ok(result.reasonCodes.includes('KYT_TRANSACTION_CHAIN_EVIDENCE_MISMATCH'));
+    assert.ok(result.reasonCodes.includes('KYT_TRANSACTION_CHAIN_EVIDENCE_MISMATCH'), JSON.stringify({ item, result }));
     assert.equal(result.transactionDecision, null);
   }
 });
