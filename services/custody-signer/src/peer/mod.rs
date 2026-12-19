@@ -32,7 +32,8 @@ use crate::share_store::{party_compressed_pk_hex, seal_party_share, unseal_party
 use crate::state::DurableState;
 use crate::transport::{
     open_p2p_payload, parse_ed25519_signing_key, parse_ed25519_verifying_key, seal_p2p_payload,
-    verify_caller_rpc_ed25519, DistributedCeremonyPublicResult, DkgPhase1Request,
+    verify_caller_rpc_ed25519, PeerRpcAuthEnvelope, DistributedCeremonyPublicResult,
+    DkgPhase1Request,
     DkgPhase1Response, DkgPhase2Request, DkgPhase2Response, DkgPhase3Request, DkgPhase3Response,
     DkgPhase4Request, PeerRound1Request, PeerRound1Response, PeerRound2Request, PeerRound2Response,
     PeerRound3Request, PeerRound3Response, PeerRound4Request, PeerRound4Response, PeerTransport,
@@ -1509,14 +1510,16 @@ pub fn verify_gateway_caller(
     let now_sec = chrono::Utc::now().timestamp();
     if !verify_caller_rpc_ed25519(
         &state.trusted_gateway_ed25519_vk,
-        caller_role,
-        state.party_index,
-        ts,
-        nonce,
-        session_key,
-        raw_body,
-        sig_hex,
-        now_sec,
+        PeerRpcAuthEnvelope {
+            caller_role,
+            target_party: state.party_index,
+            ts_sec: ts,
+            nonce,
+            session_key,
+            raw_body,
+            provided_sig_hex: sig_hex,
+            now_sec,
+        },
     ) {
         return Err((
             StatusCode::UNAUTHORIZED,
