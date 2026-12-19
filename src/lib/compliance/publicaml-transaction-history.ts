@@ -81,7 +81,13 @@ function parseRetryAfter(headers: Headers): number | null {
   return Number.isFinite(dateMs) ? Math.max(0, Math.min(86_400, Math.ceil((dateMs - Date.now()) / 1000))) : null;
 }
 
-function failure(errorCode: string, status = 0, retryAfterSeconds: number | null = null): PublicAmlTransactionHistoryResult {
+function failure(
+  errorCode: string,
+  status = 0,
+  retryAfterSeconds: number | null = null,
+  deprecatedHeader = false,
+  sunsetHeader: string | null = null,
+): PublicAmlTransactionHistoryResult {
   return {
     ok: false,
     status,
@@ -89,8 +95,8 @@ function failure(errorCode: string, status = 0, retryAfterSeconds: number | null
     rawText: '',
     errorCode,
     retryAfterSeconds,
-    deprecatedHeader: false,
-    sunsetHeader: null,
+    deprecatedHeader,
+    sunsetHeader,
   };
 }
 
@@ -100,7 +106,7 @@ async function postJson(
   apiKey: string | undefined,
   fetchImpl: typeof fetch,
   timeoutMs: number,
-): Promise<{ ok: true; body: Record<string, unknown>; rawText: string; status: number } |
+): Promise<{ ok: true; body: Record<string, unknown>; rawText: string; status: number; deprecatedHeader: boolean; sunsetHeader: string | null } |
   { ok: false; status: number; errorCode: string; retryAfterSeconds: number | null; deprecatedHeader: boolean; sunsetHeader: string | null }> {
   let parsed: URL;
   try {
@@ -126,8 +132,11 @@ async function postJson(
     });
     const deprecatedHeader = response.headers.get('deprecation')?.trim().toLowerCase() === 'true';
     const sunsetHeader = response.headers.get('sunset')?.trim() || null;
-    if (deprecatedHeader) {
-      return { ok: false, status: response.status, errorCode: 'KYT_SUPPORTED_ENDPOINT_DEPRECATED', retryAfterSeconds: null, deprecatedHeader, sunsetHeader };
+    // PublicAML marks its still-listed /v1 history endpoint as deprecated and recommends v2,
+    // but currently publishes no Sunset date or equivalent v2 history endpoint. Preserve this
+    // evidence for manual review only; the aggregator will never auto-approve it.
+    if (deprecatedHeader && sunsetHeader) {
+      return { ok: false, status: response.status, errorCode: 'KYT_PROVIDER_ENDPOINT_SUNSET', retryAfterSeconds: null, deprecatedHeader, sunsetHeader };
     }
     if (!response.ok) {
       return {
@@ -149,7 +158,7 @@ async function postJson(
     if (!isRecord(value)) {
       return { ok: false, status: response.status, errorCode: 'KYT_MALFORMED_JSON_BODY', retryAfterSeconds: null, deprecatedHeader: false, sunsetHeader };
     }
-    return { ok: true, body: value, rawText, status: response.status };
+    return { ok: true, body: value, rawText, status: response.status, deprecatedHeader, sunsetHeader };
   } catch {
     return { ok: false, status: 0, errorCode: 'KYT_TIMEOUT_OR_NETWORK_ERROR', retryAfterSeconds: null, deprecatedHeader: false, sunsetHeader: null };
   }
@@ -225,7 +234,7 @@ export async function screenPublicAmlTransactionHistory(
     timeoutMs,
   );
   if (!history.ok) {
-    return failure(history.errorCode, history.status, history.retryAfterSeconds);
+    return failure(history.errorCode, history.status, history.retryAfterSeconds, history.deprecatedHeader, history.sunsetHeader);
   }
 
   if (
@@ -385,7 +394,7 @@ export async function screenPublicAmlTransactionHistory(
     timeoutMs,
   );
   if (!enrichment.ok) {
-    return failure(enrichment.errorCode, enrichment.status, enrichment.retryAfterSeconds);
+    return failure(enrichment.errorCode, enrichment.status, enrichment.retryAfterSeconds, enrichment.deprecatedHeader, enrichment.sunsetHeader);
   }
   if (
     enrichment.body.maintenance && isRecord(enrichment.body.maintenance) &&
@@ -524,7 +533,7 @@ export async function screenPublicAmlTransactionHistory(
     body,
     rawText,
     retryAfterSeconds: null,
-    deprecatedHeader: false,
-    sunsetHeader: null,
+    deprecatedHeader: history.deprecatedHeader || enrichment.deprecatedHeader,
+    sunsetHeader: history.sunsetHeader || enrichment.sunsetHeader,
   };
 }
