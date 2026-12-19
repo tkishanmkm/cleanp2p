@@ -6103,9 +6103,9 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
     const previousKytTransactionProofComplete =
       previousKyt?.decision === 'APPROVED' &&
       previousKyt?.canonical_outcome === 'APPROVED' &&
-      previousKyt?.partial_evidence !== true &&
+      previousKyt?.partial_evidence === false &&
       priorTransactionEvidenceComplete &&
-      previousKyt?.deprecated_endpoint_detected !== true &&
+      previousKyt?.deprecated_endpoint_detected === false &&
       String(previousKyt?.network_code || '').toUpperCase().trim() === expectedKytNetwork &&
       String(previousKyt?.asset_code || '').toUpperCase().trim() === expectedKytAsset &&
       typeof previousKyt?.tx_hash === 'string' &&
