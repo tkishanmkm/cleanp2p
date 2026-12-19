@@ -30,6 +30,31 @@ test('shared sweeper worker fails closed before recovery or deposit queue claims
   assert.match(workerBody.slice(approval, recoveryClaim), /return \[\]/);
 });
 
+test('sweep requires a matching canonical deposit transaction proof before a fresh address-only re-screen', () => {
+  assert.match(worker, /\.select\([^\n]*sanitized_evidence[^\n]*transaction_screening_reference/);
+  assert.match(worker, /previousKyt\?\.canonical_outcome === 'APPROVED'/);
+  assert.match(worker, /previousKyt\?\.transaction_decision === 'allow'/);
+  assert.match(worker, /previousKyt\?\.transaction_block_number/);
+  assert.match(worker, /previousKyt\?\.transaction_focus_address/);
+  assert.match(worker, /transactionEvidenceMode === 'CHAIN_VERIFIED_PARTICIPANT_V2_ENRICH'/);
+  assert.match(worker, /transactionEvidenceParticipantsComplete === true/);
+  assert.match(worker, /transactionVerificationMethod === expectedVerificationMethod/);
+  assert.match(worker, /KYT_TRANSACTION_CHAIN_EVIDENCE_VERIFIED/);
+  assert.match(worker, /KYT_TRANSACTION_PARTICIPANTS_SCORED/);
+
+  const screenStart = worker.indexOf('const sweepKytResult = await screenOnchainOperation({');
+  const screenEnd = worker.indexOf('\n    });', screenStart);
+  assert.ok(screenStart >= 0 && screenEnd > screenStart);
+  const screenCall = worker.slice(screenStart, screenEnd);
+  assert.match(screenCall, /addresses: priorParticipantAddresses/);
+  assert.doesNotMatch(screenCall, /txHash:|blockNumber:|blockHash:|transactionFocusAddress:|verifiedTransactionEvidence:/);
+
+  assert.match(worker, /transaction_screening_reference: previousKyt\.transaction_screening_reference/);
+  assert.match(worker, /transaction_decision: previousKyt\.transaction_decision/);
+  assert.match(worker, /transactionEvidenceDigest: priorSanitizedEvidence\.transactionEvidenceDigest/);
+  assert.match(worker, /sweepAddressRiskRefresh: true/);
+});
+
 test('sweeping requires a distinct enable flag and broadcast approval flag', () => {
   const featureResolverStart = config.indexOf('export function resolveWorkerFeatureFlags');
   const featureStart = config.indexOf('depositSweeper:', featureResolverStart);
