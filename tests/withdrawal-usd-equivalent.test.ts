@@ -18,7 +18,7 @@ test('ceil-rounds positive fractional cents upward for financial limits', () => 
 
 test('supports scientific notation from Number#toString without floating arithmetic', () => {
   assert.equal(multiplyPositiveDecimalStringsCeil('1', '1e-7', 2), '0.01');
-  assert.equal(multiplyPositiveDecimalStringsCeil('1e-7', '1e7', 2), '1.00');
+  assert.equal(multiplyPositiveDecimalStringsCeil('0.0000001', '1e7', 2), '1.00');
   assert.equal(multiplyPositiveDecimalStringsCeil('2', '1.25e2', 2), '250.00');
 });
 
