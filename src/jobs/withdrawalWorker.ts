@@ -652,9 +652,14 @@ export async function processWithdrawalQueueWithSigner(
       if (!withdrawal.user_id) {
         throw new Error('WITHDRAWAL_KYT_USER_MISSING: Cannot verify withdrawal KYT audit without user_id.');
       }
+      const expectedNet = normalizeNetworkCode(network);
+      const expectedContract =
+        CANONICAL_CHAIN_CONTRACTS[
+          `${assetSymbol}:${expectedNet}` as keyof typeof CANONICAL_CHAIN_CONTRACTS
+        ] ?? null;
       const { data: kytRows, error: kytErr } = await supabaseAdmin
         .from('onchain_kyt_screenings')
-        .select('id, screening_reference, counterparty_addresses, network_code, asset_code, decision, canonical_outcome, policy_version, evaluated_at, expires_at')
+        .select('id, operation_id, screening_reference, counterparty_addresses, transaction_focus_address, network_code, asset_code, token_contract, decision, canonical_outcome, policy_version, raw_response_sha256, partial_evidence, deprecated_endpoint_detected, evaluated_at, expires_at')
         .eq('operation_type', 'withdrawal')
         .eq('direction', 'withdrawal')
         .eq('user_id', withdrawal.user_id)
@@ -664,16 +669,24 @@ export async function processWithdrawalQueueWithSigner(
       if (kytErr || !Array.isArray(kytRows)) {
         throw new Error('WITHDRAWAL_KYT_AUDIT_UNAVAILABLE: Unable to verify approved KYT record before signing.');
       }
-      const expectedNet = normalizeNetworkCode(network);
       const isEvmNet = expectedNet === 'ERC20' || expectedNet === 'BEP20';
       const nowMs = Date.now();
       const match = kytRows.find((row: any) => {
         const rowNet = normalizeNetworkCode(String(row.network_code || ''));
         const rowAsset = String(row.asset_code || '').toUpperCase().trim();
+        const opOk =
+          !row.operation_id ||
+          String(row.operation_id).trim().toLowerCase() === String(withdrawal.id).trim().toLowerCase();
+        const contractOk =
+          !row.token_contract ||
+          !expectedContract ||
+          (isEvmNet
+            ? String(row.token_contract).trim().toLowerCase() === expectedContract.toLowerCase()
+            : String(row.token_contract).trim() === expectedContract);
         const canonicalOk = !row.canonical_outcome || row.canonical_outcome === 'APPROVED';
+        const completenessOk =
+          row.partial_evidence !== true && row.deprecated_endpoint_detected !== true;
         const evalMs = row.evaluated_at ? Date.parse(String(row.evaluated_at)) : Number.NaN;
-        // Backwards compatibility: if mock rows omit evaluated_at, require only decision match;
-        // if evaluated_at is present, enforce <= 15m freshness and re-screen on expiry.
         const freshOk = !row.evaluated_at || (Number.isFinite(evalMs) && nowMs - evalMs >= 0 && nowMs - evalMs <= 15 * 60_000);
         const notExpired = !row.expires_at || Date.parse(String(row.expires_at)) > nowMs;
         const addrs = Array.isArray(row.counterparty_addresses) ? row.counterparty_addresses : [];
@@ -683,11 +696,11 @@ export async function processWithdrawalQueueWithSigner(
             ? addr.trim().toLowerCase() === destination.toLowerCase()
             : addr.trim() === destination),
         );
-        return rowNet === expectedNet && rowAsset === assetSymbol && hasDest && canonicalOk && freshOk && notExpired;
+        return opOk && contractOk && rowNet === expectedNet && rowAsset === assetSymbol && hasDest && canonicalOk && completenessOk && freshOk && notExpired;
       });
       if (match) {
         return {
-          screeningId: String(match.screening_reference || match.id),
+          screeningId: String(match.id || match.screening_reference),
           evaluatedAtIso: String(match.evaluated_at || new Date().toISOString()),
           policyVersion: String(match.policy_version || KYT_POLICY_VERSION),
         };
@@ -700,6 +713,7 @@ export async function processWithdrawalQueueWithSigner(
         asset: assetSymbol as 'BTC' | 'LTC' | 'ETH' | 'USDT',
         networkCode: rescreenNet as 'BTC' | 'LTC' | 'ETH' | 'ERC20' | 'BEP20' | 'BSC' | 'TRC20' | 'TRON',
         address: destination,
+        tokenContract: expectedContract,
         amountUsd: Number(withdrawal.usd_equivalent ?? 0),
         userId: String(withdrawal.user_id),
       });
@@ -712,7 +726,9 @@ export async function processWithdrawalQueueWithSigner(
           direction: 'withdrawal',
           network_code: expectedNet,
           asset_code: assetSymbol,
+          token_contract: expectedContract,
           counterparty_addresses: [destination],
+          transaction_focus_address: destination,
           tx_hash: null,
           provider_name: freshResult.providerName,
           decision: freshResult.decision,
@@ -736,7 +752,7 @@ export async function processWithdrawalQueueWithSigner(
         throw new Error('WITHDRAWAL_KYT_APPROVAL_MISSING: No approved KYT screening record matches this withdrawal.');
       }
       return {
-        screeningId: String(insertedAudit?.screening_reference || freshResult.screeningId || insertedAudit?.id || withdrawal.id),
+        screeningId: String(insertedAudit?.id || freshResult.screeningId || insertedAudit?.screening_reference || withdrawal.id),
         evaluatedAtIso: String(freshResult.evaluatedAtIso),
         policyVersion: String(freshResult.policyVersion || KYT_POLICY_VERSION),
       };

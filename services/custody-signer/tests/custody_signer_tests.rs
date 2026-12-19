@@ -33,7 +33,7 @@ use wayones_custody_signer::policy::{
     VerifiedAdminApprovalClaim,
 };
 use wayones_custody_signer::share_store::{
-    party_compressed_pk_hex, seal_party_share, unseal_party_share, ShareKek,
+    party_compressed_pk_hex, seal_party_share, unseal_party_share, ShareKek, ShareKeyProtectionMode,
 };
 use wayones_custody_signer::state::DurableState;
 use wayones_custody_signer::transport::{
@@ -343,6 +343,8 @@ fn build_inprocess_gateway(
                 allowed_key_ids: vec![key_id.to_string()],
                 state_db_path: dir.path().join(format!("peer-{idx}.db")),
                 tls: None,
+                key_protection_mode: ShareKeyProtectionMode::LocalTestFileOrEnv,
+                enforce_mtls: false,
                 production_mode: false,
             };
             let db = Arc::new(DurableState::open(&cfg.state_db_path).unwrap());
@@ -371,8 +373,11 @@ fn build_inprocess_gateway(
         max_body_bytes: 262_144,
         state_db_path: dir.path().join("gateway.db"),
         tls: None,
+        peer_ca_cert_pem_path: None,
+        peer_client_identity_pem_path: None,
         expected_client_sans: vec![],
         allow_insecure_http_loopback: true,
+        enforce_mtls: false,
         production_mode: false,
     };
     let gw = GatewayAppState {
@@ -453,6 +458,8 @@ async fn test_distributed_dkg_refresh_repair_and_p2p_e2e_isolation() {
             allowed_key_ids: vec![key_id.to_string()],
             state_db_path: dir.path().join(format!("dist-peer-{idx}.db")),
             tls: None,
+            key_protection_mode: ShareKeyProtectionMode::LocalTestFileOrEnv,
+            enforce_mtls: false,
             production_mode: false,
         };
         let db = Arc::new(DurableState::open(&cfg.state_db_path).unwrap());
@@ -551,6 +558,8 @@ async fn test_distributed_dkg_refresh_repair_and_p2p_e2e_isolation() {
         allowed_key_ids: vec![key_id.to_string()],
         state_db_path: dir.path().join("dist-peer-2-recovered.db"),
         tls: None,
+        key_protection_mode: ShareKeyProtectionMode::LocalTestFileOrEnv,
+        enforce_mtls: false,
         production_mode: false,
     };
     let p2_new_db = Arc::new(DurableState::open(&p2_new_cfg.state_db_path).unwrap());
@@ -649,21 +658,21 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
     let peers = vec![
         PeerEndpointConfig {
             party_index: 1,
-            base_url: "https://p1:9443".to_string(),
+            base_url: "https://peer-1.custody.internal:9443".to_string(),
             ed25519_pubkey_hex: ids.peer_directory[&1].ed25519_pubkey_hex.clone(),
             box_pubkey_hex: ids.peer_directory[&1].box_pubkey_hex.clone(),
             expected_tls_san: Some("peer-1.custody.internal".to_string()),
         },
         PeerEndpointConfig {
             party_index: 2,
-            base_url: "https://p2:9443".to_string(),
+            base_url: "https://peer-2.custody.internal:9443".to_string(),
             ed25519_pubkey_hex: ids.peer_directory[&2].ed25519_pubkey_hex.clone(),
             box_pubkey_hex: ids.peer_directory[&2].box_pubkey_hex.clone(),
             expected_tls_san: Some("peer-2.custody.internal".to_string()),
         },
     ];
 
-    // Reusing gateway Ed25519 key for peer MUST fail
+    // 1. Reusing gateway Ed25519 key for peer MUST fail
     let mut reused_peers = peers.clone();
     reused_peers[0].ed25519_pubkey_hex = ids.gw_ed_pub_hex.clone();
     let reused_gw = GatewayConfig {
@@ -678,16 +687,51 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
         max_timestamp_drift_secs: 60,
         max_body_bytes: 262_144,
         state_db_path: dir.path().join("g.db"),
-        tls: None,
+        tls: Some(TlsMaterialPaths {
+            cert_pem_path: dir.path().join("gw.pem"),
+            key_pem_path: dir.path().join("gw.key"),
+            client_ca_pem_path: Some(dir.path().join("ca.pem")),
+        }),
+        peer_ca_cert_pem_path: Some(dir.path().join("peer-ca.pem")),
+        peer_client_identity_pem_path: Some(dir.path().join("gw-client.pem")),
         expected_client_sans: vec!["wayones-app.internal".to_string()],
         allow_insecure_http_loopback: false,
+        enforce_mtls: true,
         production_mode: true,
     };
     assert_eq!(reused_gw.validate().unwrap_err(), "CUSTODY_IDENTITY_KEY_REUSE_FORBIDDEN");
 
+    // 2. Duplicate peer indices MUST fail
+    let mut dup_idx_peers = peers.clone();
+    dup_idx_peers[1].party_index = 1;
+    let dup_idx_gw = GatewayConfig { peers: dup_idx_peers, ..reused_gw.clone() };
+    assert_eq!(dup_idx_gw.validate().unwrap_err(), "CUSTODY_GATEWAY_DUPLICATE_OR_ZERO_PEER_INDEX");
+
+    // 3. Duplicate peer Ed25519 key MUST fail
+    let mut dup_key_peers = peers.clone();
+    dup_key_peers[1].ed25519_pubkey_hex = dup_key_peers[0].ed25519_pubkey_hex.clone();
+    let dup_key_gw = GatewayConfig { peers: dup_key_peers, ..reused_gw.clone() };
+    assert_eq!(dup_key_gw.validate().unwrap_err(), "CUSTODY_DUPLICATE_PEER_ED25519_PUBKEY");
+
+    // 4. Endpoint host mismatching expected_tls_san MUST fail
+    let mut mismatch_peers = peers.clone();
+    mismatch_peers[0].base_url = "https://wrong-host.custody.internal:9443".to_string();
+    let mismatch_gw = GatewayConfig { peers: mismatch_peers, ..reused_gw.clone() };
+    assert_eq!(mismatch_gw.validate().unwrap_err(), "CUSTODY_PEER_ENDPOINT_SAN_MISMATCH");
+
+    // 5. Empty expected_client_sans in production MUST fail
+    let empty_sans_gw = GatewayConfig {
+        peers: peers.clone(),
+        expected_client_sans: vec![],
+        ..reused_gw.clone()
+    };
+    assert_eq!(empty_sans_gw.validate().unwrap_err(), "CUSTODY_PRODUCTION_REQUIRES_GATEWAY_CLIENT_SANS");
+
+    // 6. Missing gateway TLS / client CA / peer CA / client identity MUST fail
     let bad_gw = GatewayConfig {
-        peers,
-        ..reused_gw
+        peers: peers.clone(),
+        tls: None,
+        ..reused_gw.clone()
     };
     assert_eq!(bad_gw.validate().unwrap_err(), "CUSTODY_PRODUCTION_REQUIRES_GATEWAY_TLS");
 
@@ -701,6 +745,21 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
     };
     assert_eq!(no_mtls_gw.validate().unwrap_err(), "CUSTODY_PRODUCTION_REQUIRES_MTLS_CLIENT_CA");
 
+    let no_peer_ca_gw = GatewayConfig {
+        peers: peers.clone(),
+        peer_ca_cert_pem_path: None,
+        ..reused_gw.clone()
+    };
+    assert_eq!(no_peer_ca_gw.validate().unwrap_err(), "CUSTODY_PRODUCTION_REQUIRES_PEER_CA_CERT");
+
+    let no_peer_id_gw = GatewayConfig {
+        peers,
+        peer_client_identity_pem_path: None,
+        ..reused_gw
+    };
+    assert_eq!(no_peer_id_gw.validate().unwrap_err(), "CUSTODY_PRODUCTION_REQUIRES_PEER_CLIENT_IDENTITY");
+
+    // 7. PeerDaemonConfig: production_mode rejects missing TLS AND rejects raw file/env KEK without HSM/KMS
     let bad_peer = PeerDaemonConfig {
         party_index: 1,
         listen_addr: "0.0.0.0:9101".to_string(),
@@ -715,9 +774,27 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
         allowed_key_ids: vec!["k1".to_string()],
         state_db_path: dir.path().join("p.db"),
         tls: None,
+        key_protection_mode: ShareKeyProtectionMode::LocalTestFileOrEnv,
+        enforce_mtls: true,
         production_mode: true,
     };
     assert_eq!(bad_peer.validate().unwrap_err(), "CUSTODY_PRODUCTION_REQUIRES_PEER_TLS");
+
+    let file_kek_prod_peer = PeerDaemonConfig {
+        tls: Some(TlsMaterialPaths {
+            cert_pem_path: dir.path().join("p1.pem"),
+            key_pem_path: dir.path().join("p1.key"),
+            client_ca_pem_path: Some(dir.path().join("ca.pem")),
+        }),
+        ..bad_peer.clone()
+    };
+    assert_eq!(file_kek_prod_peer.validate().unwrap_err(), "CUSTODY_PRODUCTION_FILE_OR_ENV_KEK_FORBIDDEN");
+
+    let unprovisioned_hsm_peer = PeerDaemonConfig {
+        key_protection_mode: ShareKeyProtectionMode::ExternalKmsOrHsmUnprovisioned,
+        ..file_kek_prod_peer
+    };
+    assert!(unprovisioned_hsm_peer.validate().unwrap_err().starts_with("CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED"));
 }
 
 #[test]
@@ -742,7 +819,9 @@ fn test_peer_authentication_san_role_ed25519_and_nonce_replay() {
             key_pem_path: dir.path().join("p2.key"),
             client_ca_pem_path: Some(dir.path().join("ca.pem")),
         }),
-        production_mode: true,
+        key_protection_mode: ShareKeyProtectionMode::LocalTestFileOrEnv,
+        enforce_mtls: true,
+        production_mode: false,
     };
     let db = Arc::new(DurableState::open(&cfg.state_db_path).unwrap());
     let peer_st = PeerDaemonState::new(&cfg, test_kek(0x12), db).unwrap();
@@ -825,6 +904,8 @@ async fn test_peer_router_rejects_oversized_payload() {
         allowed_key_ids: vec!["k1".to_string()],
         state_db_path: dir.path().join("peer-size.db"),
         tls: None,
+        key_protection_mode: ShareKeyProtectionMode::LocalTestFileOrEnv,
+        enforce_mtls: false,
         production_mode: false,
     };
     let db = Arc::new(DurableState::open(&cfg.state_db_path).unwrap());
@@ -965,6 +1046,45 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     let (st, vexpa) = process_gateway_sign(&gw, None, &hdrs_expa, exp_att_body.as_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(vexpa["error"].as_str().unwrap().contains("POLICY_ATTESTATION_EXPIRED"));
+
+    // G. approvals_required = 0 (unapproved custody op) -> MUST reject!
+    let mut zero_app_payload = valid_att.payload.clone();
+    zero_app_payload.attestation_id = "att-zero-app-000000000000001".to_string();
+    zero_app_payload.approvals_required = 0;
+    zero_app_payload.approved_by = vec![];
+    let zero_att = sign_policy_auth_payload(&ids, zero_app_payload);
+    let zero_body = serde_json::to_string(&GatewaySignRequest {
+        request_id: "req-zero-att".to_string(),
+        idempotency_key: None,
+        key_id: key_id.to_string(),
+        intent_digest: digest.clone(),
+        intent: intent.clone(),
+        policy_authorization: Some(zero_att),
+    })
+    .unwrap();
+    let hdrs_zero = make_signed_headers(hmac_secret, "req-zero-att", None, &digest, &zero_body, 0);
+    let (st, vzero) = process_gateway_sign(&gw, None, &hdrs_zero, zero_body.as_bytes()).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(vzero["error"].as_str().unwrap().contains("POLICY_ATTESTATION_APPROVALS_ZERO_FORBIDDEN"));
+
+    // H. Mismatched KYT screening ID -> MUST reject!
+    let mut kyt_mis_payload = valid_att.payload.clone();
+    kyt_mis_payload.attestation_id = "att-kyt-mis-0000000000000001".to_string();
+    kyt_mis_payload.kyt_screening_id = "99999999-9999-4999-8999-999999999999".to_string();
+    let kyt_mis_att = sign_policy_auth_payload(&ids, kyt_mis_payload);
+    let kyt_mis_body = serde_json::to_string(&GatewaySignRequest {
+        request_id: "req-kyt-mis".to_string(),
+        idempotency_key: None,
+        key_id: key_id.to_string(),
+        intent_digest: digest.clone(),
+        intent: intent.clone(),
+        policy_authorization: Some(kyt_mis_att),
+    })
+    .unwrap();
+    let hdrs_kmis = make_signed_headers(hmac_secret, "req-kyt-mis", None, &digest, &kyt_mis_body, 0);
+    let (st, vkmis) = process_gateway_sign(&gw, None, &hdrs_kmis, kyt_mis_body.as_bytes()).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(vkmis["error"].as_str().unwrap().contains("POLICY_ATTESTATION_KYT_REF_MISMATCH"));
 
     // Valid body prepared for remaining tests
     let req_body = serde_json::to_string(&GatewaySignRequest {
@@ -1276,7 +1396,9 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
             allowed_key_ids: vec![key_id.to_string()],
             state_db_path: dir.path().join(format!("mtls-peer-{idx}.db")),
             tls: Some(tls_cfg.clone()),
-            production_mode: true,
+            key_protection_mode: ShareKeyProtectionMode::LocalTestFileOrEnv,
+            enforce_mtls: true,
+            production_mode: false,
         };
         assert!(cfg.validate().is_ok());
         let db = Arc::new(DurableState::open(&cfg.state_db_path).unwrap());
@@ -1315,7 +1437,7 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
     let gw_tls = TlsMaterialPaths {
         cert_pem_path: gw_cert_path,
         key_pem_path: gw_key_path,
-        client_ca_pem_path: Some(ca_pem_path),
+        client_ca_pem_path: Some(ca_pem_path.clone()),
     };
     let gw_cfg = GatewayConfig {
         listen_addr: "127.0.0.1:0".to_string(),
@@ -1330,11 +1452,45 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
         max_body_bytes: 262_144,
         state_db_path: dir.path().join("mtls-gw.db"),
         tls: Some(gw_tls),
+        peer_ca_cert_pem_path: Some(ca_pem_path.clone()),
+        peer_client_identity_pem_path: Some(gw_bundle_path.clone()),
         expected_client_sans: vec!["wayones-app.internal".to_string()],
         allow_insecure_http_loopback: false,
-        production_mode: true,
+        enforce_mtls: true,
+        production_mode: false,
     };
     assert!(gw_cfg.validate().is_ok());
+
+    // Prove empty expected_client_sans fails closed in process_gateway_sign when enforce_mtls=true
+    let mut empty_sans_cfg = gw_cfg.clone();
+    empty_sans_cfg.expected_client_sans = vec![];
+    assert_eq!(empty_sans_cfg.validate().unwrap_err(), "CUSTODY_PRODUCTION_REQUIRES_GATEWAY_CLIENT_SANS");
+
+    // Prove SanPinningServerCertVerifier rejects Peer 1 presenting Peer 2's CA-signed certificate (even on matching 127.0.0.1 IP!)
+    let mismatched_pin_transport = HttpPeerTransport::new(
+        &[PeerEndpointConfig {
+            party_index: 1,
+            base_url: format!("https://127.0.0.1:{p2_port}"),
+            ed25519_pubkey_hex: ids.peer_directory[&1].ed25519_pubkey_hex.clone(),
+            box_pubkey_hex: ids.peer_directory[&1].box_pubkey_hex.clone(),
+            expected_tls_san: Some("peer-1.custody.internal".to_string()),
+        }],
+        &ids.gw_ed_seed_hex,
+        Some(&ca_bytes),
+        Some(&client_id_bytes),
+    )
+    .expect("mismatched pin client builds");
+    let pin_err = wayones_custody_signer::transport::coordinate_distributed_refresh(
+        &(Arc::new(mismatched_pin_transport) as Arc<dyn PeerTransport>),
+        &[1],
+        key_id,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        pin_err.contains("HTTP_UNAVAILABLE") || pin_err.contains("certificate") || pin_err.contains("ApplicationVerificationFailure"),
+        "expected SAN pinning TLS failure, got: {pin_err}"
+    );
 
     let gw = GatewayAppState {
         db: Arc::new(DurableState::open(&gw_cfg.state_db_path).unwrap()),

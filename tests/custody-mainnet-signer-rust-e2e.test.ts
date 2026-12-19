@@ -239,11 +239,27 @@ test(
         await spawnPeer(3),
       ];
 
-      // 2. Run genuine distributed DKG (zero KEKs or private shares passed via CLI or collected by coordinator!)
+      // 2a. Ceremony commands must reject plaintext http:// unless CUSTODY_ALLOW_INSECURE_LOOPBACK=true
       const pkgPath = join(workDir, `${keyId}.public_package.json`);
+      assert.throws(
+        () =>
+          execFileSync(SIGNER_BIN, ['distributed-dkg', keyId, pkgPath], {
+            env: {
+              ...process.env,
+              CUSTODY_GATEWAY_ED25519_KEY_FILE: gwEdKeyFile,
+              CUSTODY_PEER_ENDPOINTS: peerDirectorySpec,
+            },
+            encoding: 'utf8',
+            windowsHide: true,
+          }),
+        /CUSTODY_PEER_URL_MUST_BE_HTTPS/,
+      );
+
+      // 2b. Run genuine distributed DKG (zero KEKs or private shares passed via CLI or collected by coordinator!)
       const dkgOutRaw = execFileSync(SIGNER_BIN, ['distributed-dkg', keyId, pkgPath], {
         env: {
           ...process.env,
+          CUSTODY_ALLOW_INSECURE_LOOPBACK: 'true',
           CUSTODY_GATEWAY_ED25519_KEY_FILE: gwEdKeyFile,
           CUSTODY_PEER_ENDPOINTS: peerDirectorySpec,
         },
@@ -276,6 +292,7 @@ test(
       const refreshOutRaw = execFileSync(SIGNER_BIN, ['distributed-refresh', keyId, pkgPath], {
         env: {
           ...process.env,
+          CUSTODY_ALLOW_INSECURE_LOOPBACK: 'true',
           CUSTODY_GATEWAY_ED25519_KEY_FILE: gwEdKeyFile,
           CUSTODY_PEER_ENDPOINTS: peerDirectorySpec,
         },
@@ -615,6 +632,7 @@ test(
         {
           env: {
             ...process.env,
+            CUSTODY_ALLOW_INSECURE_LOOPBACK: 'true',
             CUSTODY_GATEWAY_ED25519_KEY_FILE: gwEdKeyFile,
             CUSTODY_PEER_ENDPOINTS: peerDirectorySpec,
           },

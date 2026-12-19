@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use ed25519_dalek::SigningKey;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
+use crate::share_store::ShareKeyProtectionMode;
+
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct SecretHexString {
     pub value: String,
@@ -40,6 +42,17 @@ pub fn secp256k1_pubkey_hex_from_priv_hex(priv_hex: &str) -> Result<String, Stri
     Ok(hex::encode(pk.to_sec1_bytes()))
 }
 
+pub fn extract_url_host(raw_url: &str) -> Result<String, String> {
+    let parsed = reqwest::Url::parse(raw_url.trim())
+        .map_err(|_| "CUSTODY_PEER_URL_INVALID".to_string())?;
+    let host = parsed
+        .host_str()
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| "CUSTODY_PEER_URL_MISSING_HOST".to_string())?;
+    Ok(host.to_lowercase())
+}
+
 #[derive(Clone, Debug)]
 pub struct PeerEndpointConfig {
     pub party_index: u8,
@@ -63,6 +76,85 @@ pub struct TlsMaterialPaths {
     pub client_ca_pem_path: Option<PathBuf>,
 }
 
+pub fn validate_peer_endpoint_set(
+    peers: &[PeerEndpointConfig],
+    gateway_ed25519_pubkey_hex: &str,
+    threshold_required: u8,
+    production_mode: bool,
+    allow_insecure_http_loopback: bool,
+) -> Result<(), String> {
+    if peers.len() < usize::from(threshold_required) {
+        return Err("CUSTODY_GATEWAY_INSUFFICIENT_PEERS_CONFIGURED".to_string());
+    }
+    let gw_pub = gateway_ed25519_pubkey_hex.trim().to_lowercase();
+    let mut seen_idx = HashSet::new();
+    let mut seen_urls = HashSet::new();
+    let mut seen_ed_pks = HashSet::new();
+    let mut seen_box_pks = HashSet::new();
+    let mut seen_sans = HashSet::new();
+
+    for peer in peers {
+        if peer.party_index == 0 || !seen_idx.insert(peer.party_index) {
+            return Err("CUSTODY_GATEWAY_DUPLICATE_OR_ZERO_PEER_INDEX".to_string());
+        }
+        let norm = peer.base_url.trim().trim_end_matches('/').to_lowercase();
+        if !seen_urls.insert(norm.clone()) {
+            return Err("CUSTODY_GATEWAY_DUPLICATE_PEER_URL".to_string());
+        }
+        let pk_norm = peer.ed25519_pubkey_hex.trim().to_lowercase();
+        if hex::decode(&pk_norm).map(|b| b.len()).unwrap_or(0) != 32 {
+            return Err("CUSTODY_PEER_ED25519_PUBKEY_INVALID".to_string());
+        }
+        if pk_norm == gw_pub {
+            return Err("CUSTODY_IDENTITY_KEY_REUSE_FORBIDDEN".to_string());
+        }
+        if !seen_ed_pks.insert(pk_norm) {
+            return Err("CUSTODY_DUPLICATE_PEER_ED25519_PUBKEY".to_string());
+        }
+        let box_norm = peer.box_pubkey_hex.trim().to_lowercase();
+        if hex::decode(&box_norm).map(|b| b.len()).unwrap_or(0) != 33 {
+            return Err("CUSTODY_PEER_BOX_PUBKEY_INVALID".to_string());
+        }
+        if !seen_box_pks.insert(box_norm) {
+            return Err("CUSTODY_DUPLICATE_PEER_BOX_PUBKEY".to_string());
+        }
+
+        let host = extract_url_host(&norm)?;
+        if production_mode {
+            if !norm.starts_with("https://") {
+                return Err("CUSTODY_PRODUCTION_REQUIRES_HTTPS_PEERS".to_string());
+            }
+            let san = peer
+                .expected_tls_san
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "CUSTODY_PRODUCTION_REQUIRES_PEER_SAN".to_string())?;
+            if !seen_sans.insert(san.to_lowercase()) {
+                return Err("CUSTODY_DUPLICATE_PEER_SAN".to_string());
+            }
+            // Production peer endpoints must match their pinned TLS SAN hostname (and reject loopback IPs).
+            if host == "127.0.0.1" || host == "localhost" || host == "::1" || host != san.to_lowercase() {
+                return Err("CUSTODY_PEER_ENDPOINT_SAN_MISMATCH".to_string());
+            }
+        } else {
+            if !allow_insecure_http_loopback && !norm.starts_with("https://") {
+                return Err("CUSTODY_PEER_URL_MUST_BE_HTTPS".to_string());
+            }
+            if let Some(san) = peer.expected_tls_san.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if !seen_sans.insert(san.to_lowercase()) {
+                    return Err("CUSTODY_DUPLICATE_PEER_SAN".to_string());
+                }
+                let is_loopback = host == "127.0.0.1" || host == "localhost" || host == "::1";
+                if norm.starts_with("https://") && !is_loopback && host != san.to_lowercase() {
+                    return Err("CUSTODY_PEER_ENDPOINT_SAN_MISMATCH".to_string());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 pub struct GatewayConfig {
     pub listen_addr: String,
@@ -77,8 +169,11 @@ pub struct GatewayConfig {
     pub max_body_bytes: usize,
     pub state_db_path: PathBuf,
     pub tls: Option<TlsMaterialPaths>,
+    pub peer_ca_cert_pem_path: Option<PathBuf>,
+    pub peer_client_identity_pem_path: Option<PathBuf>,
     pub expected_client_sans: Vec<String>,
     pub allow_insecure_http_loopback: bool,
+    pub enforce_mtls: bool,
     pub production_mode: bool,
 }
 
@@ -109,57 +204,27 @@ impl GatewayConfig {
         if self.threshold_required < 2 {
             return Err("CUSTODY_GATEWAY_THRESHOLD_MUST_BE_AT_LEAST_2".to_string());
         }
-        if self.peers.len() < usize::from(self.threshold_required) {
-            return Err("CUSTODY_GATEWAY_INSUFFICIENT_PEERS_CONFIGURED".to_string());
-        }
-        let mut seen_idx = HashSet::new();
-        let mut seen_urls = HashSet::new();
-        let mut seen_ed_pks = HashSet::new();
-        let mut seen_box_pks = HashSet::new();
-        let mut seen_sans = HashSet::new();
 
-        for peer in &self.peers {
-            if peer.party_index == 0 || !seen_idx.insert(peer.party_index) {
-                return Err("CUSTODY_GATEWAY_DUPLICATE_OR_ZERO_PEER_INDEX".to_string());
-            }
-            let norm = peer.base_url.trim().trim_end_matches('/').to_lowercase();
-            if !seen_urls.insert(norm.clone()) {
-                return Err("CUSTODY_GATEWAY_DUPLICATE_PEER_URL".to_string());
-            }
-            let pk_norm = peer.ed25519_pubkey_hex.trim().to_lowercase();
-            if hex::decode(&pk_norm).map(|b| b.len()).unwrap_or(0) != 32 {
-                return Err("CUSTODY_PEER_ED25519_PUBKEY_INVALID".to_string());
-            }
-            if pk_norm == gw_pub {
-                return Err("CUSTODY_IDENTITY_KEY_REUSE_FORBIDDEN".to_string());
-            }
-            if !seen_ed_pks.insert(pk_norm) {
-                return Err("CUSTODY_DUPLICATE_PEER_ED25519_PUBKEY".to_string());
-            }
-            let box_norm = peer.box_pubkey_hex.trim().to_lowercase();
-            if hex::decode(&box_norm).map(|b| b.len()).unwrap_or(0) != 33 {
-                return Err("CUSTODY_PEER_BOX_PUBKEY_INVALID".to_string());
-            }
-            if !seen_box_pks.insert(box_norm) {
-                return Err("CUSTODY_DUPLICATE_PEER_BOX_PUBKEY".to_string());
-            }
-            if self.production_mode {
-                if !norm.starts_with("https://") {
-                    return Err("CUSTODY_PRODUCTION_REQUIRES_HTTPS_PEERS".to_string());
-                }
-                let san = peer
-                    .expected_tls_san
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| "CUSTODY_PRODUCTION_REQUIRES_PEER_SAN".to_string())?;
-                if !seen_sans.insert(san.to_lowercase()) {
-                    return Err("CUSTODY_DUPLICATE_PEER_SAN".to_string());
-                }
-            } else if !self.allow_insecure_http_loopback && !norm.starts_with("https://") {
-                return Err("CUSTODY_PEER_URL_MUST_BE_HTTPS".to_string());
+        validate_peer_endpoint_set(
+            &self.peers,
+            &gw_pub,
+            self.threshold_required,
+            self.production_mode,
+            self.allow_insecure_http_loopback,
+        )?;
+
+        if self.production_mode || self.enforce_mtls {
+            let valid_client_sans: Vec<&str> = self
+                .expected_client_sans
+                .iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if valid_client_sans.is_empty() {
+                return Err("CUSTODY_PRODUCTION_REQUIRES_GATEWAY_CLIENT_SANS".to_string());
             }
         }
+
         if self.production_mode {
             if self.allow_insecure_http_loopback {
                 return Err("CUSTODY_PRODUCTION_FORBIDS_INSECURE_HTTP".to_string());
@@ -175,6 +240,22 @@ impl GatewayConfig {
                 .ok_or_else(|| "CUSTODY_PRODUCTION_REQUIRES_GATEWAY_TLS".to_string())?;
             if tls.client_ca_pem_path.is_none() {
                 return Err("CUSTODY_PRODUCTION_REQUIRES_MTLS_CLIENT_CA".to_string());
+            }
+            if self
+                .peer_ca_cert_pem_path
+                .as_ref()
+                .map(|p| p.as_os_str().is_empty())
+                .unwrap_or(true)
+            {
+                return Err("CUSTODY_PRODUCTION_REQUIRES_PEER_CA_CERT".to_string());
+            }
+            if self
+                .peer_client_identity_pem_path
+                .as_ref()
+                .map(|p| p.as_os_str().is_empty())
+                .unwrap_or(true)
+            {
+                return Err("CUSTODY_PRODUCTION_REQUIRES_PEER_CLIENT_IDENTITY".to_string());
             }
         }
         Ok(())
@@ -196,6 +277,8 @@ pub struct PeerDaemonConfig {
     pub allowed_key_ids: Vec<String>,
     pub state_db_path: PathBuf,
     pub tls: Option<TlsMaterialPaths>,
+    pub key_protection_mode: ShareKeyProtectionMode,
+    pub enforce_mtls: bool,
     pub production_mode: bool,
 }
 
@@ -219,8 +302,41 @@ impl PeerDaemonConfig {
         if self.trusted_attestor_pubkeys.is_empty() {
             return Err("CUSTODY_ATTESTOR_PUBKEYS_NOT_CONFIGURED".to_string());
         }
+        for (kid, pk) in &self.trusted_attestor_pubkeys {
+            if kid.trim().is_empty() {
+                return Err("CUSTODY_ATTESTOR_KEY_ID_EMPTY".to_string());
+            }
+            if hex::decode(pk.trim()).map(|b| b.len()).unwrap_or(0) != 32 {
+                return Err("CUSTODY_ATTESTOR_PUBKEY_MUST_BE_32_BYTES".to_string());
+            }
+        }
         if self.allowed_key_ids.is_empty() {
             return Err("CUSTODY_PEER_ALLOWED_KEY_IDS_EMPTY".to_string());
+        }
+
+        let mut seen_dir_ed = HashSet::new();
+        let mut seen_dir_box = HashSet::new();
+        for (&idx, entry) in &self.peer_directory {
+            if idx == 0 || entry.party_index != idx {
+                return Err("CUSTODY_PEER_DIRECTORY_INDEX_INVALID".to_string());
+            }
+            let ed_norm = entry.ed25519_pubkey_hex.trim().to_lowercase();
+            let box_norm = entry.box_pubkey_hex.trim().to_lowercase();
+            if hex::decode(&ed_norm).map(|b| b.len()).unwrap_or(0) != 32 {
+                return Err("CUSTODY_PEER_ED25519_PUBKEY_INVALID".to_string());
+            }
+            if hex::decode(&box_norm).map(|b| b.len()).unwrap_or(0) != 33 {
+                return Err("CUSTODY_PEER_BOX_PUBKEY_INVALID".to_string());
+            }
+            if ed_norm == gw_pk {
+                return Err("CUSTODY_PEER_CANNOT_SHARE_GATEWAY_IDENTITY_KEY".to_string());
+            }
+            if !seen_dir_ed.insert(ed_norm) {
+                return Err("CUSTODY_DUPLICATE_PEER_ED25519_PUBKEY".to_string());
+            }
+            if !seen_dir_box.insert(box_norm) {
+                return Err("CUSTODY_DUPLICATE_PEER_BOX_PUBKEY".to_string());
+            }
         }
 
         if let Some(self_entry) = self.peer_directory.get(&self.party_index) {
@@ -254,6 +370,13 @@ impl PeerDaemonConfig {
             {
                 return Err("CUSTODY_PRODUCTION_REQUIRES_GATEWAY_SAN".to_string());
             }
+            if self.key_protection_mode == ShareKeyProtectionMode::LocalTestFileOrEnv {
+                return Err("CUSTODY_PRODUCTION_FILE_OR_ENV_KEK_FORBIDDEN".to_string());
+            }
+            return Err(
+                "CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED: No verified hardware HSM or managed KMS KEK provider is configured for production custody share wrapping."
+                    .to_string(),
+            );
         }
         Ok(())
     }
