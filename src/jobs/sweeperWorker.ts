@@ -6092,6 +6092,7 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
     const priorTransactionEvidenceComplete =
       priorSanitizedEvidence.transactionEvidenceMode === 'CHAIN_VERIFIED_PARTICIPANT_V2_ENRICH' &&
       priorSanitizedEvidence.transactionEvidenceParticipantsComplete === true &&
+      Number(priorSanitizedEvidence.transactionParticipantCount) === priorParticipantAddresses.length &&
       priorSanitizedEvidence.transactionVerificationMethod === expectedVerificationMethod &&
       typeof priorTransactionEvidenceDigest === 'string' &&
       /^[a-f0-9]{64}$/i.test(priorTransactionEvidenceDigest) &&
