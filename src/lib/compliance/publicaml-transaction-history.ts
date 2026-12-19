@@ -231,7 +231,8 @@ export async function screenPublicAmlTransactionHistory(
   if (
     typeof history.body.address !== 'string' ||
     !addressEquals(chains.transaction, history.body.address, input.focusAddress.trim()) ||
-    (typeof history.body.chain === 'string' && history.body.chain.toUpperCase() !== chains.address)
+    typeof history.body.chain !== 'string' ||
+    history.body.chain.toUpperCase() !== chains.address
   ) {
     return failure('KYT_TRANSACTION_HISTORY_IDENTITY_MISMATCH', history.status);
   }
@@ -291,8 +292,17 @@ export async function screenPublicAmlTransactionHistory(
     const direction = typeof row.direction === 'string' ? row.direction.toLowerCase() : '';
     const isIncoming = addressEquals(chains.transaction, toAddress, input.focusAddress);
     const isOutgoing = addressEquals(chains.transaction, fromAddress, input.focusAddress);
-    if (input.direction === 'deposit' ? (isIncoming || direction === 'in') : (isOutgoing || direction === 'out')) {
+    const hasExplicitEndpoints = Boolean(fromAddress || toAddress);
+    if (input.direction === 'deposit'
+      ? (hasExplicitEndpoints ? isIncoming : direction === 'in')
+      : (hasExplicitEndpoints ? isOutgoing : direction === 'out')) {
       focusDirectionMatched = true;
+    }
+    if (input.blockHash) {
+      const providerBlockHash = fieldString(row, 'block_hash', 'blockHash');
+      if (providerBlockHash && providerBlockHash.toLowerCase() !== input.blockHash.toLowerCase()) {
+        return failure('KYT_TRANSACTION_BLOCK_HASH_MISMATCH', history.status);
+      }
     }
 
     let tokenContract: string | null = null;
@@ -388,7 +398,13 @@ export async function screenPublicAmlTransactionHistory(
   const entities = Array.isArray(enrichment.body.entities)
     ? enrichment.body.entities.filter(isRecord)
     : [];
-  const assessed: Array<{ address: string; score: number; level: string; sanctioned: boolean }> = [];
+  const assessed: Array<{
+    address: string;
+    score: number;
+    level: string;
+    sanctioned: boolean;
+    riskReview: boolean;
+  }> = [];
 
   for (const address of participantAddresses) {
     const entity = entities.find((candidate) => {
@@ -406,29 +422,53 @@ export async function screenPublicAmlTransactionHistory(
     const axes = isRecord(entity.axes) ? entity.axes : {};
     const legal = isRecord(axes.legal_status) ? axes.legal_status : null;
     const legalCategory = typeof legal?.category === 'string' ? legal.category.toLowerCase() : '';
+    const assetControl = isRecord(axes.asset_control) ? axes.asset_control : null;
+    const assetControlCategory = typeof assetControl?.category === 'string' ? assetControl.category.toLowerCase() : '';
     const breakdown = isRecord(entity.risk.breakdown) ? entity.risk.breakdown : {};
     const propagated = Array.isArray(breakdown.propagated_sources) ? breakdown.propagated_sources : [];
     const propagatedSanction = propagated.some((source) =>
       isRecord(source) && riskCategoryIsSanctioned(source.category),
     );
+    const frozenDirect = isRecord(breakdown.frozen_direct) ? breakdown.frozen_direct : null;
+    const issuers = [
+      ...(Array.isArray(assetControl?.issuers) ? assetControl.issuers : []),
+      ...(Array.isArray(frozenDirect?.issuers) ? frozenDirect.issuers : []),
+    ].filter((value): value is string => typeof value === 'string').map((value) => value.toLowerCase());
+    const frozenTokens = [
+      ...(Array.isArray(assetControl?.assets) ? assetControl.assets : []),
+      ...(Array.isArray(frozenDirect?.tokens) ? frozenDirect.tokens : []),
+    ].filter((value): value is string => typeof value === 'string').map((value) => value.toUpperCase());
+    const freezeSignal = assetControlCategory === 'issuer-freeze' || Boolean(frozenDirect);
+    const issuerFreezeMatchesAsset = input.asset === 'USDT' &&
+      (issuers.includes('tether') || frozenTokens.includes('USDT'));
+    const otherFreezeNeedsReview = freezeSignal && !issuerFreezeMatchesAsset;
+    const business = isRecord(axes.business) ? axes.business : null;
+    const actor = isRecord(axes.actor) ? axes.actor : null;
+    const businessCategory = typeof business?.category === 'string' ? business.category.toLowerCase() : '';
+    const actorCategory = typeof actor?.category === 'string' ? actor.category.toLowerCase() : '';
+    const riskyIdentity = ['mixer', 'tumbler', 'darknet_market', 'fraud', 'scam', 'phishing', 'hack', 'ransomware', 'illicit_actor']
+      .includes(businessCategory) || ['hacker', 'scammer', 'ransomware_operator', 'illicit_actor']
+      .includes(actorCategory);
     assessed.push({
       address,
       score: entity.risk.score,
       level,
-      sanctioned: riskCategoryIsSanctioned(legalCategory) || propagatedSanction,
+      sanctioned: riskCategoryIsSanctioned(legalCategory) || propagatedSanction || issuerFreezeMatchesAsset,
+      riskReview: otherFreezeNeedsReview || riskyIdentity,
     });
   }
 
   const maxScore = Math.max(...assessed.map((item) => item.score));
   const hasSanctions = assessed.some((item) => item.sanctioned);
+  const hasReviewSignal = assessed.some((item) => item.riskReview);
   const decision = hasSanctions || maxScore >= 90
     ? 'block'
-    : maxScore >= 25 || assessed.some((item) => item.level === 'high' || item.level === 'medium')
+    : hasReviewSignal || maxScore >= 25 || assessed.some((item) => item.level === 'high' || item.level === 'medium')
       ? 'review'
       : 'allow';
   const riskLevel = hasSanctions ? 'critical' : scoreLevel(maxScore);
   const riskList = assessed
-    .filter((item) => item.sanctioned || item.score >= 25 || item.level === 'high' || item.level === 'medium' || item.level === 'critical')
+    .filter((item) => item.sanctioned || item.riskReview || item.score >= 25 || item.level === 'high' || item.level === 'medium' || item.level === 'critical')
     .filter((item) => !addressEquals(chains.transaction, item.address, input.focusAddress));
 
   const riskyInbound = input.direction === 'deposit'
@@ -466,6 +506,7 @@ export async function screenPublicAmlTransactionHistory(
       aml_score: item.score,
       risk_level: item.level,
       sanctioned: item.sanctioned,
+      issuer_frozen_or_risky_identity: item.riskReview,
     })),
     transfers,
   };
