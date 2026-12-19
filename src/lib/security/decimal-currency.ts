@@ -40,6 +40,9 @@ export function multiplyPositiveDecimalStringsCeil(
     }
 
     let digits = (integerPart + fractionPart).replace(/^0+(?=\d)/, '');
+    if (/^0+$/.test(digits)) {
+      throw new RangeError('Both decimal operands must be positive.');
+    }
     let scale = fractionPart.length - exponent;
 
     if (scale < 0) {
