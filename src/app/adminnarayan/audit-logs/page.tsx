@@ -5,6 +5,7 @@ import { ExportLogsButton } from "./ExportLogsButton";
 import { AuditLogFilters } from "./AuditLogFilters";
 import { formatUtcDateTime } from "@/lib/date-utils";
 import { LocalizedText } from '@/components/i18n/localized-text';
+import { sanitizePostgrestSearchTerm } from "@/lib/security/postgrest-filter";
 
 export const dynamic = "force-dynamic";
 
@@ -48,8 +49,9 @@ export default async function AdminAuditLogsPage({ searchParams }: PageProps) {
   }
 
   // Filter by search string (Target ID or Action match)
-  if (search) {
-    query = query.or(`action.ilike.%${search}%,target_id.ilike.%${search}%`);
+  const sanitizedSearch = search ? sanitizePostgrestSearchTerm(search, 80) : "";
+  if (sanitizedSearch) {
+    query = query.or(`action.ilike.%${sanitizedSearch}%,target_id.ilike.%${sanitizedSearch}%`);
   }
 
   const { data: logs, error } = await query;
@@ -81,7 +83,7 @@ export default async function AdminAuditLogsPage({ searchParams }: PageProps) {
         </CardHeader>
         <CardContent>
           {error ? (
-            <p className="text-sm text-red-400">{<LocalizedText value={"Failed to load audit logs: "} />}{error.message}</p>
+            <p className="text-sm text-red-400">{<LocalizedText value={"Failed to load audit logs. Please retry or check server logs."} />}</p>
           ) : !logs || logs.length === 0 ? (
             <p className="text-sm text-slate-400 py-8 text-center">{<LocalizedText value={"No administrative actions matching your criteria."} />}</p>
           ) : (

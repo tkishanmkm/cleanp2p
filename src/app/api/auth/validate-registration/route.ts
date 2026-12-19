@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { extractClientTelemetry, logSecurityEvent } from '@/lib/telemetry';
 import { assertPlatformControlAllowed } from '@/lib/platform-guard';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,6 +40,13 @@ async function readBoundedBody(req: Request): Promise<string | null> {
 
 export async function POST(req: NextRequest) {
   try {
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'auth:validate_registration',
+      maxRequests: 20,
+      windowSeconds: 900,
+    });
+    if (rateLimited) return rateLimited;
+
     try {
       await assertPlatformControlAllowed('signup');
     } catch (guardErr: any) {

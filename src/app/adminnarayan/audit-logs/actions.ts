@@ -2,6 +2,7 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { sanitizeCsvCell } from "@/lib/security/safe-url";
 
 export async function exportAuditLogsAction(format: "csv" | "json") {
   const auth = await verifyServerAdmin();
@@ -27,7 +28,8 @@ export async function exportAuditLogsAction(format: "csv" | "json") {
     .order("created_at", { ascending: false });
 
   if (error || !logs) {
-    return { success: false, error: error?.message || "Failed to retrieve logs" };
+    console.error("[Admin Audit Export] Failed to query audit logs:", error?.code || "unknown");
+    return { success: false, error: "Unable to export audit logs right now." };
   }
 
   if (format === "json") {
@@ -40,18 +42,17 @@ export async function exportAuditLogsAction(format: "csv" | "json") {
     };
   }
 
-  // Generate CSV format
+  // Generate CSV format with spreadsheet formula injection neutralization
   const headers = ["ID", "Timestamp", "Admin Name", "Action", "Target ID", "Details"];
   const csvRows = logs.map((log) => {
     const adminName = (log.admin as any)?.full_name || "Unknown";
-    const detailsStr = JSON.stringify(log.details || {}).replace(/"/g, '""');
     return [
-      `"${log.id}"`,
-      `"${log.created_at}"`,
-      `"${adminName}"`,
-      `"${log.action}"`,
-      `"${log.target_id || ""}"`,
-      `"${detailsStr}"`,
+      sanitizeCsvCell(log.id),
+      sanitizeCsvCell(log.created_at),
+      sanitizeCsvCell(adminName),
+      sanitizeCsvCell(log.action),
+      sanitizeCsvCell(log.target_id || ""),
+      sanitizeCsvCell(log.details || {}),
     ].join(",");
   });
 

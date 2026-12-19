@@ -1,4 +1,5 @@
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 export class P2PEscrowService {
   /**
@@ -6,6 +7,9 @@ export class P2PEscrowService {
    * This does not sign or broadcast an on-chain transaction.
    */
   static async lockTradeEscrow(tradeId: string, sellerId: string, amountUnits: number) {
+    if (!isProductionFundsMovementReleased()) {
+      throw new Error('PRODUCTION_P2P_SETTLEMENT_DISABLED: production escrow reservations are not released.');
+    }
     const supabase = getSupabaseAdminClient();
     const { error } = await supabase.rpc('lock_p2p_escrow', {
       p_trade_id: tradeId,

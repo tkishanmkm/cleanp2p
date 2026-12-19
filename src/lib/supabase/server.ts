@@ -1,4 +1,5 @@
 import 'server-only';
+import { isLocalDevelopmentHttpUrl } from '@/lib/security/url-validation';
 import { createServerClient } from "@supabase/ssr";
 import { createClient as createSupabaseClient, type SupabaseClient } from '@supabase/supabase-js';
 
@@ -7,9 +8,7 @@ let serverAdminClient: SupabaseClient | null = null;
 function requireSupabaseUrl(): string {
   const value = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '').trim();
   const isProductionUrl = value.startsWith('https://');
-  const isLocalDevelopmentUrl =
-    process.env.NODE_ENV !== 'production' &&
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(value);
+  const isLocalDevelopmentUrl = isLocalDevelopmentHttpUrl(value, process.env.NODE_ENV);
 
   if (!value || (!isProductionUrl && !isLocalDevelopmentUrl) || value.includes('placeholder')) {
     throw new Error('Supabase URL is not configured with a valid HTTPS endpoint.');
@@ -25,7 +24,7 @@ function requireSupabaseAnonKey(): string {
   return value;
 }
 
-export async function createClient() {
+export async function createClient(accessToken?: string | null) {
   const { cookies } = await import("next/headers");
   const cookieStore = await cookies();
 
@@ -41,6 +40,7 @@ export async function createClient() {
         secure: true,
         path: "/",
       },
+      ...(accessToken?.trim() ? { global: { headers: { Authorization: `Bearer ${accessToken.trim()}` } } } : {}),
       cookies: {
         getAll() {
           return cookieStore.getAll();

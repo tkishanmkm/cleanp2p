@@ -1,4 +1,5 @@
 import { ethers } from 'ethers';
+import { assertLegacyExportableSigningDisabled } from '@/lib/security/production-funds-readiness';
 import { createPublicClient, http } from 'viem';
 import { mainnet } from 'viem/chains';
 import {
@@ -25,52 +26,52 @@ export interface ChainConfig {
   usdtDecimals?: number;
 }
 
-export const SUPPORTED_EVM_CHAINS: Record<string, ChainConfig> = {
-  ERC20: {
-    chainId: 1,
-    name: 'Ethereum Mainnet',
-    networkCode: 'ERC20',
-    nativeSymbol: 'ETH',
-    nativeDecimals: 18,
-    rpcUrls: [
-      process.env.ETH_RPC_URL || '',
-      process.env.EVM_RPC_URL || '',
-      'https://cloudflare-eth.com',
-      'https://eth.llamarpc.com',
-    ].filter(Boolean),
-    blockExplorer: 'https://etherscan.io',
-    isTestnet: false,
-    requiredConfirmations: 12,
-    // Mainnet payout contract is intentionally fixed: environment overrides could route withdrawals into counterfeit tokens.
-    usdtContractAddress: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
-    usdtDecimals: 6,
-  },
-  BEP20: {
-    chainId: 56,
-    name: 'BNB Smart Chain',
-    networkCode: 'BEP20',
-    nativeSymbol: 'BNB',
-    nativeDecimals: 18,
-    rpcUrls: [
-      process.env.BSC_RPC_URL || '',
-      'https://bsc-dataseed.binance.org',
-      'https://bsc-dataseed1.defibit.io',
-      'https://binance.llamarpc.com',
-    ].filter(Boolean),
-    blockExplorer: 'https://bscscan.com',
-    isTestnet: false,
-    requiredConfirmations: 15,
-    // BSC mainnet USDT contract is fixed to prevent counterfeit-token payouts.
-    usdtContractAddress: '0x55d398326f99059fF775485246999027B3197955',
-    usdtDecimals: 18, // BSC USDT uses 18 decimals
-  },
-};
+export const SUPPORTED_EVM_CHAINS: Readonly<Record<string, ChainConfig>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, ChainConfig>, {
+    ERC20: {
+      chainId: 1,
+      name: 'Ethereum Mainnet',
+      networkCode: 'ERC20',
+      nativeSymbol: 'ETH',
+      nativeDecimals: 18,
+      rpcUrls: [
+        process.env.ETH_RPC_URL || '',
+        process.env.EVM_RPC_URL || '',
+        'https://cloudflare-eth.com',
+        'https://eth.llamarpc.com',
+      ].filter(Boolean),
+      blockExplorer: 'https://etherscan.io',
+      isTestnet: false,
+      requiredConfirmations: 12,
+      // Mainnet payout contract is intentionally fixed: environment overrides could route withdrawals into counterfeit tokens.
+      usdtContractAddress: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+      usdtDecimals: 6,
+    },
+    BEP20: {
+      chainId: 56,
+      name: 'BNB Smart Chain',
+      networkCode: 'BEP20',
+      nativeSymbol: 'BNB',
+      nativeDecimals: 18,
+      rpcUrls: [
+        process.env.BSC_RPC_URL || '',
+        'https://bsc-dataseed.binance.org',
+        'https://bsc-dataseed1.defibit.io',
+        'https://binance.llamarpc.com',
+      ].filter(Boolean),
+      blockExplorer: 'https://bscscan.com',
+      isTestnet: false,
+      requiredConfirmations: 15,
+      // BSC mainnet USDT contract is fixed to prevent counterfeit-token payouts.
+      usdtContractAddress: '0x55d398326f99059fF775485246999027B3197955',
+      usdtDecimals: 18, // BSC USDT uses 18 decimals
+    },
+  }),
+);
 
 // Map shorthand aliases to standard network keys
-export function normalizeNetworkCode(network: string): string {
-  const norm = (network || '').toUpperCase().trim();
-
-  const aliasMap: Record<string, string> = {
+const NETWORK_ALIASES: Readonly<Record<string, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, string>, {
     ETH: 'ERC20',
     ETHEREUM: 'ERC20',
     MAINNET: 'ERC20',
@@ -86,8 +87,12 @@ export function normalizeNetworkCode(network: string): string {
     BITCOIN: 'BTC',
     LTC: 'LTC',
     LITECOIN: 'LTC',
-  };
-  return aliasMap[norm] || norm;
+  }),
+);
+
+export function normalizeNetworkCode(network: string): string {
+  const norm = (network || '').toUpperCase().trim();
+  return Object.hasOwn(NETWORK_ALIASES, norm) ? NETWORK_ALIASES[norm] : norm;
 }
 
 /**
@@ -105,13 +110,11 @@ export function getEvmProvider(network: string): ethers.JsonRpcProvider {
     return cached;
   }
 
-  const config = SUPPORTED_EVM_CHAINS[normalized];
+  const config = Object.hasOwn(SUPPORTED_EVM_CHAINS, normalized)
+    ? SUPPORTED_EVM_CHAINS[normalized]
+    : undefined;
   if (!config) {
-    // Fallback to default EVM RPC
-    const defaultUrl = process.env.EVM_RPC_URL || 'https://cloudflare-eth.com';
-    const provider = new ethers.JsonRpcProvider(defaultUrl);
-    providerCache.set(normalized, provider);
-    return provider;
+    throw new Error('Unsupported EVM network; refusing to select a default chain provider.');
   }
 
   const primaryRpc = config.rpcUrls[0];
@@ -152,6 +155,7 @@ export async function getEvmHotWalletSigner(network: string = 'ERC20'): Promise<
   signer: ethers.Wallet | null;
   address: string | null;
 }> {
+  assertLegacyExportableSigningDisabled();
   const provider = getEvmProvider(network);
 
   try {

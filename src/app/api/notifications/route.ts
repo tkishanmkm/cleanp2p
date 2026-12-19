@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 
@@ -40,7 +41,11 @@ export async function PATCH(req: Request) {
 
     let body: unknown;
     try {
-      body = await req.json();
+      const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    body = boundedJsonBody.data;
     } catch {
       return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
     }

@@ -7,6 +7,7 @@ import { verifyEvmWithdrawalEvidence, getFinalizedEvmWithdrawalReceiptProof, ERC
 const txHash = '0x' + 'a'.repeat(64);
 const destination = '0x1111111111111111111111111111111111111111';
 const sender = '0x2222222222222222222222222222222222222222';
+const relayer = '0x3333333333333333333333333333333333333333';
 const contract = '0xdac17f958d2ee523a2206206994597c13d831ec7';
 const blockHash = '0x' + 'c'.repeat(64);
 const topicAddress = (address: string) => ethers.zeroPadValue(address, 32);
@@ -18,7 +19,7 @@ const base = {
   expectedAmount: '12.5',
   outputIndex: 3,
   tokenContract: contract,
-  transaction: { hash: txHash, from: sender, to: contract, blockNumber: 100, blockHash },
+  transaction: { hash: txHash, from: relayer, to: contract, blockNumber: 100, blockHash },
   receipt: {
     hash: txHash, status: 1, blockNumber: 100, blockHash,
 
@@ -36,9 +37,13 @@ const base = {
   canonicalBlockHash: blockHash,
 };
 
-test('verifies exact ERC20 transfer recipient, contract, amount and log index', () => {
+test('verifies exact ERC20 transfer and screens both the token sender and EVM transaction relayer', () => {
   assert.deepEqual(verifyEvmDepositEvidence(base), {
-    confirmations: 12, blockNumber: 100, blockHash, fromAddress: sender,
+    confirmations: 12,
+    blockNumber: 100,
+    blockHash,
+    fromAddress: sender,
+    fromAddresses: [relayer, sender],
   });
 });
 

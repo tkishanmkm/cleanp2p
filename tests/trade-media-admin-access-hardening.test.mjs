@@ -24,7 +24,8 @@ test('private media proxy uses the canonical admin resolver and blocks inactive 
     assert.match(mediaProxy, new RegExp(`'${status}'`));
   }
   assert.match(mediaProxy, /adminSupabase\.rpc\([\s\S]{0,120}'verify_admin_login'/);
-  assert.match(mediaProxy, /profile\.role === 'moderator' \|\| isVerifiedAdmin/);
+  assert.doesNotMatch(mediaProxy, /profile\.role === 'moderator'/);
+  assert.match(mediaProxy, /verifyServerAdmin\(req,\s*\{\s*allowSupportReadOnly:\s*true\s*\}\)/);
   assert.match(mediaProxy, /mediaMessage\.visibility === 'moderator_only'[\s\S]{0,150}!isModerator[\s\S]{0,100}mediaMessage\.sender_id !== user\.id/);
   assert.match(mediaProxy, /Cache-Control': 'private, no-store/);
   assert.match(mediaProxy, /X-Content-Type-Options': 'nosniff'/);
@@ -33,7 +34,7 @@ test('private media proxy uses the canonical admin resolver and blocks inactive 
 test('uploads remain participant-only and moderator-only evidence requires a disputed trade', () => {
   assert.match(uploadRoute, /trade\.buyer_id !== user\.id && trade\.seller_id !== user\.id/);
   assert.match(uploadRoute, /visibility === 'moderator_only'[\s\S]{0,220}!\['disputed', 'dispute'\]\.includes\(String\(trade\.status/);
-  assert.match(uploadRoute, /uploadToB2\(key, finalBuffer, finalContentType\)/);
+  assert.match(uploadRoute, /uploadToB2\(key, finalBuffer, finalContentType, finalContentEncoding\)/);
   assert.match(uploadRoute, /\.from\('trade_files'\)/);
   assert.match(uploadRoute, /\.from\('trade_messages'\)/);
 });

@@ -66,6 +66,7 @@ BEGIN
       AND position('record_platform_ledger_entry(' in caller.prosrc)>0;
 
     IF v_callers IS DISTINCT FROM ARRAY[
+        'admin_settle_support_dispute_split_atomic',
         'complete_onchain_withdrawal',
         'process_failed_withdrawal',
         'release_trade_escrow'
@@ -78,9 +79,14 @@ BEGIN
           AND (
               caller.prosecdef IS NOT TRUE
               OR pg_catalog.pg_get_userbyid(caller.proowner)<>'postgres'
+              OR NOT ('search_path=""' = ANY(coalesce(caller.proconfig,ARRAY[]::text[])))
+              OR pg_catalog.has_function_privilege('anon',caller.oid,'EXECUTE')
+              OR pg_catalog.has_function_privilege('authenticated',caller.oid,'EXECUTE')
+              OR pg_catalog.has_function_privilege('service_role',caller.oid,'EXECUTE')
+                  IS DISTINCT FROM (caller.proname IN ('admin_settle_support_dispute_split_atomic','release_trade_escrow'))
           )
     ) OR pg_catalog.has_function_privilege('service_role',v_ledger,'EXECUTE') THEN
-        RAISE EXCEPTION 'Only the three postgres-owned withdrawal/escrow settlement RPCs may invoke the ledger helper';
+        RAISE EXCEPTION 'Only the reviewed postgres-owned SECURITY DEFINER settlement callers may invoke the platform ledger helper';
     END IF;
 
     IF NOT EXISTS (

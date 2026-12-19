@@ -44,7 +44,7 @@ export default async function UserProfilePage({ params }: PageProps) {
   try {
     const { data: adsData, error: adsError } = await supabase
       .from('ads')
-      .select('*')
+      .select('id, public_ad_id, public_id, type, ad_type, trade_type, asset_symbol, asset, coin, crypto_currency, token_symbol, fiat_symbol, fiat_currency, currency, price, unit_price, fixed_price, fixed_rate, price_type, pricing_type, margin, margin_percentage, price_margin, total_amount, available_amount, min_amount, max_amount, min_limit, max_limit, payment_methods, is_active, active, status, created_at, terms, remarks, offer_label, label, payment_window, payment_window_minutes')
       .eq('user_id', profile.id)
       .neq('status', 'DELETED')
       .or('active.eq.true,is_active.eq.true,status.eq.active,status.eq.published')
@@ -57,7 +57,7 @@ export default async function UserProfilePage({ params }: PageProps) {
       // Fallback to p2p_ads if table is structured under view
       const { data: p2pAdsData } = await supabase
         .from('p2p_ads')
-        .select('*')
+        .select('id, public_ad_id, ad_type, type, crypto_currency, coin, asset_symbol, fiat_currency, fiat_symbol, price, pricing_type, margin, min_limit, max_limit, min_trade_limit_usd, payment_method, payment_methods, terms, active, is_active, status, created_at')
         .eq('user_id', profile.id)
         .neq('status', 'DELETED')
         .or('active.eq.true,is_active.eq.true,status.eq.active,status.eq.published')
@@ -117,84 +117,33 @@ export default async function UserProfilePage({ params }: PageProps) {
       ...ad,
     }));
 
-  // 3. Aggregate Real Trade Stats & Dynamic Averages from trades table
-  let completedTradeCount = Number(profile.completed_trades || 0);
-  let totalVolumeUSD = Number(profile.trade_volume ?? profile.total_volume_usd ?? profile.total_traded_usd ?? 0);
-  let avgPayTimeSeconds: number | null = null;
-  let avgReleaseTimeSeconds: number | null = null;
-
-  try {
-    const { data: userTrades } = await supabase
-      .from('trades')
-      .select('id, buyer_id, seller_id, created_at, paid_at, marked_paid_at, released_at, completed_at, resolved_at, fiat_amount, fiat_amount_usd, amount_usd, price, amount, crypto_amount, status')
-      .or(`buyer_id.eq.${profile.id},seller_id.eq.${profile.id}`);
-
-    if (userTrades && userTrades.length > 0) {
-      const completedList = userTrades.filter((t) => {
-        const s = String(t.status || '').toLowerCase();
-        return ['completed', 'released', 'resolved', 'paid', 'settled'].includes(s);
-      });
-
-      if (completedList.length > 0) {
-        completedTradeCount = completedList.length;
-
-        const calculatedVolume = completedList.reduce((acc, t) => {
-          const val = Number(t.fiat_amount || t.fiat_amount_usd || t.amount_usd || 0);
-          if (val > 0) return acc + val;
-          const cryptoAmt = Number(t.amount || t.crypto_amount || 0);
-          const unitPrice = Number(t.price || 0);
-          if (cryptoAmt > 0 && unitPrice > 0) return acc + (cryptoAmt * unitPrice);
-          return acc;
-        }, 0);
-
-        if (calculatedVolume > 0) {
-          totalVolumeUSD = calculatedVolume;
-        }
-
-        // Avg Pay Time (for buyer trades): AVG(marked_paid_at - created_at)
-        let buyerPaySum = 0;
-        let buyerPayCount = 0;
-        for (const t of userTrades) {
-          if (t.buyer_id === profile.id) {
-            const paidStr = t.marked_paid_at || t.paid_at;
-            const createdStr = t.created_at;
-            if (paidStr && createdStr) {
-              const diffSec = (new Date(paidStr).getTime() - new Date(createdStr).getTime()) / 1000;
-              if (diffSec >= 5 && diffSec <= 86400) {
-                buyerPaySum += diffSec;
-                buyerPayCount++;
-              }
-            }
-          }
-        }
-        if (buyerPayCount > 0) {
-          avgPayTimeSeconds = Math.round(buyerPaySum / buyerPayCount);
-        }
-
-        // Avg Release Time (for seller trades): AVG(released_at - marked_paid_at)
-        let sellerRelSum = 0;
-        let sellerRelCount = 0;
-        for (const t of userTrades) {
-          if (t.seller_id === profile.id) {
-            const paidStr = t.marked_paid_at || t.paid_at;
-            const relStr = t.released_at || t.completed_at || t.resolved_at;
-            if (paidStr && relStr) {
-              const diffSec = (new Date(relStr).getTime() - new Date(paidStr).getTime()) / 1000;
-              if (diffSec >= 5 && diffSec <= 172800) {
-                sellerRelSum += diffSec;
-                sellerRelCount++;
-              }
-            }
-          }
-        }
-        if (sellerRelCount > 0) {
-          avgReleaseTimeSeconds = Math.round(sellerRelSum / sellerRelCount);
-        }
-      }
-    }
-  } catch (tradeErr) {
-    console.warn('Trades stats query notice:', tradeErr);
-  }
+  // Public stats are served from the restricted public_profiles projection.
+  // Do not load entire private trade rows, counterparties, exact timestamps or
+  // amounts under the service role merely to recalculate public aggregates.
+  const safeStatNumber = (value: unknown): number | null => {
+    const parsed = typeof value === 'number' ? value : Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 && parsed < 1e15 ? parsed : null;
+  };
+  const completedTradeCount = Math.floor(
+    safeStatNumber(profile.completed_trades ?? profile.total_completed_trades) ?? 0
+  );
+  const totalVolumeUSD = safeStatNumber(
+    profile.trade_volume ?? profile.total_volume_usd ?? profile.total_traded_usd
+  ) ?? 0;
+  const averageMinutesToSeconds = (value: unknown, maxMinutes: number): number | null => {
+    const minutes = safeStatNumber(value);
+    if (minutes === null || minutes <= 0 || minutes > maxMinutes) return null;
+    const seconds = Math.round(minutes * 60);
+    return seconds >= 5 ? seconds : null;
+  };
+  const avgPayTimeSeconds = averageMinutesToSeconds(
+    profile.avg_payment_time_mins ?? profile.avg_payment_minutes ?? profile.avg_pay_time,
+    24 * 60,
+  );
+  const avgReleaseTimeSeconds = averageMinutesToSeconds(
+    profile.avg_release_time_mins ?? profile.avg_release_minutes ?? profile.avg_release_time,
+    48 * 60,
+  );
 
   // 4. Fetch Feedbacks (Trade feedback received and given from public.feedback)
   let receivedFeedbacks: any[] = [];

@@ -1,5 +1,6 @@
 import { supabase } from './client';
 import { normalizePrimaryWalletAssetBalance } from '@/lib/wallet-balance-normalization';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 export interface WalletAssetBalance {
   wallet_id: string;
@@ -52,6 +53,17 @@ export interface DepositAddressRecord {
   updated_at: string;
 }
 
+export interface PlatformWalletRecord {
+  id: string;
+  role: 'hot_wallet' | 'cold_storage' | 'fee_collector' | 'escrow_pool';
+  asset_code: string;
+  network_code: string;
+  public_address: string;
+  custody_provider: string;
+  status: 'active' | 'inactive' | 'deprecated';
+  created_at: string;
+  updated_at: string;
+}
 export interface RpcResponse<T = unknown> {
   data: T | null;
   error: Error | null;
@@ -111,6 +123,9 @@ export async function completeTrade(
   tradeId: string
 ): Promise<RpcResponse<{ success: boolean; trade_id: string; credited_amount: number; fee: number; status: string }>> {
   try {
+    if (!isProductionFundsMovementReleased()) {
+      return { data: null, error: new Error('PRODUCTION_P2P_SETTLEMENT_DISABLED: escrow settlement is not released.') };
+    }
     const { data, error } = await supabase.rpc('complete_trade', {
       p_trade_id: tradeId,
     });

@@ -39,14 +39,17 @@ test('V2 canonical HMAC and V1 raw-body HMAC are validated independently', () =>
 
 test('webhook derives ownership from registered session and rejects payload mismatch', () => {
   assert.match(source, /Session is not registered to exactly one user/);
-  assert.match(source, /String\(payloadUserId\) !== userId/);
+  assert.match(source, /typeof payloadUserId !== 'string' || payloadUserId !== userId/);
   assert.match(source, /Unable to verify registered session ownership/);
   assert.match(source, /kycBySession\.data\.length !== 1/);
 });
 
-test('provider identity fields are bounded and duplicate filters are parameterized', () => {
+test('provider identity fields are minimized, HMAC-fingerprinted, and duplicate filters are parameterized', () => {
   assert.match(source, /safeProviderText\(value: unknown, maxLength: number\)/);
-  assert.match(source, /\.eq\('id_document_number', documentNumber\)/);
+  assert.match(source, /from\('kyc_identity_fingerprints'\)/);
+  assert.match(source, /\.eq\('id_document_number_hash', documentFingerprint\)/);
+  assert.doesNotMatch(source, /updatePayload\.id_document_number/);
+  assert.doesNotMatch(source, /updatePayload\.address_street/);
   assert.match(source, /\.eq\('full_name', extractedFullName\)/);
   assert.match(source, /\.eq\('date_of_birth', extractedDob\)/);
   assert.doesNotMatch(source, /duplicateQuery\.or\(/);

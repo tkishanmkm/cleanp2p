@@ -19,11 +19,13 @@ export const supabaseAdmin = supabaseUrl && supabaseKey ? serviceRoleClient : nu
 // Credit-bearing USDT contracts are a fixed allowlist, not operator-overridable
 // environment settings. An accidental or malicious override could otherwise make
 // a fake token contract appear canonical to the deposit scanner.
-export const CANONICAL_USDT_CONTRACTS: Readonly<Record<string, string>> = Object.freeze({
-  ERC20: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
-  BEP20: '0x55d398326f99059fF775485246999027B3197955',
-  TRC20: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
-});
+export const CANONICAL_USDT_CONTRACTS: Readonly<Record<string, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, string>, {
+    ERC20: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+    BEP20: '0x55d398326f99059fF775485246999027B3197955',
+    TRC20: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+  }),
+);
 
 function recordPendingDepositRpcResult(
   data: unknown,
@@ -85,15 +87,20 @@ export async function getMonitoredAddresses(): Promise<{
   try {
     // Page every registry; PostgREST's default row cap must not silently hide
     // deposit addresses when the wallet population grows beyond one page.
+    const MAX_MONITORED_WALLET_ROWS = 50_000;
     const fetchAllRows = async (queryFactory: (from: number, to: number) => any): Promise<any[]> => {
       const rows: any[] = [];
-      for (let from = 0; ; from += 500) {
+      for (let from = 0; from < MAX_MONITORED_WALLET_ROWS; from += 500) {
         const { data, error } = await queryFactory(from, from + 499);
         if (error) throw new Error(error.message || 'Wallet address registry query failed.');
         const page = Array.isArray(data) ? data : [];
         rows.push(...page);
+        if (rows.length >= MAX_MONITORED_WALLET_ROWS) {
+          throw new Error(`Monitored wallet scan exceeded ${MAX_MONITORED_WALLET_ROWS} row safety bound.`);
+        }
         if (page.length < 500) return rows;
       }
+      return rows;
     };
 
     const [primaryAddresses, fallbackAddresses, userWallets] = await Promise.all([
@@ -560,6 +567,7 @@ async function scanTronDeposits(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }),
+        signal: AbortSignal.timeout(10_000),
       });
       if (blockRes.ok) {
         const bData = await blockRes.json();
@@ -575,6 +583,7 @@ async function scanTronDeposits(
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({}),
+          signal: AbortSignal.timeout(10_000),
         });
         if (nowBlockRes.ok) {
           const nbData = await nowBlockRes.json();
@@ -598,7 +607,7 @@ async function scanTronDeposits(
     for (const monitoredAddr of monitoredTronAddresses) {
       try {
         const accountUrl = `${tronGridHost}/v1/accounts/${monitoredAddr}/transactions/trc20?limit=20`;
-        const res = await fetch(accountUrl, { headers: tronGridHeaders });
+        const res = await fetch(accountUrl, { headers: tronGridHeaders, signal: AbortSignal.timeout(10_000) });
         if (res.ok) {
           const json = await res.json();
           const items = Array.isArray(json?.data) ? json.data : [];
@@ -648,6 +657,7 @@ async function scanTronDeposits(
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ value: txId }),
+                  signal: AbortSignal.timeout(10_000),
                 });
                 if (txInfoRes.ok) {
                   const txInfo = await txInfoRes.json();
@@ -697,7 +707,7 @@ async function scanTronDeposits(
     for (const cAddr of knownContracts) {
       try {
         const eventUrl = `${tronGridHost}/v1/contracts/${cAddr}/events?event_name=Transfer&limit=50&order_by=block_timestamp,desc`;
-        const res = await fetch(eventUrl, { headers: tronGridHeaders });
+        const res = await fetch(eventUrl, { headers: tronGridHeaders, signal: AbortSignal.timeout(10_000) });
         if (res.ok) {
           const data = await res.json();
           for (const evt of data.data || []) {
@@ -802,6 +812,7 @@ async function scanTronDeposits(
                     },
                   ],
                 }),
+                signal: AbortSignal.timeout(10_000),
               });
               if (!res.ok) return null;
               const json = await res.json();
@@ -919,7 +930,9 @@ async function scanBtcDeposits(
 
   for (const btcAddr of Array.from(monitoredBtcAddresses)) {
     try {
-      const res = await fetch(`${btcApiBase}/address/${btcAddr}/txs`);
+      const res = await fetch(`${btcApiBase}/address/${btcAddr}/txs`, {
+        signal: AbortSignal.timeout(10_000),
+      });
       if (!res.ok) continue;
 
       const txs = await res.json();
@@ -978,7 +991,9 @@ async function scanLtcDeposits(
 
   for (const ltcAddr of Array.from(monitoredLtcAddresses)) {
     try {
-      const res = await fetch(`${ltcApiBase}/address/${ltcAddr}/txs`);
+      const res = await fetch(`${ltcApiBase}/address/${ltcAddr}/txs`, {
+        signal: AbortSignal.timeout(10_000),
+      });
       if (!res.ok) continue;
 
       const txs = await res.json();
@@ -1126,11 +1141,13 @@ export async function runDepositIngestion(): Promise<{
     errors: [],
   };
 
-  if (ltcAddresses.size > 0) {
+  if (ltcAddresses.size > 0 && process.env.WAYONES_ENABLE_LTC_CUSTODY === 'true') {
     const lRes = await scanLtcDeposits(ltcAddresses);
     ltcResult.depositsDetected += lRes.detected;
     ltcResult.depositsCredited += lRes.credited;
     ltcResult.errors.push(...lRes.errors);
+  } else if (ltcAddresses.size > 0) {
+    console.info('[DepositIngestion] Skipping LTC deposit scan (WAYONES_ENABLE_LTC_CUSTODY !== "true").');
   }
   results.push(ltcResult);
 

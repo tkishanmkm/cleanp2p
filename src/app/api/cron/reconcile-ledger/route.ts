@@ -1,19 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import crypto from 'crypto';
+import { verifyWorkerAuth } from '@/lib/security/worker-auth';
 
 export const dynamic = 'force-dynamic';
 
-function verifyCronAuth(authHeader: string | null): boolean {
-  if (!authHeader) return false;
-  const validSecrets = [process.env.CRON_SECRET, process.env.WORKER_SECRET]
-    .filter((s): s is string => Boolean(s && s.trim().length > 0));
-  if (validSecrets.length === 0) return process.env.NODE_ENV === 'development';
-  const headerBuf = Buffer.from(authHeader);
-  for (const secret of validSecrets) {
-    const expectedBuf = Buffer.from(`Bearer ${secret}`);
-    if (headerBuf.length === expectedBuf.length && crypto.timingSafeEqual(headerBuf, expectedBuf)) return true;
-  }
-  return false;
+function verifyCronAuth(req: NextRequest): boolean {
+  return verifyWorkerAuth(req, {
+    allowedSecrets: [process.env.LEDGER_RECONCILIATION_SECRET],
+  }).authorized;
 }
 
 /**
@@ -32,7 +25,7 @@ function unavailable() {
 }
 
 export async function POST(req: NextRequest) {
-  if (!verifyCronAuth(req.headers.get('authorization'))) {
+  if (!verifyCronAuth(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   return unavailable();
@@ -41,7 +34,7 @@ export async function POST(req: NextRequest) {
 // GET must never trigger financial side effects. Keep compatibility with cron
 // providers, but apply the same authorization and fail-closed response.
 export async function GET(req: NextRequest) {
-  if (!verifyCronAuth(req.headers.get('authorization'))) {
+  if (!verifyCronAuth(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   return unavailable();

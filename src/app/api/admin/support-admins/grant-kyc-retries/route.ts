@@ -1,6 +1,8 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { getDiditConfigurationReadiness } from "@/lib/didit-config";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +19,24 @@ export async function POST(req: NextRequest) {
   ) {
     return auth.response || NextResponse.json(
       { success: false, error: "An active Support Admin emergency session with verified 2FA is required." },
-      { status: 403 },
+      { status: 403, headers: { "Cache-Control": "no-store, max-age=0" } },
+    );
+  }
+
+  // A support retry grant is meaningful only when the configured Didit integration
+  // can create a session. This checks local server configuration only; the operator
+  // must separately ensure the configured stable workflow is published and billable.
+  const providerReadiness = getDiditConfigurationReadiness();
+  if (!providerReadiness.ready) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: 'KYC retry grants are unavailable until the Didit integration is configured.',
+        code: providerReadiness.status === 'disabled' ? 'KYC_PROVIDER_DISABLED' : 'DIDIT_CONFIGURATION_NOT_READY',
+        missing: providerReadiness.missing,
+        invalid: providerReadiness.invalid,
+      },
+      { status: 503, headers: { "Cache-Control": "no-store, max-age=0" } },
     );
   }
 
@@ -26,7 +45,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: "Request body is too large." }, { status: 413 });
   }
 
-  const body = await req.json().catch(() => null);
+  const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ success: false, error: "A valid JSON object is required." }, { status: 400 });
   }

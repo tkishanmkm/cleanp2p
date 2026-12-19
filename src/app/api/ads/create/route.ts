@@ -6,6 +6,9 @@ import { getMinimumFiatAmountFromUsd } from '@/lib/currency.server';
 import { assertPlatformControlAllowed } from '@/lib/platform-guard';
 import { generateAdId } from '@/lib/id-generator';
 import { normalizeAdPaymentMethods } from '@/lib/payment-method-catalog';
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { checkUserP2PAdPublishGuard, mapP2PRpcErrorToHttp } from '@/lib/p2p-safety/p2p-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +37,14 @@ export async function POST(req: Request) {
       );
     }
 
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'p2p:ads_create',
+      userId: user.id,
+      maxRequests: 15,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
     // Platform Guard Check
     try {
       await assertPlatformControlAllowed('new_ad', { userId: user.id });
@@ -48,7 +59,7 @@ export async function POST(req: Request) {
     const accountAdmin = getSupabaseAdminClient();
     const { data: accountProfile, error: accountProfileError } = await accountAdmin
       .from('profiles')
-      .select('is_banned, is_restricted, is_suspended, status, account_status')
+      .select('is_banned, is_restricted, is_suspended, is_on_hold, is_emergency_frozen, is_minor_restricted, status, account_status')
       .eq('id', user.id)
       .maybeSingle();
     if (accountProfileError || !accountProfile) {
@@ -57,20 +68,19 @@ export async function POST(req: Request) {
     }
     const profileStatus = String(accountProfile.status || '').trim().toLowerCase();
     const accountStatus = String(accountProfile.account_status || '').trim().toUpperCase();
-    if (accountProfile.is_banned === true || accountProfile.is_restricted === true || accountProfile.is_suspended === true ||
-        ['banned', 'restricted', 'suspended', 'deleted', 'on_hold', 'hold'].includes(profileStatus) ||
-        ['BANNED', 'RESTRICTED', 'SUSPENDED', 'ON_HOLD', 'HOLD', 'BLOCKED', 'DELETION_PENDING', 'DELETED'].includes(accountStatus)) {
+    if (accountProfile.is_banned === true || accountProfile.is_restricted === true ||
+        accountProfile.is_suspended === true || accountProfile.is_on_hold === true ||
+        accountProfile.is_emergency_frozen === true || accountProfile.is_minor_restricted === true ||
+        ['banned', 'restricted', 'suspended', 'deleted', 'inactive', 'on_hold', 'hold'].includes(profileStatus) ||
+        ['BANNED', 'RESTRICTED', 'SUSPENDED', 'ON_HOLD', 'HOLD', 'BLOCKED', 'DELETION_PENDING', 'DELETED', 'INACTIVE', 'FROZEN', 'EMERGENCY_FROZEN', 'MINOR_RESTRICTED'].includes(accountStatus)) {
       return NextResponse.json({ error: 'Your account is not allowed to create new advertisements.', code: 'ACCOUNT_AD_ACCESS_BLOCKED' }, { status: 403 });
     }
 
-    const contentLength = Number(req.headers.get('content-length') || 0);
-    if (Number.isFinite(contentLength) && contentLength > 16 * 1024) {
-      return NextResponse.json({ error: 'Advertisement request is too large.' }, { status: 413 });
+    const parsedAdBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!parsedAdBody.ok) {
+      return NextResponse.json({ error: parsedAdBody.error }, { status: parsedAdBody.status });
     }
-    const formData = await req.json().catch(() => null);
-    if (!formData || typeof formData !== 'object' || Array.isArray(formData)) {
-      return NextResponse.json({ error: 'A valid advertisement JSON object is required.' }, { status: 400 });
-    }
+    const formData = parsedAdBody.data;
 
     // 2. Strip client-controlled identity, row lifecycle, inventory and administrative fields.
     const strippedFormData = { ...formData };
@@ -259,11 +269,11 @@ export async function POST(req: Request) {
       const parsed = Number(value);
       return Number.isFinite(parsed) ? parsed : null;
     };
-    const priceValue = finiteNumeric(cleanPayload.price);
+    let priceValue = finiteNumeric(cleanPayload.price) ?? 0;
     const minValue = finiteNumeric(cleanPayload.min_amount);
     const maxValue = finiteNumeric(cleanPayload.max_amount);
-    if (priceValue === null || priceValue <= 0) {
-      return NextResponse.json({ error: 'A finite positive ad price is required.' }, { status: 400 });
+    if (normalizedIsFixed && (!Number.isFinite(priceValue) || priceValue <= 0)) {
+      return NextResponse.json({ error: 'A finite positive ad price is required for fixed pricing.' }, { status: 400 });
     }
     if (minValue === null || minValue <= 0 || maxValue === null || maxValue <= 0 || maxValue < minValue) {
       return NextResponse.json({ error: 'Valid positive minimum and maximum trade limits are required.' }, { status: 400 });
@@ -319,7 +329,7 @@ export async function POST(req: Request) {
 
     // Authoritative Server-Side ±50% Reference Market Price Validation
     const isFixedPricing = normalizedIsFixed;
-    const effectivePrice = priceValue;
+    let effectivePrice = priceValue;
 
     if (isFixedPricing) {
       if (!Number.isFinite(effectivePrice) || effectivePrice <= 0) {
@@ -367,7 +377,35 @@ export async function POST(req: Request) {
         );
       }
     } else {
-      // Floating/margin pricing validation (-50% to +50%)
+      // Floating price is always derived from a fresh server-side market row.
+      // Never persist a caller-supplied price for a margin-based ad.
+      const { data: marketRow, error: marketError } = await supabase
+        .from('crypto_market_prices')
+        .select('price_in_fiat, updated_at')
+        .eq('asset_symbol', rawAsset)
+        .eq('fiat_symbol', rawFiat)
+        .maybeSingle();
+
+      const referencePrice = marketRow ? finiteNumeric(marketRow.price_in_fiat) : null;
+      const marketUpdatedAt = marketRow?.updated_at ? Date.parse(marketRow.updated_at) : Number.NaN;
+      const marketAgeMs = Date.now() - marketUpdatedAt;
+      if (
+        marketError ||
+        referencePrice === null ||
+        referencePrice <= 0 ||
+        !Number.isFinite(marketUpdatedAt) ||
+        marketAgeMs < -60_000 ||
+        marketAgeMs > 10 * 60_000
+      ) {
+        return NextResponse.json(
+          {
+            error: `A current market reference price is unavailable for ${rawAsset}/${rawFiat}.`,
+            code: 'MARKET_PRICE_STALE',
+          },
+          { status: 503 }
+        );
+      }
+
       const marginPct = marginValue;
       if (!Number.isFinite(marginPct) || marginPct < -50 || marginPct > 150) {
         return NextResponse.json(
@@ -375,7 +413,19 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
+
+      priceValue = referencePrice * (1 + marginPct / 100);
+      effectivePrice = priceValue;
+      if (!Number.isFinite(priceValue) || priceValue <= 0 || priceValue >= 1e18) {
+        return NextResponse.json(
+          { error: 'The calculated floating ad price is invalid.' },
+          { status: 400 }
+        );
+      }
     }
+
+    cleanPayload.price = priceValue;
+    cleanPayload.unit_price = priceValue;
 
     // Persist BUY ads through the same authenticated atomic RPC as the primary
     // P2P endpoint. Both marketplace tables commit together.
@@ -422,6 +472,27 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Minimum completed trades must be a valid non-negative integer.' }, { status: 400 });
     }
 
+    const adSpamGuard = await checkUserP2PAdPublishGuard(getSupabaseAdminClient(), user.id, {
+      direction: 'BUY',
+      asset: rawAsset,
+      fiat: rawFiat,
+      price: priceValue,
+      minLimit: minValue,
+      maxLimit: maxValue,
+    });
+    if (!adSpamGuard.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: adSpamGuard.code,
+          error: adSpamGuard.message,
+          capacity: adSpamGuard.capacity,
+          restriction: adSpamGuard.restriction,
+        },
+        { status: adSpamGuard.statusCode || 409 },
+      );
+    }
+
     const uniqueAdId = generateAdId();
     const { data: rpcResult, error: rpcError } = await supabase.rpc('create_buy_ad_atomic', {
       p_public_ad_id: uniqueAdId,
@@ -447,18 +518,14 @@ export async function POST(req: Request) {
 
     if (rpcError || !rpcResult || rpcResult.success !== true) {
       console.error('[ADS_CREATE] Atomic ad creation RPC rejected:', rpcError?.code || 'invalid_rpc_response');
-      const errorCode = rpcError?.code || 'AD_CREATE_FAILED';
-      const status = errorCode === '42501' ? 403
-        : errorCode === '22023' ? 400
-        : errorCode === '23505' ? 409
-        : 503;
+      const mapped = rpcError ? mapP2PRpcErrorToHttp(rpcError) : { status: 503, code: 'AD_CREATE_FAILED', message: 'Advertisement could not be created in both marketplace records. No partial listing was committed.' };
       return NextResponse.json(
         {
           success: false,
-          error: 'Advertisement could not be created in both marketplace records. No partial listing was committed.',
-          code: errorCode,
+          error: mapped.message,
+          code: mapped.code,
         },
-        { status }
+        { status: mapped.status }
       );
     }
 
@@ -501,9 +568,9 @@ export async function POST(req: Request) {
     });
 
   } catch (err: any) {
-    console.error('[Unhandled Server Error in /api/ads/create]:', err);
+    console.error('[Unhandled Server Error in /api/ads/create]:', { name: err?.name || 'Error' });
     return NextResponse.json(
-      { error: err.message || 'Internal Server Error' }, 
+      { error: 'Unable to create advertisement right now.' },
       { status: 500 }
     );
   }

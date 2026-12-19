@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/utils/supabase/server';
 import { insertPaxonesSystemMessage } from '@/lib/trade-system-messages';
 import { verifyUserTotpForSensitiveAction } from '@/lib/2fa';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { verifyServerAdmin } from '@/lib/server-admin-auth';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { enforceSupabaseMfaAal2 } from '@/lib/security/supabase-mfa';
+import { recordP2PCancellationAttribution } from '@/lib/p2p-safety/p2p-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,6 +77,14 @@ export async function POST(
     if (authResult.error || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'p2p:trade_actions',
+      userId: user.id,
+      maxRequests: 40,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     const rawBody = await readBoundedRequestBody(req);
     if (rawBody === null) {
@@ -173,7 +186,11 @@ export async function POST(
           // B. If not found in p2p_ads, check legacy public.ads
           if (!adRecord) {
             let legacyAdQuery = adminClient.from('ads').select('payment_methods');
-            legacyAdQuery = legacyAdQuery.or(`id.eq.${rawAdRef},public_ad_id.eq.${rawAdRef}`);
+            if (isAdUuid) {
+              legacyAdQuery = legacyAdQuery.or(`id.eq.${rawAdRef},public_ad_id.eq.${rawAdRef}`);
+            } else {
+              legacyAdQuery = legacyAdQuery.eq('public_ad_id', rawAdRef);
+            }
             const { data: legacyData } = await legacyAdQuery.maybeSingle();
             if (legacyData) adRecord = legacyData;
           }
@@ -245,7 +262,7 @@ export async function POST(
       if (rpcError || !rpcData || rpcData.success !== true) {
         const errorMsg = rpcError?.message || rpcData?.message || 'Failed to mark trade as paid.';
         console.error('mark_p2p_trade_paid RPC failed:', errorMsg);
-        return NextResponse.json({ error: errorMsg }, { status: 400 });
+        return NextResponse.json({ error: 'Failed to mark trade as paid.' }, { status: 400 });
       }
 
       // Also sync p2p_trades if applicable
@@ -290,9 +307,11 @@ export async function POST(
     }
 
     if (action === 'RELEASE_ESCROW') {
-      // Do not let user-editable metadata turn the participant release route into an
-      // administrator dispute-settlement path. Admins must use verified admin APIs.
-      if (user.app_metadata?.role === 'admin') {
+      // Keep both user-editable and trusted administrator claims out of the
+      // participant release path. Administrative settlement uses verified admin APIs.
+      const userMetadataClaimsAdmin = user.user_metadata?.role === 'admin';
+      const appMetadataClaimsAdmin = user.app_metadata?.role === 'admin';
+      if (userMetadataClaimsAdmin || appMetadataClaimsAdmin) {
         return NextResponse.json({ error: 'Use the authorized admin workflow for administrative trade actions.' }, { status: 403 });
       }
       if (!trade) {
@@ -303,16 +322,50 @@ export async function POST(
         return NextResponse.json({ error: 'Only the seller can release escrow.' }, { status: 403 });
       }
 
-      // Verify seller can only release when buyer marked paid OR when trade is in dispute
+      // A disputed trade can only be settled through the dedicated verified-admin
+      // dispute workflow. Never route a participant dispute release to the service RPC.
       const rawStatus = String(trade?.status || '').toLowerCase();
       const rawEscrowStatus = String(trade?.escrow_status || '').toUpperCase();
       const isPaid = Boolean(trade?.paid_at || trade?.marked_paid_at || rawEscrowStatus === 'PAID' || ['paid', 'buyer_marked_paid', 'payment_sent'].includes(rawStatus));
-      const isDisputed = Boolean(rawStatus === 'disputed' || rawEscrowStatus === 'DISPUTED');
+      const { data: tradeDisputes, error: disputeLookupError } = await adminClient
+        .from('disputes')
+        .select('id, status')
+        .eq('trade_id', actualTradeId)
+        .limit(20);
 
-      if (!isPaid && !isDisputed) {
+      if (disputeLookupError) {
+        console.error('[trades/actions] Unable to verify dispute state before release.', { code: disputeLookupError.code || null });
+        return NextResponse.json({ error: 'Unable to verify dispute state. Please retry.' }, { status: 503 });
+      }
+
+      const isDisputed = Boolean(
+        trade?.is_disputed === true ||
+        rawStatus === 'disputed' ||
+        rawEscrowStatus === 'DISPUTED' ||
+        (tradeDisputes || []).some((dispute) => String(dispute.status || '').toLowerCase() === 'open')
+      );
+
+      if (isDisputed) {
         return NextResponse.json({
-          error: 'Escrow can only be released after the buyer marks the trade as paid, or if the trade is in dispute.'
+          error: 'Disputed trades must be resolved through the authorized administrator workflow.',
+          code: 'TRADE_DISPUTE_REQUIRES_ADMIN_RESOLUTION',
+        }, { status: 403 });
+      }
+
+      if (!isPaid) {
+        return NextResponse.json({
+          error: 'Escrow can only be released after the buyer marks the trade as paid.'
         }, { status: 400 });
+      }
+
+      // 2FA & Supabase AAL2 check for sensitive trade release operation
+      const supabaseMfaGate = await enforceSupabaseMfaAal2(supabase as any, {
+        allowWhenNoVerifiedFactors: process.env.REQUIRE_SUPABASE_MFA_AAL2 !== 'true',
+        actionLabel: 'release trade escrow',
+        bearerToken,
+      });
+      if (!supabaseMfaGate.ok) {
+        return supabaseMfaGate.response;
       }
 
       // 2FA check for sensitive trade release operation
@@ -353,6 +406,17 @@ export async function POST(
       }
 
       // Canonical RPC call
+      if (!isProductionFundsMovementReleased()) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+            error: 'P2P escrow reservation and settlement are disabled until production custody and on-chain screening are independently released.',
+          },
+          { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+        );
+      }
+
       const { data: rpcData, error: rpcError } = await adminClient.rpc('release_trade_escrow', {
         p_trade_id: actualTradeId,
         p_caller_id: user.id,
@@ -415,6 +479,17 @@ export async function POST(
       const now = new Date().toISOString();
 
       // Canonical RPC call
+      if (!isProductionFundsMovementReleased()) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+            error: 'P2P escrow reservation and settlement are disabled until production custody and on-chain screening are independently released.',
+          },
+          { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+        );
+      }
+
       const { data: rpcData, error: rpcError } = await adminClient.rpc('cancel_p2p_trade', {
         p_trade_id: actualTradeId,
         p_caller_id: user.id,
@@ -433,6 +508,14 @@ export async function POST(
       } catch (msgErr) {
         console.warn('System message insert warning:', msgErr);
       }
+
+      await recordP2PCancellationAttribution(adminClient, {
+        tradeId: actualTradeId,
+        buyerId: trade.buyer_id,
+        sellerId: trade.seller_id,
+        callerId: user.id,
+        reason: typeof body?.reason === 'string' ? body.reason : null,
+      });
 
       const counterpartyId = user.id === trade?.buyer_id ? trade?.seller_id : trade?.buyer_id;
       if (counterpartyId) {
@@ -465,7 +548,11 @@ export async function POST(
       // Check caller authorization: buyer, seller, or admin
       const isParticipant = user.id === trade.buyer_id || user.id === trade.seller_id;
       // Never authorize administrator actions from user-editable metadata.
-      const isAdmin = user.app_metadata?.role === 'admin';
+      let isAdmin = false;
+      if (!isParticipant) {
+        const adminAuth = await verifyServerAdmin(req as any);
+        isAdmin = adminAuth.authorized && adminAuth.supportAdmin !== true && adminAuth.supportReadOnly !== true;
+      }
 
       if (!isParticipant && !isAdmin) {
         return NextResponse.json({ error: 'Unauthorized: Only trade participants or administrators can trigger trade expiration.' }, { status: 403 });
@@ -529,7 +616,7 @@ export async function POST(
       if (rpcError || !rpcData || rpcData.success !== true) {
         const errorMsg = rpcError?.message || rpcData?.message || 'Failed to expire trade.';
         console.error('expire_p2p_trade RPC failed:', errorMsg);
-        return NextResponse.json({ error: errorMsg }, { status: 400 });
+        return NextResponse.json({ error: 'Failed to mark trade as paid.' }, { status: 400 });
       }
 
       try {

@@ -23,7 +23,9 @@ export async function resolveDepositAddressOwner(
   const queryAddress = normalized.value;
   const legacyQuery = adminClient
     .from('deposit_addresses')
-    .select('user_id, address')
+    .select('user_id, address, is_active, status')
+    .eq('is_active', true)
+    .neq('status', 'orphaned')
     .limit(25);
   const canonicalQuery = adminClient
     .from('user_deposit_addresses')

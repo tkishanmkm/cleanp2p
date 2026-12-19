@@ -4,6 +4,7 @@ import { verifyWorkerAuth } from '@/lib/security/worker-auth';
 import { verifyUtxoDepositOutput } from '@/lib/blockchain/verify-utxo-deposit';
 import { readBoundedRequestBody } from '@/lib/security/read-bounded-request-body';
 import { parseDepositRpcResult } from '@/lib/deposit-rpc-result';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,13 @@ export async function POST(req: Request) {
   });
   if (!auth.authorized) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  if (!resolveWorkerFeatureFlags(process.env).depositIngestion) {
+    return NextResponse.json(
+      { success: false, code: 'DEPOSIT_INGESTION_DISABLED', error: 'Deposit candidate registration is disabled until the ingestion worker is explicitly enabled.' },
+      { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+    );
   }
 
   let rawBody: string | null;

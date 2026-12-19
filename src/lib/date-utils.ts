@@ -108,6 +108,36 @@ export function setUserTimezonePreference(tz: string): void {
   } catch {}
 }
 
+type ParsedUtcOffset = { token: string; sign: string; hours: number; minutes: number };
+
+function findUtcOffsetToken(value: string): ParsedUtcOffset | null {
+  if (value.length === 0 || value.length > 64) return null;
+  const start = value.toUpperCase().indexOf('UTC');
+  if (start < 0) return null;
+  let cursor = start + 3;
+  const sign = value.charAt(cursor);
+  if (sign !== '+' && sign !== '-' && sign !== '?' && sign !== '�') return null;
+  cursor += 1;
+  const hourStart = cursor;
+  while (cursor < value.length && cursor - hourStart < 2) {
+    const code = value.charCodeAt(cursor);
+    if (code < 48 || code > 57) break;
+    cursor += 1;
+  }
+  if (cursor === hourStart) return null;
+  const hours = Number(value.slice(hourStart, cursor));
+  let minutes = 0;
+  if (value.charAt(cursor) === ':' && cursor + 2 < value.length) {
+    const first = value.charCodeAt(cursor + 1);
+    const second = value.charCodeAt(cursor + 2);
+    if (first >= 48 && first <= 57 && second >= 48 && second <= 57) {
+      minutes = Number(value.slice(cursor + 1, cursor + 3));
+      cursor += 3;
+    }
+  }
+  return { token: value.slice(start, cursor), sign, hours, minutes };
+}
+
 /**
  * Parses a UTC offset string (e.g., "UTC+05:30", "UTC-04:00", "UTC±00:00", "UTC+08:00")
  * or region name (e.g., "India", "IST", "Asia/Kolkata") and returns the offset in minutes.
@@ -115,6 +145,7 @@ export function setUserTimezonePreference(tz: string): void {
 export function parseUtcOffsetMinutes(tzString?: string | null): number {
   if (!tzString) return 0;
   const str = String(tzString).trim();
+  if (str.length > 64) return 0;
 
   // Check for common regional strings like India
   if (
@@ -126,14 +157,10 @@ export function parseUtcOffsetMinutes(tzString?: string | null): number {
     return 330; // UTC+05:30 = 330 minutes
   }
 
-  const match = str.match(/UTC([+-±])(\d{1,2})(?::(\d{2}))?/i);
-  if (!match) return 0;
-  const sign = match[1];
-  if (sign === '±') return 0;
-  const hours = parseInt(match[2], 10) || 0;
-  const minutes = parseInt(match[3] || '0', 10) || 0;
-  const total = hours * 60 + minutes;
-  return sign === '-' ? -total : total;
+  const parsed = findUtcOffsetToken(str);
+  if (!parsed || parsed.sign === '?' || parsed.sign === '\uFFFD') return 0;
+  const total = parsed.hours * 60 + parsed.minutes;
+  return parsed.sign === '-' ? -total : total;
 }
 
 /**
@@ -149,10 +176,8 @@ export function getFriendlyTzTag(tzString?: string | null): string {
   ) {
     return 'IST (+05:30)';
   }
-  const match = tz.match(/UTC[+-±]\d{1,2}(?::\d{2})?/i);
-  if (match) {
-    return match[0].replace(/UTC/gi, '').trim();
-  }
+  const parsed = findUtcOffsetToken(tz);
+  if (parsed) return parsed.token.slice(3).trim();
   return 'GMT';
 }
 

@@ -1,4 +1,5 @@
 import { ethers } from 'ethers';
+import { parsePlainDecimalParts } from '@/lib/security/bounded-amount';
 
 export type EvmDepositNetwork = 'ETH' | 'ERC20' | 'BEP20';
 
@@ -22,9 +23,8 @@ const TRANSFER_TOPIC = ethers.id('Transfer(address,address,uint256)').toLowerCas
 
 function decimalUnits(value: string | number, decimals: number): bigint | null {
   const text = String(value).trim();
-  if (!/^\d+(?:\.\d+)?$/.test(text)) return null;
-  const fraction = text.split('.')[1] ?? '';
-  if (fraction.length > decimals) return null;
+  const parts = parsePlainDecimalParts(text, { maxLength: 128, maxDecimals: decimals });
+  if (!parts) return null;
   try {
     return ethers.parseUnits(text, decimals);
   } catch {
@@ -41,8 +41,14 @@ export function verifyEvmDepositEvidence(input: EvmDepositEvidence): {
   blockNumber: number;
   blockHash: string;
   fromAddress?: string;
+  /** Transaction initiator plus the actual token sender when an ERC-20 transfer is verified. */
+  fromAddresses?: string[];
 } | null {
   const { network, chainId, txHash, destinationAddress, expectedAmount, outputIndex, tokenContract, transaction, receipt, currentBlock, canonicalBlockHash } = input;
+  let verifiedTransferFromAddress =
+    typeof transaction?.from === 'string' ? transaction.from.toLowerCase() : '';
+  let verifiedSourceAddresses: string[] =
+    typeof transaction?.from === 'string' ? [transaction.from.toLowerCase()] : [];
   const expectedChainId = network === 'BEP20' ? 56n : 1n;
   let reportedChainId: bigint;
   try {
@@ -120,12 +126,20 @@ export function verifyEvmDepositEvidence(input: EvmDepositEvidence): {
     } catch {
       return null;
     }
+    // The transaction initiator can be a router/relayer. Screen both it and
+    // the actual token sender from the verified canonical Transfer event.
+    verifiedTransferFromAddress = ('0x' + matching[0].topics[1].slice(-40)).toLowerCase();
+    verifiedSourceAddresses = Array.from(new Set([
+      transaction.from.toLowerCase(),
+      verifiedTransferFromAddress,
+    ]));
   }
 
   return {
     confirmations: currentBlock - receipt.blockNumber + 1,
     blockNumber: receipt.blockNumber,
     blockHash: receipt.blockHash,
-    fromAddress: transaction.from.toLowerCase(),
+    fromAddress: verifiedTransferFromAddress,
+    fromAddresses: verifiedSourceAddresses,
   };
 }

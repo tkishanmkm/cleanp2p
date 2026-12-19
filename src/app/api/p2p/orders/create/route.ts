@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { generateTradeId } from '@/lib/id-generator';
@@ -9,6 +10,10 @@ import { validateAdFiatLimits } from '@/lib/trade-ad-limits';
 import { validateEscrowTradeReceipt } from '@/lib/escrow-trade-response';
 import { checkAdOwnerAvailability } from '@/lib/ad-owner-availability';
 import { formatStrictDecimalAmount, parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { getSupabaseAdminClient } from '@/utils/supabase/server';
+import { checkUserP2PTradeCreationGuard, mapP2PRpcErrorToHttp } from '@/lib/p2p-safety/p2p-policy';
 
 function isValidUUID(str: any): boolean {
   if (!str || typeof str !== 'string') return false;
@@ -33,6 +38,14 @@ export async function POST(req: NextRequest) {
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'p2p:trades_create',
+      userId: user.id,
+      maxRequests: 20,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     const eligibility = await checkNewTradeEligibility(user.id);
     if (!eligibility.allowed) {
@@ -60,7 +73,11 @@ export async function POST(req: NextRequest) {
 
     let body: any;
     try {
-      body = await req.json();
+      const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    body = boundedJsonBody.data;
     } catch {
       return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
     }
@@ -101,7 +118,7 @@ export async function POST(req: NextRequest) {
     }
 
     const cleanAdId = typeof adId === 'string' ? adId.trim().replace(/^#/, '') : '';
-    if (!/^[A-Za-z0-9._:-]{1,128}$/.test(cleanAdId)) {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(cleanAdId)) {
       return NextResponse.json({ error: 'Advertisement identifier is invalid.', code: 'INVALID_ADVERTISEMENT_ID' }, { status: 400 });
     }
     const hasCryptoInput = cryptoAmount !== undefined && cryptoAmount !== null && cryptoAmount !== '';
@@ -124,25 +141,57 @@ export async function POST(req: NextRequest) {
 
     const isIdUUID = isValidUUID(cleanAdId);
 
-    // 1. Fetch Ad safely to read metadata & verification rules
+    // 1. Resolve canonical ads first. The p2p_ads row is only a mirror and its
+    // UUID is independently generated; it must never be passed to escrow.
     let ad: any = null;
-    let p2pQuery = supabase.from('p2p_ads').select('*');
-    if (isIdUUID) {
-      p2pQuery = p2pQuery.or(`id.eq.${cleanAdId},public_ad_id.eq.${cleanAdId}`);
-    } else {
-      p2pQuery = p2pQuery.or(`public_ad_id.eq.${cleanAdId},id.eq.${cleanAdId}`);
+    for (const column of (isIdUUID ? ['id', 'public_ad_id', 'public_id'] : ['public_ad_id', 'public_id']) as readonly ('id' | 'public_ad_id' | 'public_id')[]) {
+      const { data, error } = await supabase
+        .from('ads')
+        .select('*')
+        .eq(column, cleanAdId)
+        .maybeSingle();
+      if (error) {
+        console.error('[POST /api/p2p/orders/create] Canonical ad lookup failed:', error.code || 'UNKNOWN');
+        return NextResponse.json(
+          { error: 'Advertisement details are temporarily unavailable. Please retry.', code: 'ADVERTISEMENT_LOOKUP_UNAVAILABLE' },
+          { status: 503 }
+        );
+      }
+      if (data) {
+        ad = data;
+        break;
+      }
     }
-    const { data: p2pAd } = await p2pQuery.maybeSingle();
 
-    if (p2pAd) {
-      ad = p2pAd;
-    } else {
-      if (isIdUUID) {
-        const { data: primaryAd } = await supabase.from('ads').select('*').eq('id', cleanAdId).maybeSingle();
-        if (primaryAd) ad = primaryAd;
-      } else {
-        const { data: primaryAd } = await supabase.from('ads').select('*').or(`public_ad_id.eq.${cleanAdId},id.eq.${cleanAdId}`).maybeSingle();
-        if (primaryAd) ad = primaryAd;
+    if (!ad) {
+      let mirrorQuery = supabase.from('p2p_ads').select('public_ad_id');
+      mirrorQuery = isIdUUID
+        ? mirrorQuery.eq('id', cleanAdId)
+        : mirrorQuery.eq('public_ad_id', cleanAdId);
+      const { data: mirror, error: mirrorError } = await mirrorQuery.maybeSingle();
+
+      if (mirrorError) {
+        console.error('[POST /api/p2p/orders/create] Mirror ad lookup failed:', mirrorError.code || 'UNKNOWN');
+        return NextResponse.json(
+          { error: 'Advertisement details are temporarily unavailable. Please retry.', code: 'ADVERTISEMENT_LOOKUP_UNAVAILABLE' },
+          { status: 503 }
+        );
+      }
+
+      if (mirror?.public_ad_id) {
+        const { data: linkedAd, error: linkedAdError } = await supabase
+          .from('ads')
+          .select('*')
+          .eq('public_ad_id', mirror.public_ad_id)
+          .maybeSingle();
+        if (linkedAdError) {
+          console.error('[POST /api/p2p/orders/create] Linked canonical ad lookup failed:', linkedAdError.code || 'UNKNOWN');
+          return NextResponse.json(
+            { error: 'Advertisement details are temporarily unavailable. Please retry.', code: 'ADVERTISEMENT_LOOKUP_UNAVAILABLE' },
+            { status: 503 }
+          );
+        }
+        ad = linkedAd;
       }
     }
 
@@ -248,10 +297,42 @@ export async function POST(req: NextRequest) {
       : generateTradeId();
     const adIdentifier = String(ad.id || ad.public_ad_id || cleanAdId);
 
+    const adDirection = String(ad.trade_type || ad.ad_type || ad.type || ad.side || 'SELL').trim().toUpperCase();
+    const callerRole: 'buyer' | 'seller' = adDirection === 'BUY' ? 'seller' : 'buyer';
+    const p2pGuard = await checkUserP2PTradeCreationGuard(
+      getSupabaseAdminClient(),
+      user.id,
+      callerRole,
+      resolvedIdempotencyKey,
+    );
+    if (!p2pGuard.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: p2pGuard.code,
+          error: p2pGuard.message,
+          capacity: p2pGuard.capacity,
+          restriction: p2pGuard.restriction,
+        },
+        { status: p2pGuard.statusCode },
+      );
+    }
+
     const availabilityResponse = await checkAdOwnerAvailability(supabase, adIdentifier, resolvedIdempotencyKey);
     if (availabilityResponse) return availabilityResponse;
 
     // 3. Call Atomic Database RPC initiate_trade_with_escrow
+    if (!isProductionFundsMovementReleased()) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+          error: 'P2P escrow reservation and settlement are disabled until production custody and on-chain screening are independently released.',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
+    }
+
     const { data, error } = await supabase.rpc('initiate_trade_with_escrow', {
       p_ad_id: adIdentifier,
       p_crypto_amount: cryptoDecimal,
@@ -266,11 +347,12 @@ export async function POST(req: NextRequest) {
 
     if (error) {
       console.error('[POST /api/p2p/orders/create] RPC error:', { code: error.code || 'UNKNOWN' });
+      const mapped = mapP2PRpcErrorToHttp(error);
       return NextResponse.json({
         success: false,
-        error: 'Unable to initiate this trade. Please review the trade details and try again.',
-        code: error.code === 'P0001' ? 'ESCROW_ERROR' : 'RPC_ERROR',
-      }, { status: 400 });
+        error: mapped.message,
+        code: mapped.code,
+      }, { status: mapped.status });
     }
 
     const receipt = validateEscrowTradeReceipt(data, {
@@ -298,6 +380,6 @@ export async function POST(req: NextRequest) {
     }, { status: 201 });
   } catch (err: any) {
     console.error('Error creating order trade:', err);
-    return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

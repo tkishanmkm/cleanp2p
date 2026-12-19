@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { ethers } from 'ethers';
+import { isValidHexBytes } from '@/lib/security/bounded-hex';
 import {
   getEip1559FeeOverrides,
   getEvmHotWalletSigner,
@@ -11,19 +12,40 @@ import {
 import { getConfiguredTronHotWalletAddress, getTronWeb, parseUnitsTron, TRON_CONFIG } from '@/lib/blockchain/tron';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { getWithdrawalAmountDecimals, normalizeWithdrawalNetwork } from '@/lib/withdrawal-validation';
+import { isCanonicalDecimalString } from '@/lib/security/decimal-string';
+import { multiplyPositiveDecimalStringsCeil } from '@/lib/security/decimal-currency';
 import { estimateUtxoWithdrawalFee } from '@/lib/blockchain/utxo-withdrawal';
 
-export async function calculateWithdrawalUsdEquivalent(asset: string, amount: string): Promise<number> {
-  const numericAmount = Number(amount);
-  if (typeof amount !== 'string' || !Number.isFinite(numericAmount) || numericAmount <= 0) {
+export async function calculateWithdrawalUsdEquivalent(asset: string, amount: string): Promise<string> {
+  if (
+    !isCanonicalDecimalString(amount, {
+      maxLength: 37,
+      maxIntegerDigits: 18,
+      maxFractionDigits: 18,
+    }) ||
+    !Number.isFinite(Number(amount)) ||
+    Number(amount) <= 0
+  ) {
     throw new Error('A positive exact withdrawal amount is required for USD-limit calculation.');
   }
+
   const price = await getLiveUsdPrice(asset);
-  const value = numericAmount * price;
-  if (!Number.isFinite(value) || value <= 0 || value >= 1e18) {
+  if (!Number.isFinite(price) || price <= 0) {
+    throw new Error('A fresh positive USD price is required for withdrawal-limit calculation.');
+  }
+
+  // Keep this as an exact decimal string for PostgreSQL NUMERIC limit checks.
+  // Never round a request down at a single-withdrawal or rolling daily boundary.
+  const usdEquivalent = multiplyPositiveDecimalStringsCeil(amount, String(price), 2);
+  const numericUsdEquivalent = Number(usdEquivalent);
+  if (
+    !Number.isFinite(numericUsdEquivalent) ||
+    numericUsdEquivalent <= 0 ||
+    numericUsdEquivalent >= 1e18
+  ) {
     throw new Error('A valid live USD equivalent could not be calculated.');
   }
-  return Number(value.toFixed(2));
+  return usdEquivalent;
 }
 
 export interface AuthoritativeWithdrawalFee {
@@ -86,14 +108,16 @@ export async function getLiveUsdPrice(asset: string): Promise<number> {
   const normalized = asset.toUpperCase().trim();
   if (normalized === 'USDT') return 1;
 
-  const coinGeckoId: Record<string, string> = {
-    BTC: 'bitcoin',
-    ETH: 'ethereum',
-    LTC: 'litecoin',
-    TRX: 'tron',
-    BNB: 'binancecoin',
-  };
-  const id = coinGeckoId[normalized];
+  const coinGeckoId: Readonly<Record<string, string>> = Object.freeze(
+    Object.assign(Object.create(null) as Record<string, string>, {
+      BTC: 'bitcoin',
+      ETH: 'ethereum',
+      LTC: 'litecoin',
+      TRX: 'tron',
+      BNB: 'binancecoin',
+    }),
+  );
+  const id = Object.hasOwn(coinGeckoId, normalized) ? coinGeckoId[normalized] : undefined;
   if (!id) throw new Error(`No trusted USD price source is configured for ${normalized}.`);
 
   const sources = [
@@ -158,7 +182,9 @@ async function estimateEvmWithdrawalFee(
   destination: string,
   amount: string,
 ): Promise<NativeNetworkFeeQuote> {
-  const chainConfig = SUPPORTED_EVM_CHAINS[network];
+  const chainConfig = Object.hasOwn(SUPPORTED_EVM_CHAINS, network)
+    ? SUPPORTED_EVM_CHAINS[network]
+    : undefined;
   if (!chainConfig) throw new Error(`No supported EVM chain configuration for ${network}.`);
 
   const { provider, signer, address } = await getEvmHotWalletSigner(network);
@@ -268,7 +294,7 @@ async function estimateTronWithdrawalFee(
     tronWeb.address.toHex(sender),
   );
   const rawDataHex = String(unsigned?.transaction?.raw_data_hex || '').replace(/^0x/i, '');
-  if (!unsigned?.result?.result || !/^(?:[a-f0-9]{2})+$/i.test(rawDataHex)) {
+  if (!unsigned?.result?.result || !isValidHexBytes(rawDataHex, 131_072)) {
     throw new Error('TRON node did not build a valid unsigned transfer for bandwidth estimation.');
   }
   const signedTransactionBytes = BigInt(rawDataHex.length / 2 + 65);

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowLeft, ShieldAlert, CheckCircle2, XCircle, AlertOctagon, Lock, Eye, Ban } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LocalizedText } from '@/components/i18n/localized-text';
+import { CoreGuideSafetyFooter } from '@/components/guides/CoreGuideSafetyFooter';
 
 export const metadata = {
   title: 'Trade Safety & Fraud Prevention | Guides',
@@ -96,6 +97,8 @@ export default function TradeSafetyGuidePage() {
               {<LocalizedText value={"\r\n              Read Next: Understanding Escrow →\r\n            "} />}</Button>
           </Link>
         </div>
+
+        <CoreGuideSafetyFooter />
       </div>
     </div>
   );

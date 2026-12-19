@@ -9,6 +9,7 @@ import { verifyWorkerAuth } from '@/lib/security/worker-auth';
 import { readBoundedRequestBody } from '@/lib/security/read-bounded-request-body';
 import { parseDepositRpcResult } from '@/lib/deposit-rpc-result';
 import { parseExactPositiveDecimalString } from '@/lib/financial-amount-validation';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 
 const MAX_WALLET_DEPOSIT_BODY_BYTES = 256 * 1024;
 
@@ -68,6 +69,13 @@ export async function POST(req: Request) {
     });
     if (!auth.authorized) {
       return NextResponse.json({ error: 'Unauthorized webhook' }, { status: 401 });
+    }
+
+    if (!resolveWorkerFeatureFlags(process.env).depositIngestion) {
+      return NextResponse.json(
+        { success: false, code: 'DEPOSIT_INGESTION_DISABLED', error: 'Deposit candidate registration is disabled until the ingestion worker is explicitly enabled.' },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
     }
 
     let rawBody: string | null;
@@ -228,7 +236,8 @@ export async function POST(req: Request) {
     });
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 503 });
+      console.error('[POST /api/wallet/deposit] Canonical deposit RPC error:', { code: error.code || null });
+      return NextResponse.json({ success: false, error: 'Deposit registration failed. Please retry.' }, { status: 503 });
     }
 
     const parsedResult = parseDepositRpcResult(data);
@@ -245,6 +254,7 @@ export async function POST(req: Request) {
       status: parsedResult.status === 'PENDING' ? 202 : 200,
     });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('[POST /api/wallet/deposit] Unexpected error:', err);
+    return NextResponse.json({ error: 'Internal server error during deposit registration.' }, { status: 500 });
   }
 }

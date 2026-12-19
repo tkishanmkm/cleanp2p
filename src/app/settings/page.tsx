@@ -65,6 +65,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { LocalizedText } from '@/components/i18n/localized-text';
+import { SupabaseMfaManager } from '@/components/auth/supabase-mfa-manager';
 
 // =========================================================================
 // TYPES & LIST DEFINITIONS
@@ -1324,8 +1325,8 @@ export default function SettingsPage() {
     : 'Tier 1 (1,000 USD Limit)';
 
   return (
-    <div className="min-h-screen bg-background text-foreground transition-colors py-4 sm:py-8 px-3 sm:px-6 lg:px-8">
-      <div className="max-w-4xl mx-auto space-y-5 sm:space-y-6">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-background text-foreground transition-colors py-4 sm:py-8 px-3 sm:px-6 lg:px-8">
+      <div className="max-w-4xl w-full min-w-0 mx-auto space-y-5 sm:space-y-6">
 
         {/* TOAST ALERT NOTIFICATION */}
         {toastMsg && (
@@ -1417,7 +1418,7 @@ export default function SettingsPage() {
         {/* =================================================================== */}
         {activeCategory === 'all' && (
           <div className="space-y-3 sm:space-y-4 animate-fadeIn">
-            <div className="flex items-center justify-between px-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 {t('settings.categoriesHeading')}
               </h2>
@@ -1436,15 +1437,15 @@ export default function SettingsPage() {
                     id={`settings-list-item-${item.key}`}
                     type="button"
                     onClick={() => setActiveCategory(item.key)}
-                    className="w-full flex items-center justify-between p-4 sm:p-5 hover:bg-muted/40 transition-colors text-left group cursor-pointer"
+                    className="w-full min-w-0 flex items-center justify-between p-4 sm:p-5 hover:bg-muted/40 transition-colors text-left group cursor-pointer"
                   >
-                    <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                    <div className="flex items-center gap-3.5 sm:gap-4 min-w-0 flex-1">
                       {/* Round theme-colored purple-blue icon */}
                       <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground flex items-center justify-center transition-all duration-200 shrink-0">
                         <ItemIcon className="w-5 h-5" />
                       </div>
 
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span className="text-sm sm:text-base font-bold text-foreground group-hover:text-primary transition-colors">
                             {getCategoryText(item.key, 'title')}
@@ -1477,7 +1478,7 @@ export default function SettingsPage() {
         {activeCategory !== 'all' && (
           <div className="space-y-5 sm:space-y-6 animate-fadeIn">
             {/* Navigation Tabs Pill Bar */}
-            <div className="bg-card border border-border rounded-2xl p-2.5 sm:p-3 shadow-xs flex items-center justify-between gap-2 overflow-x-auto scrollbar-none">
+            <div className="bg-card border border-border rounded-2xl p-2.5 sm:p-3 shadow-xs flex items-center justify-between gap-2 min-w-0 max-w-full overflow-x-auto scrollbar-none">
               <button
                 id="back-to-list-pill"
                 type="button"
@@ -1488,7 +1489,7 @@ export default function SettingsPage() {
                 <span>{t('settings.allCategories')}</span>
               </button>
 
-              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none">
                 {CATEGORIES_LIST.map((item) => {
                   const isSelected = activeCategory === item.key;
                   const TabIcon = item.icon;
@@ -2379,6 +2380,7 @@ export default function SettingsPage() {
                   {/* Expanded 2FA Setup Form */}
                   {activeSecSub === '2fa' && (
                     <div className="p-5 sm:p-6 border-t border-border bg-card/60 space-y-4 animate-fadeIn">
+                      <SupabaseMfaManager />
                       {is2faEnabled ? (
                         <div className="space-y-4">
                           <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-start gap-3">
@@ -2492,23 +2494,16 @@ export default function SettingsPage() {
                               ) : (
                                 <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 p-4 rounded-xl border border-border bg-card">
                                   <div className="bg-white p-2.5 rounded-xl border border-gray-200 shadow-xs shrink-0 flex items-center justify-center min-w-[150px] min-h-[150px]">
-                                    {qrCodeSvg && qrCodeSvg.includes('<svg') ? (
-                                      <div
-                                        className="w-36 h-36 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:block"
-                                        dangerouslySetInnerHTML={{ __html: qrCodeSvg }}
-                                      />
-                                    ) : (
-                                      <QRCode
-                                        value={
-                                          totpUri ||
-                                          `otpauth://totp/P2P%20Platform:${encodeURIComponent(
-                                            username || userEmail || 'User'
-                                          )}?secret=${manualSecret || twoFactorSecret}&issuer=P2P%20Platform`
-                                        }
-                                        size={140}
-                                        level="M"
-                                      />
-                                    )}
+                                    <QRCode
+                                      value={
+                                        totpUri ||
+                                        `otpauth://totp/P2P%20Platform:${encodeURIComponent(
+                                          username || userEmail || 'User'
+                                        )}?secret=${manualSecret || twoFactorSecret}&issuer=P2P%20Platform`
+                                      }
+                                      size={140}
+                                      level="M"
+                                    />
                                   </div>
                                   <div className="space-y-2 w-full min-w-0">
                                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">

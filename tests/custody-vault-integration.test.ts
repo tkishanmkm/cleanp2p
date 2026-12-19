@@ -297,7 +297,7 @@ test('read-only address helpers and non-signing workers never request private ke
   }
 });
 
-test('production runtime fails closed when Supabase service-role Vault config is missing', async () => {
+test('production runtime blocks exportable seed retrieval until remote signing is integrated', async () => {
   const custody = await import('../src/lib/security/custody-vault');
   const prevNodeEnv = process.env.NODE_ENV;
   const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -310,7 +310,7 @@ test('production runtime fails closed when Supabase service-role Vault config is
     process.env.DEPOSIT_HD_MNEMONIC = TEST_MNEMONIC;
     await assert.rejects(
       () => custody.getDepositHdMnemonic(),
-      /CUSTODY_VAULT_UNCONFIGURED_IN_PRODUCTION:wayones_deposit_hd_mnemonic/,
+      /CUSTODY_REMOTE_SIGNER_REQUIRED:wayones_deposit_hd_mnemonic:NON_EXPORTABLE_SIGNER_NOT_CONFIGURED/,
     );
   } finally {
     (process.env as any).NODE_ENV = prevNodeEnv;
@@ -411,5 +411,38 @@ test('workers, signers, and xpub isolation fail closed when custody credentials 
     if (prevBtcAddr === undefined) delete process.env.BTC_HOT_WALLET_ADDRESS; else process.env.BTC_HOT_WALLET_ADDRESS = prevBtcAddr;
     if (prevBtcKey === undefined) delete process.env.BTC_HOT_WALLET_PRIVATE_KEY; else process.env.BTC_HOT_WALLET_PRIVATE_KEY = prevBtcKey;
     if (prevXpubFlag === undefined) delete process.env.PUBLIC_XPUB_DERIVATION_ENABLED; else process.env.PUBLIC_XPUB_DERIVATION_ENABLED = prevXpubFlag;
+  }
+});
+
+
+test('production refuses to retrieve exportable mnemonic and private signing keys from Vault', async () => {
+  const custody = await import('../src/lib/security/custody-vault');
+  const prevNodeEnv = process.env.NODE_ENV;
+  try {
+    (process.env as any).NODE_ENV = 'production';
+    const { client, calls } = createVaultRpcMock({
+      wayones_deposit_hd_mnemonic: TEST_MNEMONIC,
+      wayones_evm_hot_wallet_private_key: TEST_EVM_KEY,
+      wayones_tron_hot_wallet_private_key: TEST_TRON_KEY,
+      wayones_btc_hot_wallet_private_key: TEST_BTC.wif,
+      wayones_ltc_hot_wallet_private_key: TEST_LTC.wif,
+    });
+
+    for (const secretName of [
+      'wayones_deposit_hd_mnemonic',
+      'wayones_evm_hot_wallet_private_key',
+      'wayones_tron_hot_wallet_private_key',
+      'wayones_btc_hot_wallet_private_key',
+      'wayones_ltc_hot_wallet_private_key',
+    ]) {
+      await assert.rejects(
+        () => custody.getOptionalCustodyVaultSecret(secretName as any, { client }),
+        new RegExp('CUSTODY_REMOTE_SIGNER_REQUIRED:' + secretName + ':NON_EXPORTABLE_SIGNER_NOT_CONFIGURED'),
+      );
+    }
+    assert.equal(calls.length, 0, 'production guard must reject before any Vault RPC is issued');
+  } finally {
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else (process.env as any).NODE_ENV = prevNodeEnv;
   }
 });
