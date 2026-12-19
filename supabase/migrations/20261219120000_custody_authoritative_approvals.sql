@@ -303,7 +303,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
 DECLARE
-  v_dual_threshold numeric := 2000.00;
+  v_dual_threshold numeric;
   v_required integer := 1;
   v_claims jsonb := '[]'::jsonb;
   v_matched integer := 0;
@@ -315,13 +315,19 @@ BEGIN
     RAISE EXCEPTION 'CUSTODY_APPROVAL_ATTESTATION_ID_REQUIRED' USING ERRCODE = 'P0001';
   END IF;
 
-  -- Load authoritative dual-approval threshold from platform_settings; fail closed if unavailable.
-  SELECT COALESCE(ps.withdrawal_approval_threshold_usd, 2000.00)
+  -- Load the canonical singleton threshold under a row lock. Missing,
+  -- null or invalid governance must never fall back to a permissive default.
+  SELECT ps.withdrawal_approval_threshold_usd
   INTO v_dual_threshold
   FROM public.platform_settings ps
-  LIMIT 1;
+  WHERE ps.id = 1
+  FOR SHARE;
 
-  IF p_usd_amount IS NULL OR p_usd_amount <= 0 OR p_usd_amount >= COALESCE(v_dual_threshold, 2000.00) THEN
+  IF NOT FOUND OR v_dual_threshold IS NULL OR v_dual_threshold <= 0 THEN
+    RAISE EXCEPTION 'CUSTODY_APPROVAL_THRESHOLD_UNAVAILABLE' USING ERRCODE = 'P0001';
+  END IF;
+
+  IF p_usd_amount IS NULL OR p_usd_amount <= 0 OR p_usd_amount >= v_dual_threshold THEN
     v_required := 2;
   ELSE
     v_required := 1;
