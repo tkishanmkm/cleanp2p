@@ -45,8 +45,8 @@ impl DurableState {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("CUSTODY_STATE_CREATE_DIR_FAILED:{e}"))?;
         }
-        let conn = Connection::open(path)
-            .map_err(|e| format!("CUSTODY_STATE_DB_OPEN_FAILED:{e}"))?;
+        let conn =
+            Connection::open(path).map_err(|e| format!("CUSTODY_STATE_DB_OPEN_FAILED:{e}"))?;
         let state = Self::init_conn(conn)?;
         state.retire_interrupted_sessions_on_startup()?;
         Ok(state)

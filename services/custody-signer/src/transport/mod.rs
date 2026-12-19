@@ -41,7 +41,10 @@ impl VerifiedClientCert {
         let target = expected.trim().to_lowercase();
         self.dns_sans.iter().any(|d| d.to_lowercase() == target)
             || self.ip_sans.iter().any(|ip| ip.to_lowercase() == target)
-            || self.common_names.iter().any(|cn| cn.to_lowercase() == target)
+            || self
+                .common_names
+                .iter()
+                .any(|cn| cn.to_lowercase() == target)
     }
 }
 
@@ -77,7 +80,10 @@ pub fn extract_verified_cert_sans(der_bytes: &[u8]) -> Result<VerifiedClientCert
 }
 
 pub fn parse_ed25519_signing_key(seed_hex: &str) -> Result<SigningKey, String> {
-    let clean = seed_hex.trim().trim_start_matches("0x").trim_start_matches("0X");
+    let clean = seed_hex
+        .trim()
+        .trim_start_matches("0x")
+        .trim_start_matches("0X");
     let raw = Zeroizing::new(hex::decode(clean).map_err(|_| "ED25519_SEED_HEX_INVALID")?);
     if raw.len() != 32 {
         return Err("ED25519_SEED_LEN_INVALID".to_string());
@@ -90,7 +96,10 @@ pub fn parse_ed25519_signing_key(seed_hex: &str) -> Result<SigningKey, String> {
 }
 
 pub fn parse_ed25519_verifying_key(pub_hex: &str) -> Result<VerifyingKey, String> {
-    let clean = pub_hex.trim().trim_start_matches("0x").trim_start_matches("0X");
+    let clean = pub_hex
+        .trim()
+        .trim_start_matches("0x")
+        .trim_start_matches("0X");
     let raw = hex::decode(clean).map_err(|_| "ED25519_PUBKEY_HEX_INVALID")?;
     if raw.len() != 32 {
         return Err("ED25519_PUBKEY_LEN_INVALID".to_string());
@@ -163,10 +172,7 @@ pub struct SealedPeerMessage {
     pub sender_ed25519_sig_hex: String,
 }
 
-fn derive_box_key(
-    shared_x: &[u8],
-    aad: &[u8],
-) -> Result<Zeroizing<[u8; 32]>, String> {
+fn derive_box_key(shared_x: &[u8], aad: &[u8]) -> Result<Zeroizing<[u8; 32]>, String> {
     let mut ex = <HmacSha256 as HmacKeyInit>::new_from_slice(b"wayones-p2p-ecdh-salt-v1")
         .map_err(|_| "P2P_HKDF_INIT_FAILED".to_string())?;
     ex.update(shared_x);
@@ -222,10 +228,7 @@ pub fn seal_p2p_payload(
 
     let nonce_hex = hex::encode(nonce_bytes);
     let ciphertext_hex = hex::encode(&ct);
-    let sign_msg = format!(
-        "{}|{}|{}|{}",
-        aad, eph_pk_hex, nonce_hex, ciphertext_hex
-    );
+    let sign_msg = format!("{}|{}|{}|{}", aad, eph_pk_hex, nonce_hex, ciphertext_hex);
     let sig = sender_ed25519_key.sign(sign_msg.as_bytes());
 
     Ok(SealedPeerMessage {
@@ -281,8 +284,8 @@ pub fn open_p2p_payload(
     );
     let recv_sk = k256::SecretKey::from_slice(&priv_bytes)
         .map_err(|_| "P2P_PRIV_DECODE_FAILED".to_string())?;
-    let eph_bytes = hex::decode(msg.ephemeral_pk_hex.trim())
-        .map_err(|_| "P2P_EPH_HEX_INVALID".to_string())?;
+    let eph_bytes =
+        hex::decode(msg.ephemeral_pk_hex.trim()).map_err(|_| "P2P_EPH_HEX_INVALID".to_string())?;
     let eph_pk = k256::PublicKey::from_sec1_bytes(&eph_bytes)
         .map_err(|_| "P2P_EPH_DECODE_FAILED".to_string())?;
 
@@ -729,18 +732,18 @@ impl HttpPeerTransport {
                     let mut ca_reader = std::io::BufReader::new(ca_pem);
                     let mut root_store = rustls::RootCertStore::empty();
                     for cert_res in rustls_pemfile::certs(&mut ca_reader) {
-                        let der = cert_res
-                            .map_err(|e| format!("PEER_TRANSPORT_CA_INVALID:{e}"))?;
+                        let der = cert_res.map_err(|e| format!("PEER_TRANSPORT_CA_INVALID:{e}"))?;
                         root_store
                             .add(der)
                             .map_err(|e| format!("PEER_TRANSPORT_CA_ADD_FAILED:{e}"))?;
                     }
-                    let webpki_verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
-                        Arc::new(root_store),
-                        provider.clone(),
-                    )
-                    .build()
-                    .map_err(|e| format!("PEER_TRANSPORT_VERIFIER_BUILD_FAILED:{e}"))?;
+                    let webpki_verifier =
+                        rustls::client::WebPkiServerVerifier::builder_with_provider(
+                            Arc::new(root_store),
+                            provider.clone(),
+                        )
+                        .build()
+                        .map_err(|e| format!("PEER_TRANSPORT_VERIFIER_BUILD_FAILED:{e}"))?;
 
                     let custom_verifier = Arc::new(SanPinningServerCertVerifier {
                         inner: webpki_verifier,
@@ -803,8 +806,8 @@ impl HttpPeerTransport {
             .get(&party_index)
             .ok_or_else(|| format!("PEER_{party_index}_NOT_CONFIGURED"))?;
         let url = format!("{base}{path}");
-        let body = serde_json::to_string(req)
-            .map_err(|e| format!("PEER_RPC_SERIALIZE_FAILED:{e}"))?;
+        let body =
+            serde_json::to_string(req).map_err(|e| format!("PEER_RPC_SERIALIZE_FAILED:{e}"))?;
         if body.len() > MAX_PEER_MESSAGE_BYTES {
             return Err("PEER_RPC_PAYLOAD_TOO_LARGE".to_string());
         }
@@ -862,7 +865,8 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<PeerRound1Response, String>> {
         Box::pin(async move {
             let sk = req.session_key.clone();
-            self.post_json(party_index, "/peer/sign/round1", &sk, &req).await
+            self.post_json(party_index, "/peer/sign/round1", &sk, &req)
+                .await
         })
     }
 
@@ -873,7 +877,8 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<PeerRound2Response, String>> {
         Box::pin(async move {
             let sk = req.session_key.clone();
-            self.post_json(party_index, "/peer/sign/round2", &sk, &req).await
+            self.post_json(party_index, "/peer/sign/round2", &sk, &req)
+                .await
         })
     }
 
@@ -884,7 +889,8 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<PeerRound3Response, String>> {
         Box::pin(async move {
             let sk = req.session_key.clone();
-            self.post_json(party_index, "/peer/sign/round3", &sk, &req).await
+            self.post_json(party_index, "/peer/sign/round3", &sk, &req)
+                .await
         })
     }
 
@@ -895,7 +901,8 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<PeerRound4Response, String>> {
         Box::pin(async move {
             let sk = req.session_key.clone();
-            self.post_json(party_index, "/peer/sign/round4", &sk, &req).await
+            self.post_json(party_index, "/peer/sign/round4", &sk, &req)
+                .await
         })
     }
 
@@ -906,7 +913,8 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<DkgPhase1Response, String>> {
         Box::pin(async move {
             let sk = req.ceremony_id.clone();
-            self.post_json(party_index, "/peer/dkg/phase1", &sk, &req).await
+            self.post_json(party_index, "/peer/dkg/phase1", &sk, &req)
+                .await
         })
     }
 
@@ -917,7 +925,8 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<DkgPhase2Response, String>> {
         Box::pin(async move {
             let sk = req.ceremony_id.clone();
-            self.post_json(party_index, "/peer/dkg/phase2", &sk, &req).await
+            self.post_json(party_index, "/peer/dkg/phase2", &sk, &req)
+                .await
         })
     }
 
@@ -928,7 +937,8 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<DkgPhase3Response, String>> {
         Box::pin(async move {
             let sk = req.ceremony_id.clone();
-            self.post_json(party_index, "/peer/dkg/phase3", &sk, &req).await
+            self.post_json(party_index, "/peer/dkg/phase3", &sk, &req)
+                .await
         })
     }
 
@@ -939,7 +949,8 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<DistributedCeremonyPublicResult, String>> {
         Box::pin(async move {
             let sk = req.ceremony_id.clone();
-            self.post_json(party_index, "/peer/dkg/phase4", &sk, &req).await
+            self.post_json(party_index, "/peer/dkg/phase4", &sk, &req)
+                .await
         })
     }
 
@@ -950,7 +961,8 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<DkgPhase1Response, String>> {
         Box::pin(async move {
             let sk = req.ceremony_id.clone();
-            self.post_json(party_index, "/peer/refresh/phase1", &sk, &req).await
+            self.post_json(party_index, "/peer/refresh/phase1", &sk, &req)
+                .await
         })
     }
 
@@ -961,7 +973,8 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<RefreshPhase2Response, String>> {
         Box::pin(async move {
             let sk = req.ceremony_id.clone();
-            self.post_json(party_index, "/peer/refresh/phase2", &sk, &req).await
+            self.post_json(party_index, "/peer/refresh/phase2", &sk, &req)
+                .await
         })
     }
 
@@ -972,7 +985,8 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<RefreshPhase3Response, String>> {
         Box::pin(async move {
             let sk = req.ceremony_id.clone();
-            self.post_json(party_index, "/peer/refresh/phase3", &sk, &req).await
+            self.post_json(party_index, "/peer/refresh/phase3", &sk, &req)
+                .await
         })
     }
 
@@ -983,7 +997,8 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<DistributedCeremonyPublicResult, String>> {
         Box::pin(async move {
             let sk = req.ceremony_id.clone();
-            self.post_json(party_index, "/peer/refresh/phase4", &sk, &req).await
+            self.post_json(party_index, "/peer/refresh/phase4", &sk, &req)
+                .await
         })
     }
 
@@ -994,7 +1009,8 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<RepairTermResponse, String>> {
         Box::pin(async move {
             let sk = req.ceremony_id.clone();
-            self.post_json(party_index, "/peer/repair/term", &sk, &req).await
+            self.post_json(party_index, "/peer/repair/term", &sk, &req)
+                .await
         })
     }
 
@@ -1005,7 +1021,8 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<RepairAssembleResponse, String>> {
         Box::pin(async move {
             let sk = req.ceremony_id.clone();
-            self.post_json(party_index, "/peer/repair/assemble", &sk, &req).await
+            self.post_json(party_index, "/peer/repair/assemble", &sk, &req)
+                .await
         })
     }
 }
@@ -1347,8 +1364,8 @@ pub async fn coordinate_distributed_refresh(
                 },
             )
             .await?;
-        let pi = dkls23_core::protocols::PartyIndex::new(res.party_index)
-            .map_err(|e| e.to_string())?;
+        let pi =
+            dkls23_core::protocols::PartyIndex::new(res.party_index).map_err(|e| e.to_string())?;
         if let Some(vs) = res.public_package.verifying_share(pi) {
             merged_shares.insert(pi, *vs);
         }

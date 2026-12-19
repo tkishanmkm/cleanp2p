@@ -70,13 +70,7 @@ fn header_ci<'a>(headers: &'a HeaderMap, name: &str) -> &'a str {
 fn generate_quorum_candidates(peer_indices: &[u8], k: usize) -> Vec<Vec<u8>> {
     let mut results = Vec::new();
     let mut current = Vec::with_capacity(k);
-    fn backtrack(
-        pool: &[u8],
-        start: usize,
-        k: usize,
-        cur: &mut Vec<u8>,
-        out: &mut Vec<Vec<u8>>,
-    ) {
+    fn backtrack(pool: &[u8], start: usize, k: usize, cur: &mut Vec<u8>, out: &mut Vec<Vec<u8>>) {
         if cur.len() == k {
             out.push(cur.clone());
             return;
@@ -253,7 +247,9 @@ pub async fn process_gateway_sign(
             );
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "error": format!("CUSTODY_GATEWAY_POLICY_REJECTED:{reason}") })),
+                Json(
+                    serde_json::json!({ "error": format!("CUSTODY_GATEWAY_POLICY_REJECTED:{reason}") }),
+                ),
             );
         }
     };
@@ -291,7 +287,9 @@ pub async fn process_gateway_sign(
         );
         return (
             StatusCode::UNPROCESSABLE_ENTITY,
-            Json(serde_json::json!({ "error": format!("CUSTODY_GATEWAY_ATTESTATION_REJECTED:{reason}") })),
+            Json(
+                serde_json::json!({ "error": format!("CUSTODY_GATEWAY_ATTESTATION_REJECTED:{reason}") }),
+            ),
         );
     }
 
@@ -314,7 +312,10 @@ pub async fn process_gateway_sign(
         }
         Ok(ReservationCheck::ProceedNew) => {}
         Err(conflict_err) => {
-            return (StatusCode::CONFLICT, Json(serde_json::json!({ "error": conflict_err })));
+            return (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({ "error": conflict_err })),
+            );
         }
     }
 
@@ -411,11 +412,16 @@ pub async fn process_gateway_sign(
         );
         return (
             StatusCode::BAD_GATEWAY,
-            Json(serde_json::json!({ "error": format!("CUSTODY_GATEWAY_SIGNING_FAILED:{last_err}") })),
+            Json(
+                serde_json::json!({ "error": format!("CUSTODY_GATEWAY_SIGNING_FAILED:{last_err}") }),
+            ),
         );
     };
 
-    let task: ChainSigningTask = match reconstruct_chain_signing_task(&parsed_req.intent, &derived_pk) {
+    let task: ChainSigningTask = match reconstruct_chain_signing_task(
+        &parsed_req.intent,
+        &derived_pk,
+    ) {
         Ok(t) => t,
         Err(reason) => {
             let _ = state.db.fail_gateway_intent(
@@ -426,7 +432,9 @@ pub async fn process_gateway_sign(
             );
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "error": format!("CUSTODY_GATEWAY_RECONSTRUCT_FAILED:{reason}") })),
+                Json(
+                    serde_json::json!({ "error": format!("CUSTODY_GATEWAY_RECONSTRUCT_FAILED:{reason}") }),
+                ),
             );
         }
     };
@@ -457,7 +465,9 @@ pub async fn process_gateway_sign(
                 );
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({ "error": format!("CUSTODY_GATEWAY_ENVELOPE_REJECTED:{reason}") })),
+                    Json(
+                        serde_json::json!({ "error": format!("CUSTODY_GATEWAY_ENVELOPE_REJECTED:{reason}") }),
+                    ),
                 );
             }
         };
@@ -540,10 +550,10 @@ pub fn build_gateway_router(state: Arc<GatewayAppState>) -> Router {
 }
 
 pub fn build_rustls_server_config(tls: &TlsMaterialPaths) -> Result<ServerConfig, String> {
-    let cert_file = fs::File::open(&tls.cert_pem_path)
-        .map_err(|e| format!("TLS_CERT_OPEN_FAILED:{e}"))?;
-    let key_file = fs::File::open(&tls.key_pem_path)
-        .map_err(|e| format!("TLS_KEY_OPEN_FAILED:{e}"))?;
+    let cert_file =
+        fs::File::open(&tls.cert_pem_path).map_err(|e| format!("TLS_CERT_OPEN_FAILED:{e}"))?;
+    let key_file =
+        fs::File::open(&tls.key_pem_path).map_err(|e| format!("TLS_KEY_OPEN_FAILED:{e}"))?;
 
     let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut BufReader::new(cert_file))
         .collect::<Result<Vec<_>, _>>()
@@ -564,9 +574,10 @@ pub fn build_rustls_server_config(tls: &TlsMaterialPaths) -> Result<ServerConfig
                 .add(der)
                 .map_err(|e| format!("TLS_CLIENT_CA_ADD_FAILED:{e}"))?;
         }
-        let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(root_store), provider.clone())
-            .build()
-            .map_err(|e| format!("TLS_CLIENT_VERIFIER_BUILD_FAILED:{e}"))?;
+        let verifier =
+            WebPkiClientVerifier::builder_with_provider(Arc::new(root_store), provider.clone())
+                .build()
+                .map_err(|e| format!("TLS_CLIENT_VERIFIER_BUILD_FAILED:{e}"))?;
         ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|e| format!("TLS_PROTO_VERSIONS_FAILED:{e}"))?

@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use wayones_custody_signer::api::{build_gateway_router, serve_router, GatewayAppState};
 use wayones_custody_signer::config::{
-    ed25519_pubkey_hex_from_seed_hex, validate_peer_endpoint_set, GatewayConfig,
-    PeerDaemonConfig, PeerEndpointConfig, SecretHexString, TlsMaterialPaths, TrustedPeerIdentity,
+    ed25519_pubkey_hex_from_seed_hex, validate_peer_endpoint_set, GatewayConfig, PeerDaemonConfig,
+    PeerEndpointConfig, SecretHexString, TlsMaterialPaths, TrustedPeerIdentity,
 };
 use wayones_custody_signer::mpc::derive_child_from_package;
 use wayones_custody_signer::peer::{build_peer_router, PeerDaemonState};
@@ -228,8 +228,7 @@ async fn real_main() -> Result<(), String> {
 
             let peer_ed25519_signing_key_hex =
                 load_secret_from_file_or_env("CUSTODY_PEER_ED25519_KEY")?;
-            let peer_box_privkey_hex =
-                load_secret_from_file_or_env("CUSTODY_PEER_BOX_PRIVKEY")?;
+            let peer_box_privkey_hex = load_secret_from_file_or_env("CUSTODY_PEER_BOX_PRIVKEY")?;
             let trusted_gateway_ed25519_pubkey_hex =
                 env_required("CUSTODY_TRUSTED_GATEWAY_PUBKEY_HEX")?;
             let expected_gateway_tls_san = env::var("CUSTODY_EXPECTED_GATEWAY_TLS_SAN")
@@ -307,8 +306,8 @@ async fn real_main() -> Result<(), String> {
             serve_router(&listen_addr, router, tls.as_ref()).await
         }
         "gateway" => {
-            let listen_addr = env::var("CUSTODY_GATEWAY_LISTEN")
-                .unwrap_or_else(|_| "127.0.0.1:9000".to_string());
+            let listen_addr =
+                env::var("CUSTODY_GATEWAY_LISTEN").unwrap_or_else(|_| "127.0.0.1:9000".to_string());
             let hmac_secret = SecretHexString {
                 value: env_required("CUSTODY_SIGNER_HMAC_SECRET")?,
             };
@@ -432,7 +431,9 @@ async fn real_main() -> Result<(), String> {
         }
         "distributed-refresh" => {
             if args.len() < 4 {
-                return Err("USAGE: distributed-refresh <key_id> <out_public_package_json>".to_string());
+                return Err(
+                    "USAGE: distributed-refresh <key_id> <out_public_package_json>".to_string(),
+                );
             }
             let key_id = &args[2];
             let pkg_out = PathBuf::from(&args[3]);
@@ -469,7 +470,11 @@ async fn real_main() -> Result<(), String> {
             let helpers: Vec<u8> = args[4]
                 .split(',')
                 .filter(|s| !s.trim().is_empty())
-                .map(|s| s.trim().parse::<u8>().map_err(|_| "INVALID_HELPER_IDX".to_string()))
+                .map(|s| {
+                    s.trim()
+                        .parse::<u8>()
+                        .map_err(|_| "INVALID_HELPER_IDX".to_string())
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             let pkg_path = PathBuf::from(&args[5]);
             let existing_pkg = load_public_key_package(key_id, &pkg_path)?;
@@ -508,7 +513,10 @@ async fn real_main() -> Result<(), String> {
         }
         "derive-address" => {
             if args.len() < 6 {
-                return Err("USAGE: derive-address <key_id> <pkg_path> <chain_code_hex> <index>".to_string());
+                return Err(
+                    "USAGE: derive-address <key_id> <pkg_path> <chain_code_hex> <index>"
+                        .to_string(),
+                );
             }
             let key_id = &args[2];
             let pkg_path = PathBuf::from(&args[3]);
