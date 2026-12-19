@@ -43,6 +43,23 @@ export type PublicAmlTxChain = 'bitcoin' | 'ethereum' | 'bsc' | 'tron';
 export type CanonicalKytOutcome = 'APPROVED' | 'REVIEW' | 'BLOCKED' | 'UNAVAILABLE';
 export type LegacyKytDecision = 'APPROVED' | 'MANUAL_REVIEW' | 'REJECTED' | 'SCREENING_UNAVAILABLE';
 
+export type VerifiedTransactionMethod =
+  | 'EVM_CANONICAL_RECEIPT_AND_TRANSFER'
+  | 'TRON_SOLIDITY_RECEIPT_AND_TRANSFER'
+  | 'UTXO_CANONICAL_TRANSACTION_AND_OUTPUT';
+
+export interface VerifiedOnchainTransactionEvidence {
+  /** Set only after the server worker independently verified the exact transaction/output or event against the chain. */
+  verificationMethod: VerifiedTransactionMethod;
+  txHash: string;
+  blockNumber: number;
+  blockHash: string;
+  focusAddress: string;
+  /** Every known input/source and transfer destination participant in the credit-bearing transaction. */
+  participantAddresses: string[];
+  tokenContract?: string | null;
+}
+
 export interface PublicAmlEvidenceInput {
   direction: 'deposit' | 'withdrawal' | 'sweep';
   asset: PublicAmlAsset;
@@ -54,6 +71,8 @@ export interface PublicAmlEvidenceInput {
   tokenContract?: string | null;
   focusAddress?: string;
   counterpartyAddresses?: string[];
+  /** Internal server-only evidence returned by the chain verification worker; required for production transaction-level screening. */
+  verifiedTransactionEvidence?: VerifiedOnchainTransactionEvidence;
   userId?: string;
   requireFullTransactionScreening?: boolean;
   includeRiskPathTrace?: boolean;
@@ -529,9 +548,14 @@ export async function screenTransactionWithEvidenceAggregator(
     return finalize({ outcome: 'UNAVAILABLE' });
   }
 
+  const verifiedParticipantAddresses = input.verifiedTransactionEvidence?.participantAddresses ?? [];
   const normalizedAddresses = Array.from(
     new Set(
-      input.addresses
+      [
+        ...input.addresses,
+        ...verifiedParticipantAddresses,
+        ...(input.verifiedTransactionEvidence?.focusAddress ? [input.verifiedTransactionEvidence.focusAddress] : []),
+      ]
         .filter((a): a is string => typeof a === 'string')
         .map((a) => a.trim())
         .filter((a) => a.length > 0 && a.length <= 256),
@@ -571,6 +595,13 @@ export async function screenTransactionWithEvidenceAggregator(
     blockNumber: input.blockNumber ?? null,
     blockHash: input.blockHash ?? null,
     tokenContract: input.tokenContract ?? null,
+    ...(input.verifiedTransactionEvidence ? {
+      transactionEvidenceMode: 'CHAIN_VERIFIED_PARTICIPANT_V2_ENRICH',
+      transactionVerificationMethod: input.verifiedTransactionEvidence.verificationMethod,
+      transactionParticipantsComplete: true,
+      transactionFocusAddress: input.verifiedTransactionEvidence.focusAddress,
+      transactionParticipantCount: input.verifiedTransactionEvidence.participantAddresses.length,
+    } : {}),
   };
 
   // 1. Call documented non-deprecated /v2/enrich for address batch
