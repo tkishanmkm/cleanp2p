@@ -143,3 +143,12 @@ These are local automated results. They do not substitute for a deployed Worker/
 8. Complete Didit production webhook/compliance configuration, monitoring, incident response, external security review, and owner operational sign-off.
 
 **Release decision:** NOT MAINNET READY. Financial release gates remain closed. This document records preparation and blockers; it is not a production approval.
+
+## 7. Live Render deployment refresh (2026-12-19, read-only)
+
+- **Workspace/service:** `My Workspace`; Render service `wayones` (`srv-dc1eip942hec73a581n0`), `https://wayones.onrender.com`.
+- **Current deployment:** branch `main`, live commit `445458fd1e053df2b6eb1213ad93d636576ac539` (deployed 2026-12-12); auto-deploy on commit; one instance; Singapore; Free plan; no HTTP health-check path configured. The production-hardening branch is not deployed, and pushing it does not change this service.
+- **Service-level environment-variable names only (values were not read):** Didit API/application/workflow/webhook key names are present. `KYT_PROVIDER_NAME` and `KYT_SCREENING_API_URL` are present, but `KYT_SCREENING_API_KEY` is absent from the service-level list. No `CUSTODY_SIGNER_ENDPOINT`, signer HMAC/key-ID, or signer mTLS client/CA variable names are present in the service-level list. The Render tool's service-level listing does not include linked environment-group variables, so those must be checked separately before treating a key as definitively absent.
+- **Legacy key exposure:** service-level environment-variable names still include BTC/EVM/LTC/TRON hot-wallet private-key variables and `wayones_deposit_hd_mnemonic`. Their values were not accessed. Do not remove them blindly: first complete address reconciliation and deploy/verify the non-exportable signer path, then remove legacy variables in a controlled rotation. The live `main` commit predates the current signer hardening branch.
+- **Worker topology:** the workspace service inventory contains no dedicated WayOnes background-worker or cron-job service. The current WayOnes resource is a single Free web service; this is not a verified multi-peer signer/worker deployment.
+- **Action:** no deploy, environment mutation, restart, secret read, or plan change was performed. Do not deploy this financial application to the current Free service as a mainnet release. The tested branch still needs the external signer, KYT, mTLS origin/edge, durable worker and independent failure-domain setup described above.
