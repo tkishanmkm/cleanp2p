@@ -63,3 +63,27 @@ Inspected across `src/` (zero secret values read or logged):
 - **Canonical Intent, PSBT & Worker Fixes:** Upgraded `non-exportable-signer.ts` with BIP-174 PSBT prevout/`SIGHASH_ALL`/BIP-32 verification (`validateBip174PsbtAgainstIntent`), 15-minute KYT freshness enforcement, EVM `gasParameters`/`txNonce`, TRON expiry/TAPOS/multisig weight tallying, and fixed `withdrawalWorker.ts` remote UTXO `script_hex` + worker KYT re-screening + PSBT binding.
 - **Gateway & DB Intent Binding:** Added `src/lib/custody/mpc-signer-service.ts` (`CustodySignerGatewayService` HMAC/replay/policy verifier), encrypted share sealing & dynamic participant replacement reshare (`replaceAndReshareParticipantPoc`) in `threshold-mpc-poc.ts`, and `public.custody_signer_operations` with RLS + fresh-KYT/LTC-block trigger in `20261218130000_kyt_evidence_audit_and_signer_intent_binding.sql`.
 - **Verdict Unchanged:** **`NON-EXPORTABLE SIGNER NOT PRODUCTION ATTESTED`** (`nonExportableSigner = false`).
+
+## 7. Live Render Deployment Snapshot — 2026-12-19
+
+Read-only inspection of the connected Render workspace confirmed the service currently serving `https://wayones.onrender.com`:
+
+- Render service: `wayones` (service ID `srv-dc1eip942hec73a581n0`), Git repository `https://github.com/tkishanmkm/cleanp2p`, configured branch `main`, auto-deploy on commit enabled.
+- Latest listed live deploy: commit `445458fd1e053df2b6eb1213ad93d636576ac539`, built on December 12, 2026. This is not the current hardening branch.
+- Plan/runtime: Free plan, one instance, Singapore region, Node runtime, no Render health-check path configured. The only Render resource named `wayones` in the connected workspace is this web service; no separate Wayones worker or cron service was returned by the service inventory. `RUN_STANDALONE_WORKER` exists in the direct environment-name list, but its value was not read.
+- Render direct environment-variable names include `SUPABASE_SERVICE_ROLE_KEY`, `wayones_deposit_hd_mnemonic` and the four `wayones_*_hot_wallet_private_key` names. The direct variable-name response did not include `CUSTODY_SIGNER_ENDPOINT`, `CUSTODY_SIGNER_HMAC_SECRET`, `CUSTODY_SIGNER_KEY_ID`, or `CUSTODY_KMS_KEK_ID`. Values were never requested or read. Render's direct-variable listing excludes keys inherited from linked environment groups, so their absence from this list is not proof that no such inherited variables exist.
+- The deployed `445458fd…` Git tree does not contain `src/lib/security/production-funds-readiness.ts` or `src/lib/custody/non-exportable-signer.ts`. Its `src/lib/security/custody-vault.ts` still defines exportable private-key/mnemonic retrieval, and the deployed source has call sites in the sweeper, EVM provider, TRON, and UTXO withdrawal paths. The old Vault code can retrieve those secret names through the Supabase service-role path; actual Vault record population and worker invocation state were not inspected.
+
+### Live deployment consequence
+
+**Do not use the currently deployed Render `main` build for real-funds operation.** The current hardening branch blocks legacy exportable signing in production and requires the non-exportable signer boundary, but that code is not the version serving the live URL. This is an evidence-backed deployment divergence and a release blocker, not proof that funds have moved or that secrets were read.
+
+### Owner-controlled cutover prerequisites
+
+1. Confirm the production signer gateway/vendor and provision `CUSTODY_SIGNER_ENDPOINT`, `CUSTODY_SIGNER_HMAC_SECRET`, `CUSTODY_SIGNER_KEY_ID`, the relevant KMS KEK identifier, and required TLS/mTLS trust material through Render's secret UI. Keep values out of ChatGPT, Git, logs, and ordinary reports.
+2. Complete the hardware-backed key ceremony, address/public-key reconciliation, recovery/rotation drill, and funded test-chain end-to-end rehearsal. Do not set `nonExportableSigner` to true as a substitute for those proofs.
+3. Review and merge the hardening branch through the normal release process; deploy only after the complete production gate and migration rehearsal pass. Do not repoint the live service to this branch until the signer and compliance providers are actually provisioned.
+4. Only after successful migration and reconciliation, retire legacy environment/Vault private-key and mnemonic material, rotate affected keys, and verify no pending sweep/withdrawal operations remain. Do not delete key material before that reconciliation.
+5. Verify Render's actual runtime switches and linked environment groups in the Dashboard before the cutover. Their values were not exposed or changed during this audit.
+
+No Render branch, service configuration, environment variable, secret, deployment, worker schedule, or production database setting was changed in this review.
