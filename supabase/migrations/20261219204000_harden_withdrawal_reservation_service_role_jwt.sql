@@ -29,7 +29,19 @@ BEGIN
       RAISE EXCEPTION 'Required withdrawal reservation RPC is missing: %', v_target.signature;
     END IF;
 
-    IF NOT pg_catalog.has_function_privilege('service_role', v_signature, 'EXECUTE')
+    IF v_signature = pg_catalog.to_regprocedure(
+         'public.request_withdrawal(uuid,text,text,numeric,numeric,text,numeric)'
+       ) THEN
+      -- The preceding 20261219135042 migration deliberately makes the raw
+      -- reservation primitive postgres-only. service_role enters through the
+      -- postgres-owned request_withdrawal_idempotent wrapper instead.
+      IF pg_catalog.has_function_privilege('service_role', v_signature, 'EXECUTE')
+         OR pg_catalog.has_function_privilege('anon', v_signature, 'EXECUTE')
+         OR pg_catalog.has_function_privilege('authenticated', v_signature, 'EXECUTE')
+         OR NOT pg_catalog.has_function_privilege('postgres', v_signature, 'EXECUTE') THEN
+        RAISE EXCEPTION 'Unexpected owner-only execute ACL on raw withdrawal reservation RPC: %', v_target.signature;
+      END IF;
+    ELSIF NOT pg_catalog.has_function_privilege('service_role', v_signature, 'EXECUTE')
        OR pg_catalog.has_function_privilege('anon', v_signature, 'EXECUTE')
        OR pg_catalog.has_function_privilege('authenticated', v_signature, 'EXECUTE') THEN
       RAISE EXCEPTION 'Unexpected execute ACL on withdrawal reservation RPC: %', v_target.signature;
@@ -79,6 +91,15 @@ BEGIN
     IF v_hardened_count <> 1
        OR pg_catalog.strpos(v_definition, 'current_setting(''role'', true)') > 0 THEN
       RAISE EXCEPTION 'JWT-only service-role verification failed for withdrawal reservation RPC: %', v_target.signature;
+    END IF;
+
+    IF v_signature = pg_catalog.to_regprocedure(
+         'public.request_withdrawal(uuid,text,text,numeric,numeric,text,numeric)'
+       ) AND (
+         pg_catalog.has_function_privilege('service_role', v_signature, 'EXECUTE')
+         OR NOT pg_catalog.has_function_privilege('postgres', v_signature, 'EXECUTE')
+       ) THEN
+      RAISE EXCEPTION 'Raw withdrawal reservation RPC privilege changed during JWT hardening: %', v_target.signature;
     END IF;
   END LOOP;
 END;

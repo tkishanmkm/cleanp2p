@@ -2581,3 +2581,13 @@ Not completed: full replay of all 640 production migrations on a schema-matched 
 - Recorded one remaining least-privilege candidate: the seven-argument raw `request_withdrawal` RPC is still service-role executable, though no direct application call was found and the idempotent wrapper is the current app path. No ACL was changed; a complete database-side caller inventory and disposable-schema rehearsal are required before any revoke.
 - Staging has no current withdrawal worker RPC set, confirming it is unsuitable for current hosted withdrawal integration testing.
 - Focused suite passed 22/22; adjacent withdrawal refund/broadcast source audit passed 18/18. Production and staging SQL operations were read-only.
+
+### 2026-12-19 � Raw withdrawal reservation RPC least-privilege candidate
+
+- Production read-only source/catalog inventory found only two routine references to the seven-argument raw `public.request_withdrawal`: the actual inner call from the postgres-owned `request_withdrawal_idempotent` wrapper and a `to_regprocedure` presence check in the custody readiness function. No view, materialized view, or rule reference was found. The app source calls only the idempotent reservation wrapper.
+- Added `20261219135042_restrict_raw_withdrawal_reservation_rpc.sql`: a fail-closed, transactional ACL candidate that removes `service_role` from the raw primitive while keeping owner (`postgres`) execution; the service-role idempotent wrapper remains callable. No production database change was made.
+- Updated `20261219204000_harden_withdrawal_reservation_service_role_jwt.sql` to expect the raw function to be owner-only while preserving service-role access on the wrapper, so the forward migration sequence is internally consistent.
+- Added static contract tests, a disposable PG17 rehearsal wired to `test:pg17`, and static tests wired to `test:production-hardening`.
+- Focused suite: 35/35 passed. Transaction-only staging rehearsal verified the ACL matrix, then rolled back. Post-rollback catalog verification found all test fixture functions absent and both original staging caller functions unchanged by body MD5, argument names, owner, definer mode and search path.
+- Standalone PostgreSQL 17 rehearsal intentionally skipped because the connected Windows session is running as Administrator; it requires a standard non-admin identity. Do not count this skipped run as a pass.
+- Candidate is not applied to production or staging. Production financial/release locks remain untouched.
