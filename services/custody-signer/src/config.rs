@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 use ed25519_dalek::SigningKey;
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::share_store::ShareKeyProtectionMode;
 
@@ -22,7 +22,9 @@ pub fn ed25519_pubkey_hex_from_seed_hex(seed_hex: &str) -> Result<String, String
         .trim()
         .trim_start_matches("0x")
         .trim_start_matches("0X");
-    let raw = hex::decode(clean).map_err(|_| "ED25519_SEED_INVALID_HEX".to_string())?;
+    let raw = Zeroizing::new(
+        hex::decode(clean).map_err(|_| "ED25519_SEED_INVALID_HEX".to_string())?,
+    );
     if raw.len() != 32 {
         return Err("ED25519_SEED_MUST_BE_32_BYTES".to_string());
     }
@@ -38,7 +40,9 @@ pub fn secp256k1_pubkey_hex_from_priv_hex(priv_hex: &str) -> Result<String, Stri
         .trim()
         .trim_start_matches("0x")
         .trim_start_matches("0X");
-    let raw = hex::decode(clean).map_err(|_| "SECP256K1_PRIV_INVALID_HEX".to_string())?;
+    let raw = Zeroizing::new(
+        hex::decode(clean).map_err(|_| "SECP256K1_PRIV_INVALID_HEX".to_string())?,
+    );
     if raw.len() != 32 {
         return Err("SECP256K1_PRIV_MUST_BE_32_BYTES".to_string());
     }
@@ -91,6 +95,13 @@ pub fn validate_peer_endpoint_set(
 ) -> Result<(), String> {
     if peers.len() < usize::from(threshold_required) {
         return Err("CUSTODY_GATEWAY_INSUFFICIENT_PEERS_CONFIGURED".to_string());
+    }
+    if production_mode {
+        let expected_indices: HashSet<u8> = [1, 2, 3].into_iter().collect();
+        let configured_indices: HashSet<u8> = peers.iter().map(|peer| peer.party_index).collect();
+        if threshold_required != 2 || peers.len() != 3 || configured_indices != expected_indices {
+            return Err("CUSTODY_PRODUCTION_REQUIRES_EXACT_2_OF_3_QUORUM".to_string());
+        }
     }
     let gw_pub = gateway_ed25519_pubkey_hex.trim().to_lowercase();
     let mut seen_idx = HashSet::new();
@@ -330,6 +341,14 @@ impl PeerDaemonConfig {
         }
         if self.allowed_key_ids.is_empty() {
             return Err("CUSTODY_PEER_ALLOWED_KEY_IDS_EMPTY".to_string());
+        }
+
+        if self.production_mode {
+            let expected_indices: HashSet<u8> = [1, 2, 3].into_iter().collect();
+            let configured_indices: HashSet<u8> = self.peer_directory.keys().copied().collect();
+            if configured_indices != expected_indices || !self.peer_directory.contains_key(&self.party_index) {
+                return Err("CUSTODY_PRODUCTION_REQUIRES_EXACT_2_OF_3_PEER_DIRECTORY".to_string());
+            }
         }
 
         let mut seen_dir_ed = HashSet::new();
