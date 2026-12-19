@@ -12,19 +12,40 @@ import {
 import { getConfiguredTronHotWalletAddress, getTronWeb, parseUnitsTron, TRON_CONFIG } from '@/lib/blockchain/tron';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { getWithdrawalAmountDecimals, normalizeWithdrawalNetwork } from '@/lib/withdrawal-validation';
+import { isCanonicalDecimalString } from '@/lib/security/decimal-string';
+import { multiplyPositiveDecimalStringsCeil } from '@/lib/security/decimal-currency';
 import { estimateUtxoWithdrawalFee } from '@/lib/blockchain/utxo-withdrawal';
 
-export async function calculateWithdrawalUsdEquivalent(asset: string, amount: string): Promise<number> {
-  const numericAmount = Number(amount);
-  if (typeof amount !== 'string' || !Number.isFinite(numericAmount) || numericAmount <= 0) {
+export async function calculateWithdrawalUsdEquivalent(asset: string, amount: string): Promise<string> {
+  if (
+    !isCanonicalDecimalString(amount, {
+      maxLength: 37,
+      maxIntegerDigits: 18,
+      maxFractionDigits: 18,
+    }) ||
+    !Number.isFinite(Number(amount)) ||
+    Number(amount) <= 0
+  ) {
     throw new Error('A positive exact withdrawal amount is required for USD-limit calculation.');
   }
+
   const price = await getLiveUsdPrice(asset);
-  const value = numericAmount * price;
-  if (!Number.isFinite(value) || value <= 0 || value >= 1e18) {
+  if (!Number.isFinite(price) || price <= 0) {
+    throw new Error('A fresh positive USD price is required for withdrawal-limit calculation.');
+  }
+
+  // Keep this as an exact decimal string for PostgreSQL NUMERIC limit checks.
+  // Never round a request down at a single-withdrawal or rolling daily boundary.
+  const usdEquivalent = multiplyPositiveDecimalStringsCeil(amount, String(price), 2);
+  const numericUsdEquivalent = Number(usdEquivalent);
+  if (
+    !Number.isFinite(numericUsdEquivalent) ||
+    numericUsdEquivalent <= 0 ||
+    numericUsdEquivalent >= 1e18
+  ) {
     throw new Error('A valid live USD equivalent could not be calculated.');
   }
-  return Number(value.toFixed(2));
+  return usdEquivalent;
 }
 
 export interface AuthoritativeWithdrawalFee {
