@@ -22,9 +22,8 @@ pub fn ed25519_pubkey_hex_from_seed_hex(seed_hex: &str) -> Result<String, String
         .trim()
         .trim_start_matches("0x")
         .trim_start_matches("0X");
-    let raw = Zeroizing::new(
-        hex::decode(clean).map_err(|_| "ED25519_SEED_INVALID_HEX".to_string())?,
-    );
+    let raw =
+        Zeroizing::new(hex::decode(clean).map_err(|_| "ED25519_SEED_INVALID_HEX".to_string())?);
     if raw.len() != 32 {
         return Err("ED25519_SEED_MUST_BE_32_BYTES".to_string());
     }
@@ -40,9 +39,8 @@ pub fn secp256k1_pubkey_hex_from_priv_hex(priv_hex: &str) -> Result<String, Stri
         .trim()
         .trim_start_matches("0x")
         .trim_start_matches("0X");
-    let raw = Zeroizing::new(
-        hex::decode(clean).map_err(|_| "SECP256K1_PRIV_INVALID_HEX".to_string())?,
-    );
+    let raw =
+        Zeroizing::new(hex::decode(clean).map_err(|_| "SECP256K1_PRIV_INVALID_HEX".to_string())?);
     if raw.len() != 32 {
         return Err("SECP256K1_PRIV_MUST_BE_32_BYTES".to_string());
     }
@@ -346,7 +344,9 @@ impl PeerDaemonConfig {
         if self.production_mode {
             let expected_indices: HashSet<u8> = [1, 2, 3].into_iter().collect();
             let configured_indices: HashSet<u8> = self.peer_directory.keys().copied().collect();
-            if configured_indices != expected_indices || !self.peer_directory.contains_key(&self.party_index) {
+            if configured_indices != expected_indices
+                || !self.peer_directory.contains_key(&self.party_index)
+            {
                 return Err("CUSTODY_PRODUCTION_REQUIRES_EXACT_2_OF_3_PEER_DIRECTORY".to_string());
             }
         }
@@ -426,7 +426,6 @@ impl PeerDaemonConfig {
         Ok(())
     }
 }
-
 
 #[cfg(test)]
 mod production_topology_tests {
