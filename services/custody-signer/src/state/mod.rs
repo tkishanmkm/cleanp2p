@@ -642,6 +642,8 @@ impl DurableState {
         Ok(count)
     }
 
+    // The parameters intentionally mirror the persisted peer phase binding fields.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_peer_phase(
         &self,
         session_key: &str,
@@ -703,6 +705,8 @@ impl DurableState {
         Ok(())
     }
 
+    // The parameters intentionally mirror the persisted ceremony phase binding fields.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_peer_ceremony_phase(
         &self,
         session_key: &str,

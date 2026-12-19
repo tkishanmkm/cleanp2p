@@ -140,10 +140,12 @@ pub fn parse_peer_endpoints(raw: &str) -> Result<Vec<PeerEndpointConfig>, String
     Ok(list)
 }
 
+type CeremonyTlsMaterial = (Option<Vec<u8>>, Option<Vec<u8>>);
+
 fn validate_ceremony_environment(
     peers: &[PeerEndpointConfig],
     gateway_ed25519_seed_hex: &str,
-) -> Result<(Option<Vec<u8>>, Option<Vec<u8>>), String> {
+) -> Result<CeremonyTlsMaterial, String> {
     let production_mode = env::var("CUSTODY_ENV").ok().as_deref() == Some("production");
     let allow_insecure =
         env::var("CUSTODY_ALLOW_INSECURE_LOOPBACK").ok().as_deref() == Some("true");

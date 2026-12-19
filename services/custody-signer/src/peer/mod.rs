@@ -715,7 +715,7 @@ impl PeerDaemonState {
                 &mul3,
                 &bip2,
                 &bip3,
-                |pk| compute_eth_address(pk),
+                compute_eth_address,
             )
             .map_err(|e| format!("PEER_DKG_PHASE4_ABORT:{e:?}"))?;
 
@@ -1542,9 +1542,7 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
         }))
     }
 
-    fn parse_bounded_utf8<'a>(
-        body: &'a Bytes,
-    ) -> Result<&'a str, (StatusCode, Json<serde_json::Value>)> {
+    fn parse_bounded_utf8(body: &Bytes) -> Result<&str, (StatusCode, Json<serde_json::Value>)> {
         if body.len() > MAX_PEER_MESSAGE_BYTES {
             return Err((
                 StatusCode::PAYLOAD_TOO_LARGE,

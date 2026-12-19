@@ -562,7 +562,7 @@ pub fn build_rustls_server_config(tls: &TlsMaterialPaths) -> Result<ServerConfig
         .map_err(|e| format!("TLS_KEY_PARSE_FAILED:{e}"))?
         .ok_or_else(|| "TLS_NO_PRIVATE_KEY_FOUND".to_string())?;
 
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
 
     if let Some(ca_path) = &tls.client_ca_pem_path {
         let ca_file =

@@ -44,6 +44,21 @@ use wayones_custody_signer::transport::{
 
 type HmacSha256 = Hmac<Sha256>;
 
+#[test]
+fn test_tls_provider_prefers_hybrid_post_quantum_key_exchange() {
+    let provider = rustls::crypto::aws_lc_rs::default_provider();
+    let groups: Vec<String> = provider
+        .kx_groups
+        .iter()
+        .map(|group| format!("{:?}", group.name()))
+        .collect();
+    assert_eq!(
+        groups.first().map(String::as_str),
+        Some("X25519MLKEM768"),
+        "signer mTLS must prefer hybrid X25519+ML-KEM-768 key exchange"
+    );
+}
+
 fn test_seed_hex(label: &str) -> String {
     hex::encode(Sha256::digest(label.as_bytes()))
 }

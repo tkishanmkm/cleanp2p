@@ -127,6 +127,8 @@ pub fn sign_caller_rpc_ed25519(
     hex::encode(sig.to_bytes())
 }
 
+// These scalar fields form the signed RPC envelope and are kept explicit at this boundary.
+#[allow(clippy::too_many_arguments)]
 pub fn verify_caller_rpc_ed25519(
     trusted_pubkey: &VerifyingKey,
     caller_role: &str,
@@ -704,8 +706,8 @@ impl HttpPeerTransport {
         ca_cert_pem: Option<&[u8]>,
         client_identity_pem: Option<&[u8]>,
     ) -> Result<Self, String> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let gateway_signing_key = parse_ed25519_signing_key(gateway_ed25519_seed_hex)?;
 
         let mut clients = BTreeMap::new();

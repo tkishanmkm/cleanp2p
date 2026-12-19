@@ -508,7 +508,7 @@ pub fn canonical_sweep_derivation_path(
     network_code: &str,
     derivation_index: u32,
 ) -> Result<String, String> {
-    if derivation_index < 1 || derivation_index > 0x7fff_ffff {
+    if !(1..=0x7fff_ffff).contains(&derivation_index) {
         return Err("SIGNING_DERIVATION_INDEX_INVALID".to_string());
     }
     match network_code {
@@ -531,7 +531,7 @@ fn normalize_network_address(network_code: &str, address: &str) -> String {
 
 pub fn parse_iso_ms(iso: &str) -> Result<i64, String> {
     DateTime::parse_from_rfc3339(iso.trim())
-        .or_else(|_| DateTime::parse_from_str(iso.trim(), "%Y-%m-%dT%H:%M:%S%.fZ").map(|d| d))
+        .or_else(|_| DateTime::parse_from_str(iso.trim(), "%Y-%m-%dT%H:%M:%S%.fZ"))
         .map(|dt| dt.with_timezone(&Utc).timestamp_millis())
         .map_err(|_| "INVALID_ISO_TIMESTAMP".to_string())
 }
@@ -1514,20 +1514,19 @@ pub fn verify_low_s_and_pubkey(
     Ok(())
 }
 
+pub type FinalizedSigningTask = (
+    String,
+    String,
+    Option<String>,
+    Option<Vec<String>>,
+    Option<u32>,
+);
+
 pub fn finalize_signed_task(
     task: ChainSigningTask,
     signatures: &[([u8; 32], [u8; 32], u8)],
     derived_pk: &AffinePoint,
-) -> Result<
-    (
-        String,
-        String,
-        Option<String>,
-        Option<Vec<String>>,
-        Option<u32>,
-    ),
-    String,
-> {
+) -> Result<FinalizedSigningTask, String> {
     match task {
         ChainSigningTask::Evm {
             prehash,
