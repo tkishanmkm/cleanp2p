@@ -76,7 +76,7 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
     ].join('\n'));
     await pool.query("INSERT INTO public.profiles (id) VALUES ($1), ($2), ($3), ($4), ($5);", [sellerId, buyer1, buyer2, buyer3, buyer4]);
 
-    // Apply P2P safety, appeal ownership, active-trade count, and capacity RPC hardening migrations
+    // Apply P2P safety, appeal ownership/deduplication, active-trade count, and capacity RPC hardening migrations
     for (const migFile of [
       'supabase/migrations/20261217090000_p2p_three_active_trade_cap_and_capacity_ads.sql',
       'supabase/migrations/20261217091000_p2p_reliability_strikes_cancellations_reputation_appeals.sql',
@@ -84,6 +84,7 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
       'supabase/migrations/20261219170000_harden_p2p_appeal_reference_ownership.sql',
       'supabase/migrations/20261219190000_fail_closed_active_trade_count_rpc.sql',
       'supabase/migrations/20261219191000_fail_closed_p2p_capacity_rpc.sql',
+      'supabase/migrations/20261219192000_prevent_duplicate_pending_p2p_appeals.sql',
     ]) {
       const sql = readFileSync(migFile, 'utf8');
       await pool.query(sql);
@@ -247,6 +248,13 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
         );
         assert.equal(validAppeal.rows[0].result.success, true);
         assert.equal(validAppeal.rows[0].result.status, 'pending');
+        await assert.rejects(
+          () => appealClient.query(
+            "SELECT public.submit_p2p_appeal($1, $2, $3, $4, '[]'::jsonb)",
+            [buyerRestrictionId, buyerEventId, t1, 'I am submitting a duplicate appeal.'],
+          ),
+          (err) => err.code === '23505' && String(err.constraint || '').startsWith('p2p_appeals_one_pending_per_'),
+        );
 
         const ownActiveCount = await appealClient.query(
           'SELECT public.count_user_active_trades($1) AS count',

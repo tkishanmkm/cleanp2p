@@ -107,6 +107,18 @@ test('P2P capacity SECURITY DEFINER RPCs reject missing subjects and cross-user 
   assert.ok(capacityRpcMigration.includes('Unexpected compute_user_p2p_30d_reputation definition'));
 });
 
+test('P2P appeals permit only one pending appeal per restriction, event, or trade', () => {
+  const duplicateAppealMigration = fs.readFileSync(
+    path.join(process.cwd(), 'supabase/migrations/20261219192000_prevent_duplicate_pending_p2p_appeals.sql'),
+    'utf8',
+  );
+  assert.ok(duplicateAppealMigration.includes('p2p_appeals_one_pending_per_restriction_idx'));
+  assert.ok(duplicateAppealMigration.includes('p2p_appeals_one_pending_per_event_idx'));
+  assert.ok(duplicateAppealMigration.includes('p2p_appeals_one_pending_per_trade_idx'));
+  assert.ok(duplicateAppealMigration.includes("status = 'pending'"));
+  assert.ok(duplicateAppealMigration.includes('HAVING count(*) > 1'));
+});
+
 test('P2P policy constants enforce 3 active trades, 3 ads per pair, and 80% 30-day floor', () => {
   assert.equal(MAX_ACTIVE_P2P_TRADES, 3);
   assert.equal(MAX_ACTIVE_ADS_PER_PAIR, 3);
