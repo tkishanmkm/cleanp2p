@@ -10,35 +10,24 @@ ALTER TABLE public.custody_signer_operations
   ADD COLUMN IF NOT EXISTS signed_envelope_sha256 text,
   ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
 
-DO $$
-DECLARE
-  v_conname text;
-BEGIN
-  FOR v_conname IN
-    SELECT conname
-    FROM pg_constraint
-    WHERE conrelid = 'public.custody_signer_operations'::regclass
-      AND contype = 'c'
-      AND pg_get_constraintdef(oid) LIKE '%status%'
-  LOOP
-    EXECUTE format('ALTER TABLE public.custody_signer_operations DROP CONSTRAINT %I', v_conname);
-  END LOOP;
+-- Replace only the known legacy status constraint. Never wildcard-drop unrelated
+-- asset, network, operation-type, or future domain checks on this table.
+ALTER TABLE public.custody_signer_operations
+  DROP CONSTRAINT IF EXISTS custody_signer_operations_status_check;
 
-  ALTER TABLE public.custody_signer_operations
-    ADD CONSTRAINT custody_signer_operations_status_check
-    CHECK (
-      status IN (
-        'RESERVED',
-        'SIGNING',
-        'SIGNED',
-        'BROADCASTED',
-        'CONFIRMED',
-        'REJECTED',
-        'FAILED'
-      )
-    );
-END
-$$;
+ALTER TABLE public.custody_signer_operations
+  ADD CONSTRAINT custody_signer_operations_status_check
+  CHECK (
+    status IN (
+      'RESERVED',
+      'SIGNING',
+      'SIGNED',
+      'BROADCASTED',
+      'CONFIRMED',
+      'REJECTED',
+      'FAILED'
+    )
+  );
 
 DO $$
 BEGIN
