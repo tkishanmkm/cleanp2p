@@ -41,8 +41,14 @@ export function verifyEvmDepositEvidence(input: EvmDepositEvidence): {
   blockNumber: number;
   blockHash: string;
   fromAddress?: string;
+  /** Transaction initiator plus the actual token sender when an ERC-20 transfer is verified. */
+  fromAddresses?: string[];
 } | null {
   const { network, chainId, txHash, destinationAddress, expectedAmount, outputIndex, tokenContract, transaction, receipt, currentBlock, canonicalBlockHash } = input;
+  let verifiedTransferFromAddress = transaction?.from?.toLowerCase() || '';
+  let verifiedSourceAddresses: string[] = typeof transaction?.from === 'string'
+    ? [transaction.from.toLowerCase()]
+    : [];
   const expectedChainId = network === 'BEP20' ? 56n : 1n;
   let reportedChainId: bigint;
   try {
@@ -120,12 +126,20 @@ export function verifyEvmDepositEvidence(input: EvmDepositEvidence): {
     } catch {
       return null;
     }
+    // The transaction initiator can be a router/relayer. Screen both it and
+    // the actual token sender from the verified canonical Transfer event.
+    verifiedTransferFromAddress = ('0x' + matching[0].topics[1].slice(-40)).toLowerCase();
+    verifiedSourceAddresses = Array.from(new Set([
+      transaction.from.toLowerCase(),
+      verifiedTransferFromAddress,
+    ]));
   }
 
   return {
     confirmations: currentBlock - receipt.blockNumber + 1,
     blockNumber: receipt.blockNumber,
     blockHash: receipt.blockHash,
-    fromAddress: transaction.from.toLowerCase(),
+    fromAddress: verifiedTransferFromAddress,
+    fromAddresses: verifiedSourceAddresses,
   };
 }
