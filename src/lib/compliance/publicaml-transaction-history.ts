@@ -229,6 +229,9 @@ export async function screenPublicAmlTransactionHistory(
   }
 
   if (
+    history.body.degraded === true ||
+    (isRecord(history.body.degraded) && Object.values(history.body.degraded).some(Boolean)) ||
+    (Array.isArray(history.body.warnings) && history.body.warnings.length > 0) ||
     typeof history.body.address !== 'string' ||
     !addressEquals(chains.transaction, history.body.address, input.focusAddress.trim()) ||
     typeof history.body.chain !== 'string' ||
@@ -241,6 +244,7 @@ export async function screenPublicAmlTransactionHistory(
     ? history.body.transactions.filter(isRecord)
     : [];
   if (rows.length === 0) return failure('KYT_TRANSACTION_HISTORY_EMPTY', history.status);
+  if (rows.length > MAX_HISTORY_ROWS) return failure('KYT_TRANSACTION_HISTORY_ROW_LIMIT_EXCEEDED', history.status);
 
   const matchingRows = rows.filter((row) =>
     normalizeHash(row.tx_hash) === hash && Number(row.block_number) === input.blockNumber,
@@ -495,8 +499,8 @@ export async function screenPublicAmlTransactionHistory(
       tx_risk_score: maxScore,
       focus: {
         address: input.focusAddress.trim(),
-        inbound_counterparties: input.direction === 'deposit' ? Math.max(1, riskyInbound.length) : 0,
-        outbound_counterparties: input.direction === 'withdrawal' ? Math.max(1, riskyOutbound.length) : 0,
+        inbound_counterparties: input.direction === 'deposit' ? Math.max(0, participantAddresses.length - 1) : 0,
+        outbound_counterparties: input.direction === 'withdrawal' ? Math.max(0, participantAddresses.length - 1) : 0,
         risky_inbound: riskyInbound,
         risky_outbound: riskyOutbound,
       },
