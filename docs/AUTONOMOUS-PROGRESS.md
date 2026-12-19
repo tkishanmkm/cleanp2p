@@ -2705,3 +2705,9 @@ Not completed: full replay of all 640 production migrations on a schema-matched 
 - **Verification status:** the last captured full test:production-hardening pass (65.05 seconds) occurred before these final two custody migration edits and before the new custody schema preflight test. The local Desktop Commander session subsequently hit its monthly usage cap, so the latest focused/full test process result cannot be retrieved. Do not count the new test or the final two migration edits as executed/passed until rerun. The migration files remain unapplied to production.
 
 No production database writes, migrations, ACL changes, secrets, Render changes, worker activations, key operations, customer balances or release flags were changed.
+
+### Live custody constraint and trigger precondition verification — 2026-12-19
+
+Read-only PostgreSQL catalog query now confirms the existing production `custody_signer_operations_status_check` has exactly that constraint name, and is separate from `custody_signer_operations_asset_code_check`, `custody_signer_operations_network_code_check`, and `custody_signer_operations_operation_type_check`. The corrected 19100000 migration therefore targets the real live status constraint and does not drop unrelated checks. Its existing status set contains SIGNED/BROADCASTED/CONFIRMED/REJECTED/FAILED; the ordered 19100000/19110000 migrations intentionally extend that status contract for reservation/signing/recovery/expiry lifecycle.
+
+The same live read-only catalog query shows only the prior `trg_guard_custody_signer_ops_fresh_approved_kyt` trigger on the current production table. The durable attestation trigger and audit append-only trigger are indeed absent and are provided by the candidate schema set. No migration or write was made.
