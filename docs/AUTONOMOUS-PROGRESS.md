@@ -2640,3 +2640,10 @@ Not completed: full replay of all 640 production migrations on a schema-matched 
 - No production SQL, migration, configuration, secret, worker, schedule, deployment, key, balance, or release-flag change was made. New detail: `docs/release/KYT_TRANSACTION_HISTORY_REMEDIATION_20261219.md`.
 
 **Current release status: NOT MAINNET READY.** The production KYT implementation now avoids the deprecated tx-enrichment path, but provider-grade coverage/SLA and a clean complete live transaction proof are still missing. The non-exportable signer remains unprovisioned and its Rust binary/tests have not run in this current environment. The 19 December candidate database migrations and controlled deployment also remain pending.
+
+### 2026-12-19 — Live v1 history deprecation handling correction
+
+- The first combined live transaction attempt reached PublicAML /v1/address-transactions and was deliberately rejected by the adapter because its response carries Deprecation: true. This exposed a limitation not exercised by the synthetic fixtures.
+- Current PublicAML docs continue to list /v1/address-transactions; no v2 address-history replacement or published Sunset/removal date was found. The provider's currently documented /v2/enrich remains usable for per-address scoring, but does not provide an equivalent transaction-history feed.
+- Updated the adapter: a deprecated history response without a Sunset header may be retained as evidence for manual review, while any response with a Sunset header fails closed. The adapter carries the deprecation marker into the existing aggregator, which upgrades the transaction result to REVIEW and emits generic transaction-evidence deprecation reason codes. A deprecated history response therefore cannot become an automatic APPROVED transaction.
+- Added/updated regression assertions to distinguish a still-listed deprecated endpoint from a Sunset endpoint. This does not remove the KYT release blocker; current provider history is review-only and requires a genuinely current, non-deprecated transaction evidence path before automatic transaction clearance.
