@@ -11,8 +11,9 @@
  *   behind mutual TLS + HSM-resident HMAC verification, NOT inside the web/worker process.
  */
 
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
+  CustodySignerOperationStore,
   NonExportableSignerProvider,
   SignedTransactionEnvelope,
   SigningIntentContract,
@@ -60,6 +61,7 @@ export interface CustodySignerGatewayOptions {
   onAuditEvent?: (event: CustodySignerAuditEvent) => void;
   failInProductionIfNonProductionSigner?: boolean;
   env?: Readonly<Record<string, string | undefined>>;
+  durableStore?: CustodySignerOperationStore;
 }
 
 function getHeaderCaseInsensitive(
@@ -275,7 +277,45 @@ export class CustodySignerGatewayService {
     ) {
       return { status: 503, body: { error: 'CUSTODY_GATEWAY_REPLAY_CAPACITY_REACHED' } };
     }
+    let reservation:
+      | Awaited<ReturnType<CustodySignerOperationStore['reserveOperation']>>
+      | null = null;
+    if (this.options.durableStore) {
+      try {
+        reservation = await this.options.durableStore.reserveOperation({
+          requestId,
+          idempotencyKey: idempotencyKey || `op:${intent.operationId.trim()}:${policyCheck.intentDigest}`,
+          keyId,
+          signerProvider: this.options.signer.providerName,
+          intentDigest: policyCheck.intentDigest,
+          intent,
+          signingSessionId: requestId,
+          thresholdRequired: 2,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'CUSTODY_GATEWAY_RESERVATION_FAILED';
+        const status = msg.includes('CONFLICT') || msg.includes('REPLAY') || msg.includes('IN_FLIGHT') ? 409 : 422;
+        return { status, body: { error: msg } };
+      }
+      if (reservation.outcome === 'IDEMPOTENT_REPLAY') {
+        const cached = idempotencyKey ? this.idempotencyRecords.get(idempotencyKey) : undefined;
+        if (cached && cached.intentDigest === policyCheck.intentDigest) {
+          return { status: 200, body: cached.envelope as unknown as Record<string, unknown> };
+        }
+        return {
+          status: 409,
+          body: { error: 'CUSTODY_GATEWAY_DURABLE_IDEMPOTENT_REPLAY_WITHOUT_LOCAL_CACHE' },
+        };
+      }
+    }
 
+    if (this.options.durableStore && reservation?.outcome === 'RESERVED') {
+      await this.options.durableStore.recordOutcome({
+        operationRowId: reservation.operationRowId,
+        status: 'SIGNING',
+        signingSessionId: requestId,
+      });
+    }
     this.seenRequestIds.add(requestId);
     this.seenOperations.add(opReplayKey);
 
@@ -285,7 +325,32 @@ export class CustodySignerGatewayService {
         policyCheck.intentDigest,
       );
       const envelopeVerification = verifyReconstructedSignedEnvelope(intent, envelope);
+      const peerEvidence = envelope.participatingPeers;
+      const validQuorumEvidence =
+        envelope.signingSessionId === requestId &&
+        Array.isArray(peerEvidence) &&
+        peerEvidence.length >= 2 &&
+        peerEvidence.length <= 3 &&
+        peerEvidence.every((peer) => Number.isSafeInteger(peer) && peer > 0) &&
+        new Set(peerEvidence).size === peerEvidence.length;
+      if (this.options.durableStore && !validQuorumEvidence) {
+        if (reservation?.outcome === 'RESERVED') {
+          await this.options.durableStore.recordOutcome({
+            operationRowId: reservation.operationRowId,
+            status: 'REJECTED',
+            failureReason: 'CUSTODY_SIGNER_QUORUM_EVIDENCE_INVALID',
+          });
+        }
+        return { status: 502, body: { error: 'CUSTODY_SIGNER_QUORUM_EVIDENCE_INVALID' } };
+      }
       if (!envelopeVerification.valid) {
+        if (this.options.durableStore && reservation?.outcome === 'RESERVED') {
+          await this.options.durableStore.recordOutcome({
+            operationRowId: reservation.operationRowId,
+            status: 'REJECTED',
+            failureReason: `ENVELOPE_VERIFICATION_FAILED:${envelopeVerification.reason}`,
+          }).catch(() => {});
+        }
         this.emitAudit({
           eventId: randomUUID(),
           timestampIso: new Date().toISOString(),
@@ -306,6 +371,26 @@ export class CustodySignerGatewayService {
             error: `CUSTODY_GATEWAY_ENVELOPE_REJECTED:${envelopeVerification.reason || 'UNKNOWN'}`,
           },
         };
+      }
+
+      if (this.options.durableStore && reservation?.outcome === 'RESERVED') {
+        const envSha = createHash('sha256')
+          .update(
+            JSON.stringify([
+              envelope.intentDigest.toLowerCase(),
+              envelope.txHash.toLowerCase(),
+              envelope.rawSignedTxHex.replace(/^0x/i, '').toLowerCase(),
+            ]),
+          )
+          .digest('hex');
+        await this.options.durableStore.recordOutcome({
+          operationRowId: reservation.operationRowId,
+          status: 'SIGNED',
+          txHash: envelope.txHash,
+          signedEnvelopeSha256: envSha,
+          signingSessionId: envelope.signingSessionId ?? null,
+          participatingPeers: envelope.participatingPeers,
+        });
       }
 
       if (idempotencyKey) {
@@ -336,6 +421,13 @@ export class CustodySignerGatewayService {
       };
     } catch (error) {
       const safeReason = error instanceof Error ? error.message.slice(0, 120) : 'SIGNER_FAILED';
+      if (this.options.durableStore && reservation?.outcome === 'RESERVED') {
+        await this.options.durableStore.recordOutcome({
+          operationRowId: reservation.operationRowId,
+          status: 'FAILED',
+          failureReason: safeReason,
+        }).catch(() => {});
+      }
       this.emitAudit({
         eventId: randomUUID(),
         timestampIso: new Date().toISOString(),

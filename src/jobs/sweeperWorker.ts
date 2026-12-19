@@ -26,6 +26,7 @@ import {
   type SigningIntentContract,
   type SupportedCustodyNetwork,
 } from '@/lib/custody/non-exportable-signer';
+import { resolveOptionalDurableSignerStore } from '@/lib/custody/durable-signer-store';
 import { normalizeAndValidateDepositMnemonic } from '@/lib/crypto/mnemonic-validation';
 import {
   getDepositHdMnemonic,
@@ -742,7 +743,7 @@ export async function fundGasForAddress(
   }
   await assertPreBroadcastOwnership(sweepId, workerId, 'GAS_FUNDING');
   assertNonExportableSignerAvailable(process.env, options?.signerProvider);
-  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
+  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
 
   let hotWalletAddress: string;
   let masterWallet: ethers.Wallet | null = null;
@@ -1365,7 +1366,7 @@ export async function fundTronGasForAddress(
     }
   }
 
-  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
+  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
   let tronPrivKey = '';
   let configuredTronHotWalletAddress = '';
   try {
@@ -1620,7 +1621,7 @@ export async function delegateEnergyFromPool(
   options?: SweeperSignerOptions
 ): Promise<{ success: boolean; delegatedAmountSun: bigint }> {
   assertNonExportableSignerAvailable(process.env, options?.signerProvider);
-  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
+  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
   const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
 
   let poolPrivateKey = '';
@@ -1925,7 +1926,7 @@ export async function undelegateEnergyToPool(
   options?: SweeperSignerOptions
 ): Promise<boolean> {
   assertNonExportableSignerAvailable(process.env, options?.signerProvider);
-  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
+  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
   const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
 
   let poolPrivateKey = '';
@@ -2209,7 +2210,7 @@ export async function sweepTronDepositAddress(
 
   try {
     assertNonExportableSignerAvailable(process.env, options?.signerProvider);
-    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
+    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
 
     let childTronPrivKey = '';
     let childTronAddress = depositAddress.trim();
@@ -2777,7 +2778,7 @@ export async function sweepBtcDepositAddress(
   const stopHeartbeat = startSweeperHeartbeat(sweepId, workerId);
   try {
     assertNonExportableSignerAvailable(process.env, options?.signerProvider);
-    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
+    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
 
     let btcChildPrivKeyHex = '';
     let btcChildAddress = depositAddress.trim();
@@ -3111,7 +3112,7 @@ export async function sweepLtcDepositAddress(
   const stopHeartbeat = startSweeperHeartbeat(sweepId, workerId);
   try {
     assertNonExportableSignerAvailable(process.env, options?.signerProvider);
-    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
+    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
 
     let ltcChildPrivKeyHex = '';
     let ltcChildAddress = depositAddress.trim();
@@ -3477,7 +3478,7 @@ export async function sweepUserDepositAddress(
       );
     }
 
-    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
+    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
     let derivedWallet: ethers.Wallet | null = null;
     if (!remoteSigner) {
       derivedWallet = await getDerivedEVMWallet(derivationIndex, provider);

@@ -178,7 +178,42 @@ export interface SignedTransactionEnvelope {
   signedPsbtBase64?: string;
   tronSignaturesHex?: string[];
   tronPermissionId?: number;
+  signingSessionId?: string;
+  participatingPeers?: number[];
   attestedAtIso: string;
+}
+
+export interface CustodySignerOperationStore {
+  reserveOperation(input: {
+    requestId: string;
+    idempotencyKey: string;
+    keyId: string;
+    signerProvider: string;
+    intentDigest: string;
+    intent: SigningIntentContract;
+    signingSessionId?: string;
+    thresholdRequired?: number;
+  }): Promise<
+    | { outcome: 'RESERVED'; operationRowId: string; kytScreeningId: string; signingSessionId: string }
+    | {
+        outcome: 'IDEMPOTENT_REPLAY';
+        operationRowId: string;
+        status: string;
+        txHash: string | null;
+        signedEnvelopeSha256: string | null;
+        signingSessionId: string | null;
+        participatingPeers: number[];
+      }
+  >;
+  recordOutcome(input: {
+    operationRowId: string;
+    status: 'SIGNING' | 'SIGNED' | 'BROADCASTED' | 'CONFIRMED' | 'REJECTED' | 'FAILED';
+    txHash?: string | null;
+    signedEnvelopeSha256?: string | null;
+    signingSessionId?: string | null;
+    participatingPeers?: number[];
+    failureReason?: string | null;
+  }): Promise<void>;
 }
 
 export interface SignerVerificationResult {
@@ -1272,6 +1307,7 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
   constructor(
     private readonly env: Readonly<Record<string, string | undefined>> = process.env,
     private readonly fetchImpl: typeof fetch = fetch,
+    private readonly durableStore?: CustodySignerOperationStore,
   ) {}
 
   async signCanonicalIntent(
@@ -1329,6 +1365,34 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
     }
 
     const requestId = intent.requestId?.trim() || randomUUID();
+    const durableIdempotencyKey = idempKey || `op:${intent.operationId.trim()}:${policyCheck.intentDigest}`;
+    let reservation:
+      | Awaited<ReturnType<CustodySignerOperationStore['reserveOperation']>>
+      | null = null;
+    if (this.durableStore) {
+      reservation = await this.durableStore.reserveOperation({
+        requestId,
+        idempotencyKey: durableIdempotencyKey,
+        keyId,
+        signerProvider: this.providerName,
+        intentDigest: policyCheck.intentDigest,
+        intent,
+        signingSessionId: requestId,
+        thresholdRequired: 2,
+      });
+    }
+
+    const expectedSigningSessionId = reservation?.outcome === 'IDEMPOTENT_REPLAY'
+      ? reservation.signingSessionId
+      : requestId;
+    if (this.durableStore && reservation?.outcome === 'RESERVED') {
+      await this.durableStore.recordOutcome({
+        operationRowId: reservation.operationRowId,
+        status: 'SIGNING',
+        signingSessionId: expectedSigningSessionId,
+      });
+    }
+
     const bodyJson = JSON.stringify({
       requestId,
       ...(idempKey ? { idempotencyKey: idempKey } : {}),
@@ -1341,22 +1405,41 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       .update(`${timestamp}.${requestId}.${policyCheck.intentDigest}.${bodyJson}`)
       .digest('hex');
 
-    const response = await this.fetchImpl(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Wayones-Signer-Request-Id': requestId,
-        ...(idempKey ? { 'X-Wayones-Signer-Idempotency-Key': idempKey } : {}),
-        'X-Wayones-Signer-Timestamp': timestamp,
-        'X-Wayones-Signer-Signature': signature,
-      },
-      body: bodyJson,
-      signal: AbortSignal.timeout(10_000),
-      cache: 'no-store',
-      redirect: 'error',
-    });
+    let response: Response;
+    try {
+      response = await this.fetchImpl(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Wayones-Signer-Request-Id': requestId,
+          ...(idempKey ? { 'X-Wayones-Signer-Idempotency-Key': idempKey } : {}),
+          'X-Wayones-Signer-Timestamp': timestamp,
+          'X-Wayones-Signer-Signature': signature,
+        },
+        body: bodyJson,
+        signal: AbortSignal.timeout(10_000),
+        cache: 'no-store',
+        redirect: 'error',
+      });
+    } catch (networkErr: unknown) {
+      if (this.durableStore && reservation?.outcome === 'RESERVED') {
+        await this.durableStore.recordOutcome({
+          operationRowId: reservation.operationRowId,
+          status: 'FAILED',
+          failureReason: networkErr instanceof Error ? networkErr.message.slice(0, 120) : 'SIGNER_TRANSPORT_ERROR',
+        }).catch(() => {});
+      }
+      throw networkErr;
+    }
 
     if (!response.ok) {
+      if (this.durableStore && reservation?.outcome === 'RESERVED') {
+        await this.durableStore.recordOutcome({
+          operationRowId: reservation.operationRowId,
+          status: response.status >= 400 && response.status < 500 ? 'REJECTED' : 'FAILED',
+          failureReason: `CUSTODY_SIGNER_HTTP_ERROR_${response.status}`,
+        }).catch(() => {});
+      }
       throw new Error(`CUSTODY_SIGNER_HTTP_ERROR_${response.status}`);
     }
 
@@ -1379,6 +1462,19 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       ? envelope.rawSignedTxHex
       : '';
     const txHash = typeof envelope?.txHash === 'string' ? envelope.txHash.trim() : '';
+    const returnedSigningSessionId = typeof envelope?.signingSessionId === 'string'
+      ? envelope.signingSessionId.trim()
+      : '';
+    const returnedParticipatingPeers = Array.isArray(envelope?.participatingPeers)
+      ? envelope.participatingPeers
+      : [];
+    const validQuorumEvidence =
+      returnedSigningSessionId.length > 0 &&
+      returnedSigningSessionId === expectedSigningSessionId &&
+      returnedParticipatingPeers.length >= 2 &&
+      returnedParticipatingPeers.length <= 3 &&
+      returnedParticipatingPeers.every((peer) => Number.isSafeInteger(peer) && peer > 0) &&
+      new Set(returnedParticipatingPeers).size === returnedParticipatingPeers.length;
     const tronSignaturesValid = envelope?.tronSignaturesHex === undefined ||
       (Array.isArray(envelope.tronSignaturesHex) &&
         envelope.tronSignaturesHex.length > 0 &&
@@ -1400,11 +1496,19 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
           envelope.signedPsbtBase64.length > 700_000 ||
           !/^[A-Za-z0-9+/]*={0,2}$/.test(envelope.signedPsbtBase64))) ||
       !tronSignaturesValid ||
+      (this.durableStore !== undefined && !validQuorumEvidence) ||
       (envelope.tronPermissionId !== undefined &&
         (!Number.isSafeInteger(envelope.tronPermissionId) ||
           (envelope.tronPermissionId as number) < 0 ||
           (envelope.tronPermissionId as number) > 255))
     ) {
+      if (this.durableStore && reservation?.outcome === 'RESERVED') {
+        await this.durableStore.recordOutcome({
+          operationRowId: reservation.operationRowId,
+          status: 'REJECTED',
+          failureReason: 'CUSTODY_SIGNER_INVALID_RESPONSE',
+        }).catch(() => {});
+      }
       throw new Error('CUSTODY_SIGNER_INVALID_RESPONSE');
     }
 
@@ -1426,13 +1530,51 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       ...(typeof envelope.tronPermissionId === 'number'
         ? { tronPermissionId: envelope.tronPermissionId }
         : {}),
+      signingSessionId: returnedSigningSessionId || undefined,
+      participatingPeers: validQuorumEvidence ? returnedParticipatingPeers : undefined,
       attestedAtIso: envelope.attestedAtIso!,
     };
 
     const verification = verifyReconstructedSignedEnvelope(intent, normalizedEnvelope);
     if (!verification.valid) {
+      if (this.durableStore && reservation?.outcome === 'RESERVED') {
+        await this.durableStore.recordOutcome({
+          operationRowId: reservation.operationRowId,
+          status: 'REJECTED',
+          failureReason: `CUSTODY_SIGNER_ENVELOPE_REJECTED:${verification.reason}`,
+        }).catch(() => {});
+      }
       throw new Error(`CUSTODY_SIGNER_ENVELOPE_REJECTED: ${verification.reason}`);
     }
+
+    const envelopeDigest = createHash('sha256')
+      .update(
+        JSON.stringify([
+          normalizedEnvelope.intentDigest.toLowerCase(),
+          normalizedEnvelope.txHash.toLowerCase(),
+          normalizedEnvelope.rawSignedTxHex.replace(/^0x/i, '').toLowerCase(),
+        ]),
+      )
+      .digest('hex');
+
+    if (reservation?.outcome === 'IDEMPOTENT_REPLAY') {
+      if (
+        (reservation.txHash && reservation.txHash.toLowerCase() !== normalizedEnvelope.txHash.toLowerCase()) ||
+        (reservation.signedEnvelopeSha256 && reservation.signedEnvelopeSha256 !== envelopeDigest)
+      ) {
+        throw new Error('CUSTODY_SIGNER_IDEMPOTENCY_ENVELOPE_MISMATCH');
+      }
+    } else if (this.durableStore && reservation?.outcome === 'RESERVED') {
+      await this.durableStore.recordOutcome({
+        operationRowId: reservation.operationRowId,
+        status: 'SIGNED',
+        txHash: normalizedEnvelope.txHash,
+        signedEnvelopeSha256: envelopeDigest,
+        signingSessionId: normalizedEnvelope.signingSessionId ?? null,
+        participatingPeers: normalizedEnvelope.participatingPeers,
+      });
+    }
+
 
     this.seenOperationDigests.set(operationId, policyCheck.intentDigest);
     if (idempKey) this.seenIdempotencyDigests.set(idempKey, policyCheck.intentDigest);
@@ -1456,12 +1598,13 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
 export function resolveNonExportableSigner(
   env: Readonly<Record<string, string | undefined>> = process.env,
   override?: NonExportableSignerProvider,
+  durableStore?: CustodySignerOperationStore,
 ): NonExportableSignerProvider | null {
   if (override) {
     return override;
   }
   if (env.NODE_ENV === 'production' || Boolean(env.CUSTODY_SIGNER_ENDPOINT?.trim())) {
-    return new RemoteKmsSignerAdapter(env);
+    return new RemoteKmsSignerAdapter(env, fetch, durableStore);
   }
   return null;
 }
