@@ -169,7 +169,38 @@ The latest P2P follow-on migration, `20261219192000_prevent_duplicate_pending_p2
 
 The Windows local disposable-cluster harness scripts pass `node --check`, but their runtime deliberately skips when executed from the current elevated Windows identity. Do not bypass that safety check. The separate transactional PG 17.11 staging SQL rehearsals above passed.
 
-## 8. Required safe sequence before any mainnet release
+## 8. Complete transactional custody/approval staging rehearsal (2026-12-19)
+
+A full functional SQL rehearsal of the actual local migration source was completed against the connected PostgreSQL 17.11 non-production staging project. It applied the canonical asset registry, PublicAML KYT audit/deposit-credit gate, KYT signer-intent binding, and all seven December 19 custody migrations in dependency order inside a single transaction.
+
+Because the connected staging project is intentionally incomplete (nine migration-ledger rows and older base-table shapes), the rehearsal added temporary compatibility columns/settings **inside the same transaction only**. It did not claim the staging project was production-equivalent and did not update its migration ledger.
+
+The transaction passed the following checks:
+- \`check_custody_signer_durable_state_ready()\` returned \`ready=true\` with all required columns, indexes, constraints, forced RLS, triggers, functions and grants verified.
+- Attestor replay protection: first claim succeeded; duplicate claim was denied. The attestor request table was not readable through its direct service-role table ACL; only the intended claim RPC was callable by service role.
+- Signer reservation without an attestation was rejected. A valid 2-of-3 reservation succeeded; a single peer could not mark it SIGNED; two peers completed the quorum. A retry returned the exact signed transaction hash as an idempotent replay.
+- An expired RESERVED signer session was retired to a terminal state.
+- The authoritative withdrawal policy snapshot matched the synthetic settings and rolling 24-hour withdrawal history.
+- AAL1 approval was rejected; an administrator could not approve their own initiated operation; support and suspended administrators were rejected.
+- One administrator approval did not satisfy a two-person policy. Two independent active administrators successfully authorized and atomically consumed the approval set; a second consume was rejected.
+- All custody operation/audit/approval/attestor tables, the readiness RPC, test users, withdrawal/KYT fixtures and temporary compatibility schema were absent after rollback. The staging migration ledger remained at exactly nine rows.
+
+The complete rehearsal returned **PASS**. A separate read-only residue query confirmed temporary system settings and compatibility columns were absent. No persistent staging changes were made and no production changes were made. This is strong migration/transaction-path evidence, but it does not replace rehearsal on a restored production-equivalent staging database.
+
+## 9. Post-quantum custody signer transport hardening (local branch)
+
+The signer service now uses Rustls 0.23 with the \`aws_lc_rs\` crypto provider and Rustls \`prefer-post-quantum\` enabled. Both the signer API mTLS listener and peer transport explicitly select the AWS-LC provider. A regression test confirms \`X25519MLKEM768\` is the first provider key-exchange group. The Cargo lockfile records the selected dependency graph.
+
+Verification on the current branch:
+- Full signer integration test target: **13 passed, 0 failed**, including DKG refresh/repair, real-mTLS BTC/TRON signing, quorum, replay/failover, BIP32 signing, and sealed-share tamper detection. This full run was completed before the following lint-only cleanups.
+- After the lint-only cleanups, the focused post-quantum provider test passed **1/1**.
+- \`cargo fmt --all -- --check\` passed.
+- \`cargo clippy --locked --all-targets -- -D warnings\` passed.
+- The Rustls feature graph confirmed \`aws_lc_rs\` and \`prefer-post-quantum\` enabled.
+
+The code is committed and pushed as \`6998d8800eb80f057e9dd496c2e75ddc20ce719e\` on \`wayones/full-app-production-closure-20261219\`. This is code-level cryptographic configuration and test evidence; it does not prove production mTLS identities are provisioned or that the deployed Render service is running this code.
+
+## 10. Required safe sequence before any mainnet release
 
 1. Complete per-file/statement-level reconciliation of the 181 remaining local-only unmatched migrations and the 26 alternate-timestamp name matches. Compare final live definitions, constraints, indexes, triggers, policies, owners, ACLs, and settings; classify historical and superseded files separately.
 2. Restore/rebuild a dedicated non-production staging database from the production migration baseline/schema, not the existing nine-migration staging project. Preserve production data confidentiality; use scrubbed/minimal representative data.
