@@ -647,7 +647,6 @@ pub async fn serve_router(
     }
 }
 
-
 #[cfg(test)]
 mod timestamp_validation_tests {
     use super::timestamp_within_drift;
