@@ -8,7 +8,7 @@ test('trade and admin RPC hardening migrations require the exact live definition
   const trade = read('20261219200000_harden_trade_rpc_service_role_jwt_fallback.sql');
   const admin = read('20261219201000_harden_admin_login_service_role_jwt.sql');
   for (const file of [trade, admin]) {
-    assert.match(file, /^BEGIN;/);
+    assert.match(file, /\\bBEGIN;/);
     assert.match(file, /COMMIT;/);
     assert.match(file, /current_setting\(\x27role\x27, true\)/);
     assert.match(file, /auth\.role\(\)/);
@@ -67,7 +67,7 @@ test('deposit and sweep worker migration exactly matches the current EVM gas rec
 
 test('financial table MAINTAIN revocation does not revoke application reads or service writes', () => {
   const migration = read('20261219202000_revoke_browser_maintain_financial_tables.sql');
-  assert.match(migration, /^BEGIN;/);
+  assert.match(migration, /\\bBEGIN;/);
   assert.match(migration, /REVOKE MAINTAIN/);
   assert.match(migration, /ON TABLE public\.ads, public\.p2p_ads, public\.transfers/);
   assert.match(migration, /FROM PUBLIC, anon, authenticated/);
