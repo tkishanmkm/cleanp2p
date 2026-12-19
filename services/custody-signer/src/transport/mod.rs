@@ -1459,8 +1459,14 @@ mod peer_rpc_timestamp_tests {
 
     #[test]
     fn peer_rpc_timestamp_guard_handles_i64_extremes() {
-        assert!(timestamp_within_peer_rpc_window(1_800_000_000, 1_800_000_030));
-        assert!(!timestamp_within_peer_rpc_window(1_800_000_000, 1_800_000_031));
+        assert!(timestamp_within_peer_rpc_window(
+            1_800_000_000,
+            1_800_000_030
+        ));
+        assert!(!timestamp_within_peer_rpc_window(
+            1_800_000_000,
+            1_800_000_031
+        ));
         assert!(!timestamp_within_peer_rpc_window(1_800_000_000, i64::MIN));
         assert!(!timestamp_within_peer_rpc_window(1_800_000_000, i64::MAX));
         assert!(timestamp_within_peer_rpc_window(i64::MIN, i64::MIN));
