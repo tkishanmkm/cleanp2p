@@ -127,23 +127,39 @@ pub fn sign_caller_rpc_ed25519(
     hex::encode(sig.to_bytes())
 }
 
-// These scalar fields form the signed RPC envelope and are kept explicit at this boundary.
-#[allow(clippy::too_many_arguments)]
 fn timestamp_within_peer_rpc_window(now_sec: i64, supplied_sec: i64) -> bool {
     now_sec.abs_diff(supplied_sec) <= 30
 }
 
+/// The timestamped, nonce-bound RPC authentication envelope.
+///
+/// Keeping the authenticated fields together prevents a caller from mixing a role, target,
+/// nonce, or body belonging to a different signed request at the verification boundary.
+pub struct PeerRpcAuthEnvelope<'a> {
+    pub caller_role: &'a str,
+    pub target_party: u8,
+    pub ts_sec: i64,
+    pub nonce: &'a str,
+    pub session_key: &'a str,
+    pub raw_body: &'a str,
+    pub provided_sig_hex: &'a str,
+    pub now_sec: i64,
+}
+
 pub fn verify_caller_rpc_ed25519(
     trusted_pubkey: &VerifyingKey,
-    caller_role: &str,
-    target_party: u8,
-    ts_sec: i64,
-    nonce: &str,
-    session_key: &str,
-    raw_body: &str,
-    provided_sig_hex: &str,
-    now_sec: i64,
+    request: PeerRpcAuthEnvelope<'_>,
 ) -> bool {
+    let PeerRpcAuthEnvelope {
+        caller_role,
+        target_party,
+        ts_sec,
+        nonce,
+        session_key,
+        raw_body,
+        provided_sig_hex,
+        now_sec,
+    } = request;
     if !timestamp_within_peer_rpc_window(now_sec, ts_sec) {
         return false;
     }
