@@ -26,6 +26,9 @@ test('approval revoke actor column exists before the immutability trigger is ins
   assert.ok(approvals.includes('revoked_by_user_id uuid REFERENCES auth.users(id) ON DELETE RESTRICT'));
   assert.ok(addColumn >= 0 && triggerFunction > addColumn && triggerCreate > triggerFunction);
   assert.ok(approvals.includes('NEW.revoked_by_user_id'));
+  assert.ok(approvals.includes('v_exp timestamptz := LEAST('));
+  assert.ok(approvals.includes("v_now + interval '15 minutes'"));
+  assert.ok(!approvals.includes('v_exp timestamptz := COALESCE(p_expires_at'));
   assert.ok(boundary.includes('ADD COLUMN IF NOT EXISTS revoked_by_user_id'));
   assert.ok(boundary.includes('record_authoritative_custody_approval_authenticated'));
   assert.ok(boundary.includes("COALESCE(v_claims->>'aal', '') <> 'aal2'"));
