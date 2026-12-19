@@ -308,7 +308,7 @@ test('PublicAML transaction screening approves only a complete clean result and 
   assert.equal(deprecated.decision, 'MANUAL_REVIEW');
   assert.equal(deprecated.outcome, 'REVIEW');
   assert.equal(deprecated.deprecatedEndpointDetected, true);
-  assert.ok(deprecated.reasonCodes.includes('KYT_TX_ENDPOINT_DEPRECATED_STRICT_GATE'));
+  assert.ok(deprecated.reasonCodes.includes('KYT_TRANSACTION_EVIDENCE_DEPRECATED_STRICT_GATE'));
   assert.ok(deprecated.warnings?.includes('PUBLICAML_TX_ENRICH_DEPRECATED_HEADER'));
 
   // The provider requires block_number in the request, but does not guarantee
