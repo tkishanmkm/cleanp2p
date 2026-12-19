@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { screenPublicAmlTransactionHistory } from '../src/lib/compliance/publicaml-transaction-history';
+import { screenPublicAmlTransactionHistory, type PublicAmlTransactionHistoryInput } from '../src/lib/compliance/publicaml-transaction-history';
 
 const focus = '0x1111111111111111111111111111111111111111';
 const sender = '0x2222222222222222222222222222222222222222';
@@ -8,7 +8,7 @@ const token = '0xdac17f958d2ee523a2206206994597c13d831ec7';
 const txHash = '0x' + 'a'.repeat(64);
 const blockNumber = 21_234_567;
 
-function input(overrides: Record<string, unknown> = {}) {
+function input(overrides: Partial<PublicAmlTransactionHistoryInput> = {}): PublicAmlTransactionHistoryInput {
   return {
     direction: 'deposit' as const,
     asset: 'USDT' as const,
