@@ -25,5 +25,5 @@ test('staging migration README explicitly blocks production migration use and id
   assert.match(readme, /DO NOT move these files into supabase\/migrations/i);
   assert.match(readme, /production paxonesflow project/i);
   assert.match(readme, /outside the\s+default Supabase CLI production migration path/i);
-  assert.match(readme, /seven staging\/test-only scripts/i);
+  assert.match(readme, /nine staging\/test-only scripts/i);
 });

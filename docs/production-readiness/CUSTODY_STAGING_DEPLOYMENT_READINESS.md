@@ -28,17 +28,19 @@ The staging database reports nine applied migration versions:
 - 20261216072249
 - 20261216072848
 
-The main production migration directory contains 652 files, while the staging-only tree is separate at supabase/staging-migrations. Seven of the nine applied versions match files in that staging-only tree:
+The main production migration directory contains 652 files, while the staging-only tree is separate at supabase/staging-migrations. All nine staging ledger versions now have staging-only source files (the two Step 51 files are reconstructed equivalents, not original verbatim artifacts):
 
 - 20261128175038_restore_2fa_rate_limit_contracts
 - 20261128175530_prepare_profile_presence_columns_for_rpc_test
 - 20261128175538_restore_authenticated_presence_rpc
+- 20261129025936_step51_withdrawal_legacy_rpc_acl_lockdown (recovered-equivalent)
+- 20261129030108_step51_withdrawal_worker_rpc_acl_lockdown (recovered-equivalent)
 - 20261216071932_staging_schema_security_hardening
 - 20261216072056_tighten_user_wallets_view_grants
 - 20261216072249_consolidate_profile_read_policy
 - 20261216072848_optimize_wallet_rls_initplans
 
-The two applied versions 20261129025936 and 20261129030108 have no matching file in the current checkout or local Git history. The staging-only migration isolation test passes (2/2), confirming that these patches are kept out of the default production migration directory. This is a **partial staging migration-source gap**, not proof that all staging migrations are missing. Recover or formally account for the two missing SQL definitions and compare resulting schema before any further staging migration. **Do not replay the production migration chain or reset this staging project.** A migration list alone is not evidence that the schemas match.
+The original operator SQL for 20261129025936 and 20261129030108 remains unavailable byte-for-byte. The staging-only directory now contains labelled recovered-equivalent sources reconstructed from the exact ledger names, Step 51 progress record, and surviving ACL state. These sources are not present in the production migration directory and must not be replayed against the already-migrated staging database. The staging-only migration isolation test and the new Step 51 ACL-recovery contract test preserve the separation from the default production migration directory. This closes the missing-file inventory only; it does not establish schema parity. The reconstructed sources must be rehearsed against a disposable PostgreSQL 17 fixture before any use, and must never be replayed against the already-migrated staging project. **Do not replay the production migration chain or reset this staging project.** A migration list alone is not evidence that the schemas match.
 
 Staging advisors reported:
 - SECURITY DEFINER warnings for public.is_admin() and public.set_my_presence(boolean). Read-only definition/grant review shows both have search_path set to empty, deny anon execution, and derive the target identity from auth.uid(). is_admin() only checks the current user's own app_admins row and is required by many staging RLS policies plus a server-side middleware RPC. set_my_presence(boolean) only updates the caller's own profile row, rejects a missing/non-authenticated caller and null input, and is used by the client presence RPC. The authenticated grants are deliberate. Blindly revoking these grants would break RLS or presence functionality; retain the warnings as reviewed, identity-bound SECURITY DEFINER exceptions unless a compatible private-schema/RPC redesign is implemented.
@@ -97,6 +99,10 @@ The Rust service exposes separate gateway and peer processes and a 2-of-3 thresh
 
 The peer daemon's production validation currently returns CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED: there is no verified HSM or managed KMS adapter for wrapping custody shares. Do not remove or bypass this check, do not substitute an environment/file KEK in production, and do not create customer keys or sign mainnet transactions until a real non-exportable provider, durable state, peer isolation, and recovery ceremony are implemented and verified.
 
+### Local Windows TPM candidate (read-only inventory)
+
+The connected Windows host reports TPM 2.0 present, enabled, activated, ready and owned. Windows also reports RestartPending=true. No TPM provisioning, key generation, key deletion, PCR changes, clearing or restart was performed. Microsoft documents the Windows Platform Crypto Provider as a TPM-backed CNG key storage provider; TPM-generated non-exportable private keys can be used through provider operations without extracting the private key. This is a potential implementation route for one self-hosted peer, not a deployed custody service. It remains unimplemented and untested for WAYONES share wrapping. A single workstation TPM does not supply three independent signer peers, a high-availability failure domain, managed remote recovery, or an attestation/rotation service. Keep the production KMS/HSM refusal in place. Official Windows references: https://learn.microsoft.com/en-us/windows/security/information-protection/tpm/how-windows-uses-the-tpm ; https://learn.microsoft.com/en-us/windows/win32/seccertenroll/cng-key-storage-providers ; https://learn.microsoft.com/en-us/windows/security/information-protection/tpm/tpm-fundamentals .
+
 The staging signer, when eventually exercised, must use newly generated test-only keys, testnet chain endpoints, separate gateway/attestor secrets, pinned peer identities, mutual TLS, an isolated durable state store, and no customer funds. Test secrets must never be copied from production.
 
 ## 5. Local verification performed
@@ -109,13 +115,16 @@ The latest complete verification after the Cloudflare edge-proxy implementation 
 - npm run build:attestor: succeeded; dist/attestor.js approximately 79.5 KB.
 - npm run test:production-hardening: exit code 0 after the final caller-auth-header binding change; includes the prior custody, KYT, worker, deposit/withdrawal interlock, app-route and P2P test groups.
 - Staging migration isolation test: 2 passed, 0 failed.
+- Step 51 recovered ACL migration contract test: 5 passed, 0 failed.
+- Disposable PostgreSQL 17 Step 51 ACL rehearsal: 1 passed, 0 failed; actual SQL applied to a temporary cluster. A changed SECURITY INVOKER target was rejected before any ACL mutation; the valid migration then applied and passed role ACL, idempotency, later nonce owner-only and complete_trade exclusion checks. The temporary cluster was stopped and removed.
+- Full npm run test:pg17: 18 passed, 0 failed, 0 skipped. This includes the new Step 51 rehearsal, complete custody lifecycle, production migration reconciliation, P2P release interlocks, PublicAML/KYT credit gate, load/recovery, MFA/RLS, Stage 6 reorg and Stage 7 backup/restore.
 - git diff --check: exit code 0; Git reported only line-ending conversion warnings.
 
 These are local automated results. They do not substitute for a deployed Worker/origin mTLS handshake, testnet signer lifecycle, certificate-rotation/revocation rehearsal, or production failover testing.
 
 ## 6. Release blockers remaining
 
-1. Recover the two missing staging migration sources (20261129025936 and 20261129030108) or document their exact schema effects, then prove staging schema equivalence before applying any custody migration.
+1. Step 51 ACL migration source inventory is closed with staging-only recovered-equivalent files; the original operator SQL remains unavailable byte-for-byte. Disposable PostgreSQL 17 rehearsal passed 1/1, verifying all eight SECURITY DEFINER signatures, Step 51 backend grants, idempotent reapply, later nonce owner-only hardening, and complete_trade exclusion. This does not establish full staging schema parity; keep existing staging read-only until a schema-matched staging target is established.
 2. Keep the two reviewed identity-bound SECURITY DEFINER RPCs working; implement a private-schema or alternate RPC redesign only if it preserves RLS and presence behavior. Assess pg_net relocation only after verifying extension relocatability and all dependent jobs/functions.
 3. Deploy the tested Cloudflare mTLS edge Worker and an isolated HTTPS attestor origin on the staging hostname; configure the managed mTLS CA, fail-closed route enforcement, Worker secret, independent origin certificate-fingerprint allowlist, and worker-to-origin HMAC; verify direct-origin bypass is impossible, then exercise certificate rotation and revocation. The code and local adversarial tests exist, but hosted edge/origin configuration is not deployed or verified.
 4. Implement and independently verify a hardware-backed/non-exportable custody share KEK provider. The current production refusal is intentional.
