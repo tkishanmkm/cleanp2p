@@ -426,3 +426,106 @@ impl PeerDaemonConfig {
         Ok(())
     }
 }
+
+
+#[cfg(test)]
+mod production_topology_tests {
+    use super::*;
+
+    fn endpoint(index: u8, host: &str) -> PeerEndpointConfig {
+        PeerEndpointConfig {
+            party_index: index,
+            base_url: format!("https://{host}:9443"),
+            ed25519_pubkey_hex: format!("{:02x}", index + 10).repeat(32),
+            box_pubkey_hex: format!("02{}", format!("{:02x}", index + 20).repeat(32)),
+            expected_tls_san: Some(host.to_string()),
+        }
+    }
+
+    #[test]
+    fn production_gateway_requires_exact_two_of_three_peers() {
+        let peers = vec![
+            endpoint(1, "peer-1.example.com"),
+            endpoint(2, "peer-2.example.com"),
+            endpoint(3, "peer-3.example.com"),
+        ];
+        assert!(validate_peer_endpoint_set(&peers, &"ff".repeat(32), 2, true, false).is_ok());
+
+        assert_eq!(
+            validate_peer_endpoint_set(&peers[..2], &"ff".repeat(32), 2, true, false).unwrap_err(),
+            "CUSTODY_PRODUCTION_REQUIRES_EXACT_2_OF_3_QUORUM",
+        );
+        let non_contiguous = vec![
+            endpoint(1, "peer-1.example.com"),
+            endpoint(2, "peer-2.example.com"),
+            endpoint(4, "peer-4.example.com"),
+        ];
+        assert_eq!(
+            validate_peer_endpoint_set(&non_contiguous, &"ff".repeat(32), 2, true, false)
+                .unwrap_err(),
+            "CUSTODY_PRODUCTION_REQUIRES_EXACT_2_OF_3_QUORUM",
+        );
+        assert_eq!(
+            validate_peer_endpoint_set(&peers, &"ff".repeat(32), 3, true, false).unwrap_err(),
+            "CUSTODY_PRODUCTION_REQUIRES_EXACT_2_OF_3_QUORUM",
+        );
+    }
+
+    #[test]
+    fn production_peer_requires_all_three_directory_identities_including_itself() {
+        let peer_directory = [
+            (
+                1,
+                TrustedPeerIdentity {
+                    party_index: 1,
+                    ed25519_pubkey_hex: "11".repeat(32),
+                    box_pubkey_hex: format!("02{}", "22".repeat(32)),
+                },
+            ),
+            (
+                2,
+                TrustedPeerIdentity {
+                    party_index: 2,
+                    ed25519_pubkey_hex: "33".repeat(32),
+                    box_pubkey_hex: format!("02{}", "44".repeat(32)),
+                },
+            ),
+        ]
+        .into_iter()
+        .collect();
+
+        let config = PeerDaemonConfig {
+            party_index: 1,
+            listen_addr: "127.0.0.1:9101".to_string(),
+            peer_ed25519_signing_key_hex: SecretHexString {
+                value: "11".repeat(32),
+            },
+            peer_box_privkey_hex: SecretHexString {
+                value: "01".repeat(32),
+            },
+            trusted_gateway_ed25519_pubkey_hex: "ff".repeat(32),
+            expected_gateway_tls_san: Some("gateway.example.com".to_string()),
+            peer_directory,
+            trusted_attestor_pubkeys: [("attestor-1".to_string(), "aa".repeat(32))]
+                .into_iter()
+                .collect(),
+            revoked_attestation_ids: HashSet::new(),
+            share_dir: PathBuf::from("/srv/wayones/shares"),
+            allowed_key_ids: vec!["wayones-mainnet".to_string()],
+            state_db_path: PathBuf::from("/srv/wayones/state.sqlite"),
+            tls: Some(TlsMaterialPaths {
+                cert_pem_path: PathBuf::from("/run/secrets/peer-cert.pem"),
+                key_pem_path: PathBuf::from("/run/secrets/peer-key.pem"),
+                client_ca_pem_path: Some(PathBuf::from("/run/secrets/gateway-ca.pem")),
+            }),
+            key_protection_mode: ShareKeyProtectionMode::ExternalKmsOrHsmUnprovisioned,
+            enforce_mtls: true,
+            production_mode: true,
+        };
+
+        assert_eq!(
+            config.validate().unwrap_err(),
+            "CUSTODY_PRODUCTION_REQUIRES_EXACT_2_OF_3_PEER_DIRECTORY",
+        );
+    }
+}
