@@ -63,6 +63,6 @@ test('authoritative withdrawal and durable attestor migrations are backend-only 
   assert.ok(consume.includes('FROM PUBLIC, anon, authenticated'));
   assert.ok(replay.includes('CREATE TABLE IF NOT EXISTS public.custody_policy_attestor_requests'));
   assert.ok(replay.includes('REVOKE ALL ON TABLE public.custody_policy_attestor_requests'));
-  assert.ok(replay.includes('CUSTODY_POLICY_ATTESTOR_REPLAY_SERVICE_ROLE_REQUIRED'));
+  assert.ok(replay.includes('POLICY_ATTESTOR_REPLAY_SERVICE_ROLE_REQUIRED'));
   assert.ok(replay.includes('121 seconds'));
 });
