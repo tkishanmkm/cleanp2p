@@ -179,4 +179,4 @@
 "20261219180000","20261219180000_harden_mfa_security_definer_search_path.sql","381","0","","","0","","0","","0","","True"
 "20261219190000","20261219190000_fail_closed_active_trade_count_rpc.sql","1530","1","public.count_user_active_trades(p_user_id uuid)","","0","","0","","0","","True"
 "20261219191000","20261219191000_fail_closed_p2p_capacity_rpc.sql","3520","1","public.get_user_p2p_trade_capacity(p_user_id uuid DEFAULT NULL)","","0","","0","","0","","True"
-"20261219192000","20261219192000_prevent_duplicate_pending_p2p_appeals.sql","1663","0","","public.p2p_appeals","3","p2p_appeals_one_pending_per_restriction_idx | p2p_appeals_one_pending_per_event_idx | p2p_appeals_one_pending_per_trade_idx","0","","0","","True"
+"20261219192000","20261219192000_prevent_duplicate_pending_p2p_appeals.sql","1663","0","","public.p2p_appeals","3","p2p_appeals_one_pending_per_restriction_idx | p2p_appeals_one_pending_per_event_idx | p2p_appeals_one_pending_per_trade_idx","0","","0","","False"

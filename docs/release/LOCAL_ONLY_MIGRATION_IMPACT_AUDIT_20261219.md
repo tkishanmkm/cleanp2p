@@ -1,0 +1,182 @@
+# Local-only migration impact and live production cross-check
+
+- **Audit date:** 2026-12-19
+- **Repository:** `tkishanmkm/cleanp2p`
+- **Branch:** `wayones/full-app-production-closure-20261219`
+- **Production Supabase project:** `eaiwgfxoiwxepinvcykg` (`paxonesflows`)
+- **Staging Supabase project:** `tazvjyrdondcrdrkggqe`
+**Scope:** read-only live catalog/ledger inspection plus local source inventory. No production SQL writes, migration applications, privilege changes, cron changes, or financial release changes were made.
+
+## Executive decision
+
+**Do not run `supabase db push`, `migration repair`, or a bulk migration replay against production or the existing staging project.** The local migration history and the live production schema are not yet reconciled, and the existing staging project has only nine applied migration records and is not schema-equivalent to production.
+
+The most significant confirmed blocker is the new custody signer/approval code. Seven December custody migrations are local-only. Nine database RPCs used by current custody/approval application code are absent from both the live `public` and `private` function catalogs. Three required custody tables are also absent. Deploying the current application branch against the present live schema would leave those paths unable to complete their database operations.
+
+Financial operations must remain locked. The production controls were observed as:
+- `platform_settings.global_kill_switch_active = true`
+- `withdrawals_enabled = false`
+- `utxo_withdrawals_enabled = false`
+- `system_settings.prevent_new_ads`, `prevent_new_trades`, `prevent_transfers`, and `prevent_withdrawals` all `true`
+- `wallets`, `wallet_assets`, `ledger_entries`, `onchain_deposits`, and `custody_signer_operations` each had zero rows.
+
+## 1. Migration ledger reconciliation
+
+The local preflight scanned **657 migration files** and confirmed 657 unique, valid version prefixes. The production migration ledger contained **370 applied rows**, latest version `20261218122210`, on PostgreSQL 17.6. The staging ledger contained nine rows, latest version `20261216072848`, on PostgreSQL 17.11.
+
+The exact-version comparison found:
+
+| Classification | Count | Interpretation |
+|---|---:|---|
+| Exact local version matches in production | 339 | Same 14-digit version prefix is recorded in production |
+| Production names matching local files but using another timestamp | 26 | Name match only; not proof of byte-identical or semantically identical DDL |
+| Production-only names not found in local filenames | 5 | Their recorded statements have been recovered and archived |
+| Local files predating the identified bootstrap boundary | 107 | Historical baseline, not automatically pending migrations |
+| Zero-byte local placeholders | 4 | No DDL to apply |
+| Remaining local-only unmatched files | 181 | Require individual object/semantic classification |
+
+The 181 remaining local-only files are distributed as:
+- October 2026: 71 files
+- November 2026: 98 files
+- December 2026: 12 files
+
+The five production-only ledger names were recovered read-only from `supabase_migrations.schema_migrations.statements` and archived under `supabase/recovered-production-migrations/`, outside the default Supabase migration folder. Their source recovery closes the missing-source problem, but it does not prove equivalence to a differently named local migration and does not authorize replay.
+
+The full row-level version/name mapping is `docs/release/migration-reconciliation-20261219.csv` (662 rows: 657 local files plus five production-only rows).
+
+## 2. Local-only migration static impact inventory
+
+A static source scan was run across the 181 remaining local-only migration files. It identified:
+
+| Static source pattern | Count |
+|---|---:|
+| Function declarations | 177 |
+| Index declarations | 65 |
+| Trigger declarations | 37 |
+| Policy declarations | 40 |
+| Files matching the high-risk keyword heuristic | 144 |
+
+These counts are **inventory hints, not semantic equivalence or safety proof**. The scanner recognizes common DDL patterns; it does not fully parse dynamic SQL, DO blocks, function replacements, conditional execution, trigger side-effects, grants embedded in dynamic strings, or whether later migrations supersede an earlier definition.
+
+The detailed output is `docs/release/local-only-migration-impact-20261219.csv` (181 rows). It records file versions, function signatures, touched tables, index/trigger/policy names, and a bounded security keyword excerpt.
+
+A separate object-name cross-check covered 131 distinct function names declared by the 181 local-only files:
+- 97 names were found in either the live `public` or `private` catalogs.
+- 34 names were absent from those catalogs.
+- Some missing names are retired or superseded by later implementations; a missing name alone is not proof that the application is broken.
+- The exact per-name result is `docs/release/local-only-function-live-crosscheck-20261219.csv` (131 distinct function names).
+
+## 3. Confirmed active custody/approval schema blocker
+
+### Missing database objects
+
+The live database had `public.custody_signer_operations`, but did not have:
+- `public.custody_signer_audit_events`
+- `public.custody_operation_approvals`
+- `public.custody_policy_attestor_requests`
+
+The live `custody_signer_operations` table had its earlier base schema. It was missing columns required by the current durable signer implementation:
+- `signing_session_id`
+- `participating_peers`
+- `threshold_required`
+- `failure_reason`
+- `signed_envelope_sha256`
+- `updated_at`
+- `attestation_id`
+- `attestor_key_id`
+
+The live table contained zero operation rows at the time of inspection.
+
+### Nine active application RPC dependencies absent from production
+
+The following required functions were referenced by current source but were not present in either the live `public` or `private` catalog:
+
+| Missing RPC | Current source dependency |
+|---|---|
+| `check_custody_signer_durable_state_ready()` | `src/lib/custody/durable-signer-store.ts` |
+| `retire_interrupted_custody_signer_operations(text)` | `src/lib/custody/durable-signer-store.ts` |
+| `reserve_custody_signer_operation_v2(...)` | `src/lib/custody/durable-signer-store.ts` |
+| `record_custody_signer_outcome(...)` | `src/lib/custody/durable-signer-store.ts` |
+| `claim_custody_policy_attestor_request(uuid,text,text)` | `src/lib/custody/policy-attestor-service.ts` |
+| `load_authoritative_custody_withdrawal_limits(uuid,uuid)` | `src/lib/custody/policy-authorization-attestor.ts` |
+| `consume_authoritative_custody_approvals(...)` | `src/lib/custody/policy-authorization-attestor.ts` |
+| `record_authoritative_custody_approval_authenticated(...)` | `src/app/api/admin/custody/approvals/route.ts` |
+| `revoke_authoritative_custody_approval_authenticated(uuid,text)` | `src/app/api/admin/custody/approvals/route.ts` |
+
+This is a **live application/database incompatibility**, not a speculative missing migration. The current code cannot complete these database operations against the present production schema.
+
+### Seven local migrations responsible for the missing custody contract
+
+| Local migration | Purpose |
+|---|---|
+| `20261219100000_custody_signer_durable_state.sql` | Extends signer operation state, adds immutable audit table and reserve/outcome functions |
+| `20261219110000_custody_signer_strict_recovery.sql` | Adds attestation binding, strict reservation guard, readiness checks, v2 reservation and interrupted-session retirement |
+| `20261219120000_custody_authoritative_approvals.sql` | Creates approval records and immutable approval/revocation/consumption functions |
+| `20261219130000_custody_approval_authenticated_boundary.sql` | Adds authenticated, admin/AAL2-bound approval recording and revocation entrypoints |
+| `20261219140000_custody_authoritative_withdrawal_limits.sql` | Adds the service-only authoritative withdrawal limits/snapshot function |
+| `20261219150000_custody_atomic_withdrawal_approval_policy.sql` | Atomically rechecks withdrawal governance and consumes authoritative approvals |
+| `20261219160000_custody_durable_attestor_replay.sql` | Creates the short-lived durable attestor replay-claim table and service-only claim RPC |
+
+These seven migrations must be treated as a single, dependency-ordered custody release unit. They are **not applied to production**. They need exact rehearsal against a staging project whose schema has first been reconciled to the live production baseline, including the required table/function dependencies and current platform settings.
+
+## 4. Distinguish absent legacy names from active replacement paths
+
+Some absent local-only function names are retired or replaced. They should not be blindly recreated.
+
+For example:
+- The active withdrawal worker uses `claim_pending_withdrawals`, `allocate_onchain_withdrawal_nonce`, `persist_signed_onchain_withdrawal`, `record_onchain_withdrawal_broadcast`, and `mark_withdrawal_ambiguous_broadcast`.
+- Those current replacement RPC signatures exist in production, are SECURITY DEFINER, and deny direct `anon` and `authenticated` execution.
+- Old `record_withdrawal_broadcast` and `record_ambiguous_withdrawal_broadcast` function names have historic migration-ledger mentions but are no longer in the current live catalog; current source uses the newer persisted-signed-transaction flow.
+- The old `acquire_withdrawal_worker_lease`, `renew_withdrawal_worker_lease`, and `release_withdrawal_worker_lease` names are not used by the current withdrawal worker, and tests explicitly assert they are absent from that path.
+- The local `enforce_user_active_ad_limit` and `enforce_trade_media_quota` helpers are not live, but live P2P ad spam/pair-limit triggers and application-layer upload limits exist. The current trade-upload route checks 3 files per media type per uploader/trade, caps a file at 32 MiB, caps request rate, and stores bytes in private Backblaze B2 behind an authenticated proxy. The API count-before-insert quota should still be tested for concurrent race behaviour; this is not being represented as a database-atomic quota guarantee.
+
+## 5. Existing production guardrails found
+
+The live catalog has active controls that must be preserved:
+- Trade creation invariants, active-trade limits, account status checks, and trade seller availability guards.
+- P2P ad spam/pair limits, supported payment-method checks, sell-inventory reservations, and the database production release trigger on ads and trades.
+- Trade message sender identity and per-trade chat message limit triggers.
+- Profile identity, public profile projection, and canonical deposit-address ownership guards.
+- Deposit-credit KYT approval guard and Stage 6 reorg/expiry protection.
+- Withdrawal persisted-signature, lease/nonce, and terminal receipt-proof functions/triggers.
+- Custody signer operation insert trigger requiring fresh approved PublicAML KYT. The live trigger blocks Litecoin and requires the screening record to be recent and destination-bound for withdrawals.
+
+These present controls do not supply the missing durable custody approvals, attestor replay claims, or signer-operation recovery contract listed above.
+
+## 6. Other release findings retained
+
+- The connected staging project has only nine migration rows and is not a production-equivalent rehearsal target.
+- The production Render service remains on old `main` commit `445458fd1e053df2b6eb1213ad93d636576ac539`, Free plan, one instance, and no configured HTTP health-check path. The hardening branch is not deployed.
+- Render's service-level environment variable names include legacy hot-wallet private-key/mnemonic variable names. Their values were not accessed. No signer endpoint/HMAC/mTLS variable names were present in that service-level list; linked environment-group variables were not included in that listing. `KYT_SCREENING_API_KEY` was absent from the service-level listing. No environment changes were made.
+- No dedicated WayOnes background-worker or cron service was found in the Render workspace inventory.
+- External backup/restore verification, real hardware-backed signer provisioning and ceremony, production KYT credentials/coverage, and hosted staging verification remain outstanding.
+- No production settings, migration state, balances, cron schedules, secrets, or deployment state was modified.
+
+## 7. PostgreSQL 17 verification already completed
+
+The local code path includes new P2P appeal ownership and pending-appeal deduplication, active-trade count/capacity, trigger-context, and MFA search-path hardening migrations. Transactional PostgreSQL 17.11 staging rehearsals exercised:
+- Valid self-owned appeal creation.
+- Cross-user appeal restriction/event/trade references, mismatched linkage, empty appeal context, and invalid evidence.
+- Authenticated own-user P2P capacity and active-trade counts.
+- Rejection of cross-user and missing-subject direct RPC lookups.
+- Trusted service-role lookups.
+- Trigger-only counterparty evaluation during an authenticated database-trigger operation.
+- Empty SECURITY DEFINER search-path settings for the two MFA helpers (using same-signature transactional test functions).
+
+The transactional rehearsals were rolled back. Follow-up catalog checks confirmed no temporary staging tables, functions, trigger, compatibility columns, or test rows remained. These changes remain local branch migrations; production was not modified.
+The latest P2P follow-on migration, `20261219192000_prevent_duplicate_pending_p2p_appeals.sql`, adds partial unique indexes for one pending appeal per user/restriction, user/event, and user/trade. Its PostgreSQL 17.11 staging rehearsal verified duplicate pending submissions fail and a new appeal is allowed after the earlier appeal is resolved; the transaction was rolled back. This migration also remains local only.
+
+
+The Windows local disposable-cluster harness scripts pass `node --check`, but their runtime deliberately skips when executed from the current elevated Windows identity. Do not bypass that safety check. The separate transactional PG 17.11 staging SQL rehearsals above passed.
+
+## 8. Required safe sequence before any mainnet release
+
+1. Complete per-file/statement-level reconciliation of the 181 remaining local-only unmatched migrations and the 26 alternate-timestamp name matches. Compare final live definitions, constraints, indexes, triggers, policies, owners, ACLs, and settings; classify historical and superseded files separately.
+2. Restore/rebuild a dedicated non-production staging database from the production migration baseline/schema, not the existing nine-migration staging project. Preserve production data confidentiality; use scrubbed/minimal representative data.
+3. Rehearse the seven custody migrations in dependency order on disposable PostgreSQL 17 and the schema-equivalent staging database. Run the complete `tests/rehearsal-mainnet-custody-signer.pg17.mjs` and all signer/attestor integration suites.
+4. Provision the hardware-backed signer, independent HSM/KMS controls, mTLS identities, attestor secrets, and KYT credentials only after the owner-controlled service accounts and external infrastructure are ready. Never switch to exportable hot-wallet-key fallback.
+5. Perform a backup and independent restore drill with verified recovery of database, signer operation/audit state, and worker replay/nonce state.
+6. Deploy the application and worker topology separately, verify health/ready probes and failure-domain separation, then keep all production financial release flags closed until a formally controlled final release rehearsal has passed.
+7. Apply reviewed migrations one at a time via an approved forward-only deployment sequence. Use migration history repair only for a proven history discrepancy after verifying the actual schema; history repair does not apply or undo DDL.
+
+**Release status: NOT MAINNET READY.** The local signer code and security rehearsals are materially advanced, but the active custody/approval database dependencies are absent from production and the migration baseline is not reconciled. Keep all financial release locks active.
