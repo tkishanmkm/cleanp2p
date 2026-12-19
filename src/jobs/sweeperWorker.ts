@@ -6029,7 +6029,7 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
       .maybeSingle();
     const { data: previousKyt, error: previousKytError } = await supabaseAdmin
       .from('onchain_kyt_screenings')
-      .select('id, tx_hash, block_hash, network_code, asset_code, canonical_outcome, partial_evidence, deprecated_endpoint_detected, participant_addresses, counterparty_addresses, transaction_screening_reference, transaction_decision, transaction_block_number, transaction_focus_address, token_contract, raw_response_sha256, reason_codes, evaluated_at')
+      .select('id, tx_hash, block_hash, network_code, asset_code, decision, canonical_outcome, partial_evidence, deprecated_endpoint_detected, participant_addresses, counterparty_addresses, transaction_screening_reference, transaction_decision, transaction_block_number, transaction_focus_address, token_contract, raw_response_sha256, reason_codes, evaluated_at')
       .eq('operation_type', 'deposit')
       .eq('operation_id', depositId)
       .eq('decision', 'APPROVED')
@@ -6041,6 +6041,11 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
       ? previousKyt.counterparty_addresses.filter((value: unknown): value is string =>
           typeof value === 'string' && value.trim().length > 0
         )
+      : [];
+    const priorParticipantAddresses = Array.isArray(previousKyt?.participant_addresses)
+      ? Array.from(new Set(previousKyt.participant_addresses.filter((value: unknown): value is string =>
+          typeof value === 'string' && value.trim().length > 0
+        ).map((value: string) => value.trim())))
       : [];
     const priorKytReasons = Array.isArray(previousKyt?.reason_codes)
       ? previousKyt.reason_codes.filter((value: unknown): value is string => typeof value === 'string')
@@ -6093,18 +6098,6 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
       /^[a-f0-9]{64}$/i.test(previousKyt.raw_response_sha256) &&
       priorKytReasons.includes('KYT_TRANSACTION_CHAIN_EVIDENCE_VERIFIED') &&
       priorKytReasons.includes('KYT_TRANSACTION_PARTICIPANTS_SCORED');
-    const priorParticipantAddresses = Array.isArray(previousKyt?.participant_addresses)
-      ? Array.from(new Set(previousKyt.participant_addresses.filter((value: unknown): value is string =>
-          typeof value === 'string' && value.trim().length > 0
-        ).map((value: string) => value.trim())))
-      : [];
-    const expectedSweepParticipants = [
-      ...priorSourceAddresses,
-      String(depositForKyt?.to_address || '').trim(),
-    ].filter(Boolean);
-    const completePriorParticipantSet =
-      priorParticipantAddresses.length >= 2 &&
-      expectedSweepParticipants.every((expected) => priorParticipantAddresses.includes(expected));
     if (
       depositForKytError ||
       previousKytError ||
