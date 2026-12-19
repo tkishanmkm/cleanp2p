@@ -966,8 +966,8 @@ export async function screenTransactionWithEvidenceAggregator(
       });
     }
 
-    // Production uses the current address-history + per-participant enrich contracts.
-    // The deprecated /v1/tx-enrich endpoint is retained only for isolated legacy test fixtures.
+    // Production uses current address-history + per-participant enrich contracts.
+    // Deprecated /v1/tx-enrich is retained only for isolated test fixtures, never production.
     const txCall: HttpCallOutcome = env.NODE_ENV === 'production'
       ? await screenPublicAmlTransactionHistory(
           {
@@ -975,7 +975,7 @@ export async function screenTransactionWithEvidenceAggregator(
             asset: input.asset,
             networkCode: input.networkCode,
             txHash: input.txHash.trim(),
-            blockNumber: input.blockNumber,
+            blockNumber: input.blockNumber as number,
             blockHash: input.blockHash,
             focusAddress: input.focusAddress.trim(),
             counterpartyAddresses: input.counterpartyAddresses,
