@@ -206,10 +206,16 @@ test('wrong chain hash, block, block hash, method, focus or participant set fail
 
   for (const item of badCases) {
     resetPublicAmlAggregatorRuntimeForTests();
+    const allAddresses = Array.from(new Set([sender, focus, ...(item.participantAddresses ?? [])]));
+    const completeResponse = {
+      request_id: 'complete-mismatch-fixture',
+      entities: allAddresses.map((address) => entity(address)),
+      not_found: [],
+    };
     const result = await screenTransactionWithEvidenceAggregator(
       request({ verifiedTransactionEvidence: item }),
       { NODE_ENV: 'test' },
-      mockFetch(enrichResponse()) as typeof fetch,
+      mockFetch(completeResponse) as typeof fetch,
       { maxRetries: 0, bypassCircuitBreaker: true },
     );
     assert.equal(result.outcome, 'UNAVAILABLE');
