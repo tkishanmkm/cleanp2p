@@ -1,0 +1,31 @@
+﻿{
+    "project":  "cleanp2p-staging",
+    "project_ref":  "tazvjyrdondcrdrkggqe",
+    "recovered_at":  "2026-12-19",
+    "source_records":  [
+                           "20261129025936 step51_withdrawal_legacy_rpc_acl_lockdown",
+                           "20261129030108 step51_withdrawal_worker_rpc_acl_lockdown"
+                       ],
+    "files":  [
+                  {
+                      "file":  "20261129025936_step51_withdrawal_legacy_rpc_acl_lockdown.recovered.sql",
+                      "bytes":  1197,
+                      "sha256":  "14B6D8DF86A2257118E53B054345663DE34FC56B1D9E41B8454986E76CB2430B",
+                      "source":  "Supabase staging schema_migrations.statements",
+                      "classification":  "recovered staging-only; not in default migration chain"
+                  },
+                  {
+                      "file":  "20261129030108_step51_withdrawal_worker_rpc_acl_lockdown.recovered.sql",
+                      "bytes":  1154,
+                      "sha256":  "192F2AC7A84901E02986FFD15F5DA8DA943D2F44A5A7D1B9DD4169D074A53E87",
+                      "source":  "Supabase staging schema_migrations.statements",
+                      "classification":  "recovered staging-only; not in default migration chain"
+                  }
+              ],
+    "limitations":  [
+                        "Original source files unavailable locally; reconstructed from exact recorded SQL statement strings.",
+                        "Not claimed byte-identical to original source files.",
+                        "Do not copy into supabase/migrations or apply to production without separate review.",
+                        "Catalog ACL state verified; transaction-only rehearsal rolled back and post-rollback ACLs rechecked."
+                    ]
+}
