@@ -75,11 +75,12 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
     ].join('\n'));
     await pool.query("INSERT INTO public.profiles (id) VALUES ($1), ($2), ($3), ($4), ($5);", [sellerId, buyer1, buyer2, buyer3, buyer4]);
 
-    // Apply all 3 P2P migrations in exact sequence
+    // Apply P2P safety migrations followed by appeal-reference ownership hardening
     for (const migFile of [
       'supabase/migrations/20261217090000_p2p_three_active_trade_cap_and_capacity_ads.sql',
       'supabase/migrations/20261217091000_p2p_reliability_strikes_cancellations_reputation_appeals.sql',
       'supabase/migrations/20261217092000_p2p_ad_spam_guard_and_fraud_evidence_registry.sql',
+      'supabase/migrations/20261219170000_harden_p2p_appeal_reference_ownership.sql',
     ]) {
       const sql = readFileSync(migFile, 'utf8');
       await pool.query(sql);
@@ -204,11 +205,106 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
       assert.equal(claim2.rows[0].c.duplicate_receipt_detected, true);
       assert.equal(claim2.rows[0].c.payer_name_match_status, 'mismatch_flagged');
       assert.equal(claim2.rows[0].c.escalate_manual_review, true);
+
+      // 5. Appeal references must be self-owned and linked to the restriction.
+      const buyerRestrictionId = bc3.rows[0].res.restriction_id;
+      const sellerRestrictionId = d3.rows[0].res.restriction_id;
+      const buyerEventId = (await client.query(
+        "SELECT id FROM public.p2p_responsibility_events WHERE event_dedupe_key = 'bc_3' AND subject_user_id = $1",
+        [buyer1],
+      )).rows[0].id;
+      const sellerEventId = (await client.query(
+        "SELECT id FROM public.p2p_responsibility_events WHERE event_dedupe_key = 'nr_3' AND subject_user_id = $1",
+        [sellerId],
+      )).rows[0].id;
+      const unrelatedEvent = await client.query(
+        "SELECT public.record_p2p_responsibility_event('appeal_unlinked_event', $1, NULL, 'platform_outage', 'platform', false, NULL, NULL, '{}'::jsonb, NULL) AS res",
+        [buyer1],
+      );
+      assert.equal(unrelatedEvent.rows[0].res.idempotent_replay, false);
+      const unrelatedEventId = (await client.query(
+        "SELECT id FROM public.p2p_responsibility_events WHERE event_dedupe_key = 'appeal_unlinked_event'",
+      )).rows[0].id;
+
+      const appealClient = await pool.connect();
+      try {
+        await appealClient.query("SELECT set_config('request.jwt.claim.role', 'authenticated', false)");
+        await appealClient.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [buyer1]);
+        await appealClient.query("SET ROLE authenticated");
+
+        const validAppeal = await appealClient.query(
+          "SELECT public.submit_p2p_appeal($1, $2, $3, $4, '[]'::jsonb) AS result",
+          [buyerRestrictionId, buyerEventId, t1, 'I am appealing this P2P restriction.'],
+        );
+        assert.equal(validAppeal.rows[0].result.success, true);
+        assert.equal(validAppeal.rows[0].result.status, 'pending');
+
+        await assert.rejects(
+          () => appealClient.query(
+            "SELECT public.submit_p2p_appeal($1, NULL, NULL, $2, '[]'::jsonb)",
+            [sellerRestrictionId, 'I am appealing another user restriction.'],
+          ),
+          (err) => err.code === '42501' && err.message.includes('another user restriction'),
+        );
+        await assert.rejects(
+          () => appealClient.query(
+            "SELECT public.submit_p2p_appeal(NULL, $1, NULL, $2, '[]'::jsonb)",
+            [sellerEventId, 'I am appealing another user event.'],
+          ),
+          (err) => err.code === '42501' && err.message.includes('another user responsibility event'),
+        );
+        await assert.rejects(
+          () => appealClient.query(
+            "SELECT public.submit_p2p_appeal(NULL, NULL, $1, $2, '[]'::jsonb)",
+            [t2, 'I am appealing another user trade.'],
+          ),
+          (err) => err.code === '42501' && err.message.includes('do not participate'),
+        );
+        await assert.rejects(
+          () => appealClient.query(
+            "SELECT public.submit_p2p_appeal($1, $2, NULL, $3, '[]'::jsonb)",
+            [buyerRestrictionId, unrelatedEventId, 'I am appealing an unrelated event.'],
+          ),
+          (err) => err.code === '42501' && err.message.includes('not linked to the supplied restriction'),
+        );
+        await assert.rejects(
+          () => appealClient.query(
+            "SELECT public.submit_p2p_appeal(NULL, NULL, NULL, $1, '[]'::jsonb)",
+            ['I am submitting an empty appeal.'],
+          ),
+          (err) => err.code === '22023' && err.message.includes('must reference'),
+        );
+        await assert.rejects(
+          () => appealClient.query(
+            "SELECT public.submit_p2p_appeal($1, $2, $3, $4, '{}'::jsonb)",
+            [buyerRestrictionId, buyerEventId, t1, 'I am appealing with invalid evidence.'],
+          ),
+          (err) => err.code === '22023' && err.message.includes('must be a JSON array'),
+        );
+        const tooManyEvidenceRefs = JSON.stringify(Array.from({ length: 21 }, (_, index) => `evidence-${index}`));
+        await assert.rejects(
+          () => appealClient.query(
+            "SELECT public.submit_p2p_appeal($1, $2, $3, $4, $5::jsonb)",
+            [buyerRestrictionId, buyerEventId, t1, 'I am appealing with too many evidence references.', tooManyEvidenceRefs],
+          ),
+          (err) => err.code === '22023' && err.message.includes('exceed the allowed limit'),
+        );
+
+        await appealClient.query('RESET ROLE');
+        const appealCount = await appealClient.query(
+          "SELECT count(*)::int AS count FROM public.p2p_appeals WHERE user_id = $1",
+          [buyer1],
+        );
+        assert.equal(appealCount.rows[0].count, 1, 'only the valid self-owned appeal is persisted');
+      } finally {
+        await appealClient.query('RESET ROLE').catch(() => undefined);
+        appealClient.release();
+      }
     } finally {
       client.release();
     }
 
-    // 5. Ad Spam Limits: max 3 active ads per pair + duplicate rejection
+    // 6. Ad Spam Limits: max 3 active ads per pair + duplicate rejection
     await pool.query("INSERT INTO public.p2p_ads (public_ad_id, user_id, ad_type, type, asset_symbol, crypto_currency, coin, fiat_symbol, fiat_currency, price, min_limit, max_limit, active, is_active, status) VALUES ('PAIR_1', $1, 'buy', 'BUY', 'USDT', 'USDT', 'USDT', 'USD', 'USD', 1.00, 10, 500, true, true, 'ACTIVE')", [buyer3]);
     await assert.rejects(
       () => pool.query("INSERT INTO public.p2p_ads (public_ad_id, user_id, ad_type, type, asset_symbol, crypto_currency, coin, fiat_symbol, fiat_currency, price, min_limit, max_limit, active, is_active, status) VALUES ('PAIR_DUP', $1, 'buy', 'BUY', 'USDT', 'USDT', 'USDT', 'USD', 'USD', 1.00, 10, 500, true, true, 'ACTIVE')", [buyer3]),
