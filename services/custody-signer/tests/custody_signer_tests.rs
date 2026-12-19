@@ -406,6 +406,34 @@ fn build_inprocess_gateway(
 }
 
 #[test]
+fn test_legacy_caller_approval_hints_do_not_change_signing_intent_digest() {
+    let mut intent = build_erc20_intent(
+        "0x1111111111111111111111111111111111111111",
+        "0x2222222222222222222222222222222222222222",
+        "key-approval-parity",
+        "wd-approval-parity-01",
+        "1000000",
+    );
+    let baseline = compute_canonical_signing_intent_digest(&intent);
+
+    let context = intent.policy_context.as_mut().unwrap();
+    context.dual_approval_threshold_usd = Some(serde_json::Number::from(1));
+    context.approvals = Some(vec![CustodyApprovalRecord {
+        approver_id: "untrusted-caller-admin".to_string(),
+        role: "super_admin".to_string(),
+        totp_verified: true,
+        approved_at_iso: chrono::Utc::now().to_rfc3339(),
+        approval_signature_digest: hex::encode(Sha256::digest(b"caller-controlled-approval")),
+    }]);
+
+    assert_eq!(
+        compute_canonical_signing_intent_digest(&intent),
+        baseline,
+        "caller-controlled approval hints must not alter the canonical intent digest"
+    );
+}
+
+#[test]
 fn test_dkg_2of3_quorums_refresh_and_repair_recovery() {
     let (parties, pkg) = run_dkg_ceremony(2, 3).expect("dkg succeeds");
     let group_pk = parties[0].pk;

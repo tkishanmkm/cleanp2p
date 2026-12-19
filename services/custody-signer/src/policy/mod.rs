@@ -89,6 +89,7 @@ pub struct CustodySigningPolicyContext {
     pub per_tx_limit_usd: Option<serde_json::Number>,
     pub daily_window_limit_usd: Option<serde_json::Number>,
     pub daily_spent_usd: Option<serde_json::Number>,
+    /// Legacy caller-supplied hint; never authoritative and excluded from the signing-intent digest.
     pub dual_approval_threshold_usd: Option<serde_json::Number>,
     pub allowlisted_destinations: Option<Vec<String>>,
     pub kyt_decision: Option<String>,
@@ -97,6 +98,7 @@ pub struct CustodySigningPolicyContext {
     pub kyt_policy_version: Option<String>,
     pub kyt_evaluated_at_iso: Option<String>,
     pub kyt_max_age_ms: Option<i64>,
+    /// Legacy caller-supplied approvals; ignored for authorization. Only signed PolicyAuthorization is trusted.
     pub approvals: Option<Vec<CustodyApprovalRecord>>,
     pub calldata_hex: Option<String>,
     pub gas_parameters: Option<serde_json::Value>,
@@ -546,25 +548,6 @@ pub fn compute_canonical_signing_intent_digest(intent: &SigningIntentContract) -
                     cloned.into_iter().map(serde_json::Value::String).collect(),
                 )
             });
-            let approvals = ctx.approvals.as_ref().map(|list| {
-                let mut mapped: Vec<(String, serde_json::Value)> = list
-                    .iter()
-                    .map(|a| {
-                        (
-                            a.approver_id.clone(),
-                            serde_json::json!([
-                                a.approver_id,
-                                a.role,
-                                a.totp_verified,
-                                a.approved_at_iso,
-                                a.approval_signature_digest,
-                            ]),
-                        )
-                    })
-                    .collect();
-                mapped.sort_by(|a, b| a.0.cmp(&b.0));
-                serde_json::Value::Array(mapped.into_iter().map(|(_, v)| v).collect())
-            });
             let utxo_inputs = ctx.utxo_inputs.as_ref().map(|list| {
                 let mut items: Vec<(String, serde_json::Value)> = list
                     .iter()
@@ -595,11 +578,9 @@ pub fn compute_canonical_signing_intent_digest(intent: &SigningIntentContract) -
                 ctx.per_tx_limit_usd,
                 ctx.daily_window_limit_usd,
                 ctx.daily_spent_usd,
-                ctx.dual_approval_threshold_usd,
                 allowlisted.unwrap_or(serde_json::Value::Null),
                 ctx.kyt_decision,
                 ctx.kyt_screening_id,
-                approvals.unwrap_or(serde_json::Value::Null),
                 ctx.calldata_hex.as_ref().map(|s| s.trim().to_lowercase()),
                 utxo_inputs.unwrap_or(serde_json::Value::Null),
                 utxo_outputs.unwrap_or(serde_json::Value::Null),
@@ -921,55 +902,9 @@ pub fn verify_signing_intent_policy(
         }
     }
 
-    // Dual approval quorum check (missing or non-positive USD never lowers required quorum)
-    let threshold_usd = ctx
-        .dual_approval_threshold_usd
-        .as_ref()
-        .and_then(|n| n.as_f64())
-        .unwrap_or(2000.0);
-    let usd_amt = ctx.usd_amount.as_ref().and_then(|n| n.as_f64());
-    let usd_missing_or_high = usd_amt
-        .map(|v| !v.is_finite() || v <= 0.0 || v >= threshold_usd)
-        .unwrap_or(true);
-    if ctx.approvals.is_some() || (usd_missing_or_high && ctx.initiator_user_id.is_some()) {
-        let approvals = ctx.approvals.as_deref().unwrap_or(&[]);
-        let required_count = if usd_missing_or_high { 2 } else { 1 };
-        let mut seen_approvers = HashSet::new();
-        for a in approvals {
-            let approver_id = a.approver_id.trim();
-            let role = a.role.trim().to_lowercase();
-            if approver_id.is_empty() || Some(approver_id) == ctx.initiator_user_id.as_deref() {
-                return Err("SIGNING_SELF_APPROVAL_FORBIDDEN".to_string());
-            }
-            if role.is_empty()
-                || role.contains("support")
-                || role.contains("user")
-                || role.contains("customer")
-                || role.contains("read_only")
-                || role.contains("readonly")
-            {
-                return Err("SIGNING_APPROVER_ROLE_INSUFFICIENT".to_string());
-            }
-            if !a.totp_verified {
-                return Err("SIGNING_APPROVER_2FA_REQUIRED".to_string());
-            }
-            let app_ms = parse_iso_ms(&a.approved_at_iso)
-                .map_err(|_| "SIGNING_APPROVAL_TIMESTAMP_INVALID".to_string())?;
-            if app_ms > now_ms + 5_000 {
-                return Err("SIGNING_APPROVAL_TIMESTAMP_INVALID".to_string());
-            }
-            if !is_valid_hex_64(a.approval_signature_digest.trim()) {
-                return Err("SIGNING_APPROVAL_SIGNATURE_INVALID".to_string());
-            }
-            if !seen_approvers.insert(approver_id.to_string()) {
-                return Err("SIGNING_DUPLICATE_APPROVER_QUORUM".to_string());
-            }
-        }
-        if seen_approvers.len() < required_count {
-            return Err("SIGNING_INSUFFICIENT_APPROVAL_QUORUM".to_string());
-        }
-    }
-
+    // Caller-supplied approval hints are intentionally not authoritative.
+    // The separately signed PolicyAuthorization below binds approvalsRequired,
+    // approver identities, roles, AAL2 verification timestamps, and approval digests.
     // EVM calldata & gas validation
     if intent.network_code == "ERC20" || intent.network_code == "BEP20" {
         if let Some(calldata_raw) = ctx.calldata_hex.as_deref() {
