@@ -14,6 +14,7 @@ import {
   type NonExportableSignerProvider,
   type SigningIntentContract,
 } from '@/lib/custody/non-exportable-signer';
+import { resolveOptionalDurableSignerStore } from '@/lib/custody/durable-signer-store';
 import { KYT_POLICY_VERSION, screenOnchainOperation } from '@/lib/compliance/onchain-kyt-screening';
 import { getTronHotWalletAddress } from '@/lib/security/custody-vault';
 import {
@@ -464,7 +465,11 @@ export async function processWithdrawalQueueWithSigner(
       error: signerErr instanceof Error ? signerErr.message : 'CUSTODY_SIGNER_UNAVAILABLE',
     };
   }
-  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider);
+  const remoteSigner = resolveNonExportableSigner(
+    process.env,
+    options?.signerProvider,
+    resolveOptionalDurableSignerStore(process.env),
+  );
 
   const circuitCheck = await checkCircuitBreakers();
   if (!circuitCheck.allowed) {
