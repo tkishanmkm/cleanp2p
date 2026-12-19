@@ -45,10 +45,10 @@ export function verifyEvmDepositEvidence(input: EvmDepositEvidence): {
   fromAddresses?: string[];
 } | null {
   const { network, chainId, txHash, destinationAddress, expectedAmount, outputIndex, tokenContract, transaction, receipt, currentBlock, canonicalBlockHash } = input;
-  let verifiedTransferFromAddress = transaction?.from?.toLowerCase() || '';
-  let verifiedSourceAddresses: string[] = typeof transaction?.from === 'string'
-    ? [transaction.from.toLowerCase()]
-    : [];
+  let verifiedTransferFromAddress =
+    typeof transaction?.from === 'string' ? transaction.from.toLowerCase() : '';
+  let verifiedSourceAddresses: string[] =
+    typeof transaction?.from === 'string' ? [transaction.from.toLowerCase()] : [];
   const expectedChainId = network === 'BEP20' ? 56n : 1n;
   let reportedChainId: bigint;
   try {
