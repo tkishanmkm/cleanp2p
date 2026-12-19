@@ -764,6 +764,13 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
             box_pubkey_hex: ids.peer_directory[&2].box_pubkey_hex.clone(),
             expected_tls_san: Some("peer-2.custody.internal".to_string()),
         },
+        PeerEndpointConfig {
+            party_index: 3,
+            base_url: "https://peer-3.custody.internal:9443".to_string(),
+            ed25519_pubkey_hex: ids.peer_directory[&3].ed25519_pubkey_hex.clone(),
+            box_pubkey_hex: ids.peer_directory[&3].box_pubkey_hex.clone(),
+            expected_tls_san: Some("peer-3.custody.internal".to_string()),
+        },
     ];
 
     // 1. Reusing gateway Ed25519 key for peer MUST fail
@@ -807,6 +814,7 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
     dup_idx_peers[1].party_index = 1;
     let dup_idx_gw = GatewayConfig {
         peers: dup_idx_peers,
+        production_mode: false,
         ..reused_gw.clone()
     };
     assert_eq!(
