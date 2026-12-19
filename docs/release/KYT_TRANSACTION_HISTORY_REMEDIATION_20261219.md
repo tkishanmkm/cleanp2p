@@ -7,7 +7,7 @@
 
 ## Decision
 
-**The production code path no longer relies on PublicAML's deprecated `/v1/tx-enrich` transaction-verdict endpoint. The KYT release capability remains disabled.**
+**The production code path no longer relies on PublicAML's deprecated `/v1/tx-enrich` transaction-verdict endpoint. PublicAML's currently listed `/v1/address-transactions` route is also flagged deprecated in live responses; it is accepted only as review evidence while no Sunset date exists. The KYT release capability remains disabled.**
 
 The new production composition uses current PublicAML address history plus participant enrichment. It is intentionally not described as a contractual or independently certified transaction-monitoring service. Provider terms, service-level commitment, production data coverage, and controlled clean transaction validation remain release requirements.
 
@@ -28,7 +28,7 @@ For a transaction that requires full screening, the adapter:
 9. Blocks sanctions / relevant USDT issuer-freeze signals and critical exposure; escalates elevated exposure, non-USDT freeze ambiguity, and high-risk identity categories to review.
 10. Returns a normalized transaction evidence response to the existing policy/audit pipeline. Raw history edges are never used as a clean risk score by themselves.
 
-Missing transaction history, wrong hash/block/focus/token, unknown or unscored participants, missing entities, history gaps, degraded responses, rate limits, provider errors, malformed data, and unsupported chains fail closed.
+Missing transaction history, wrong hash/block/focus/token, unknown or unscored participants, missing entities, history gaps, degraded responses, rate limits, provider errors, malformed data, a published Sunset header, and unsupported chains fail closed. A `Deprecation: true` response without a Sunset date can contribute to manual review only; it cannot clear the production KYT gate.
 
 The direct legacy `screenPublicAmlTransaction()` wrapper refuses production use of `/v1/tx-enrich`. That deprecated endpoint remains only in isolated non-production fixtures for historical compatibility. Production calls take the new history-plus-enrichment branch.
 
@@ -36,9 +36,9 @@ The direct legacy `screenPublicAmlTransaction()` wrapper refuses production use 
 
 - The current API documents address enrichment and address history for Bitcoin, Ethereum, BNB Smart Chain, and TRON. Litecoin is not supported by this provider mapping and remains unavailable.
 - A live request to `/v2/enrich` for PublicAML's known sanctions fixture returned the matching Ethereum address, numeric risk score 100, critical risk, a sanctions classification, and an issuer-freeze classification. This confirms endpoint reachability and parsing of a known adverse fixture; it is not a clean customer-wallet attestation.
-- A live `/v1/address-transactions` request for the same public fixture returned transaction-history rows with transaction hashes, block numbers, direction, sender/recipient and counterparty fields. The response had `has_more=true`. The raw endpoint did not return a clean AML transaction verdict; the new adapter therefore enriches each participant separately and checks the history result.
+- A live `/v1/address-transactions` request for the same public fixture returned transaction-history rows with transaction hashes, block numbers, direction, sender/recipient and counterparty fields. The response had `has_more=true`. The live adapter run also detected the endpoint's `Deprecation: true` response marker. The API still lists this v1 route but recommends v2; no v2 address-history equivalent or published Sunset date was found. The raw endpoint does not return a clean AML transaction verdict; participant enrichment is performed separately, and a deprecation marker without a Sunset date forces `REVIEW`.
 - No controlled, known-clean live deposit or withdrawal transaction was verified end-to-end through history matching and participant enrichment in this run.
-- No published contractual SLA, signed service agreement, independent assurance report, provider escalation commitment, or guaranteed completeness/freshness for all production graph paths has been established from this integration work. Public API reachability is not provider-grade operational assurance.
+- No published contractual SLA, signed service agreement, independent assurance report, provider escalation commitment, or guaranteed completeness/freshness for all production graph paths has been established from this integration work. Public API reachability is not provider-grade operational assurance. The live v1 deprecation marker also means the history path is not eligible for an automatic production approval.
 
 ## Verification
 
