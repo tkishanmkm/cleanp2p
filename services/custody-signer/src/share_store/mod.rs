@@ -273,7 +273,7 @@ pub fn unseal_party_share(
     if party_compressed_pk_hex(&party) != envelope.pk_hex {
         return Err("CUSTODY_SHARE_PK_BINDING_MISMATCH".to_string());
     }
-    if hex::encode(party.session_id) != envelope.session_id_hex {
+    if hex::encode(&party.session_id) != envelope.session_id_hex {
         return Err("CUSTODY_SHARE_SESSION_ID_BINDING_MISMATCH".to_string());
     }
     if hex::encode(party.derivation_data.chain_code) != envelope.chain_code_hex {
