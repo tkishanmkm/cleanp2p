@@ -10,9 +10,10 @@
  *   2. Provenance & hop tracing (`/v2/risk-path`, `/v2/risk-path/txs`) — documented non-deprecated endpoints.
  *   3. Raw transfer & counterparty listing (`/v1/transactions`, `/v1/address-transactions`, `/v1/swap-through`).
  *      These return graph edges and coverage metrics only; they do NOT produce clean AML verdicts alone.
- *   4. Production transaction-level composition — exact `/v1/address-transactions` history match
- *      plus scored `/v2/enrich` records for every observed participant. Raw graph edges never approve alone.
- *   5. Legacy `/v1/tx-enrich` — deprecated; retained only for isolated non-production test fixtures.
+ *   4. Production transaction-level composition — server-verified canonical chain receipt/output/event
+ *      plus scored `/v2/enrich` records for every verified participant. Provider graph edges never approve alone.
+ *   5. Legacy `/v1/tx-enrich` — deprecated; retained only for isolated non-production fixtures.
+ *   6. Deprecated `/v1/address-transactions` history is review-only and is not used by the production credit path.
  *
  * All responses fail closed into CanonicalKytOutcome:
  *   APPROVED | REVIEW | BLOCKED | UNAVAILABLE
@@ -20,7 +21,6 @@
 
 import { createHash } from 'node:crypto';
 import { isProductionCapabilityReleased } from '@/lib/security/production-funds-readiness';
-import { screenPublicAmlTransactionHistory } from '@/lib/compliance/publicaml-transaction-history';
 
 export const PUBLICAML_CONTRACT_VERSION = 'openapi-3.1.0-live-2026-12-18' as const;
 export const PUBLICAML_AGGREGATOR_POLICY_VERSION = 'publicaml-kyt-2026-12-18' as const;
@@ -1115,42 +1115,25 @@ export async function screenTransactionWithEvidenceAggregator(
       });
     }
 
-    // Production uses current address-history + per-participant enrich contracts.
-    // Deprecated /v1/tx-enrich is retained only for isolated test fixtures, never production.
-    const txCall: HttpCallOutcome = env.NODE_ENV === 'production'
-      ? await screenPublicAmlTransactionHistory(
-          {
-            direction: input.direction === 'deposit' ? 'deposit' : 'withdrawal',
-            asset: input.asset,
-            networkCode: input.networkCode,
-            txHash: input.txHash.trim(),
-            blockNumber: input.blockNumber as number,
-            blockHash: input.blockHash,
-            focusAddress: input.focusAddress.trim(),
-            counterpartyAddresses: input.counterpartyAddresses,
-            tokenContract: input.tokenContract,
-          },
-          env,
-          fetchImpl,
-          timeoutMs,
-        )
-      : await postPublicAmlJson({
-          url: PUBLICAML_ENDPOINTS.v1TxEnrich,
-          payload: {
-            tx_hash: input.txHash.trim(),
-            chain: txChain,
-            block_number: input.blockNumber,
-            focus_address: input.focusAddress.trim(),
-            include: ['economics', 'risk', 'participants', 'transfers'],
-          },
-          apiKey,
-          fetchImpl,
-          timeoutMs,
-          maxRetries,
-          maxRetryDelayMs,
-          bypassCircuitBreaker,
-          sleepImpl,
-        });
+    // This branch is reachable only in isolated non-production fixtures.
+    // Production requires VerifiedOnchainTransactionEvidence above and never calls a v1 tx API.
+    const txCall: HttpCallOutcome = await postPublicAmlJson({
+      url: PUBLICAML_ENDPOINTS.v1TxEnrich,
+      payload: {
+        tx_hash: input.txHash.trim(),
+        chain: txChain,
+        block_number: input.blockNumber,
+        focus_address: input.focusAddress.trim(),
+        include: ['economics', 'risk', 'participants', 'transfers'],
+      },
+      apiKey,
+      fetchImpl,
+      timeoutMs,
+      maxRetries,
+      maxRetryDelayMs,
+      bypassCircuitBreaker,
+      sleepImpl,
+    });
 
     if (!txCall.ok) {
       reasonCodes.add(txCall.errorCode || 'KYT_TRANSACTION_ENRICH_FAILED');
