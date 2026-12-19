@@ -210,3 +210,16 @@ The live `custody_signer_operations` table also does not yet expose the later du
 - Full `bun run test:production-hardening`: **PASS, exit code 0, 65.05 seconds** after the migration-contract suite was registered.
 
 **No production migration, SQL write, privilege change, secret read, Render update, worker schedule change, customer balance mutation, or release-flag change was made.** The full 20-migration candidate set still requires a newly generated whole-repository mapping, schema-matched PostgreSQL 17 rehearsal, and independently verified backup/restore evidence. Do not bulk-apply it or treat this live preflight as migration approval.
+
+### Custody migration static safety follow-up — verification pending
+
+A final static source review found two migration-safety issues in the custody schema set. Both were corrected in the branch before any production or persistent staging application:
+
+1. `20261219100000_custody_signer_durable_state.sql` previously selected every CHECK constraint whose definition contained the substring `status`, then dropped each one. The current live `custody_signer_operations` table has separate checks for status, network, asset and operation type. The migration now drops only the exact `custody_signer_operations_status_check` constraint and recreates it, preserving unrelated domain constraints.
+2. `20261219120000_custody_authoritative_approvals.sql` installs an immutability trigger whose body reads `NEW.revoked_by_user_id`, while the prior column creation occurred only in the subsequent 19130000 migration. The nullable FK-bound column is now created in 19120000 before the trigger function/trigger is installed. The 19130000 `ADD COLUMN IF NOT EXISTS` is retained as an idempotent compatibility guard.
+
+Added `tests/custody-schema-migration-preflight.test.mjs` and registered it with `test:production-hardening`. It statically checks the exact named status-constraint replacement, append-only audit event RLS/trigger, approval actor column ordering, strict recovery requirements, backend-only approvals/attestor paths and policy fail-closed markers.
+
+**Verification boundary:** the last captured full `bun run test:production-hardening` result (exit 0, 65.05 seconds) occurred before these two final custody migration edits and before the new custody schema test was added. The authorized Windows Desktop Commander session subsequently reached its monthly usage cap; its current process output cannot be retrieved. Therefore the latest two custody migration changes and new test are explicitly **not yet independently executed/verified**. Do not describe them as passed. Production migrations remain unapplied.
+
+No production or persistent staging SQL writes, DDL, grants, ACL changes, secrets, deploys, service settings, worker schedules, keys, balances, or release flags were changed.
