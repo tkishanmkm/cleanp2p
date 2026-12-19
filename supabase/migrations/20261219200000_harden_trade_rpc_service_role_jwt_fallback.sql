@@ -66,7 +66,7 @@ BEGIN
       / pg_catalog.length(v_hardened_guard);
 
     IF v_hardened_count <> 1
-       OR pg_catalog.position('current_setting(''role'', true)' IN v_definition) > 0 THEN
+       OR pg_catalog.strpos(v_definition, 'current_setting(''role'', true)') > 0 THEN
       RAISE EXCEPTION
         'Trade RPC role guard verification failed after patch: %',
         v_target.signature;
