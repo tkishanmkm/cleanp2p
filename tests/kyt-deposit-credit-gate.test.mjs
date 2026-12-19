@@ -28,18 +28,25 @@ test('deposit source wallets are screened and audit is persisted before the cano
   assert.match(confirmations, /no credit attempted/);
 });
 
-test('sweeper re-screens source wallets and records its decision before signing/broadcasting', () => {
+test('sweeper re-screens the complete previously chain-verified participant set using current address risk before signing/broadcasting', () => {
   const screenAt = sweeper.indexOf('const sweepKytResult = await screenOnchainOperation({');
+  const screenEnd = sweeper.indexOf('});', screenAt) + 3;
+  const screeningCall = sweeper.slice(screenAt, screenEnd);
   const auditFromAt = sweeper.indexOf("from('onchain_kyt_screenings')", screenAt);
   const auditInsertAt = sweeper.indexOf('.insert({', auditFromAt);
   const auditAt = auditInsertAt;
   const sweepAt = sweeper.indexOf('sweepUserDepositAddress(', screenAt);
   assert.ok(screenAt >= 0, 'pre-sweep KYT call missing');
+  assert.ok(screenEnd > screenAt, 'pre-sweep KYT call boundary missing');
   assert.ok(auditAt > screenAt, 'pre-sweep audit write missing');
   assert.ok(sweepAt > auditAt, 'sweep must follow a persisted screening result');
-  assert.match(sweeper, /transactionFocusAddress: String\(depositForKyt\.to_address\)/);
-  assert.match(sweeper, /blockNumber: Number\(depositForKyt\.block_number\)/);
-  assert.match(sweeper, /transaction_screening_reference: sweepKytResult\.transactionScreeningReference/);
+  assert.match(sweeper, /\.select\('counterparty_addresses, participant_addresses'\)/);
+  assert.match(sweeper, /priorParticipantAddresses/);
+  assert.match(sweeper, /completePriorParticipantSet/);
+  assert.match(screeningCall, /address: priorParticipantAddresses\[0\]/);
+  assert.match(screeningCall, /addresses: priorParticipantAddresses/);
+  assert.doesNotMatch(screeningCall, /txHash:|transactionFocusAddress:|blockNumber:|verifiedTransactionEvidence:/);
+  assert.match(sweeper, /participant_addresses: sweepKytResult\.participantAddresses \?\? priorParticipantAddresses/);
   assert.match(sweeper, /sweepKytResult\.decision !== 'APPROVED'/);
 });
 
