@@ -50,9 +50,16 @@ test('strict signer recovery requires durable attestation fields and verifies al
 
 test('authoritative withdrawal and durable attestor migrations are backend-only and fail closed', () => {
   const limits = read('20261219140000_custody_authoritative_withdrawal_limits.sql');
+  const approvals = read('20261219120000_custody_authoritative_approvals.sql');
   const consume = read('20261219150000_custody_atomic_withdrawal_approval_policy.sql');
   const replay = read('20261219160000_custody_durable_attestor_replay.sql');
   assert.ok(limits.includes("auth.role() IS DISTINCT FROM 'service_role'"));
+  assert.ok(approvals.includes('v_dual_threshold numeric;'));
+  assert.ok(approvals.includes('WHERE ps.id = 1'));
+  assert.ok(approvals.includes('FOR SHARE;'));
+  assert.ok(approvals.includes('IF NOT FOUND OR v_dual_threshold IS NULL OR v_dual_threshold <= 0'));
+  assert.ok(approvals.includes('CUSTODY_APPROVAL_THRESHOLD_UNAVAILABLE'));
+  assert.ok(!approvals.includes('COALESCE(ps.withdrawal_approval_threshold_usd, 2000.00)'));
   assert.ok(limits.includes('rolling24hUsd'));
   assert.ok(limits.includes('DAILY_HISTORY_UNVERIFIABLE'));
   assert.ok(limits.includes('FROM PUBLIC, anon, authenticated'));
