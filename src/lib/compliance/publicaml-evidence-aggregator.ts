@@ -960,8 +960,126 @@ export async function screenTransactionWithEvidenceAggregator(
     }
   }
 
-  // 5. Transaction-hash verdict (/v1/tx-enrich) when transaction context requires tx verification
-  if (input.txHash && input.focusAddress) {
+  // 5. Transaction-specific evidence. Production uses server-verified chain evidence
+  // and current /v2/enrich participant screening. Legacy v1 transaction enrichment is
+  // retained for isolated test fixtures only and cannot be used in production.
+  if (input.txHash && input.focusAddress && input.verifiedTransactionEvidence) {
+    const evidence = input.verifiedTransactionEvidence;
+    const expectedMethod: VerifiedTransactionMethod | null =
+      input.networkCode === 'BTC'
+        ? 'UTXO_CANONICAL_TRANSACTION_AND_OUTPUT'
+        : input.networkCode === 'TRC20' || input.networkCode === 'TRON'
+          ? 'TRON_SOLIDITY_RECEIPT_AND_TRANSFER'
+          : ['ETH', 'ERC20', 'BEP20', 'BSC'].includes(input.networkCode)
+            ? 'EVM_CANONICAL_RECEIPT_AND_TRANSFER'
+            : null;
+    const evidenceHash = normalizeTxHash(evidence.txHash);
+    const evidenceBlockHash = typeof evidence.blockHash === 'string' ? evidence.blockHash.trim() : '';
+    const evidenceBlockHashValid =
+      expectedMethod === 'EVM_CANONICAL_RECEIPT_AND_TRANSFER'
+        ? /^0x[a-f0-9]{64}$/i.test(evidenceBlockHash)
+        : /^[a-f0-9]{64}$/i.test(evidenceBlockHash);
+    const addressEqualsEvidence = (a: string, b: string): boolean =>
+      ['ETH', 'ERC20', 'BEP20', 'BSC'].includes(input.networkCode)
+        ? a.trim().toLowerCase() === b.trim().toLowerCase()
+        : a.trim() === b.trim();
+    const evidenceParticipants = Array.isArray(evidence.participantAddresses)
+      ? Array.from(new Set(evidence.participantAddresses
+          .filter((a): a is string => typeof a === 'string')
+          .map((a) => a.trim())
+          .filter((a) => a.length > 0 && a.length <= 256)))
+      : [];
+    const requiredParticipants = [
+      ...input.addresses,
+      ...(input.counterpartyAddresses ?? []),
+      input.focusAddress,
+    ].filter((a): a is string => typeof a === 'string' && a.trim().length > 0);
+    const missingRequiredParticipant = requiredParticipants.some((required) =>
+      !evidenceParticipants.some((actual) => addressEqualsEvidence(actual, required)),
+    );
+    const tokenContractMatches =
+      (evidence.tokenContract ?? null) === (input.tokenContract ?? null);
+    const evidenceMatches =
+      expectedMethod !== null &&
+      evidence.verificationMethod === expectedMethod &&
+      evidenceHash !== null &&
+      evidenceHash === normalizedHash &&
+      Number.isSafeInteger(evidence.blockNumber) &&
+      evidence.blockNumber > 0 &&
+      evidence.blockNumber === input.blockNumber &&
+      evidenceBlockHashValid &&
+      input.blockHash !== undefined &&
+      evidenceBlockHash.toLowerCase() === input.blockHash.trim().toLowerCase() &&
+      addressEqualsEvidence(evidence.focusAddress, input.focusAddress.trim()) &&
+      evidenceParticipants.length >= 2 &&
+      evidenceParticipants.length <= 100 &&
+      !missingRequiredParticipant &&
+      tokenContractMatches;
+
+    if (!evidenceMatches) {
+      reasonCodes.add('KYT_TRANSACTION_CHAIN_EVIDENCE_MISMATCH');
+      outcome = escalateOutcome(outcome, 'UNAVAILABLE');
+    } else {
+      const canonicalEvidence = {
+        verificationMethod: evidence.verificationMethod,
+        txHash: evidenceHash,
+        blockNumber: evidence.blockNumber,
+        blockHash: evidenceBlockHash.toLowerCase(),
+        focusAddress: evidence.focusAddress.trim(),
+        tokenContract: evidence.tokenContract ?? null,
+        participantAddresses: [...evidenceParticipants].sort((a, b) => a.localeCompare(b)),
+      };
+      const evidenceDigest = createHash('sha256')
+        .update(JSON.stringify(canonicalEvidence))
+        .digest('hex');
+      rawPayloadsForHash.push(JSON.stringify({ chainVerifiedTransactionEvidence: canonicalEvidence }));
+      txScreeningRef = screeningId || evidenceDigest;
+      txRiskScore = highestRiskScore;
+      txRiskLevel = highestRiskScore === null
+        ? null
+        : highestRiskScore >= 90
+          ? 'critical'
+          : highestRiskScore >= 70
+            ? 'high'
+            : highestRiskScore >= 50
+              ? 'medium'
+              : 'low';
+      txDecision = outcome === 'APPROVED'
+        ? 'allow'
+        : outcome === 'BLOCKED'
+          ? 'block'
+          : outcome === 'REVIEW'
+            ? 'review'
+            : null;
+      if (outcome !== 'UNAVAILABLE') {
+        reasonCodes.add('KYT_TRANSACTION_CHAIN_EVIDENCE_VERIFIED');
+        reasonCodes.add('KYT_TRANSACTION_PARTICIPANTS_SCORED');
+      }
+      sanitizedEvidence.transactionEvidenceMode = 'CHAIN_VERIFIED_PARTICIPANT_V2_ENRICH';
+      sanitizedEvidence.transactionEvidenceDigest = evidenceDigest;
+      sanitizedEvidence.transactionEvidenceParticipantsComplete = evidenceMatches;
+      sanitizedEvidence.transactionVerificationMethod = evidence.verificationMethod;
+      sanitizedEvidence.transactionFocusAddress = evidence.focusAddress.trim();
+      sanitizedEvidence.transactionBlockHash = evidenceBlockHash.toLowerCase();
+    }
+  } else if (input.txHash && input.focusAddress) {
+    if (env.NODE_ENV === 'production') {
+      reasonCodes.add('KYT_TRANSACTION_CHAIN_EVIDENCE_REQUIRED');
+      outcome = escalateOutcome(outcome, 'UNAVAILABLE');
+      return finalize({
+        outcome,
+        partialEvidence,
+        deprecatedEndpointDetected,
+        sunsetHeader,
+        riskPathStatus,
+        screeningId,
+        riskScore: highestRiskScore,
+        participantAddresses: Array.from(participantAddresses),
+        swapBeneficiaries: Array.from(swapBeneficiaries),
+        retryAfterSeconds,
+        sanitizedEvidence,
+      });
+    }
     if (!normalizedHash || !input.focusAddress.trim() || input.focusAddress.length > 256) {
       reasonCodes.add('KYT_TRANSACTION_INVALID_REQUEST');
       outcome = escalateOutcome(outcome, 'UNAVAILABLE');
