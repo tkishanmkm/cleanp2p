@@ -41,6 +41,10 @@ pub struct GatewayAppState {
     pub transport: Arc<dyn PeerTransport>,
 }
 
+fn timestamp_within_drift(now_sec: i64, supplied_sec: i64, max_drift_secs: i64) -> bool {
+    max_drift_secs >= 0 && now_sec.abs_diff(supplied_sec) <= max_drift_secs as u64
+}
+
 fn verify_gateway_hmac(
     secret: &str,
     ts_raw: &str,
@@ -143,7 +147,7 @@ pub async fn process_gateway_sign(
         );
     };
     let now_sec = chrono::Utc::now().timestamp();
-    if (now_sec - parsed_ts).abs() > state.config.max_timestamp_drift_secs {
+    if !timestamp_within_drift(now_sec, parsed_ts, state.config.max_timestamp_drift_secs) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_TIMESTAMP_EXPIRED" })),
@@ -640,5 +644,20 @@ pub async fn serve_router(
         axum::serve(listener, router)
             .await
             .map_err(|e| format!("AXUM_SERVE_FAILED:{e}"))
+    }
+}
+
+
+#[cfg(test)]
+mod timestamp_validation_tests {
+    use super::timestamp_within_drift;
+
+    #[test]
+    fn timestamp_drift_check_handles_signed_integer_extremes_without_overflow() {
+        assert!(timestamp_within_drift(1_800_000_000, 1_800_000_030, 60));
+        assert!(!timestamp_within_drift(1_800_000_000, 1_800_000_061, 60));
+        assert!(!timestamp_within_drift(1_800_000_000, i64::MIN, 60));
+        assert!(!timestamp_within_drift(1_800_000_000, i64::MAX, 60));
+        assert!(!timestamp_within_drift(1_800_000_000, 1_800_000_000, -1));
     }
 }
