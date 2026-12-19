@@ -307,9 +307,9 @@ function validProviderScore(value: unknown): number | null | undefined {
 }
 
 /**
- * Transaction-hash KYT using PublicAML's still-supported /v1/tx-enrich contract.
- * PublicAML currently marks this endpoint deprecated, but returns no sunset date.
- * Missing, mismatched, partial or unscored responses fail closed.
+ * Legacy transaction-hash adapter retained for isolated non-production fixtures only.
+ * The /v1/tx-enrich endpoint is deprecated and is explicitly blocked in production.
+ * Production uses the supported exact-history + participant-enrichment composition.
  */
 export async function screenPublicAmlTransaction(
   input: {
@@ -342,6 +342,12 @@ export async function screenPublicAmlTransaction(
   }
   if (!Number.isSafeInteger(input.blockNumber) || input.blockNumber <= 0) {
     return fail('KYT_TRANSACTION_BLOCK_NUMBER_REQUIRED');
+  }
+
+  // This legacy entry point is retained for non-production test fixtures only.
+  // Production transaction screening is composed from exact address history + participant enrichment.
+  if (env.NODE_ENV === 'production') {
+    return fail('KYT_TX_ENRICH_DEPRECATED_PRODUCTION_BLOCKED');
   }
 
   const endpoint = 'https://intelapi.publicaml.org/v1/tx-enrich';
