@@ -32,11 +32,11 @@ use crate::share_store::{party_compressed_pk_hex, seal_party_share, unseal_party
 use crate::state::DurableState;
 use crate::transport::{
     open_p2p_payload, parse_ed25519_signing_key, parse_ed25519_verifying_key, seal_p2p_payload,
-    verify_caller_rpc_ed25519, PeerRpcAuthEnvelope, DistributedCeremonyPublicResult,
-    DkgPhase1Request,
+    verify_caller_rpc_ed25519, DistributedCeremonyPublicResult, DkgPhase1Request,
     DkgPhase1Response, DkgPhase2Request, DkgPhase2Response, DkgPhase3Request, DkgPhase3Response,
     DkgPhase4Request, PeerRound1Request, PeerRound1Response, PeerRound2Request, PeerRound2Response,
-    PeerRound3Request, PeerRound3Response, PeerRound4Request, PeerRound4Response, PeerTransport,
+    PeerRound3Request, PeerRound3Response, PeerRound4Request, PeerRound4Response,
+    PeerRpcAuthEnvelope, PeerTransport,
     RefreshPhase1Request, RefreshPhase2Request, RefreshPhase2Response, RefreshPhase3Request,
     RefreshPhase3Response, RefreshPhase4Request, RepairAssembleRequest, RepairAssembleResponse,
     RepairTermRequest, RepairTermResponse, VerifiedClientCert, MAX_PEER_MESSAGE_BYTES,
