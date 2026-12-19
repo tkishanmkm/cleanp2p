@@ -135,7 +135,7 @@ async function postJson(
     // PublicAML marks its still-listed /v1 history endpoint as deprecated and recommends v2,
     // but currently publishes no Sunset date or equivalent v2 history endpoint. Preserve this
     // evidence for manual review only; the aggregator will never auto-approve it.
-    if (deprecatedHeader && sunsetHeader) {
+    if (sunsetHeader) {
       return { ok: false, status: response.status, errorCode: 'KYT_PROVIDER_ENDPOINT_SUNSET', retryAfterSeconds: null, deprecatedHeader, sunsetHeader };
     }
     if (!response.ok) {
