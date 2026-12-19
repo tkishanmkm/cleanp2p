@@ -200,7 +200,30 @@ Verification on the current branch:
 
 The code is committed and pushed as \`6998d8800eb80f057e9dd496c2e75ddc20ce719e\` on \`wayones/full-app-production-closure-20261219\`. This is code-level cryptographic configuration and test evidence; it does not prove production mTLS identities are provisioned or that the deployed Render service is running this code.
 
-## 10. Required safe sequence before any mainnet release
+## 10. Live Didit / KYC / transaction-monitoring readiness (2026-12-19)
+
+The connected Didit organization/application was checked read-only. The live application is `Gogoanim` (`fe1fdfcb-38fb-4e8b-8798-db32206225dc`), while a separate sandbox application exists. The live application reports its API key as configured (redacted); no API key or webhook-secret value was read. Its current published default KYC workflow is `KYC + AML`, stable workflow ID `5558747f-8c69-4ade-8313-79de853de022`, published version 5.
+
+### Workflow and price
+
+- Published live workflow price is **USD 0.65 per session**, fixed at $0.65 min/max, under the configured $0.70/session ceiling. White-label is disabled. The organization reports $10 free credit for December 2026, $10 remaining, and zero reported use.
+- The workflow contains OCR/ID verification, liveness, face match, AML and IP analysis. OCR age restrictions are enabled, and Didit reports age assurance through document age verification. The repository’s `assessDiditApproval` requires approved results for the five configured groups: `ID_VERIFICATION`, `LIVENESS`, `FACE_MATCH`, `AML`, and `IP_ANALYSIS`.
+- The AML configuration is a person-screening node with name/DOB/country matching weights, score thresholds, adverse-media enabled, and ongoing monitoring enabled. The configuration schema exposes AML status, risk score, hit flag and hit count. **The retrieved configuration does not independently establish the exact sanctions/PEP data-source coverage, jurisdictions, matching lists or service-level guarantees.** Obtain authoritative provider confirmation before representing PEP/sanctions screening as verified coverage.
+- The workflow’s `returned_data.response_attributes` is `null`. Didit explicitly defines null as returning all data points produced by the workflow to the relying party/webhooks. This is a data-minimization concern: narrow the returned attributes to the minimum required fields before live KYC release. The published workflow is reported non-editable; no live workflow changes were made.
+- The compliance profile is absent (`no_profile`), so organization-specific obligations and workflow compliance checks cannot currently be certified. Website, terms, privacy and redirect/login URLs on the live application are blank. No sessions have been created; the live session list reports zero, so no real verification or webhook delivery has been demonstrated.
+- Didit case-management search returns `plan_upgrade_required` for this organization. Do not rely on automatic case-management workflows as an available feature in the current plan.
+
+### Webhook and transaction monitoring
+
+- The live webhook destination `cf2358b5-58df-4b31-a346-fb79b750803a` points to `https://wayones.onrender.com/api/webhooks/didit`, uses v3, subscribes to `status.updated` and `data.updated`, has a signing secret set (redacted), but is **disabled**. It has zero deliveries and zero successful deliveries.
+- The current branch webhook handler verifies bounded body size, signed timestamp/HMAC, application ID, stable workflow ID and environment; it enforces session/user ownership, durable event idempotency, and feature-level approval checks. It returns HTTP 410 for real provider events while `WAYONES_DISABLE_DIDIT_KYC=true`; this is an intentional fail-closed release interlock, not an unhandled webhook.
+- The production Render service still runs old `main` commit `445458fd1e053df2b6eb1213ad93d636576ac539`, not this branch. Its service-level environment-key listing contains the Didit key names but never exposed their values. A service-level `DIDIT_WEBHOOK_SECRET` name exists, but value equality with the Didit destination secret cannot be proven without a controlled secret comparison. Linked environment-group values are not included in that name listing.
+- Didit’s live transaction-monitoring rule list has **zero rules**, and its monitored transaction list has **zero records**. The current application also has no separately deployed Render worker or cron service. The Didit KYC AML node is identity screening and is **not evidence of transaction-level KYT**.
+- The independent PublicAML transaction/address/transaction-hash/block KYT path in WAYONES remains a separate fail-closed control. Production Render service-level environment names include `KYT_PROVIDER_NAME` and `KYT_SCREENING_API_URL`, but not `KYT_SCREENING_API_KEY`; linked environment groups were not visible to this check. No API key values were read.
+
+**Didit status: CONFIGURED, NOT RELEASE-READY.** The $0.65 workflow is within the $0.70 cap, but the live webhook is disabled, production code is stale, the compliance profile and legal URLs are absent, returned-data minimization is unset, transaction-monitoring rules are absent, and exact PEP/sanctions coverage is unverified. No live sessions, workflow edits, webhook changes, secret changes, purchases/top-ups, or production releases were performed.
+
+## 11. Required safe sequence before any mainnet release
 
 1. Complete per-file/statement-level reconciliation of the 181 remaining local-only unmatched migrations and the 26 alternate-timestamp name matches. Compare final live definitions, constraints, indexes, triggers, policies, owners, ACLs, and settings; classify historical and superseded files separately.
 2. Restore/rebuild a dedicated non-production staging database from the production migration baseline/schema, not the existing nine-migration staging project. Preserve production data confidentiality; use scrubbed/minimal representative data.
