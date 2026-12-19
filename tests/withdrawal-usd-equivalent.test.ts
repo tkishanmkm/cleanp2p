@@ -27,6 +27,7 @@ test('rejects malformed, non-positive, or unbounded operands and scales', () => 
     ['', '1'],
     ['-1', '1'],
     ['1e2', '1'],
+    ['0', '1'],
     ['1.', '1'],
     ['1', '0'],
     ['1', '-1'],
