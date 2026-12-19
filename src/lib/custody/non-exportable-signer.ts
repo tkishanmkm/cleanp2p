@@ -6,6 +6,7 @@ import { TronWeb } from 'tronweb';
 import * as ecc from 'tiny-secp256k1';
 import { getOwnRecordValue } from '@/lib/security/own-record-value';
 import { isProductionCapabilityReleased } from '@/lib/security/production-funds-readiness';
+import type { SignedPolicyAuthorization } from '@/lib/custody/policy-authorization-attestor';
 
 bitcoin.initEccLib(ecc);
 
@@ -167,6 +168,7 @@ export interface SigningIntentContract {
   approvalDigest: string;
   expiresAtIso: string;
   policyContext?: CustodySigningPolicyContext;
+  policyAuthorization?: SignedPolicyAuthorization;
 }
 
 export interface SignedTransactionEnvelope {
@@ -184,6 +186,7 @@ export interface SignedTransactionEnvelope {
 }
 
 export interface CustodySignerOperationStore {
+  verifyReady?(): Promise<void>;
   reserveOperation(input: {
     requestId: string;
     idempotencyKey: string;
@@ -193,6 +196,8 @@ export interface CustodySignerOperationStore {
     intent: SigningIntentContract;
     signingSessionId?: string;
     thresholdRequired?: number;
+    attestationId?: string;
+    attestorKeyId?: string;
   }): Promise<
     | { outcome: 'RESERVED'; operationRowId: string; kytScreeningId: string; signingSessionId: string }
     | {
@@ -207,7 +212,7 @@ export interface CustodySignerOperationStore {
   >;
   recordOutcome(input: {
     operationRowId: string;
-    status: 'SIGNING' | 'SIGNED' | 'BROADCASTED' | 'CONFIRMED' | 'REJECTED' | 'FAILED';
+    status: 'SIGNING' | 'SIGNED' | 'BROADCASTED' | 'CONFIRMED' | 'REJECTED' | 'FAILED' | 'EXPIRED' | 'RETIRED';
     txHash?: string | null;
     signedEnvelopeSha256?: string | null;
     signingSessionId?: string | null;
@@ -1345,6 +1350,29 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       throw new Error(`CUSTODY_SIGNING_POLICY_REJECTED: ${policyCheck.reason}`);
     }
 
+    const requireDurable =
+      this.env.NODE_ENV === 'production' || this.env.CUSTODY_REQUIRE_DURABLE_STORE === 'true';
+    if (requireDurable) {
+      if (!this.durableStore) {
+        throw new Error(
+          'CUSTODY_SIGNER_DURABLE_STORE_REQUIRED: Production custody signing cannot proceed without verified durable database storage.',
+        );
+      }
+      if (this.durableStore.verifyReady) {
+        await this.durableStore.verifyReady();
+      }
+    }
+
+    const requireAttestation =
+      this.env.NODE_ENV === 'production' || this.env.CUSTODY_REQUIRE_POLICY_ATTESTATION === 'true';
+    if (requireAttestation && !intent.policyAuthorization) {
+      throw new Error(
+        'CUSTODY_SIGNER_POLICY_ATTESTATION_REQUIRED: Cryptographically signed policy authorization is required.',
+      );
+    }
+
+      throw new Error('CUSTODY_SIGNER_REPLAY_DETECTED');
+    }
     const operationId = intent.operationId.trim();
     const idempKey = intent.idempotencyKey?.trim();
     const priorOperationDigest = this.seenOperationDigests.get(operationId);
@@ -1377,8 +1405,6 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
         signerProvider: this.providerName,
         intentDigest: policyCheck.intentDigest,
         intent,
-        signingSessionId: requestId,
-        thresholdRequired: 2,
       });
     }
 
@@ -1390,6 +1416,14 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
         operationRowId: reservation.operationRowId,
         status: 'SIGNING',
         signingSessionId: expectedSigningSessionId,
+        ...(intent.policyAuthorization
+          ? {
+              attestationId: intent.policyAuthorization.payload.attestationId,
+              attestorKeyId: intent.policyAuthorization.attestorKeyId,
+            }
+          : {}),
+        signingSessionId: requestId,
+        thresholdRequired: 2,
       });
     }
 
@@ -1399,6 +1433,7 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       keyId,
       intentDigest: policyCheck.intentDigest,
       intent,
+      ...(intent.policyAuthorization ? { policyAuthorization: intent.policyAuthorization } : {}),
     });
     const timestamp = String(Math.floor(Date.now() / 1000));
     const signature = createHmac('sha256', hmacKey)
@@ -1616,8 +1651,9 @@ export function resolveNonExportableSigner(
 export function assertNonExportableSignerAvailable(
   env: Readonly<Record<string, string | undefined>> = process.env,
   override?: NonExportableSignerProvider,
+  durableStore?: CustodySignerOperationStore,
 ): void {
-  const signer = resolveNonExportableSigner(env, override);
+  const signer = resolveNonExportableSigner(env, override, durableStore);
   if (!signer) return;
   if (signer instanceof RemoteKmsSignerAdapter) {
     if (!isProductionCapabilityReleased('nonExportableSigner', env)) {
@@ -1631,6 +1667,11 @@ export function assertNonExportableSignerAvailable(
     if (!endpointRaw || !hmacKey || !keyId) {
       throw new Error(
         'CUSTODY_SIGNER_CONFIG_MISSING: Remote HSM/KMS gateway endpoint or key configuration is incomplete.',
+      );
+    }
+    if ((env.NODE_ENV === 'production' || env.CUSTODY_REQUIRE_DURABLE_STORE === 'true') && !durableStore) {
+      throw new Error(
+        'CUSTODY_SIGNER_DURABLE_STORE_REQUIRED: Production custody signing cannot proceed without verified durable database storage.',
       );
     }
   }

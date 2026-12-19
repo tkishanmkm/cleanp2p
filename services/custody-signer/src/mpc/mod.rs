@@ -9,7 +9,6 @@ use dkls23_core::utilities::hashes::point_to_bytes;
 use dkls23_secp256k1::{
     compute_btc_address, compute_eth_address, compute_tron_address, Party, PublicKeyPackage,
 };
-use k256::elliptic_curve::group::Curve;
 use k256::{AffinePoint, ProjectivePoint, Secp256k1};
 use rand::RngExt;
 use ripemd::Ripemd160;
