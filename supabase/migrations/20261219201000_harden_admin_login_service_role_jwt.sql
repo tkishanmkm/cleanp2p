@@ -18,7 +18,10 @@ BEGIN
 
   v_definition := pg_catalog.pg_get_functiondef(v_signature);
   v_legacy_count := pg_catalog.regexp_count(v_definition, v_legacy_pattern);
-  v_hardened_count := pg_catalog.regexp_count(v_definition, v_hardened_guard);
+  v_hardened_count :=
+    (pg_catalog.length(v_definition)
+     - pg_catalog.length(pg_catalog.replace(v_definition, v_hardened_guard, '')))
+    / pg_catalog.length(v_hardened_guard);
 
   IF v_legacy_count = 1 AND v_hardened_count = 0 THEN
     v_definition := pg_catalog.regexp_replace(
@@ -38,7 +41,10 @@ BEGIN
   END IF;
 
   v_definition := pg_catalog.pg_get_functiondef(v_signature);
-  v_hardened_count := pg_catalog.regexp_count(v_definition, v_hardened_guard);
+  v_hardened_count :=
+    (pg_catalog.length(v_definition)
+     - pg_catalog.length(pg_catalog.replace(v_definition, v_hardened_guard, '')))
+    / pg_catalog.length(v_hardened_guard);
 
   IF v_hardened_count <> 1
      OR pg_catalog.strpos(v_definition, 'current_setting(''role'', true)') > 0
