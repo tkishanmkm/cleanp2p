@@ -46,8 +46,8 @@ The direct legacy `screenPublicAmlTransaction()` wrapper refuses production use 
 
 - New focused adapter tests: **7/7 passed**, including cursor-boundary completion, absent/repeated cursor rejection, and the 10-page cap.
 - Existing PublicAML adapter and Stage 6 adversarial tests plus the new pagination/deprecation tests: **21/21 passed** on the latest focused run.
-- Full `bun run test:production-hardening`: **passed, exit code 0, 51.79 seconds** before the final cursor-pagination enhancement. A fresh full gate is being repeated after the pagination changes; the earlier green run does not substitute for that final rerun.
-- Full TypeScript project check completed with exit code 0 after cursor-pagination changes; `git diff --check` passed and the local branch was clean at the tested commit.
+- Full `bun run test:production-hardening` after the cursor-pagination implementation and Stage 7 reason-code alignment: **passed, exit code 0, 59.62 seconds**. This final run includes the updated seven-test adapter group (21/21 aggregate PublicAML tests), custody threshold/MPC, remote attestor/mTLS, worker, KYT deposit-credit, P2P and MFA/TOTP suites.
+- Full TypeScript project check completed with exit code 0 after cursor-pagination changes; `git diff --check` passed, the local branch was clean at the tested commit, and the final full production-hardening command completed exit 0.
 - A live sanctions fixture request succeeded as noted above. This is not equivalent to a live clean transaction approval, full coverage, or an SLA.
 
 ## Production state and release limits
