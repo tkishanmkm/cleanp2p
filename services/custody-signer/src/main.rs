@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use wayones_custody_signer::api::{build_gateway_router, serve_router, GatewayAppState};
 use wayones_custody_signer::config::{
-    GatewayConfig, PeerDaemonConfig, PeerEndpointConfig, SecretHexString, TlsMaterialPaths,
-    TrustedPeerIdentity,
+    ed25519_pubkey_hex_from_seed_hex, validate_peer_endpoint_set, GatewayConfig,
+    PeerDaemonConfig, PeerEndpointConfig, SecretHexString, TlsMaterialPaths, TrustedPeerIdentity,
 };
 use wayones_custody_signer::mpc::derive_child_from_package;
 use wayones_custody_signer::peer::{build_peer_router, PeerDaemonState};
 use wayones_custody_signer::share_store::{
-    load_public_key_package, save_public_key_package, ShareKek,
+    load_public_key_package, save_public_key_package, ShareKek, ShareKeyProtectionMode,
 };
 use wayones_custody_signer::state::DurableState;
 use wayones_custody_signer::transport::{
@@ -42,7 +42,7 @@ fn load_secret_from_file_or_env(prefix: &str) -> Result<SecretHexString, String>
     })
 }
 
-fn load_kek_from_env(prefix: &str) -> Result<ShareKek, String> {
+fn load_kek_for_test_env(prefix: &str) -> Result<ShareKek, String> {
     if let Ok(path) = env::var(format!("{prefix}_KEK_FILE")) {
         if !path.trim().is_empty() {
             return ShareKek::from_file(PathBuf::from(path.trim()).as_path());
@@ -76,7 +76,7 @@ fn load_tls_from_env(prefix: &str) -> Result<Option<TlsMaterialPaths>, String> {
     }
 }
 
-fn parse_kv_map(raw: &str) -> Result<BTreeMap<String, String>, String> {
+pub fn parse_kv_map(raw: &str) -> Result<BTreeMap<String, String>, String> {
     let mut map = BTreeMap::new();
     for entry in raw.split(',') {
         let t = entry.trim();
@@ -89,6 +89,9 @@ fn parse_kv_map(raw: &str) -> Result<BTreeMap<String, String>, String> {
         if k.is_empty() || v.is_empty() {
             return Err("INVALID_KEY_VALUE_MAP_ENTRY".to_string());
         }
+        if map.contains_key(k) {
+            return Err(format!("CUSTODY_DUPLICATE_MAP_KEY:{k}"));
+        }
         map.insert(k.to_string(), v.to_string());
     }
     Ok(map)
@@ -96,8 +99,10 @@ fn parse_kv_map(raw: &str) -> Result<BTreeMap<String, String>, String> {
 
 /// Parses peer directory env format:
 /// `1=<url>|<ed25519_pk_hex>|<box_pk_hex>[|<tls_san>],2=...`
-fn parse_peer_endpoints(raw: &str) -> Result<Vec<PeerEndpointConfig>, String> {
+/// Fails immediately on duplicate party indices, duplicate URLs, or duplicate keys.
+pub fn parse_peer_endpoints(raw: &str) -> Result<Vec<PeerEndpointConfig>, String> {
     let mut list = Vec::new();
+    let mut seen_indices = HashSet::new();
     for entry in raw.split(',') {
         let t = entry.trim();
         if t.is_empty() {
@@ -110,34 +115,86 @@ fn parse_peer_endpoints(raw: &str) -> Result<Vec<PeerEndpointConfig>, String> {
             .trim()
             .parse()
             .map_err(|_| "INVALID_PEER_INDEX".to_string())?;
+        if idx == 0 || !seen_indices.insert(idx) {
+            return Err("CUSTODY_DUPLICATE_OR_ZERO_PEER_INDEX".to_string());
+        }
         let rest = eq.next().unwrap_or("").trim();
         let parts: Vec<&str> = rest.split('|').collect();
         if parts.len() < 3 {
-            return Err("INVALID_PEER_ENDPOINT_FORMAT:expected index=url|ed25519_pk|box_pk[|tls_san]".to_string());
+            return Err(
+                "INVALID_PEER_ENDPOINT_FORMAT:expected index=url|ed25519_pk|box_pk[|tls_san]"
+                    .to_string(),
+            );
         }
         list.push(PeerEndpointConfig {
             party_index: idx,
             base_url: parts[0].trim().to_string(),
             ed25519_pubkey_hex: parts[1].trim().to_string(),
             box_pubkey_hex: parts[2].trim().to_string(),
-            expected_tls_san: parts.get(3).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            expected_tls_san: parts
+                .get(3)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
         });
     }
     Ok(list)
 }
 
+fn validate_ceremony_environment(
+    peers: &[PeerEndpointConfig],
+    gateway_ed25519_seed_hex: &str,
+) -> Result<(Option<Vec<u8>>, Option<Vec<u8>>), String> {
+    let production_mode = env::var("CUSTODY_ENV").ok().as_deref() == Some("production");
+    let allow_insecure =
+        env::var("CUSTODY_ALLOW_INSECURE_LOOPBACK").ok().as_deref() == Some("true");
+    let gw_pub = ed25519_pubkey_hex_from_seed_hex(gateway_ed25519_seed_hex)
+        .map_err(|_| "CUSTODY_GATEWAY_ED25519_KEY_INVALID".to_string())?;
+
+    if production_mode && allow_insecure {
+        return Err("CUSTODY_PRODUCTION_FORBIDS_INSECURE_HTTP".to_string());
+    }
+    validate_peer_endpoint_set(peers, &gw_pub, 2, production_mode, allow_insecure)?;
+
+    let ca_path = env::var("CUSTODY_PEER_CA_CERT_PEM")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    let client_id_path = env::var("CUSTODY_PEER_CLIENT_IDENTITY_PEM")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+
+    if production_mode {
+        if ca_path.is_none() {
+            return Err("CUSTODY_PRODUCTION_REQUIRES_PEER_CA_CERT".to_string());
+        }
+        if client_id_path.is_none() {
+            return Err("CUSTODY_PRODUCTION_REQUIRES_PEER_CLIENT_IDENTITY".to_string());
+        }
+    }
+
+    let ca_bytes = ca_path
+        .map(|p| std::fs::read(p).map_err(|e| format!("PEER_CA_READ_FAILED:{e}")))
+        .transpose()?;
+    let client_bytes = client_id_path
+        .map(|p| std::fs::read(p).map_err(|e| format!("PEER_CLIENT_ID_READ_FAILED:{e}")))
+        .transpose()?;
+
+    Ok((ca_bytes, client_bytes))
+}
+
 fn build_gateway_transport_from_env(
     peers: &[PeerEndpointConfig],
     gateway_ed25519_seed_hex: &str,
+    ca_path: Option<&PathBuf>,
+    client_id_path: Option<&PathBuf>,
 ) -> Result<Arc<dyn PeerTransport>, String> {
-    let peer_ca = env::var("CUSTODY_PEER_CA_CERT_PEM")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
+    let peer_ca = ca_path
         .map(|p| std::fs::read(p).map_err(|e| format!("PEER_CA_READ_FAILED:{e}")))
         .transpose()?;
-    let client_id = env::var("CUSTODY_PEER_CLIENT_IDENTITY_PEM")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
+    let client_id = client_id_path
         .map(|p| std::fs::read(p).map_err(|e| format!("PEER_CLIENT_ID_READ_FAILED:{e}")))
         .transpose()?;
 
@@ -169,7 +226,6 @@ async fn real_main() -> Result<(), String> {
             let listen_addr = env::var("CUSTODY_PEER_LISTEN")
                 .unwrap_or_else(|_| format!("127.0.0.1:{}", 9100 + u16::from(party_index)));
 
-            // KEK, Ed25519 signing key, and box privkey are NEVER accepted on CLI args.
             let peer_ed25519_signing_key_hex =
                 load_secret_from_file_or_env("CUSTODY_PEER_ED25519_KEY")?;
             let peer_box_privkey_hex =
@@ -211,8 +267,17 @@ async fn real_main() -> Result<(), String> {
                 .collect();
             let state_db_path = PathBuf::from(env_required("CUSTODY_PEER_STATE_DB")?);
             let production_mode = env::var("CUSTODY_ENV").ok().as_deref() == Some("production");
+            let enforce_mtls =
+                production_mode || env::var("CUSTODY_ENFORCE_MTLS").ok().as_deref() == Some("true");
             let tls = load_tls_from_env("CUSTODY_PEER")?;
-            let kek = load_kek_from_env("CUSTODY_PEER")?;
+
+            // Priority 5: In production_mode, raw env/file ShareKek fallback is forbidden until a real
+            // hardware HSM / Cloud KMS provider is implemented. Fail closed inside cfg.validate().
+            let key_protection_mode = if production_mode {
+                ShareKeyProtectionMode::ExternalKmsOrHsmUnprovisioned
+            } else {
+                ShareKeyProtectionMode::LocalTestFileOrEnv
+            };
 
             let cfg = PeerDaemonConfig {
                 party_index,
@@ -228,10 +293,14 @@ async fn real_main() -> Result<(), String> {
                 allowed_key_ids,
                 state_db_path: state_db_path.clone(),
                 tls: tls.clone(),
+                key_protection_mode,
+                enforce_mtls,
                 production_mode,
             };
             cfg.validate()?;
 
+            // Only reached in non-production test/dev environments
+            let kek = load_kek_for_test_env("CUSTODY_PEER")?;
             let db = Arc::new(DurableState::open(&state_db_path)?);
             let state = Arc::new(PeerDaemonState::new(&cfg, kek, db)?);
             let router = build_peer_router(state);
@@ -265,6 +334,8 @@ async fn real_main() -> Result<(), String> {
                 .unwrap_or(2);
             let state_db_path = PathBuf::from(env_required("CUSTODY_GATEWAY_STATE_DB")?);
             let production_mode = env::var("CUSTODY_ENV").ok().as_deref() == Some("production");
+            let enforce_mtls =
+                production_mode || env::var("CUSTODY_ENFORCE_MTLS").ok().as_deref() == Some("true");
             let allow_insecure =
                 env::var("CUSTODY_ALLOW_INSECURE_LOOPBACK").ok().as_deref() == Some("true");
             let expected_client_sans: Vec<String> = env::var("CUSTODY_GATEWAY_CLIENT_SANS")
@@ -274,6 +345,16 @@ async fn real_main() -> Result<(), String> {
                 .filter(|s| !s.is_empty())
                 .collect();
             let tls = load_tls_from_env("CUSTODY_GATEWAY")?;
+            let peer_ca_cert_pem_path = env::var("CUSTODY_PEER_CA_CERT_PEM")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from);
+            let peer_client_identity_pem_path = env::var("CUSTODY_PEER_CLIENT_IDENTITY_PEM")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from);
 
             let cfg = GatewayConfig {
                 listen_addr: listen_addr.clone(),
@@ -288,15 +369,22 @@ async fn real_main() -> Result<(), String> {
                 max_body_bytes: 262_144,
                 state_db_path: state_db_path.clone(),
                 tls: tls.clone(),
+                peer_ca_cert_pem_path: peer_ca_cert_pem_path.clone(),
+                peer_client_identity_pem_path: peer_client_identity_pem_path.clone(),
                 expected_client_sans,
                 allow_insecure_http_loopback: allow_insecure,
+                enforce_mtls,
                 production_mode,
             };
             cfg.validate()?;
 
             let db = Arc::new(DurableState::open(&state_db_path)?);
-            let transport =
-                build_gateway_transport_from_env(&peers, &gateway_ed25519_signing_key_hex.value)?;
+            let transport = build_gateway_transport_from_env(
+                &peers,
+                &gateway_ed25519_signing_key_hex.value,
+                peer_ca_cert_pem_path.as_ref(),
+                peer_client_identity_pem_path.as_ref(),
+            )?;
             let gw_state = Arc::new(GatewayAppState {
                 config: cfg,
                 db,
@@ -306,8 +394,6 @@ async fn real_main() -> Result<(), String> {
             serve_router(&listen_addr, router, tls.as_ref()).await
         }
         "distributed-dkg" => {
-            // Usage: distributed-dkg <key_id> <out_public_package_json>
-            // Zero KEKs or private shares are touched here; peers seal only their own local share!
             if args.len() < 4 {
                 return Err("USAGE: distributed-dkg <key_id> <out_public_package_json>".to_string());
             }
@@ -315,8 +401,14 @@ async fn real_main() -> Result<(), String> {
             let pkg_out = PathBuf::from(&args[3]);
             let gw_key = load_secret_from_file_or_env("CUSTODY_GATEWAY_ED25519_KEY")?;
             let peers = parse_peer_endpoints(&env_required("CUSTODY_PEER_ENDPOINTS")?)?;
+            let (ca_bytes, client_bytes) = validate_ceremony_environment(&peers, &gw_key.value)?;
             let party_indices: Vec<u8> = peers.iter().map(|p| p.party_index).collect();
-            let transport = build_gateway_transport_from_env(&peers, &gw_key.value)?;
+            let transport: Arc<dyn PeerTransport> = Arc::new(HttpPeerTransport::new(
+                &peers,
+                &gw_key.value,
+                ca_bytes.as_deref(),
+                client_bytes.as_deref(),
+            )?);
             let result = coordinate_distributed_dkg(&transport, &party_indices, 2, key_id).await?;
             save_public_key_package(key_id, &result.public_package, &pkg_out)?;
             println!(
@@ -346,8 +438,14 @@ async fn real_main() -> Result<(), String> {
             let pkg_out = PathBuf::from(&args[3]);
             let gw_key = load_secret_from_file_or_env("CUSTODY_GATEWAY_ED25519_KEY")?;
             let peers = parse_peer_endpoints(&env_required("CUSTODY_PEER_ENDPOINTS")?)?;
+            let (ca_bytes, client_bytes) = validate_ceremony_environment(&peers, &gw_key.value)?;
             let party_indices: Vec<u8> = peers.iter().map(|p| p.party_index).collect();
-            let transport = build_gateway_transport_from_env(&peers, &gw_key.value)?;
+            let transport: Arc<dyn PeerTransport> = Arc::new(HttpPeerTransport::new(
+                &peers,
+                &gw_key.value,
+                ca_bytes.as_deref(),
+                client_bytes.as_deref(),
+            )?);
             let result = coordinate_distributed_refresh(&transport, &party_indices, key_id).await?;
             save_public_key_package(key_id, &result.public_package, &pkg_out)?;
             println!(
@@ -363,7 +461,6 @@ async fn real_main() -> Result<(), String> {
             Ok(())
         }
         "distributed-repair" => {
-            // Usage: distributed-repair <key_id> <target_idx> <helpers_csv> <public_package_json>
             if args.len() < 6 {
                 return Err("USAGE: distributed-repair <key_id> <target_idx> <helpers_csv> <public_package_json>".to_string());
             }
@@ -379,8 +476,14 @@ async fn real_main() -> Result<(), String> {
 
             let gw_key = load_secret_from_file_or_env("CUSTODY_GATEWAY_ED25519_KEY")?;
             let peers = parse_peer_endpoints(&env_required("CUSTODY_PEER_ENDPOINTS")?)?;
+            let (ca_bytes, client_bytes) = validate_ceremony_environment(&peers, &gw_key.value)?;
             let all_indices: Vec<u8> = peers.iter().map(|p| p.party_index).collect();
-            let transport = build_gateway_transport_from_env(&peers, &gw_key.value)?;
+            let transport: Arc<dyn PeerTransport> = Arc::new(HttpPeerTransport::new(
+                &peers,
+                &gw_key.value,
+                ca_bytes.as_deref(),
+                client_bytes.as_deref(),
+            )?);
             let result = coordinate_distributed_repair(
                 &transport,
                 &all_indices,

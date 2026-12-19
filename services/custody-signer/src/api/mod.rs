@@ -97,19 +97,24 @@ pub async fn process_gateway_sign(
     headers: &HeaderMap,
     raw_bytes: &[u8],
 ) -> (StatusCode, Json<serde_json::Value>) {
-    if state.config.production_mode {
+    if state.config.production_mode || state.config.enforce_mtls {
+        if state.config.expected_client_sans.is_empty() {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_CLIENT_SANS_NOT_CONFIGURED" })),
+            );
+        }
         let Some(cert) = client_cert else {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_MTLS_CERT_REQUIRED" })),
             );
         };
-        if !state.config.expected_client_sans.is_empty()
-            && !state
-                .config
-                .expected_client_sans
-                .iter()
-                .any(|s| cert.matches_san(s))
+        if !state
+            .config
+            .expected_client_sans
+            .iter()
+            .any(|s| cert.matches_san(s))
         {
             return (
                 StatusCode::FORBIDDEN,

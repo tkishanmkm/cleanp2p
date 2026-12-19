@@ -88,6 +88,7 @@ pub struct PeerDaemonState {
     pub peer_directory: BTreeMap<u8, TrustedPeerIdentity>,
     pub trusted_attestor_pubkeys: BTreeMap<String, String>,
     pub revoked_attestation_ids: HashSet<String>,
+    pub enforce_mtls: bool,
     pub production_mode: bool,
     pub kek: ShareKek,
     pub db: Arc<DurableState>,
@@ -113,6 +114,7 @@ impl PeerDaemonState {
             peer_directory: config.peer_directory.clone(),
             trusted_attestor_pubkeys: config.trusted_attestor_pubkeys.clone(),
             revoked_attestation_ids: config.revoked_attestation_ids.clone(),
+            enforce_mtls: config.enforce_mtls,
             production_mode: config.production_mode,
             kek,
             db,
@@ -1399,12 +1401,26 @@ pub fn verify_gateway_caller(
     session_key: &str,
     raw_body: &str,
 ) -> Result<(), (StatusCode, String)> {
-    // 1. mTLS X.509 SAN check when TLS client cert is present or in production mode
-    if state.production_mode && client_cert.is_none() {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            "CUSTODY_MTLS_CLIENT_CERT_REQUIRED".to_string(),
-        ));
+    // 1. mTLS X.509 SAN check when TLS client cert is present or mTLS enforced
+    if state.production_mode || state.enforce_mtls {
+        if client_cert.is_none() {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                "CUSTODY_MTLS_CLIENT_CERT_REQUIRED".to_string(),
+            ));
+        }
+        if state
+            .expected_gateway_tls_san
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .is_none()
+        {
+            return Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                "CUSTODY_PEER_EXPECTED_GATEWAY_SAN_NOT_CONFIGURED".to_string(),
+            ));
+        }
     }
     if let (Some(cert), Some(expected_san)) = (client_cert, &state.expected_gateway_tls_san) {
         if !cert.matches_san(expected_san) {

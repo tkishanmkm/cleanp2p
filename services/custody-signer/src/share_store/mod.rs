@@ -13,6 +13,18 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 type HmacSha256 = Hmac<Sha256>;
 
+/// Honest key-protection provenance boundary for share wrapping keys (KEKs).
+/// Loading a 32-byte KEK from a local file or environment variable is suitable ONLY
+/// for isolated local tests/development and is NOT hardware HSM or managed KMS custody.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShareKeyProtectionMode {
+    /// Non-production test/dev file or env-variable KEK loading. Forbidden in production.
+    LocalTestFileOrEnv,
+    /// Production hardware HSM / managed KMS envelope unsealing requirement.
+    /// Production startup fails closed until a real vendor HSM/KMS integration is implemented.
+    ExternalKmsOrHsmUnprovisioned,
+}
+
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct ShareKek {
     raw: [u8; 32],

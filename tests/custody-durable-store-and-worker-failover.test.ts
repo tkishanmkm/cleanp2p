@@ -32,11 +32,30 @@ function createInMemorySupabaseSignerRpcMock(opts: { ready?: boolean } = {}) {
   const opsById = new Map<string, any>();
   const usedAttestations = new Map<string, string>();
   const auditEvents: any[] = [];
+  let retiredCalls = 0;
   let rowSeq = 1;
   const readyFlag = opts.ready ?? true;
 
   const client = {
     async rpc(fn: string, args: Record<string, any>) {
+      if (fn === 'retire_interrupted_custody_signer_operations') {
+        retiredCalls += 1;
+        let retired = 0;
+        const nowMs = Date.now();
+        for (const row of opsById.values()) {
+          if (
+            (row.status === 'RESERVED' || row.status === 'SIGNING') &&
+            row.expires_at &&
+            Date.parse(row.expires_at) <= nowMs &&
+            (!args.p_operation_id || row.operation_id === args.p_operation_id)
+          ) {
+            row.status = 'EXPIRED';
+            auditEvents.push({ event_type: 'EXPIRED', row_id: row.id });
+            retired += 1;
+          }
+        }
+        return { data: retired, error: null };
+      }
       if (fn === 'check_custody_signer_durable_state_ready') {
         if (!readyFlag) {
           return { data: { ready: false, reason: 'SCHEMA_MISSING' }, error: null };
@@ -83,6 +102,7 @@ function createInMemorySupabaseSignerRpcMock(opts: { ready?: boolean } = {}) {
           idempotency_key: idem,
           intent_digest: digest,
           attestation_id: attId,
+          expires_at: args.p_expires_at,
           status: 'RESERVED',
           tx_hash: null,
           signed_envelope_sha256: null,

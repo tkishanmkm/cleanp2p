@@ -631,6 +631,64 @@ pub trait PeerTransport: Send + Sync {
     ) -> BoxFuture<'a, Result<RepairAssembleResponse, String>>;
 }
 
+#[derive(Debug)]
+struct SanPinningServerCertVerifier {
+    inner: Arc<rustls::client::WebPkiServerVerifier>,
+    expected_san: Option<String>,
+}
+
+impl rustls::client::danger::ServerCertVerifier for SanPinningServerCertVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &rustls::pki_types::CertificateDer<'_>,
+        intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        server_name: &rustls::pki_types::ServerName<'_>,
+        ocsp_response: &[u8],
+        now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        let verified = self.inner.verify_server_cert(
+            end_entity,
+            intermediates,
+            server_name,
+            ocsp_response,
+            now,
+        )?;
+        if let Some(ref expected) = self.expected_san {
+            let parsed = extract_verified_cert_sans(end_entity.as_ref()).map_err(|_| {
+                rustls::Error::InvalidCertificate(rustls::CertificateError::BadEncoding)
+            })?;
+            if !parsed.matches_san(expected) {
+                return Err(rustls::Error::InvalidCertificate(
+                    rustls::CertificateError::ApplicationVerificationFailure,
+                ));
+            }
+        }
+        Ok(verified)
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        self.inner.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        self.inner.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.inner.supported_verify_schemes()
+    }
+}
+
 pub struct HttpPeerTransport {
     clients: BTreeMap<u8, (reqwest::Client, String)>,
     gateway_signing_key: SigningKey,
@@ -644,32 +702,87 @@ impl HttpPeerTransport {
         client_identity_pem: Option<&[u8]>,
     ) -> Result<Self, String> {
         let _ = rustls::crypto::ring::default_provider().install_default();
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
         let gateway_signing_key = parse_ed25519_signing_key(gateway_ed25519_seed_hex)?;
 
         let mut clients = BTreeMap::new();
         for p in peer_configs {
+            let norm_url = p.base_url.trim().trim_end_matches('/').to_string();
+            let is_https = norm_url.to_lowercase().starts_with("https://");
+            let expected_san = p
+                .expected_tls_san
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+
+            if is_https && expected_san.is_some() && ca_cert_pem.is_none() {
+                return Err("PEER_TRANSPORT_CA_REQUIRED_FOR_SAN_PINNING".to_string());
+            }
+
             let mut builder = reqwest::Client::builder()
                 .timeout(Duration::from_secs(15))
                 .redirect(reqwest::redirect::Policy::none());
 
-            if let Some(ca_pem) = ca_cert_pem {
-                let cert = reqwest::Certificate::from_pem(ca_pem)
-                    .map_err(|e| format!("PEER_TRANSPORT_CA_INVALID:{e}"))?;
-                builder = builder.add_root_certificate(cert);
+            if is_https {
+                if let Some(ca_pem) = ca_cert_pem {
+                    let mut ca_reader = std::io::BufReader::new(ca_pem);
+                    let mut root_store = rustls::RootCertStore::empty();
+                    for cert_res in rustls_pemfile::certs(&mut ca_reader) {
+                        let der = cert_res
+                            .map_err(|e| format!("PEER_TRANSPORT_CA_INVALID:{e}"))?;
+                        root_store
+                            .add(der)
+                            .map_err(|e| format!("PEER_TRANSPORT_CA_ADD_FAILED:{e}"))?;
+                    }
+                    let webpki_verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
+                        Arc::new(root_store),
+                        provider.clone(),
+                    )
+                    .build()
+                    .map_err(|e| format!("PEER_TRANSPORT_VERIFIER_BUILD_FAILED:{e}"))?;
+
+                    let custom_verifier = Arc::new(SanPinningServerCertVerifier {
+                        inner: webpki_verifier,
+                        expected_san: expected_san.clone(),
+                    });
+
+                    let cfg_builder = rustls::ClientConfig::builder_with_provider(provider.clone())
+                        .with_safe_default_protocol_versions()
+                        .map_err(|e| format!("PEER_TRANSPORT_TLS_PROTO_FAILED:{e}"))?
+                        .dangerous()
+                        .with_custom_certificate_verifier(custom_verifier);
+
+                    let tls_cfg = if let Some(id_pem) = client_identity_pem {
+                        let mut cert_reader = std::io::BufReader::new(id_pem);
+                        let certs: Vec<rustls::pki_types::CertificateDer<'static>> =
+                            rustls_pemfile::certs(&mut cert_reader)
+                                .collect::<Result<Vec<_>, _>>()
+                                .map_err(|e| format!("PEER_TRANSPORT_IDENTITY_CERT_INVALID:{e}"))?;
+                        let mut key_reader = std::io::BufReader::new(id_pem);
+                        let key = rustls_pemfile::private_key(&mut key_reader)
+                            .map_err(|e| format!("PEER_TRANSPORT_IDENTITY_KEY_INVALID:{e}"))?
+                            .ok_or_else(|| "PEER_TRANSPORT_IDENTITY_KEY_MISSING".to_string())?;
+                        cfg_builder
+                            .with_client_auth_cert(certs, key)
+                            .map_err(|e| format!("PEER_TRANSPORT_IDENTITY_BIND_FAILED:{e}"))?
+                    } else {
+                        cfg_builder.with_no_client_auth()
+                    };
+
+                    builder = builder.use_preconfigured_tls(tls_cfg);
+                } else if let Some(id_pem) = client_identity_pem {
+                    let identity = reqwest::Identity::from_pem(id_pem)
+                        .map_err(|e| format!("PEER_TRANSPORT_IDENTITY_INVALID:{e}"))?;
+                    builder = builder.identity(identity);
+                }
             }
-            if let Some(id_pem) = client_identity_pem {
-                let identity = reqwest::Identity::from_pem(id_pem)
-                    .map_err(|e| format!("PEER_TRANSPORT_IDENTITY_INVALID:{e}"))?;
-                builder = builder.identity(identity);
-            }
+
             let client = builder
                 .build()
                 .map_err(|e| format!("PEER_TRANSPORT_HTTP_BUILD_FAILED:{e}"))?;
 
-            clients.insert(
-                p.party_index,
-                (client, p.base_url.trim().trim_end_matches('/').to_string()),
-            );
+            clients.insert(p.party_index, (client, norm_url));
         }
 
         Ok(Self {

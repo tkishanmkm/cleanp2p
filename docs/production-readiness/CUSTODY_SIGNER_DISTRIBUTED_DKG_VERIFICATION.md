@@ -5,45 +5,42 @@
 
 ---
 
-## 1. Defect Identified & Remediation
+## 1. Defects Identified & Closures Applied
 
 | Item | Detail |
 |---|---|
-| **Source Files** | `services/custody-signer/src/main.rs`, `services/custody-signer/src/mpc/mod.rs`, `services/custody-signer/src/peer/mod.rs`, `services/custody-signer/src/transport/mod.rs`, `services/custody-signer/src/share_store/mod.rs` |
-| **Defect** | Legacy CLI commands (`ceremony-dkg`, `ceremony-refresh`, `ceremony-repair`) invoked `run_dkg_ceremony`, `run_complete_share_refresh`, and `run_lost_peer_repair_and_refresh` inside a single OS process while reading all party KEKs from CLI arguments, exposing secret KEKs in process listings/shell history and consolidating all shares in one process memory space. |
-| **Fix** | Replaced single-process CLI entrypoints with `distributed-dkg`, `distributed-refresh`, and `distributed-repair` coordinating remote `/peer/dkg/phase1..4`, `/peer/refresh/phase1..4`, `/peer/repair/term`, and `/peer/repair/assemble` RPCs across independently running `wayones-custody-signer peer` daemons. Removed all KEK/secret CLI arguments (`CUSTODY_PEER_KEK_FILE` / `CUSTODY_PEER_KEK_HEX` env/file only). Added end-to-end encrypted P2P envelopes (`SealedPeerMessage` via `seal_p2p_payload` / `open_p2p_payload`: ephemeral `k256` ECDH + HKDF-SHA256 + AES-256-GCM + sender Ed25519 signature) so neither the coordinator nor unintended peers can read secret DKG/refresh/repair fragments. |
-| **Implementation Scope** | **Locally implemented** in Rust core & **tested across independent local processes**; **NOT yet verified across independent physical hosts**. |
+| **Source Files** | `services/custody-signer/src/main.rs`, `services/custody-signer/src/mpc/mod.rs`, `services/custody-signer/src/peer/mod.rs`, `services/custody-signer/src/transport/mod.rs`, `services/custody-signer/src/share_store/mod.rs`, `services/custody-signer/src/config.rs` |
+| **Original & Closure Defects** | (1) Single-process `ceremony-dkg`/`ceremony-refresh`/`ceremony-repair` previously consolidated all party shares and accepted secret KEKs on the command line. (2) During final closure, ceremony commands also lacked shared production validation (`validate_ceremony_environment`), duplicate peer index/key/SAN rejection, and explicit separation between local file/env test KEKs and external HSM/KMS key protection (`ShareKeyProtectionMode`). |
+| **Remediation** | Implemented `distributed-dkg`, `distributed-refresh`, and `distributed-repair` over `/peer/dkg/phase1..4`, `/peer/refresh/phase1..4`, `/peer/repair/term`, and `/peer/repair/assemble` across independent `wayones-custody-signer peer` daemons using `SealedPeerMessage` E2E encryption (`k256` ECDH + HKDF-SHA256 + AES-256-GCM + sender Ed25519 signature). Added `parse_kv_map` / `parse_peer_endpoints` / `validate_peer_endpoint_set` / `validate_ceremony_environment` so ceremony CLI commands reject HTTP peer URLs, missing peer CA or client identity material, endpoint/SAN mismatches, and duplicate peer indices/keys/SANs in production mode. Added `ShareKeyProtectionMode` (`LocalTestFileOrEnv` vs `ExternalKmsOrHsmUnprovisioned`) so `PeerDaemonConfig::validate()` rejects file/env KEKs in `production_mode` (`CUSTODY_PRODUCTION_FILE_OR_ENV_KEK_FORBIDDEN`) and fails closed (`CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED`) until real KMS/HSM wrapping is integrated. |
+| **Verification Scope** | **Locally implemented** & **tested across independent local OS processes and loopback mTLS**; **NOT yet deployed or verified across 4 independent physical hosts**. |
 
 ---
 
 ## 2. Protocol Flow & Zero-Coordinator-Privilege Properties
 
 1. **Distributed DKG (`coordinate_distributed_dkg` -> `/peer/dkg/phase1..4`):**
-   - Each `PeerDaemonState` generates its own `DkgSession<Secp256k1>` fragment inside its own process, seals point-to-point init zero-share / mul messages directly to the target peer's `box_pubkey_hex` (`SealedPeerMessage`), and seals only its own resulting `Party` share locally using its host-local `ShareKek`.
-   - The coordinator (`distributed-dkg`) collects only `PublicKeyPackage`, `pk_hex`, `chain_code_hex`, `account_xpub`, `account_zpub`, and root addresses (`eth`, `tron`, `btc`), and asserts agreement across all peers (`DKG_PEER_PUBLIC_KEY_DISAGREEMENT` fail-closed).
-2. **Distributed Share Refresh (`coordinate_distributed_refresh` -> `/peer/refresh/phase1..4`):**
-   - Rotates polynomial shares (`poly_point`), OT gadgets, and zero-share seeds across live peer processes while preserving group `pk` and `chain_code`, merging each peer's refreshed `verifying_share` into the updated `PublicKeyPackage`.
-3. **Distributed Lost-Peer Repair (`coordinate_distributed_repair` -> `/peer/repair/term`, `/peer/repair/assemble`, followed automatically by `coordinate_distributed_refresh`):**
-   - Surviving helper peers `{i, j}` seal DKLs23 `RepairTerm` values directly to replacement peer `k`'s `box_pubkey_hex`; peer `k` assembles its hollow share locally under a fresh KEK and immediately participates in a full 3-peer `RefreshComplete` before resuming threshold signing.
-4. **HD Derivation Parity Preserved:**
-   - Unhardened child derivation from `PublicKeyPackage` + `chain_code` (`m/0/{index}`) remains bit-for-bit aligned between Rust `wayones-custody-signer derive-address` and TypeScript `deriveAllDepositAddressesFromXpubs` (`src/lib/crypto/hd-derivation.ts`).
-5. **Bounded Payload Sizing Adjustment Discovered During Real HTTP Testing:**
-   - Over real HTTP loopback (`HttpPeerTransport`), DKLs23 DKG OT/ZK JSON responses exceed 256 KiB; `MAX_PEER_MESSAGE_BYTES` in `services/custody-signer/src/transport/mod.rs` and Axum `DefaultBodyLimit::max(MAX_PEER_MESSAGE_BYTES)` in `services/custody-signer/src/peer/mod.rs` were set to `4 * 1024 * 1024` (4 MiB), preserving DoS upper bounds (`413 PAYLOAD_TOO_LARGE` verified above 4 MiB) while permitting full HTTP DKG/refresh/repair execution.
+   - Each `PeerDaemonState` generates its own `DkgSession<Secp256k1>` fragment inside its own process, seals point-to-point init zero-share / multiplication messages to the target peer's `box_pubkey_hex` (`SealedPeerMessage`), and seals only its resulting `Party` share locally via `ShareKek`.
+   - The coordinator (`distributed-dkg`) collects only public packages (`PublicKeyPackage`, `pk_hex`, `chain_code_hex`, `account_xpub`, `account_zpub`, root addresses) and fails closed on any peer public-key disagreement.
+2. **Distributed Share Refresh & Lost-Peer Repair (`coordinate_distributed_refresh`, `coordinate_distributed_repair`):**
+   - Rotates polynomial shares, OT gadgets, and zero-share seeds while keeping `pk` and `chain_code` invariant; lost-peer repair seals `RepairTerm` shares directly to the replacement peer's `box_pubkey_hex` and runs a 3-peer refresh immediately afterward.
+3. **HD Derivation Parity Preserved:**
+   - Unhardened child derivation (`m/0/{index}`) matches bit-for-bit between Rust `wayones-custody-signer derive-address` and TypeScript `deriveAllDepositAddressesFromXpubs` (`src/lib/crypto/hd-derivation.ts`).
+4. **Payload Bound Sizing:**
+   - `MAX_PEER_MESSAGE_BYTES` in `transport/mod.rs` and Axum `DefaultBodyLimit::max(MAX_PEER_MESSAGE_BYTES)` in `peer/mod.rs` remain `4 * 1024 * 1024` (4 MiB), rejecting oversized requests (`413 PAYLOAD_TOO_LARGE`) while permitting DKLs23 OT/ZK HTTP payloads.
 
 ---
 
 ## 3. Observed Test & Verification Results
 
-| Test / Verification | Scope Level | Observed Outcome |
+| Test / Suite | Scope | Observed Outcome |
 |---|---|---|
-| `test_distributed_dkg_refresh_repair_and_p2p_e2e_isolation` (`services/custody-signer/tests/custody_signer_tests.rs`) | Locally implemented + in-process multi-peer transport | **PASS** — Verified distributed DKG, absence of plaintext `poly_point` in sealed envelopes, `SealedPeerMessage` rejection for unintended Peer 3 vs decryption by Peer 2, distributed refresh `pk`/`chain_code` invariance + share rotation, wiped Peer 2 recovery via replacement KEK + repair, and `{1, 2}` signing. |
-| `test_dkg_2of3_quorums_refresh_and_repair_recovery` (`custody_signer_tests.rs`) | Locally implemented | **PASS** — Verified all 3 pairs sign valid low-S signatures, single peer fails closed, stale pre-refresh `PublicKeyPackage` rejected (`ShareMismatch`), and post-refresh repair succeeds. |
-| `test_bip32_child_derivation_and_signing` (`custody_signer_tests.rs`) | Locally implemented | **PASS** — Verified `xpub`/`zpub` export and child `m/0/{0,1,7,42}` derivation & signing across ETH/TRON/BTC. |
-| `tests/custody-mainnet-signer-rust-e2e.test.ts` (`Cross-language E2E`) | **Tested across independent local OS processes** | **PASS (1/1)** — Spawned 3 independent `wayones-custody-signer peer` OS daemons (loading KEKs/keys via `*_FILE`, zero secrets in CLI args), executed `distributed-dkg`, `distributed-refresh`, bit-for-bit Node/Rust BIP-32 HD parity (`1, 2, 7, 42`), gateway EVM/BEP20-child-7/BTC-PSBT/TRON signing + failover, wiped Peer 2 + ran `distributed-repair`, and verified post-repair `{1, 2}` signing. |
+| `cargo test --release --manifest-path services\custody-signer\Cargo.toml` | Rust unit, DKG, refresh, repair, P2P `SealedPeerMessage`, BIP-32, mTLS & config rejection | **11 passed, 0 failed** (11.35s) — includes `test_distributed_dkg_refresh_repair_and_p2p_e2e_isolation`, `test_dkg_2of3_quorums_refresh_and_repair_recovery`, `test_bip32_child_derivation_and_signing`, `test_production_config_fails_closed_without_tls_mtls_and_unique_identities`, and `test_sealed_share_store_encryption_and_tamper_detection`. |
+| `tests/custody-mainnet-signer-rust-e2e.test.ts` | **Independent local OS daemons** | **PASS** (1/1 within 4/4 suite) — 3 separate `peer` daemons (`*_FILE` KEKs/keys, zero CLI secrets), `distributed-dkg`, `distributed-refresh`, BIP-32 parity (`1, 2, 7, 42`), EVM/BEP20-child-7/BTC-PSBT/TRON signing + failover, Peer 2 wipe + `distributed-repair`, and post-repair `{1, 2}` signing. |
 
 ---
 
-## 4. Remaining External / Multi-Host Gap
+## 4. Remaining Physical Host & KMS/HSM Prerequisites
 
-- **Verified across independent physical hosts:** **NOT YET VERIFIED** (all 3 peer processes and gateway ran on loopback/local Windows workspace during verification).
-- **Owner-side provisioning & audit required:** Deploy `peer-1`, `peer-2`, `peer-3` and `gateway` on 4 separate physical/administrative hosts with host-resident HSM/KMS-backed KEKs, run ceremony & failure drills there, and obtain an independent third-party cryptographic/implementation audit of `wayones-custody-signer` and pinned `DKLs23 v0.6.2`.
+- **Physical Host Isolation:** Single-workstation processes do not provide independent failure domains. Follow [CUSTODY_SIGNER_FOUR_DOMAIN_DEPLOYMENT_SPEC.md](./CUSTODY_SIGNER_FOUR_DOMAIN_DEPLOYMENT_SPEC.md) to deploy Gateway, Peer 1, Peer 2, Peer 3, and the Policy Attestor on separated hosts/accounts.
+- **Hardware KMS/HSM Integration:** `production_mode` intentionally fails closed (`CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED`) until `ShareKeyProtectionMode::ExternalKmsOrHsmUnprovisioned` is replaced by a real vendor-verified HSM/Cloud KMS envelope unsealer.
+- **External Cryptographic Audit:** Obtain independent review of `wayones-custody-signer` and pinned `0xCarbon/DKLs23` `v0.6.2`.

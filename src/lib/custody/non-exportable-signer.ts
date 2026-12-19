@@ -186,6 +186,7 @@ export interface SignedTransactionEnvelope {
 
 export interface CustodySignerOperationStore {
   verifyReady?(): Promise<void>;
+  retireInterruptedOperations?(operationId?: string): Promise<number>;
   reserveOperation(input: {
     requestId: string;
     idempotencyKey: string;

@@ -320,14 +320,15 @@ pub fn verify_signed_policy_authorization(
         return Err("POLICY_ATTESTATION_KYT_INVALID".to_string());
     }
 
-    if let Some(ctx_kyt) = intent
+    let intent_kyt_ref = intent
         .policy_context
         .as_ref()
         .and_then(|c| c.kyt_screening_id.as_deref())
-    {
-        if ctx_kyt.trim().is_empty() {
-            return Err("POLICY_ATTESTATION_KYT_INVALID".to_string());
-        }
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "POLICY_ATTESTATION_KYT_INVALID".to_string())?;
+    if !intent_kyt_ref.eq_ignore_ascii_case(p.kyt_screening_id.trim()) {
+        return Err("POLICY_ATTESTATION_KYT_REF_MISMATCH".to_string());
     }
 
     let kyt_eval_ms = parse_iso_ms(&p.kyt_evaluated_at_iso)
@@ -342,6 +343,10 @@ pub fn verify_signed_policy_authorization(
         .map_err(|_| "POLICY_ATTESTATION_EXPIRED".to_string())?;
     if issued_ms > now_ms + 5_000 || exp_ms <= now_ms {
         return Err("POLICY_ATTESTATION_EXPIRED".to_string());
+    }
+
+    if p.approvals_required < 1 {
+        return Err("POLICY_ATTESTATION_APPROVALS_ZERO_FORBIDDEN".to_string());
     }
 
     if p.approved_by.len() < p.approvals_required {

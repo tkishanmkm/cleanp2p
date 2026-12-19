@@ -44,6 +44,7 @@ export interface RecordCustodySignerOutcomeInput {
 
 export interface CustodySignerDurableStore {
   verifyReady?(): Promise<void>;
+  retireInterruptedOperations?(operationId?: string): Promise<number>;
   reserveOperation(input: ReserveCustodySignerInput): Promise<DurableSignerReservationOutcome>;
   recordOutcome(input: RecordCustodySignerOutcomeInput): Promise<void>;
 }
@@ -81,6 +82,17 @@ export class SupabaseCustodySignerDurableStore implements CustodySignerDurableSt
     }
   }
 
+  async retireInterruptedOperations(operationId?: string): Promise<number> {
+    const client = this.clientFactory();
+    const { data, error } = await client.rpc('retire_interrupted_custody_signer_operations', {
+      p_operation_id: operationId?.trim() || null,
+    });
+    if (error) {
+      throw new Error(`CUSTODY_SIGNER_RETIRE_STALE_FAILED: ${error.message}`);
+    }
+    return typeof data === 'number' && Number.isFinite(data) ? data : 0;
+  }
+
   async reserveOperation(input: ReserveCustodySignerInput): Promise<DurableSignerReservationOutcome> {
     const client = this.clientFactory();
     const kytRef = input.intent.policyContext?.kytScreeningId?.trim() || '';
@@ -88,8 +100,20 @@ export class SupabaseCustodySignerDurableStore implements CustodySignerDurableSt
       throw new Error('CUSTODY_SIGNER_KYT_GATE_FAILED: kytScreeningId is required for durable signer reservation.');
     }
 
+    const attId = (input.attestationId ?? input.intent.policyAuthorization?.payload?.attestationId ?? '').trim();
+    const attKeyId = (input.attestorKeyId ?? input.intent.policyAuthorization?.attestorKeyId ?? '').trim();
+    if (!attId || !attKeyId) {
+      throw new Error(
+        'CUSTODY_SIGNER_ATTESTATION_REQUIRED: Non-null attestationId and attestorKeyId are required for durable signer reservation.',
+      );
+    }
+
+    // Controlled preflight: cleanly retire any expired interrupted RESERVED/SIGNING sessions
+    // for this operation so safe reauthorization succeeds without touching SIGNED rows.
+    await this.retireInterruptedOperations(input.intent.operationId.trim());
+
     const userIdRaw = input.intent.policyContext?.initiatorUserId?.trim() || '';
-    const validUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userIdRaw)
+    const validUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userIdRaw)
       ? userIdRaw
       : null;
 
@@ -113,8 +137,8 @@ export class SupabaseCustodySignerDurableStore implements CustodySignerDurableSt
       p_expires_at: input.intent.expiresAtIso,
       p_signing_session_id: input.signingSessionId ?? randomUUID(),
       p_threshold_required: input.thresholdRequired ?? 2,
-      p_attestation_id: input.attestationId ?? input.intent.policyAuthorization?.payload?.attestationId ?? null,
-      p_attestor_key_id: input.attestorKeyId ?? input.intent.policyAuthorization?.attestorKeyId ?? null,
+      p_attestation_id: attId,
+      p_attestor_key_id: attKeyId,
     });
 
     if (error || !data || typeof data !== 'object') {

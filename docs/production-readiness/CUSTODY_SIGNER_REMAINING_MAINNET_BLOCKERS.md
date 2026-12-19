@@ -6,39 +6,34 @@
 - `PRODUCTION_FUNDS_CAPABILITIES.onchainScreening = false` (`src/lib/security/production-funds-readiness.ts`)
 - Live Litecoin (`LTC`) custody signing & screening remain disabled.
 
-Passing local and local multi-process tests does **NOT** establish mainnet custody readiness. The following external infrastructure, provisioning, compliance, and independent assurance blockers remain unresolved and prevent enabling real customer-fund signing or withdrawals:
+All identified code-level security defects in `wayones-custody-signer`, the TypeScript policy attestor/durable store, and custody database migrations have been fixed and verified locally. However, passing local tests and local multi-process tests does **NOT** establish mainnet custody readiness. The following owner-side infrastructure, credential, compliance, database, and external assurance blockers remain open:
 
 ---
 
-## 1. Independent Physical Hosts & Hardware-Backed Custody Key Protection (Owner Provisioning Required)
-- **Status:** Verified across independent local OS processes on one Windows workstation; **NOT verified across independent physical hosts**.
-- **Required:**
-  - Deploy `peer-1`, `peer-2`, `peer-3`, and `gateway` on **4 separate physical/administrative failure domains** (separate accounts/VPCs/bare-metal HSM environments; ephemeral Render filesystems or colocated containers on one host are unacceptable).
-  - Provision hardware HSM / Cloud KMS-sealed KEKs (`CUSTODY_PEER_KEK_FILE`) isolated per peer host so no single operator or host accesses 2 KEKs or 2 sealed shares.
-  - Execute full live multi-host distributed DKG ceremony, address derivation parity sign-off, quarterly `distributed-refresh`, and lost-peer `distributed-repair` + `$0` / testnet signing drills.
+## 1. Independent 4-Failure-Domain Physical Hosts (Owner Infrastructure Prerequisite)
+- **Status:** Verified across independent local OS processes on a single Windows workstation; **NOT verified across independent physical or administrative failure domains**.
+- **Required:** Deploy `gateway`, `peer-1`, `peer-2`, `peer-3`, and `attestor` across separated accounts/VPCs/physical hosts strictly per [CUSTODY_SIGNER_FOUR_DOMAIN_DEPLOYMENT_SPEC.md](./CUSTODY_SIGNER_FOUR_DOMAIN_DEPLOYMENT_SPEC.md) (ephemeral Render containers or colocated containers on one host remain strictly disqualified), and execute all 7 live multi-host drills listed in that spec.
 
-## 2. Production Internal PKI / mTLS & Network ACLs (Owner Provisioning Required)
-- **Status:** Verified locally with synthetic `rcgen` X.509 certificates over loopback mTLS sockets.
-- **Required:**
-  - Provision production internal CA + short-lived role-scoped X.509 leaf certs (`gateway.custody.internal`, `peer-1..3.custody.internal`, `wayones-app.internal`) + unique per-service Ed25519 keys (`CUSTODY_GATEWAY_ED25519_KEY_*`, `CUSTODY_PEER_ED25519_KEY_*`) and secp256k1 box keys (`CUSTODY_PEER_BOX_PRIVKEY_*`).
-  - Enforce network firewall rules blocking direct peer-to-peer lateral impersonation or peer access from public/application subnets, and keeping peer hosts isolated from PostgreSQL/Supabase.
+## 2. Hardware-Backed KMS / HSM KEK Protection (`CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED`)
+- **Status:** `ShareKeyProtectionMode` (`services/custody-signer/src/share_store/mod.rs`) and `PeerDaemonConfig::validate()` (`src/config.rs`) explicitly **fail closed** in `production_mode`: file/env KEKs are rejected (`CUSTODY_PRODUCTION_FILE_OR_ENV_KEK_FORBIDDEN`) and unprovisioned HSM/KMS integration aborts startup (`CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED`).
+- **Required:** Provision isolated hardware HSM or Cloud KMS domains per peer host, implement vendor-verified envelope unsealing for `ShareKeyProtectionMode`, run distributed DKG across those hosts, and verify host-isolated backups/recovery drills.
 
-## 3. Isolated Policy-Attestor Service Provisioning (Owner Provisioning Required)
-- **Status:** Attestor contract (`PolicyAuthorizationPayload` / `SignedPolicyAuthorization`), verification (`verify_signed_policy_authorization`), and DB-backed issuer (`issueServerVerifiedPolicyAuthorization`) implemented and tested locally, but **no live isolated policy-attestor daemon/HSM is deployed**.
-- **Required:** Deploy an isolated owner-controlled policy-attestation service holding the Ed25519 attestor key separately from the web app, worker process, and peer hosts, and register its public key (`CUSTODY_TRUSTED_ATTESTOR_PUBKEYS`) on Gateway and Peers.
+## 3. Production Internal PKI / mTLS & Network ACLs
+- **Status:** Enforced in Rust (`SanPinningServerCertVerifier`, `expected_client_sans`, `expected_gateway_tls_san`), tested locally with synthetic `rcgen` X.509 certs.
+- **Required:** Provision production internal CA + short-lived role-scoped leaf certs (`gateway.custody.internal`, `peer-1..3.custody.internal`, `wayones-app.internal`), distinct Ed25519/box keys, and firewall ACLs blocking lateral peer-to-peer spoofing and peer-to-database access.
 
-## 4. External KYT & PublicAML Commercial Readiness (External Blockers Remain)
+## 4. Isolated Policy-Attestor Service Provisioning
+- **Status:** DB-backed authoritative approval table/RPCs (`20261219120000`), admin route (`src/app/api/admin/custody/approvals/route.ts`), 24-field KYT binding, and `issueServerVerifiedPolicyAuthorization` are implemented and verified locally, but **no live isolated policy-attestor daemon/HSM is deployed**.
+- **Required:** Deploy an isolated owner-controlled policy-attestor process/HSM holding the Ed25519 attestor private key separately from the web app, worker bundle, and custody peer hosts, and register its public key (`CUSTODY_TRUSTED_ATTESTOR_PUBKEYS`) across Gateway and Peers.
+
+## 5. Live Supabase Production Migration Reconciliation
+- **Status:** `20261219100000`, `20261219110000`, `20261219120000`, and `supabase/rollbacks/20261219110000_120000_custody_rollback.sql` verified in disposable **PostgreSQL 17**, **NOT applied to live Supabase (`eaiwgfxoiwxepinvcykg`)**.
+- **Required:** Reconcile production migration drift safely after verified external backup/restore drills before applying custody migrations, and preserve legacy custody vault access until an audited address/UTXO/balance reconciliation confirms zero unrecovered legacy balances.
+
+## 6. External PublicAML Commercial KYT Readiness
 - **Status:** `PRODUCTION_FUNDS_CAPABILITIES.onchainScreening` remains `false`.
-- **Required:**
-  - `KYT_SCREENING_API_KEY` and commercial license/quotas on Render must be verified.
-  - PublicAML's transaction-level screening endpoint status (`/v1/tx-enrich` deprecation behavior), LTC exclusion/coverage decision, and honest lack of PublicAML provider-signed responses must remain explicitly resolved per Stage 6/7 KYT findings before customer deposits or withdrawals are released.
+- **Required:** Verify commercial `KYT_SCREENING_API_KEY`, PublicAML endpoint terms/coverage (without enabling LTC), and honest `SERVER_DB_VERIFIED` trust assumptions before customer funds release.
 
-## 5. Production Database Schema Reconciliation & Operational Preconditions
-- **Status:** `20261219100000_custody_signer_durable_state.sql` and `20261219110000_custody_signer_strict_recovery.sql` verified in disposable **PostgreSQL 17**, **NOT applied to live Supabase (`eaiwgfxoiwxepinvcykg`)**.
-- **Required:**
-  - Reconcile full production migration drift safely after verified external backup & restore drills before applying `custody_signer_operations` migrations.
-  - Keep legacy exportable Vault/Render custody keys until an audited address/UTXO/balance reconciliation confirms zero legacy sweep balances remain.
-
-## 6. Independent Third-Party Cryptographic & Security Audit (External Audit Required)
-- **Status:** `0xCarbon/DKLs23` `v0.6.2` (`beb6d3b066f870421e1707a22bd400b735e300d7`) and `services/custody-signer` have **not** undergone an external third-party cryptographic and penetration audit for WAYONES' commercial deployment.
-- **Required:** Obtain an independent external security audit covering `wayones-custody-signer`, its mTLS/Ed25519 transport, P2P `SealedPeerMessage` construction, DKLs23 integration, and multi-host operations prior to enabling `nonExportableSigner = true`.
+## 7. Independent Third-Party Cryptographic & Penetration Audit
+- **Status:** Pinned `0xCarbon/DKLs23` `v0.6.2` (`beb6d3b066f870421e1707a22bd400b735e300d7`), `services/custody-signer`, `SealedPeerMessage`, mTLS transport, and multi-host operations have **not** undergone an independent third-party commercial security audit.
+- **Required:** Complete external cryptographic and penetration review before flipping `PRODUCTION_FUNDS_CAPABILITIES.nonExportableSigner = true` or unlocking financial kill switches.
