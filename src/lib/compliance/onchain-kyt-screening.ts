@@ -386,11 +386,11 @@ export async function screenPublicAmlTransaction(
     // Keep this direct helper aligned with the main evidence aggregator.
     if (response.headers.get('deprecation')?.trim().toLowerCase() === 'true') {
       return {
-        ...fail('KYT_TX_ENDPOINT_DEPRECATED_STRICT_GATE'),
+        ...fail('KYT_TRANSACTION_EVIDENCE_DEPRECATED_STRICT_GATE'),
         decision: 'MANUAL_REVIEW',
         outcome: 'REVIEW',
         deprecatedEndpointDetected: true,
-        warnings: ['PUBLICAML_TX_ENRICH_DEPRECATED_HEADER'],
+        warnings: ['PUBLICAML_TRANSACTION_EVIDENCE_DEPRECATED_HEADER'],
       };
     }
 
