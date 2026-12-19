@@ -33,7 +33,9 @@ const PUBLICAML_HOST = 'intelapi.publicaml.org';
 const HISTORY_URL = 'https://intelapi.publicaml.org/v1/address-transactions';
 const ENRICH_URL = 'https://intelapi.publicaml.org/v2/enrich';
 const MAX_PARTICIPANTS = 100;
-const MAX_HISTORY_ROWS = 200;
+const HISTORY_PAGE_SIZE = 100;
+const MAX_HISTORY_PAGES = 10;
+const MAX_HISTORY_ROWS = HISTORY_PAGE_SIZE * MAX_HISTORY_PAGES;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -220,61 +222,131 @@ export async function screenPublicAmlTransactionHistory(
   }
 
   const apiKey = env.KYT_SCREENING_API_KEY?.trim() || undefined;
-  const history = await postJson(
-    HISTORY_URL,
-    {
-      address: input.focusAddress.trim(),
-      chain: chains.address,
-      direction: 'both',
-      limit: MAX_HISTORY_ROWS,
-      include: ['counterparty_labels'],
-    },
-    apiKey,
-    fetchImpl,
-    timeoutMs,
-  );
-  if (!history.ok) {
-    return failure(history.errorCode, history.status, history.retryAfterSeconds, history.deprecatedHeader, history.sunsetHeader);
+  const allMatchingRows: Array<Record<string, unknown>> = [];
+  const historyRequestIds: string[] = [];
+  const seenCursors = new Set<string>();
+  let historyDeprecated = false;
+  let historySunset: string | null = null;
+  let historyStatus = 0;
+  let sameHashOtherBlock = false;
+  let historyComplete = false;
+  let cursor: string | undefined;
+
+  for (let pageIndex = 0; pageIndex < MAX_HISTORY_PAGES; pageIndex += 1) {
+    const history = await postJson(
+      HISTORY_URL,
+      {
+        address: input.focusAddress.trim(),
+        chain: chains.address,
+        direction: 'both',
+        limit: HISTORY_PAGE_SIZE,
+        include: ['counterparty_labels'],
+        ...(cursor ? { cursor } : {}),
+      },
+      apiKey,
+      fetchImpl,
+      timeoutMs,
+    );
+    if (!history.ok) {
+      return failure(
+        history.errorCode,
+        history.status,
+        history.retryAfterSeconds,
+        history.deprecatedHeader || historyDeprecated,
+        history.sunsetHeader || historySunset,
+      );
+    }
+
+    historyStatus = history.status;
+    historyDeprecated ||= history.deprecatedHeader;
+    historySunset ||= history.sunsetHeader;
+    if (
+      history.body.degraded === true ||
+      (isRecord(history.body.degraded) && Object.values(history.body.degraded).some(Boolean)) ||
+      (Array.isArray(history.body.warnings) && history.body.warnings.length > 0) ||
+      typeof history.body.address !== 'string' ||
+      !addressEquals(chains.transaction, history.body.address, input.focusAddress.trim()) ||
+      typeof history.body.chain !== 'string' ||
+      history.body.chain.toUpperCase() !== chains.address
+    ) {
+      return failure('KYT_TRANSACTION_HISTORY_IDENTITY_MISMATCH', history.status, null, historyDeprecated, historySunset);
+    }
+
+    if (typeof history.body.has_more !== 'boolean') {
+      return failure('KYT_TRANSACTION_HISTORY_PAGINATION_MALFORMED', history.status, null, historyDeprecated, historySunset);
+    }
+    const rows = Array.isArray(history.body.transactions)
+      ? history.body.transactions.filter(isRecord)
+      : [];
+    if (rows.length === 0) {
+      return failure('KYT_TRANSACTION_HISTORY_EMPTY_OR_PARTIAL', history.status, null, historyDeprecated, historySunset);
+    }
+    if (rows.length > HISTORY_PAGE_SIZE + 2) {
+      return failure('KYT_TRANSACTION_HISTORY_ROW_LIMIT_EXCEEDED', history.status, null, historyDeprecated, historySunset);
+    }
+
+    const matchesOnPage = rows.filter((row) =>
+      normalizeHash(row.tx_hash) === hash && Number(row.block_number) === input.blockNumber,
+    );
+    for (const row of rows) {
+      if (normalizeHash(row.tx_hash) === hash && Number(row.block_number) !== input.blockNumber) {
+        sameHashOtherBlock = true;
+      }
+    }
+    allMatchingRows.push(...matchesOnPage);
+    if (typeof history.body.request_id === 'string' && history.body.request_id.trim()) {
+      historyRequestIds.push(history.body.request_id.trim().slice(0, 48));
+    }
+
+    const historyCoverage = isRecord(history.body.coverage) ? history.body.coverage : null;
+    if (
+      (historyCoverage && typeof historyCoverage.status === 'string' && historyCoverage.status !== 'complete') ||
+      (historyCoverage && Array.isArray(historyCoverage.gaps) && historyCoverage.gaps.length > 0)
+    ) {
+      return failure('KYT_TRANSACTION_HISTORY_PARTIAL', history.status, null, historyDeprecated, historySunset);
+    }
+
+    const lastRowHash = normalizeHash(rows[rows.length - 1]?.tx_hash);
+    const targetAtPageBoundary = matchesOnPage.length > 0 && lastRowHash === hash;
+    if (matchesOnPage.length > 0 && !targetAtPageBoundary) {
+      // Provider history is newest-first and transaction rows are contiguous.
+      // Once the page ends on a different transaction, this transaction's transfer set is closed.
+      historyComplete = true;
+      break;
+    }
+    if (!history.body.has_more) {
+      if (matchesOnPage.length > 0) historyComplete = true;
+      else historyComplete = true;
+      break;
+    }
+
+    const nextCursor = typeof history.body.next_cursor === 'string' ? history.body.next_cursor.trim() : '';
+    if (!nextCursor || seenCursors.has(nextCursor)) {
+      return failure('KYT_TRANSACTION_HISTORY_PAGINATION_INCOMPLETE', history.status, null, historyDeprecated, historySunset);
+    }
+    seenCursors.add(nextCursor);
+
+    // If the target's final row is exactly at the page boundary, read the next page
+    // to ensure that every transfer in this transaction is captured before enrichment.
+    cursor = nextCursor;
   }
 
-  if (
-    history.body.degraded === true ||
-    (isRecord(history.body.degraded) && Object.values(history.body.degraded).some(Boolean)) ||
-    (Array.isArray(history.body.warnings) && history.body.warnings.length > 0) ||
-    typeof history.body.address !== 'string' ||
-    !addressEquals(chains.transaction, history.body.address, input.focusAddress.trim()) ||
-    typeof history.body.chain !== 'string' ||
-    history.body.chain.toUpperCase() !== chains.address
-  ) {
-    return failure('KYT_TRANSACTION_HISTORY_IDENTITY_MISMATCH', history.status);
+  if (!historyComplete) {
+    return failure('KYT_TRANSACTION_HISTORY_PAGE_LIMIT_EXCEEDED', historyStatus, null, historyDeprecated, historySunset);
   }
-
-  const rows = Array.isArray(history.body.transactions)
-    ? history.body.transactions.filter(isRecord)
-    : [];
-  if (rows.length === 0) return failure('KYT_TRANSACTION_HISTORY_EMPTY', history.status);
-  if (rows.length > MAX_HISTORY_ROWS) return failure('KYT_TRANSACTION_HISTORY_ROW_LIMIT_EXCEEDED', history.status);
-
-  const matchingRows = rows.filter((row) =>
-    normalizeHash(row.tx_hash) === hash && Number(row.block_number) === input.blockNumber,
-  );
-  if (matchingRows.length === 0) {
-    const sameHashOtherBlock = rows.some((row) => normalizeHash(row.tx_hash) === hash);
+  if (allMatchingRows.length === 0) {
     return failure(
       sameHashOtherBlock ? 'KYT_TRANSACTION_BLOCK_MISMATCH' : 'KYT_TRANSACTION_NOT_FOUND_IN_ADDRESS_HISTORY',
-      history.status,
+      historyStatus,
+      null,
+      historyDeprecated,
+      historySunset,
     );
   }
-
-  const historyCoverage = isRecord(history.body.coverage) ? history.body.coverage : null;
-  if (
-    (historyCoverage && typeof historyCoverage.status === 'string' && historyCoverage.status !== 'complete') ||
-    (historyCoverage && Array.isArray(historyCoverage.gaps) && historyCoverage.gaps.length > 0) ||
-    (history.body.has_more === true && rows.length > 0 &&
-      normalizeHash(rows[rows.length - 1]?.tx_hash) === hash)
-  ) {
-    return failure('KYT_TRANSACTION_HISTORY_PARTIAL', history.status);
+  if (allMatchingRows.length > MAX_HISTORY_ROWS) {
+    return failure('KYT_TRANSACTION_HISTORY_ROW_LIMIT_EXCEEDED', historyStatus, null, historyDeprecated, historySunset);
   }
+  const matchingRows = allMatchingRows;
 
   const participants = new Set<string>();
   addAddress(participants, input.focusAddress, hash);
@@ -491,7 +563,7 @@ export async function screenPublicAmlTransactionHistory(
     ? riskList.map((item) => ({ address: item.address, risk_score: item.score, risk_level: item.level, sanctioned: item.sanctioned, side: 'recipient' }))
     : [];
 
-  const requestId = [history.body.request_id, enrichment.body.request_id]
+  const requestId = [...historyRequestIds, enrichment.body.request_id]
     .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
     .map((value) => value.trim().slice(0, 48))
     .join(':')
@@ -533,7 +605,7 @@ export async function screenPublicAmlTransactionHistory(
     body,
     rawText,
     retryAfterSeconds: null,
-    deprecatedHeader: history.deprecatedHeader || enrichment.deprecatedHeader,
-    sunsetHeader: history.sunsetHeader || enrichment.sunsetHeader,
+    deprecatedHeader: historyDeprecated || enrichment.deprecatedHeader,
+    sunsetHeader: historySunset || enrichment.sunsetHeader,
   };
 }
