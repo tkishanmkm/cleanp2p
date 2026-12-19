@@ -2695,3 +2695,13 @@ Not completed: full replay of all 640 production migrations on a schema-matched 
 - Updated `docs/production-readiness/DATABASE_MIGRATION_RECONCILIATION.md` with the current live catalog and exact candidate list. The older CSV map/impact files are historical snapshots generated before the full 20-candidate 19 December migration set stabilized; they must not be treated as the current apply list or current total. Do not bulk-apply files based on timestamps/counts.
 
 **No production DDL, migration, ACL, secret, Render setting/deployment, worker schedule, balance, key, or release-flag change was made.** Production controls remain closed. No schema-matched PG17 full migration rehearsal or independent backup/restore proof exists, so the 20 candidates are still NOT approved for production application.
+
+### 2026-12-19 — Custody schema migration safety corrections (execution pending)
+
+- Static review of the seven custody schema/approval/attestor migrations identified two migration-order hazards before production application.
+- In 20261219100000, the previous status-constraint loop dropped every CHECK constraint whose definition contained `status`. The live custody operations table has separate domain checks (status, network, asset and operation type). Replaced the wildcard loop with `DROP CONSTRAINT IF EXISTS custody_signer_operations_status_check`, preserving all unrelated checks.
+- In 20261219120000, the approval immutability trigger read NEW.revoked_by_user_id, but the column was previously added only by the next migration (19130000). Added the nullable FK-bound column to 19120000 and an idempotent ALTER TABLE ADD COLUMN IF NOT EXISTS before creating the trigger. 19130000 retains its idempotent ADD for forward compatibility.
+- Added tests/custody-schema-migration-preflight.test.mjs and registered it in test:production-hardening. It checks exact status-constraint scope, append-only audit event protections, approval revoke actor creation order, strict attestation preconditions, authoritative withdrawal policy and durable attestor replay boundaries.
+- **Verification status:** the last captured full test:production-hardening pass (65.05 seconds) occurred before these final two custody migration edits and before the new custody schema preflight test. The local Desktop Commander session subsequently hit its monthly usage cap, so the latest focused/full test process result cannot be retrieved. Do not count the new test or the final two migration edits as executed/passed until rerun. The migration files remain unapplied to production.
+
+No production database writes, migrations, ACL changes, secrets, Render changes, worker activations, key operations, customer balances or release flags were changed.
