@@ -40,7 +40,14 @@ test('sweeper re-screens the complete previously chain-verified participant set 
   assert.ok(screenEnd > screenAt, 'pre-sweep KYT call boundary missing');
   assert.ok(auditAt > screenAt, 'pre-sweep audit write missing');
   assert.ok(sweepAt > auditAt, 'sweep must follow a persisted screening result');
-  assert.match(sweeper, /\.select\('counterparty_addresses, participant_addresses'\)/);
+  assert.match(sweeper, /\.select\('id, tx_hash, block_hash,/);
+  assert.match(sweeper, /sanitized_evidence, evaluated_at'\)/);
+  assert.match(sweeper, /previousKyt\?\.canonical_outcome === 'APPROVED'/);
+  assert.match(sweeper, /previousKyt\?\.transaction_decision === 'allow'/);
+  assert.match(sweeper, /transactionEvidenceParticipantsComplete === true/);
+  assert.match(sweeper, /transactionVerificationMethod === expectedVerificationMethod/);
+  assert.match(sweeper, /previousKyt\?\.partial_evidence === false/);
+  assert.match(sweeper, /previousKyt\?\.deprecated_endpoint_detected === false/);
   assert.match(sweeper, /priorParticipantAddresses/);
   assert.match(sweeper, /completePriorParticipantSet/);
   assert.match(screeningCall, /address: priorParticipantAddresses\[0\]/);
