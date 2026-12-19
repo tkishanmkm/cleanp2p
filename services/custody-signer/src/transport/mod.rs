@@ -1452,7 +1452,6 @@ pub async fn coordinate_distributed_repair(
     coordinate_distributed_refresh(transport, all_party_indices, key_id).await
 }
 
-
 #[cfg(test)]
 mod peer_rpc_timestamp_tests {
     use super::timestamp_within_peer_rpc_window;
