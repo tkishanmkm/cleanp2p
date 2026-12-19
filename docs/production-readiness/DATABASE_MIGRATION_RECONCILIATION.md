@@ -141,3 +141,72 @@ This addendum supersedes the 2026-12-18 live-state observations above where they
 - **Staging SQL rehearsal:** a transaction against the connected PostgreSQL 17.11 staging project exercised the new count/capacity/reputation guard SQL with temporary same-signature dependency stubs, direct self/cross-user/missing-UID requests, service-role access, and an authenticated trigger invoking counterparty checks. It passed and was rolled back. A separate read-only check confirmed all temporary functions/tables, trigger and added compatibility columns were absent after rollback; no persistent staging or production changes were made. The local PG17 harness files pass `node --check` but their disposable-cluster runner skips under the currently elevated Windows identity. Full local disposable-cluster execution under a standard identity remains pending.
 - **Latest code validation:** the 657-file migration preflight passed; the dedicated P2P anti-spam/security suite passed 13/13. Typecheck passed; lint exited 0 with existing warnings; the complete production-hardening suite passed with zero failures after these latest appeal and capacity changes. The appeal, count, capacity, MFA, and pending-appeal deduplication migrations remain local only.
 - **Release interpretation:** the previous missing-table/RPC list is no longer current. The production schema has advanced, but the 181 remaining local-only migration files still need classification, the five recovered production migrations still need semantic comparison to local equivalents, full disposable-cluster rehearsal under a standard identity, external backup/restore verification, hardware-backed signer provisioning, controlled application of the five local-only SECURITY DEFINER/P2P migrations, and hosted staging verification remain outstanding.
+
+---
+
+## 8. Final 19 December migration preflight refresh — production read-only
+
+**Checked against live Supabase PostgreSQL 17.6 on 2026-12-19. No production DDL or data writes were made.**
+
+### Current ledger and migration-set warning
+
+- Live `supabase_migrations.schema_migrations`: **370 rows**, latest recorded version **`20261218122210`**.
+- The current PR branch adds **20** new, ordered `20261219...` migrations. None of these 20 appears in the production ledger.
+- The earlier `migration-reconciliation-20261219.csv` and `local-only-migration-impact-20261219.csv` were generated before this final 20-file candidate set had stabilized. Their 657-local-file / 181-local-only counts are historical snapshots and must not be used as the current apply list. The exact 20 current files are listed below; a new complete local/prod semantic diff is still required before any rollout.
+- The historical source-map remains useful for the previously recovered production-only migrations and pre-bootstrap/zero-byte classifications, but it is not a substitute for reconciling the complete latest branch inventory.
+
+### Exact current candidate set
+
+1. `20261219100000_custody_signer_durable_state.sql`
+2. `20261219110000_custody_signer_strict_recovery.sql`
+3. `20261219120000_custody_authoritative_approvals.sql`
+4. `20261219130000_custody_approval_authenticated_boundary.sql`
+5. `20261219135042_restrict_raw_withdrawal_reservation_rpc.sql`
+6. `20261219140000_custody_authoritative_withdrawal_limits.sql`
+7. `20261219150000_custody_atomic_withdrawal_approval_policy.sql`
+8. `20261219160000_custody_durable_attestor_replay.sql`
+9. `20261219170000_harden_p2p_appeal_reference_ownership.sql`
+10. `20261219180000_harden_mfa_security_definer_search_path.sql`
+11. `20261219190000_fail_closed_active_trade_count_rpc.sql`
+12. `20261219191000_fail_closed_p2p_capacity_rpc.sql`
+13. `20261219192000_prevent_duplicate_pending_p2p_appeals.sql`
+14. `20261219200000_harden_trade_rpc_service_role_jwt_fallback.sql`
+15. `20261219201000_harden_admin_login_service_role_jwt.sql`
+16. `20261219202000_revoke_browser_maintain_financial_tables.sql`
+17. `20261219203000_harden_withdrawal_worker_service_role_jwt.sql`
+18. `20261219204000_harden_withdrawal_reservation_service_role_jwt.sql`
+19. `20261219205000_harden_deposit_sweep_worker_service_role_jwt.sql`
+20. `20261219210000_harden_aal2_totp_security_definer_paths.sql`
+
+### Live function-definition and ACL preflight
+
+All queries below were read-only catalog queries, using exact function signatures and effective role privileges.
+
+- **Trade/admin role hardening:** all four trade RPC targets exist: `initiate_trade_with_escrow`, `mark_p2p_trade_paid`, `cancel_p2p_trade`, and `raise_trade_dispute`. Each remains postgres-owned SECURITY DEFINER with empty search_path. The exact old fallback text (JWT role OR session role GUC) was found in all four definitions. `verify_admin_login(uuid,uuid)` is also present; its old service-role guard appears exactly once, and the function contains the two caller-UUID consistency checks plus the canonical active-admin identity predicate. This matches the current dynamic replacement preflight in migrations 19200000 and 19201000.
+- **Withdrawal worker:** all 14 target signatures in `20261219203000` exist, and all 14 are postgres-owned SECURITY DEFINER, empty search_path, service_role EXECUTE only (no anon/authenticated). Their current definitions contain the legacy session-role fallback targeted for replacement.
+- **Withdrawal reservation:** all four target signatures in `20261219204000` exist and are postgres-owned SECURITY DEFINER with empty search_path. The idempotent wrapper remains service_role-callable. The raw seven-argument `request_withdrawal` primitive is still service_role-callable until the immediately preceding `20261219135042` ACL migration is applied. Preserve this strict order; the dependent JWT migration expects the raw primitive to be owner-only after 19135042.
+- **Deposit/sweep worker:** all 30 target signatures in `20261219205000` exist and are postgres-owned SECURITY DEFINER, empty search_path, and service_role-only. All 30 exact legacy role-GUC guard shapes were found.
+- **Signature correction:** the first live comparison detected a stale eight-argument target for `record_evm_gas_funding_receipt`. Production and `src/jobs/sweeperWorker.ts` use the nine-argument signature `public.record_evm_gas_funding_receipt(uuid,text,text,smallint,integer,numeric,numeric,bigint,text)`. Migration 19205000 was corrected to this exact signature and its contract test locks the target. Do not restore the stale overload.
+- **MFA path chain:** both `assert_current_session_aal2(boolean)` and `user_has_verified_supabase_totp(uuid)` remain postgres-owned SECURITY DEFINER with `search_path=public, auth, pg_temp`, authenticated/service_role EXECUTE, and no anon EXECUTE. There was an ordering defect because 19180000 and 19210000 both harden these same functions. Both migrations now preflight either the original expected path or the already-hardened empty path, preserve the same grants, set empty search_path, and verify postconditions. Their chronological sequence is now idempotent.
+- **P2P authorization:** the three backend-only helper RPCs targeted by 19190000 and 19191000 still have authenticated EXECUTE in production; these candidate migrations revoke browser access while preserving backend/trigger-owner execution. The live helper functions exist. `p2p_appeals` is present, and read-only grouping found no duplicate pending appeal groups for restriction, event, or trade. This supports the partial unique-index precondition in 19192000, but the index must still be rehearsed.
+- **PostgreSQL 17 MAINTAIN privilege:** live catalog checks confirmed anon and authenticated retain `MAINTAIN` on the targeted `ads`, `p2p_ads`, and `transfers` tables, and anon retains `SELECT` on `transfers`. Migration 19202000 removes only browser MAINTAIN and anon transfer-read privileges; it does not revoke authenticated participant SELECT or service_role writes.
+
+### Live custody schema gap
+
+The current live schema has `custody_signer_operations` and `onchain_kyt_screenings`, but these required objects are still absent:
+
+- `custody_signer_audit_events`
+- `custody_operation_approvals`
+- `custody_policy_attestor_requests`
+
+The live `custody_signer_operations` table also does not yet expose the later durable recovery / attestation columns introduced by the current candidate set. This is a concrete schema blocker for signer activation, not an advisor-only warning. The custody schema migrations (19100000–19160000) must be rehearsed as one dependency-ordered set against a schema-matched PG17 clone before any production application.
+
+### Regression and release boundary
+
+- Added `tests/service-role-jwt-hardening-migrations.test.mjs`, covering exact target lists, live gas receipt signature, wrapper/raw withdrawal dependency, service-role JWT guard preflight shape, and financial-table MAINTAIN scope.
+- Migration contract suite: **4/4 PASS**.
+- Chronological MFA migration idempotence suite: **2/2 PASS**.
+- Full TypeScript project check: PASS; `git diff --check`: PASS.
+- Full `bun run test:production-hardening`: **PASS, exit code 0, 65.05 seconds** after the migration-contract suite was registered.
+
+**No production migration, SQL write, privilege change, secret read, Render update, worker schedule change, customer balance mutation, or release-flag change was made.** The full 20-migration candidate set still requires a newly generated whole-repository mapping, schema-matched PostgreSQL 17 rehearsal, and independently verified backup/restore evidence. Do not bulk-apply it or treat this live preflight as migration approval.
