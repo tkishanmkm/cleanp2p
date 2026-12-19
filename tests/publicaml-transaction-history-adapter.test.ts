@@ -109,7 +109,7 @@ test('current PublicAML transaction composition binds exact tx, block, focus, to
     address: focus,
     chain: 'ETH',
     direction: 'both',
-    limit: 200,
+    limit: 100,
     include: ['counterparty_labels'],
   });
   assert.equal(calls[0].headers.get('X-API-Key'), 'optional-key');
@@ -117,6 +117,97 @@ test('current PublicAML transaction composition binds exact tx, block, focus, to
   assert.equal(calls[1].body.addresses && (calls[1].body.addresses as unknown[]).length, 2);
   assert.deepEqual(calls[1].body.include, ['risk', 'axes']);
   assert.match(result.rawText, /addressHistory/);
+});
+
+test('history cursor pagination completes a transaction that crosses the page boundary', async () => {
+  const secondSender = '0x3333333333333333333333333333333333333333';
+  const newerRows = Array.from({ length: 99 }, (_, index) => ({
+    tx_hash: '0x' + (index + 1).toString(16).padStart(64, '0'),
+    block_number: blockNumber + 100 + index,
+    direction: 'in',
+    from_address: sender,
+    to_address: focus,
+    token_contract: token,
+  }));
+  const firstTargetTransfer = historyBody().transactions[0];
+  const secondTargetTransfer = {
+    ...firstTargetTransfer,
+    from_address: secondSender,
+    counterparty: secondSender,
+    log_index: 1,
+  };
+  const olderRow = {
+    ...firstTargetTransfer,
+    tx_hash: '0x' + 'b'.repeat(64),
+    block_number: blockNumber - 1,
+  };
+  const pageOne = historyBody({
+    count: 100,
+    has_more: true,
+    next_cursor: '26382081:0x' + 'a'.repeat(64) + ':0',
+    transactions: [...newerRows, firstTargetTransfer],
+  });
+  const pageTwo = historyBody({
+    count: 2,
+    has_more: true,
+    next_cursor: '26382080:0x' + 'b'.repeat(64) + ':0',
+    transactions: [secondTargetTransfer, olderRow],
+  });
+  const calls: Array<{ url: string; body: Record<string, unknown>; headers: Headers }> = [];
+  const mocked = sequentialFetch([
+    { body: pageOne },
+    { body: pageTwo },
+    {
+      body: {
+        request_id: 'paged-enrich',
+        entities: [
+          { wallet_address: focus, chain: 'ETH', risk: { score: 1, level: 'LOW', scored: true }, axes: {} },
+          { wallet_address: sender, chain: 'ETH', risk: { score: 2, level: 'LOW', scored: true }, axes: {} },
+          { wallet_address: secondSender, chain: 'ETH', risk: { score: 3, level: 'LOW', scored: true }, axes: {} },
+        ],
+        not_found: [],
+      },
+    },
+  ], calls);
+
+  const result = await screenPublicAmlTransactionHistory(input(), { NODE_ENV: 'test' }, mocked.fetchImpl as typeof fetch);
+  assert.equal(result.ok, true);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].body.limit, 100);
+  assert.equal(calls[1].body.cursor, '26382081:0x' + 'a'.repeat(64) + ':0');
+  assert.equal((result.body?.transfers as unknown[]).length, 2);
+  assert.equal((result.body?.participants as unknown[]).length, 3);
+});
+
+test('history cursor pagination fails closed when a cursor is absent, repeated or page cap is reached', async () => {
+  const firstPage = historyBody({ has_more: true, next_cursor: 'cursor-one' });
+  const missingCursor = sequentialFetch([{ body: historyBody({ has_more: true }) }]);
+  assert.equal(
+    (await screenPublicAmlTransactionHistory(input(), { NODE_ENV: 'test' }, missingCursor.fetchImpl as typeof fetch)).errorCode,
+    'KYT_TRANSACTION_HISTORY_PAGINATION_INCOMPLETE',
+  );
+
+  const repeatedCursor = sequentialFetch([
+    { body: firstPage },
+    { body: historyBody({ transactions: [{ ...historyBody().transactions[0], tx_hash: '0x' + 'b'.repeat(64) }], has_more: true, next_cursor: 'cursor-one' }) },
+  ]);
+  assert.equal(
+    (await screenPublicAmlTransactionHistory(input(), { NODE_ENV: 'test' }, repeatedCursor.fetchImpl as typeof fetch)).errorCode,
+    'KYT_TRANSACTION_HISTORY_PAGINATION_INCOMPLETE',
+  );
+
+  const manyPages = Array.from({ length: 10 }, (_, index) => ({
+    body: historyBody({
+      transactions: [{ ...historyBody().transactions[0], tx_hash: '0x' + (index + 1).toString(16).padStart(64, '0') }],
+      has_more: true,
+      next_cursor: 'cursor-' + index,
+    }),
+  }));
+  const capped = sequentialFetch(manyPages);
+  assert.equal(
+    (await screenPublicAmlTransactionHistory(input(), { NODE_ENV: 'test' }, capped.fetchImpl as typeof fetch)).errorCode,
+    'KYT_TRANSACTION_HISTORY_PAGE_LIMIT_EXCEEDED',
+  );
 });
 
 test('sanctioned participants and matching USDT issuer freezes block even when their numeric score is low', async () => {
