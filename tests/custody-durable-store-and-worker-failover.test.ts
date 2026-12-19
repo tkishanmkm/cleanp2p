@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import Module from 'node:module';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -17,22 +17,37 @@ import {
 } from '../src/lib/custody/non-exportable-signer';
 import { CustodySignerGatewayService, createInProcessRemoteGatewayFetch } from '../src/lib/custody/mpc-signer-service';
 import {
-  deriveAddressesFromCompressedPubKey,
+  deriveEd25519PublicKeyHex,
+  signPolicyAuthorizationPayload,
+  type PolicyAuthorizationPayload,
+  type SignedPolicyAuthorization,
+} from '../src/lib/custody/policy-authorization-attestor';
+import {
   LocalThresholdMpcPocSignerAdapter,
   runThresholdDkgPoc,
 } from '../src/lib/custody/threshold-mpc-poc';
 
-function createInMemorySupabaseSignerRpcMock() {
+function createInMemorySupabaseSignerRpcMock(opts: { ready?: boolean } = {}) {
   const opsByIdem = new Map<string, any>();
   const opsById = new Map<string, any>();
+  const usedAttestations = new Map<string, string>();
   const auditEvents: any[] = [];
   let rowSeq = 1;
+  const readyFlag = opts.ready ?? true;
 
   const client = {
     async rpc(fn: string, args: Record<string, any>) {
-      if (fn === 'reserve_custody_signer_operation') {
+      if (fn === 'check_custody_signer_durable_state_ready') {
+        if (!readyFlag) {
+          return { data: { ready: false, reason: 'SCHEMA_MISSING' }, error: null };
+        }
+        return { data: { ready: true, version: '20261219110000' }, error: null };
+      }
+
+      if (fn === 'reserve_custody_signer_operation' || fn === 'reserve_custody_signer_operation_v2') {
         const idem = String(args.p_idempotency_key || '');
         const digest = String(args.p_intent_digest || '').toLowerCase();
+        const attId = args.p_attestation_id ? String(args.p_attestation_id) : null;
         const existing = opsByIdem.get(idem);
         if (existing) {
           if (existing.intent_digest !== digest) {
@@ -57,6 +72,9 @@ function createInMemorySupabaseSignerRpcMock() {
             };
           }
         }
+        if (attId && usedAttestations.has(attId)) {
+          return { data: null, error: { message: 'CUSTODY_SIGNER_ATTESTATION_REPLAY_DETECTED' } };
+        }
         const rowId = `00000000-0000-4000-8000-${String(rowSeq++).padStart(12, '0')}`;
         const row = {
           id: rowId,
@@ -64,6 +82,7 @@ function createInMemorySupabaseSignerRpcMock() {
           operation_id: args.p_operation_id,
           idempotency_key: idem,
           intent_digest: digest,
+          attestation_id: attId,
           status: 'RESERVED',
           tx_hash: null,
           signed_envelope_sha256: null,
@@ -72,6 +91,7 @@ function createInMemorySupabaseSignerRpcMock() {
         };
         opsByIdem.set(idem, row);
         opsById.set(rowId, row);
+        if (attId) usedAttestations.set(attId, rowId);
         auditEvents.push({ event_type: 'RESERVED', row_id: rowId });
         return {
           data: {
@@ -103,34 +123,96 @@ function createInMemorySupabaseSignerRpcMock() {
   return { client: client as unknown as SupabaseClient, auditEvents, opsById };
 }
 
-test('RemoteKmsSignerAdapter enforces durable reservation, outcome recording, and idempotent replay verification', async () => {
+function buildTestAttestation(params: {
+  intent: SigningIntentContract;
+  intentDigest: string;
+  keyId: string;
+  attestationId: string;
+  attestorKeyId: string;
+  attestorSeedHex: string;
+  overrides?: Partial<PolicyAuthorizationPayload>;
+}): SignedPolicyAuthorization {
+  const now = Date.now();
+  const payload: PolicyAuthorizationPayload = {
+    version: 'wayones-policy-attestation-v1',
+    attestationId: params.attestationId,
+    keyId: params.keyId,
+    operationId: params.intent.operationId,
+    operationType: params.intent.operationType,
+    initiatorUserId: params.intent.policyContext?.initiatorUserId ?? 'user-initiator-1',
+    asset: params.intent.asset,
+    networkCode: params.intent.networkCode,
+    chainId: params.intent.chainId ?? null,
+    tokenContract: params.intent.tokenContract ?? null,
+    sourceHotWalletAddress: params.intent.sourceHotWalletAddress,
+    destinationAddress: params.intent.destinationAddress,
+    amountBaseUnits: params.intent.amountBaseUnits,
+    maxFeeBaseUnits: params.intent.maxFeeBaseUnits,
+    intentDigest: params.intentDigest,
+    kytScreeningId: params.intent.policyContext?.kytScreeningId ?? '11111111-1111-4111-8111-111111111111',
+    kytProviderName: 'publicaml',
+    kytDecision: 'APPROVED',
+    kytOutcome: 'APPROVED',
+    kytEvaluatedAtIso: params.intent.policyContext?.kytEvaluatedAtIso ?? new Date(now).toISOString(),
+    kytRawResponseSha256: createHash('sha256').update('publicaml-raw-row-1').digest('hex'),
+    kytVerificationMode: 'SERVER_DB_VERIFIED',
+    approvalsRequired: 1,
+    approvedBy: [
+      {
+        approverId: 'admin-approver-1',
+        role: 'super_admin',
+        approvalRecordId: `apr-${params.attestationId}`,
+        aal2SessionVerifiedAtIso: new Date(now - 20_000).toISOString(),
+        approvalDigest: createHash('sha256').update(`apr-${params.attestationId}`).digest('hex'),
+      },
+    ],
+    policyVersion: 'stage7-v1',
+    issuedAtIso: new Date(now - 5_000).toISOString(),
+    expiresAtIso: new Date(now + 5 * 60_000).toISOString(),
+    ...(params.overrides ?? {}),
+  };
+  return signPolicyAuthorizationPayload(payload, params.attestorKeyId, params.attestorSeedHex);
+}
+
+test('RemoteKmsSignerAdapter enforces durable reservation, verifyReady, cryptographic attestation, and idempotent replay', async () => {
   const { SupabaseCustodySignerDurableStore } = await import('../src/lib/custody/durable-signer-store');
   const keyId = 'durable-test-k1';
+  const attestorKeyId = 'attestor-test-1';
+  const attestorSeedHex = randomBytes(32).toString('hex');
+  const attestorPubHex = deriveEd25519PublicKeyHex(attestorSeedHex);
+
   const cluster = runThresholdDkgPoc({ clusterId: keyId, threshold: 2, totalPeers: 3 });
   const pocSigner = new LocalThresholdMpcPocSignerAdapter(cluster, { NODE_ENV: 'test' });
   const hmacSecret = 'durable-test-hmac-secret-at-least-32-chars-long';
+
+  const mock = createInMemorySupabaseSignerRpcMock({ ready: true });
+  const durableStore = new SupabaseCustodySignerDurableStore(() => mock.client);
+
+  const gwMock = createInMemorySupabaseSignerRpcMock({ ready: true });
+  const gwDurableStore = new SupabaseCustodySignerDurableStore(() => gwMock.client);
 
   const gateway = new CustodySignerGatewayService({
     hmacSecret,
     allowedKeyIds: [keyId],
     signer: pocSigner,
     failInProductionIfNonProductionSigner: false,
+    durableStore: gwDurableStore,
+    trustedAttestorPubkeys: { [attestorKeyId]: attestorPubHex },
+    env: { NODE_ENV: 'test', CUSTODY_REQUIRE_POLICY_ATTESTATION: 'true' },
   });
   const gatewayFetch = createInProcessRemoteGatewayFetch(gateway);
-
-  const mock = createInMemorySupabaseSignerRpcMock();
-  const durableStore = new SupabaseCustodySignerDurableStore(() => mock.client);
 
   const adapterEnv = {
     NODE_ENV: 'test',
     ALLOW_UNSAFE_TEST_PRODUCTION_FUNDS_CAPABILITY_OVERRIDE: '1',
     FORCE_RELEASE_NON_EXPORTABLE_SIGNER: 'true',
+    CUSTODY_REQUIRE_DURABLE_STORE: 'true',
+    CUSTODY_REQUIRE_POLICY_ATTESTATION: 'true',
     CUSTODY_SIGNER_ENDPOINT: 'https://signer.internal.wayones.invalid/sign',
     CUSTODY_SIGNER_HMAC_SECRET: hmacSecret,
     CUSTODY_SIGNER_KEY_ID: keyId,
   };
 
-  const adapter1 = new RemoteKmsSignerAdapter(adapterEnv, gatewayFetch, durableStore);
   const evmHot = cluster.derivedAddresses.evmAddress;
   const dest = '0x3333333333333333333333333333333333333333';
   const { ethers } = await import('ethers');
@@ -138,7 +220,7 @@ test('RemoteKmsSignerAdapter enforces durable reservation, outcome recording, an
     dest,
     5_000_000n,
   ]);
-  const intent: SigningIntentContract = {
+  const baseIntent: SigningIntentContract = {
     operationId: 'wd-durable-op-1',
     idempotencyKey: 'idem-durable-op-1',
     operationType: 'WITHDRAWAL',
@@ -156,6 +238,7 @@ test('RemoteKmsSignerAdapter enforces durable reservation, outcome recording, an
     approvalDigest: createHash('sha256').update('durable-app-1').digest('hex'),
     expiresAtIso: new Date(Date.now() + 10 * 60_000).toISOString(),
     policyContext: {
+      initiatorUserId: 'user-initiator-1',
       kytDecision: 'APPROVED',
       kytOutcome: 'APPROVED',
       kytScreeningId: '11111111-1111-4111-8111-111111111111',
@@ -169,24 +252,78 @@ test('RemoteKmsSignerAdapter enforces durable reservation, outcome recording, an
       },
     },
   };
-  const digest = computeCanonicalSigningIntentDigest(intent);
-  const env1 = await adapter1.signCanonicalIntent(intent, digest);
-  assert.ok(env1.txHash.startsWith('0x'));
-  assert.deepEqual(
-    mock.auditEvents.map((e) => e.event_type),
-    ['RESERVED', 'SIGNED'],
+  const digest = computeCanonicalSigningIntentDigest(baseIntent);
+  const signedAtt = buildTestAttestation({
+    intent: baseIntent,
+    intentDigest: digest,
+    keyId,
+    attestationId: '11111111-aaaa-4aaa-8aaa-000000000001',
+    attestorKeyId,
+    attestorSeedHex,
+  });
+  const intent: SigningIntentContract = { ...baseIntent, policyAuthorization: signedAtt };
+
+  // 1. Fail-closed when durable store missing while CUSTODY_REQUIRE_DURABLE_STORE=true
+  const noStoreAdapter = new RemoteKmsSignerAdapter(adapterEnv, gatewayFetch, undefined);
+  await assert.rejects(() => noStoreAdapter.signCanonicalIntent(intent, digest), /CUSTODY_SIGNER_DURABLE_STORE_REQUIRED/);
+
+  // 2. Fail-closed when DB verifyReady() returns ready=false
+  const unreadyMock = createInMemorySupabaseSignerRpcMock({ ready: false });
+  const unreadyStore = new SupabaseCustodySignerDurableStore(() => unreadyMock.client);
+  const unreadyAdapter = new RemoteKmsSignerAdapter(adapterEnv, gatewayFetch, unreadyStore);
+  await assert.rejects(() => unreadyAdapter.signCanonicalIntent(intent, digest), /CUSTODY_SIGNER_DURABLE_STATE_NOT_READY/);
+
+  // 3. Fail-closed when policyAuthorization is missing while CUSTODY_REQUIRE_POLICY_ATTESTATION=true
+  const adapter1 = new RemoteKmsSignerAdapter(adapterEnv, gatewayFetch, durableStore);
+  await assert.rejects(
+    () => adapter1.signCanonicalIntent(baseIntent, digest),
+    /CUSTODY_SIGNER_POLICY_ATTESTATION_REQUIRED/,
   );
 
-  // Fresh adapter instance simulating worker restart reusing same idempotencyKey + gateway idempotency cache
+  // 4. Forged Ed25519 attestation rejected cleanly by gateway (422) and recorded REJECTED
+  const forgedIntent: SigningIntentContract = {
+    ...baseIntent,
+    operationId: 'wd-forged-op',
+    idempotencyKey: 'idem-forged-op',
+    policyAuthorization: {
+      ...signedAtt,
+      payload: {
+        ...signedAtt.payload,
+        attestationId: '22222222-bbbb-4bbb-8bbb-000000000002',
+      },
+      signatureHex: 'aa'.repeat(64),
+    },
+  };
+  const forgedDigest = computeCanonicalSigningIntentDigest(forgedIntent);
+  await assert.rejects(
+    () => adapter1.signCanonicalIntent(forgedIntent, forgedDigest),
+    /CUSTODY_SIGNER_HTTP_ERROR_422/,
+  );
+
+  // 5. Valid cryptographic attestation succeeds and records RESERVED -> SIGNED
+  const env1 = await adapter1.signCanonicalIntent(intent, digest);
+  assert.ok(env1.txHash.startsWith('0x'));
+  assert.equal(mock.auditEvents.filter((e) => e.event_type === 'SIGNED').length, 1);
+
+  // 6. Fresh adapter instance simulating worker restart reusing same idempotencyKey + gateway cache
   const adapter2 = new RemoteKmsSignerAdapter(adapterEnv, gatewayFetch, durableStore);
   const env2 = await adapter2.signCanonicalIntent(intent, digest);
   assert.equal(env2.txHash, env1.txHash);
-  assert.deepEqual(
-    mock.auditEvents.map((e) => e.event_type),
-    ['RESERVED', 'SIGNED', 'IDEMPOTENT_REPLAY'],
+  assert.ok(mock.auditEvents.some((e) => e.event_type === 'IDEMPOTENT_REPLAY'));
+
+  // 7. Reusing same attestationId under a different idempotencyKey/operation fails at DB layer
+  const replayAttIntent: SigningIntentContract = {
+    ...baseIntent,
+    operationId: 'wd-replay-att-op',
+    idempotencyKey: 'idem-replay-att-op',
+    policyAuthorization: signedAtt,
+  };
+  await assert.rejects(
+    () => adapter2.signCanonicalIntent(replayAttIntent, computeCanonicalSigningIntentDigest(replayAttIntent)),
+    /CUSTODY_SIGNER_ATTESTATION_REPLAY_DETECTED/,
   );
 
-  // Mutated intent with same idempotencyKey must fail closed at DB reservation BEFORE remote fetch!
+  // 8. Mutated intent with same idempotencyKey fails closed at DB reservation BEFORE remote fetch!
   const mutated: SigningIntentContract = { ...intent, txNonce: 6 };
   await assert.rejects(
     () => adapter2.signCanonicalIntent(mutated, computeCanonicalSigningIntentDigest(mutated)),

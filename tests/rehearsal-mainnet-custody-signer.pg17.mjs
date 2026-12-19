@@ -116,6 +116,7 @@ test(
         'supabase/migrations/20261217130000_publicaml_kyt_audit_and_deposit_credit_gate.sql',
         'supabase/migrations/20261218130000_kyt_evidence_audit_and_signer_intent_binding.sql',
         'supabase/migrations/20261219100000_custody_signer_durable_state.sql',
+        'supabase/migrations/20261219110000_custody_signer_strict_recovery.sql',
       ]) {
         const sql = readFileSync(join(process.cwd(), relPath), 'utf8');
         await pool.query(sql);
@@ -282,6 +283,74 @@ test(
             ),
           /CUSTODY_SIGNER_AUDIT_IMMUTABLE/,
         );
+
+        // 11. Verify check_custody_signer_durable_state_ready() & role privilege isolation on v2 RPCs
+        const readyRes = await client.query('SELECT public.check_custody_signer_durable_state_ready() AS out');
+        assert.equal(readyRes.rows[0].out.ready, true);
+        assert.equal(readyRes.rows[0].out.ops_force_rls, true);
+        assert.equal(readyRes.rows[0].out.kyt_trigger, true);
+
+        await assert.rejects(
+          () => withRole(client, 'anon', '', () => client.query('SELECT public.check_custody_signer_durable_state_ready()')),
+          /permission denied/i,
+        );
+        await assert.rejects(
+          () => withRole(client, 'authenticated', userA, () => client.query('SELECT public.retire_interrupted_custody_signer_operations()')),
+          /permission denied/i,
+        );
+
+        // 12. Reserve v2 with attestation_id + attestor_key_id and verify ATTESTATION_VERIFIED audit event
+        const v2Res = await client.query(
+          `SELECT public.reserve_custody_signer_operation_v2(
+            'req-pg-v2-1', 'wd:pg:v2-1', 'idem-pg-v2-1', 'WITHDRAWAL', $1, 'ERC20', 'USDT',
+            '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
+            $2, '1000000', '50000', $3, 'wayones-main-k1', 'wayones_dkls23_0.6.2_gateway',
+            'pubaml-ref-valid-1', now() + interval '10 minutes', 'sess-v2-1', 2::smallint,
+            'att-pg17-unique-0001', 'attestor-k1'
+          ) AS out`,
+          [userA, destEth, '7'.repeat(64)],
+        );
+        assert.equal(v2Res.rows[0].out.outcome, 'RESERVED');
+
+        const v2AuditRes = await client.query(
+          'SELECT event_type FROM public.custody_signer_audit_events WHERE operation_row_id = $1 ORDER BY created_at ASC',
+          [v2Res.rows[0].out.id],
+        );
+        assert.deepEqual(
+          v2AuditRes.rows.map((r) => r.event_type),
+          ['RESERVED', 'ATTESTATION_VERIFIED'],
+        );
+
+        // 13. Attestation replay across a different idempotency_key/operation fails closed
+        await assert.rejects(
+          () =>
+            client.query(
+              `SELECT public.reserve_custody_signer_operation_v2(
+                'req-pg-v2-rep', 'wd:pg:v2-rep', 'idem-pg-v2-rep', 'WITHDRAWAL', $1, 'ERC20', 'USDT',
+                '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
+                $2, '1000000', '50000', $3, 'wayones-main-k1', 'wayones_dkls23_0.6.2_gateway',
+                'pubaml-ref-valid-1', now() + interval '10 minutes', 'sess-v2-rep', 2::smallint,
+                'att-pg17-unique-0001', 'attestor-k1'
+              )`,
+              [userA, destEth, '6'.repeat(64)],
+            ),
+          /CUSTODY_SIGNER_ATTESTATION_REPLAY_DETECTED/,
+        );
+
+        // 14. retire_interrupted_custody_signer_operations retires expired RESERVED row but preserves SIGNED row
+        await client.query(
+          "UPDATE public.custody_signer_operations SET expires_at = now() - interval '1 minute' WHERE id = $1",
+          [v2Res.rows[0].out.id],
+        );
+        const retiredRes = await client.query('SELECT public.retire_interrupted_custody_signer_operations() AS retired_count');
+        assert.equal(Number(retiredRes.rows[0].retired_count), 1);
+        const checkStates = await client.query(
+          'SELECT id, status FROM public.custody_signer_operations WHERE id = ANY($1::uuid[])',
+          [[reserved.id, v2Res.rows[0].out.id]],
+        );
+        const stateById = new Map(checkStates.rows.map((r) => [r.id, r.status]));
+        assert.equal(stateById.get(reserved.id), 'SIGNED');
+        assert.equal(stateById.get(v2Res.rows[0].out.id), 'EXPIRED');
       } finally {
         client.release();
       }

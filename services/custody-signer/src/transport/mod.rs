@@ -4,20 +4,314 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use aes_gcm::aead::{Aead, KeyInit as AeadKeyInit, Payload};
+use aes_gcm::{Aes256Gcm, Nonce};
+use dkls23_core::protocols::dkg::{
+    BroadcastDerivationPhase2to4, BroadcastDerivationPhase3to4, ProofCommitment,
+};
 use dkls23_core::protocols::signing::{Broadcast3to4, TransmitPhase1to2, TransmitPhase2to3};
-use hmac::{Hmac, Mac};
+use ed25519_dalek::{Signature as Ed25519Sig, Signer as _, SigningKey, VerifyingKey};
+use hmac::{Hmac, KeyInit as HmacKeyInit, Mac};
 use k256::{AffinePoint, Secp256k1};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
-use subtle::ConstantTimeEq;
+use sha2::{Digest, Sha256};
+use x509_parser::extensions::GeneralName;
+use x509_parser::prelude::*;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::config::PeerEndpointConfig;
-use crate::policy::SigningIntentContract;
+use crate::policy::{SignedPolicyAuthorization, SigningIntentContract};
 
 type HmacSha256 = Hmac<Sha256>;
 
-pub const MAX_PEER_MESSAGE_BYTES: usize = 262_144;
+/// Strict upper bound on peer RPC JSON payloads (4 MiB accommodates DKLs23 DKG OT/ZK JSON envelopes while bounding DoS memory).
+pub const MAX_PEER_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
+
+/// X.509 mTLS identity extracted from verified peer leaf certificate in TLS handshake.
+#[derive(Debug, Clone)]
+pub struct VerifiedClientCert {
+    pub dns_sans: Vec<String>,
+    pub ip_sans: Vec<String>,
+    pub common_names: Vec<String>,
+}
+
+impl VerifiedClientCert {
+    pub fn matches_san(&self, expected: &str) -> bool {
+        let target = expected.trim().to_lowercase();
+        self.dns_sans.iter().any(|d| d.to_lowercase() == target)
+            || self.ip_sans.iter().any(|ip| ip.to_lowercase() == target)
+            || self.common_names.iter().any(|cn| cn.to_lowercase() == target)
+    }
+}
+
+pub fn extract_verified_cert_sans(der_bytes: &[u8]) -> Result<VerifiedClientCert, String> {
+    let (_, cert) = X509Certificate::from_der(der_bytes)
+        .map_err(|_| "MTLS_LEAF_CERT_PARSE_FAILED".to_string())?;
+    let mut dns_sans = Vec::new();
+    let mut ip_sans = Vec::new();
+    let mut common_names = Vec::new();
+
+    for cn in cert.subject().iter_common_name() {
+        if let Ok(s) = cn.as_str() {
+            common_names.push(s.to_string());
+        }
+    }
+    if let Ok(Some(san_ext)) = cert.subject_alternative_name() {
+        for name in &san_ext.value.general_names {
+            match name {
+                GeneralName::DNSName(d) => dns_sans.push((*d).to_string()),
+                GeneralName::IPAddress(ip) if ip.len() == 4 => {
+                    ip_sans.push(format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    Ok(VerifiedClientCert {
+        dns_sans,
+        ip_sans,
+        common_names,
+    })
+}
+
+pub fn parse_ed25519_signing_key(seed_hex: &str) -> Result<SigningKey, String> {
+    let clean = seed_hex.trim().trim_start_matches("0x").trim_start_matches("0X");
+    let raw = Zeroizing::new(hex::decode(clean).map_err(|_| "ED25519_SEED_HEX_INVALID")?);
+    if raw.len() != 32 {
+        return Err("ED25519_SEED_LEN_INVALID".to_string());
+    }
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(&raw);
+    let sk = SigningKey::from_bytes(&seed);
+    seed.zeroize();
+    Ok(sk)
+}
+
+pub fn parse_ed25519_verifying_key(pub_hex: &str) -> Result<VerifyingKey, String> {
+    let clean = pub_hex.trim().trim_start_matches("0x").trim_start_matches("0X");
+    let raw = hex::decode(clean).map_err(|_| "ED25519_PUBKEY_HEX_INVALID")?;
+    if raw.len() != 32 {
+        return Err("ED25519_PUBKEY_LEN_INVALID".to_string());
+    }
+    let mut arr = [0u8; 32];
+    arr.copy_from_slice(&raw);
+    VerifyingKey::from_bytes(&arr).map_err(|_| "ED25519_PUBKEY_DECODE_FAILED".to_string())
+}
+
+pub fn sign_caller_rpc_ed25519(
+    signing_key: &SigningKey,
+    caller_role: &str,
+    target_party: u8,
+    ts_sec: i64,
+    nonce: &str,
+    session_key: &str,
+    raw_body: &str,
+) -> String {
+    let body_hash = hex::encode(Sha256::digest(raw_body.as_bytes()));
+    let msg = format!(
+        "wayones-peer-rpc-v2|{}|{}|{}|{}|{}|{}",
+        caller_role, target_party, ts_sec, nonce, session_key, body_hash
+    );
+    let sig = signing_key.sign(msg.as_bytes());
+    hex::encode(sig.to_bytes())
+}
+
+pub fn verify_caller_rpc_ed25519(
+    trusted_pubkey: &VerifyingKey,
+    caller_role: &str,
+    target_party: u8,
+    ts_sec: i64,
+    nonce: &str,
+    session_key: &str,
+    raw_body: &str,
+    provided_sig_hex: &str,
+    now_sec: i64,
+) -> bool {
+    if (now_sec - ts_sec).abs() > 30 {
+        return false;
+    }
+    let Ok(sig_bytes) = hex::decode(provided_sig_hex.trim()) else {
+        return false;
+    };
+    let Ok(sig) = Ed25519Sig::from_slice(&sig_bytes) else {
+        return false;
+    };
+    let body_hash = hex::encode(Sha256::digest(raw_body.as_bytes()));
+    let msg = format!(
+        "wayones-peer-rpc-v2|{}|{}|{}|{}|{}|{}",
+        caller_role, target_party, ts_sec, nonce, session_key, body_hash
+    );
+    trusted_pubkey.verify_strict(msg.as_bytes(), &sig).is_ok()
+}
+
+/// Authenticated & E2E encrypted peer-to-peer message envelope.
+/// Even when transported via a coordinator relay, neither the coordinator nor non-recipient peers
+/// can decrypt point-to-point secret fragments, ZeroShare seeds, OT seeds, or Repair terms.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SealedPeerMessage {
+    pub protocol: String,
+    pub session_id: String,
+    pub round: String,
+    pub sender_party: u8,
+    pub receiver_party: u8,
+    pub ephemeral_pk_hex: String,
+    pub nonce_hex: String,
+    pub ciphertext_hex: String,
+    pub sender_ed25519_sig_hex: String,
+}
+
+fn derive_box_key(
+    shared_x: &[u8],
+    aad: &[u8],
+) -> Result<Zeroizing<[u8; 32]>, String> {
+    let mut ex = <HmacSha256 as HmacKeyInit>::new_from_slice(b"wayones-p2p-ecdh-salt-v1")
+        .map_err(|_| "P2P_HKDF_INIT_FAILED".to_string())?;
+    ex.update(shared_x);
+    let prk = Zeroizing::new(ex.finalize().into_bytes());
+    let mut exp = <HmacSha256 as HmacKeyInit>::new_from_slice(&prk)
+        .map_err(|_| "P2P_HKDF_EXPAND_FAILED".to_string())?;
+    exp.update(aad);
+    exp.update(&[0x01u8]);
+    let okm = Zeroizing::new(exp.finalize().into_bytes());
+    let mut out = Zeroizing::new([0u8; 32]);
+    out.copy_from_slice(&okm[..32]);
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn seal_p2p_payload(
+    protocol: &str,
+    session_id: &str,
+    round: &str,
+    sender_party: u8,
+    receiver_party: u8,
+    sender_ed25519_key: &SigningKey,
+    receiver_box_pubkey_hex: &str,
+    plaintext: &[u8],
+) -> Result<SealedPeerMessage, String> {
+    let pk_bytes = hex::decode(receiver_box_pubkey_hex.trim())
+        .map_err(|_| "P2P_RECEIVER_BOX_PK_INVALID".to_string())?;
+    let recv_pk = k256::PublicKey::from_sec1_bytes(&pk_bytes)
+        .map_err(|_| "P2P_RECEIVER_BOX_PK_DECODE_FAILED".to_string())?;
+
+    let mut eph_bytes = Zeroizing::new([0u8; 32]);
+    rand::rng().fill(&mut *eph_bytes);
+    let eph_sk = k256::SecretKey::from_slice(&*eph_bytes)
+        .map_err(|_| "P2P_EPHEMERAL_KEY_INVALID".to_string())?;
+    let eph_pk_hex = hex::encode(eph_sk.public_key().to_sec1_bytes());
+    let shared = k256::ecdh::diffie_hellman(eph_sk.to_nonzero_scalar(), recv_pk.as_affine());
+
+    let aad = format!("p2p-v1|{protocol}|{session_id}|{round}|{sender_party}|{receiver_party}");
+    let key = derive_box_key(shared.raw_secret_bytes().as_slice(), aad.as_bytes())?;
+
+    let mut nonce_bytes = [0u8; 12];
+    rand::rng().fill(&mut nonce_bytes);
+    let cipher = Aes256Gcm::new_from_slice(&*key).map_err(|_| "P2P_AEAD_INIT_FAILED")?;
+    let ct = cipher
+        .encrypt(
+            Nonce::from_slice(&nonce_bytes),
+            Payload {
+                msg: plaintext,
+                aad: aad.as_bytes(),
+            },
+        )
+        .map_err(|_| "P2P_AEAD_ENCRYPT_FAILED")?;
+
+    let nonce_hex = hex::encode(nonce_bytes);
+    let ciphertext_hex = hex::encode(&ct);
+    let sign_msg = format!(
+        "{}|{}|{}|{}",
+        aad, eph_pk_hex, nonce_hex, ciphertext_hex
+    );
+    let sig = sender_ed25519_key.sign(sign_msg.as_bytes());
+
+    Ok(SealedPeerMessage {
+        protocol: protocol.to_string(),
+        session_id: session_id.to_string(),
+        round: round.to_string(),
+        sender_party,
+        receiver_party,
+        ephemeral_pk_hex: eph_pk_hex,
+        nonce_hex,
+        ciphertext_hex,
+        sender_ed25519_sig_hex: hex::encode(sig.to_bytes()),
+    })
+}
+
+pub fn open_p2p_payload(
+    msg: &SealedPeerMessage,
+    expected_protocol: &str,
+    expected_session_id: &str,
+    expected_round: &str,
+    expected_receiver: u8,
+    receiver_box_privkey_hex: &str,
+    trusted_sender_ed25519_pubkey_hex: &str,
+) -> Result<Zeroizing<Vec<u8>>, String> {
+    if msg.protocol != expected_protocol
+        || msg.session_id != expected_session_id
+        || msg.round != expected_round
+        || msg.receiver_party != expected_receiver
+    {
+        return Err("P2P_ENVELOPE_BINDING_MISMATCH".to_string());
+    }
+
+    let sender_vk = parse_ed25519_verifying_key(trusted_sender_ed25519_pubkey_hex)?;
+    let sig_bytes = hex::decode(msg.sender_ed25519_sig_hex.trim())
+        .map_err(|_| "P2P_SIG_HEX_INVALID".to_string())?;
+    let sig = Ed25519Sig::from_slice(&sig_bytes).map_err(|_| "P2P_SIG_INVALID".to_string())?;
+
+    let aad = format!(
+        "p2p-v1|{}|{}|{}|{}|{}",
+        msg.protocol, msg.session_id, msg.round, msg.sender_party, msg.receiver_party
+    );
+    let sign_msg = format!(
+        "{}|{}|{}|{}",
+        aad, msg.ephemeral_pk_hex, msg.nonce_hex, msg.ciphertext_hex
+    );
+    sender_vk
+        .verify_strict(sign_msg.as_bytes(), &sig)
+        .map_err(|_| "P2P_SENDER_SIGNATURE_INVALID".to_string())?;
+
+    let priv_bytes = Zeroizing::new(
+        hex::decode(receiver_box_privkey_hex.trim())
+            .map_err(|_| "P2P_PRIV_HEX_INVALID".to_string())?,
+    );
+    let recv_sk = k256::SecretKey::from_slice(&priv_bytes)
+        .map_err(|_| "P2P_PRIV_DECODE_FAILED".to_string())?;
+    let eph_bytes = hex::decode(msg.ephemeral_pk_hex.trim())
+        .map_err(|_| "P2P_EPH_HEX_INVALID".to_string())?;
+    let eph_pk = k256::PublicKey::from_sec1_bytes(&eph_bytes)
+        .map_err(|_| "P2P_EPH_DECODE_FAILED".to_string())?;
+
+    let shared = k256::ecdh::diffie_hellman(recv_sk.to_nonzero_scalar(), eph_pk.as_affine());
+    let key = derive_box_key(shared.raw_secret_bytes().as_slice(), aad.as_bytes())?;
+
+    let nonce_bytes = hex::decode(msg.nonce_hex.trim()).map_err(|_| "P2P_NONCE_INVALID")?;
+    if nonce_bytes.len() != 12 {
+        return Err("P2P_NONCE_LEN_INVALID".to_string());
+    }
+    let ct = hex::decode(msg.ciphertext_hex.trim()).map_err(|_| "P2P_CT_INVALID")?;
+    let cipher = Aes256Gcm::new_from_slice(&*key).map_err(|_| "P2P_AEAD_INIT_FAILED")?;
+    let pt = Zeroizing::new(
+        cipher
+            .decrypt(
+                Nonce::from_slice(&nonce_bytes),
+                Payload {
+                    msg: &ct,
+                    aad: aad.as_bytes(),
+                },
+            )
+            .map_err(|_| "P2P_AEAD_DECRYPT_FAILED".to_string())?,
+    );
+    Ok(pt)
+}
+
+// ============================================================
+// Signing Protocol RPC Messages
+// ============================================================
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,8 +321,10 @@ pub struct PeerRound1Request {
     pub key_id: String,
     pub intent_digest: String,
     pub intent: SigningIntentContract,
+    pub policy_authorization: SignedPolicyAuthorization,
     pub counterparties: Vec<u8>,
     pub task_index: usize,
+    pub total_tasks: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -84,6 +380,169 @@ pub struct PeerRound4Response {
     pub recovery_id: u8,
 }
 
+// ============================================================
+// Distributed DKG, RefreshComplete & Repair RPC Messages
+// ============================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DkgPhase1Request {
+    pub ceremony_id: String,
+    pub key_id: String,
+    pub session_id_hex: String,
+    pub threshold: u8,
+    pub share_count: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DkgPhase1Response {
+    pub party_index: u8,
+    pub sealed_fragments: Vec<SealedPeerMessage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DkgPhase2Request {
+    pub ceremony_id: String,
+    pub session_id_hex: String,
+    pub sealed_fragments: Vec<SealedPeerMessage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DkgPhase2Response {
+    pub party_index: u8,
+    pub proof_commitment: ProofCommitment<Secp256k1>,
+    pub sealed_zero_2to4: Vec<SealedPeerMessage>,
+    pub bip_broadcast_2to4: BroadcastDerivationPhase2to4,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DkgPhase3Request {
+    pub ceremony_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DkgPhase3Response {
+    pub party_index: u8,
+    pub sealed_zero_3to4: Vec<SealedPeerMessage>,
+    pub sealed_mul_3to4: Vec<SealedPeerMessage>,
+    pub bip_broadcast_3to4: BroadcastDerivationPhase3to4,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DkgPhase4Request {
+    pub ceremony_id: String,
+    pub proofs_commitments: Vec<ProofCommitment<Secp256k1>>,
+    pub sealed_zero_2to4: Vec<SealedPeerMessage>,
+    pub sealed_zero_3to4: Vec<SealedPeerMessage>,
+    pub sealed_mul_3to4: Vec<SealedPeerMessage>,
+    pub bip_2to4: BTreeMap<u8, BroadcastDerivationPhase2to4>,
+    pub bip_3to4: BTreeMap<u8, BroadcastDerivationPhase3to4>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DistributedCeremonyPublicResult {
+    pub party_index: u8,
+    pub key_id: String,
+    pub pk_hex: String,
+    pub chain_code_hex: String,
+    pub account_xpub: String,
+    pub account_zpub: String,
+    pub root_eth_address: String,
+    pub root_tron_address: String,
+    pub root_btc_address: String,
+    pub public_package: dkls23_secp256k1::PublicKeyPackage,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshPhase1Request {
+    pub ceremony_id: String,
+    pub key_id: String,
+    pub refresh_sid_hex: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshPhase2Request {
+    pub ceremony_id: String,
+    pub refresh_sid_hex: String,
+    pub sealed_fragments: Vec<SealedPeerMessage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshPhase2Response {
+    pub party_index: u8,
+    pub proof_commitment: ProofCommitment<Secp256k1>,
+    pub sealed_zero_2to4: Vec<SealedPeerMessage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshPhase3Request {
+    pub ceremony_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshPhase3Response {
+    pub party_index: u8,
+    pub sealed_zero_3to4: Vec<SealedPeerMessage>,
+    pub sealed_mul_3to4: Vec<SealedPeerMessage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshPhase4Request {
+    pub ceremony_id: String,
+    pub proofs_commitments: Vec<ProofCommitment<Secp256k1>>,
+    pub sealed_zero_2to4: Vec<SealedPeerMessage>,
+    pub sealed_zero_3to4: Vec<SealedPeerMessage>,
+    pub sealed_mul_3to4: Vec<SealedPeerMessage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepairTermRequest {
+    pub ceremony_id: String,
+    pub key_id: String,
+    pub repair_id_hex: String,
+    pub helpers: Vec<u8>,
+    pub target_party: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepairTermResponse {
+    pub party_index: u8,
+    pub sealed_term: SealedPeerMessage,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepairAssembleRequest {
+    pub ceremony_id: String,
+    pub key_id: String,
+    pub repair_id_hex: String,
+    pub public_package: dkls23_secp256k1::PublicKeyPackage,
+    pub sealed_terms: Vec<SealedPeerMessage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepairAssembleResponse {
+    pub party_index: u8,
+    pub pk_hex: String,
+    pub assembled_hollow_share: bool,
+}
+
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 pub trait PeerTransport: Send + Sync {
@@ -110,81 +569,112 @@ pub trait PeerTransport: Send + Sync {
         party_index: u8,
         req: PeerRound4Request,
     ) -> BoxFuture<'a, Result<PeerRound4Response, String>>;
-}
 
-pub fn sign_peer_rpc_hmac(secret: &str, ts_sec: i64, session_key: &str, body: &str) -> String {
-    let mut mac = <HmacSha256 as hmac::KeyInit>::new_from_slice(secret.as_bytes())
-        .expect("HMAC accepts any key length");
-    mac.update(format!("{ts_sec}.{session_key}.{body}").as_bytes());
-    hex::encode(mac.finalize().into_bytes())
-}
+    fn dkg_phase1<'a>(
+        &'a self,
+        party_index: u8,
+        req: DkgPhase1Request,
+    ) -> BoxFuture<'a, Result<DkgPhase1Response, String>>;
 
-pub fn verify_peer_rpc_hmac(
-    secret: &str,
-    ts_sec: i64,
-    session_key: &str,
-    body: &str,
-    provided_hex: &str,
-    now_sec: i64,
-) -> bool {
-    if (now_sec - ts_sec).abs() > 30 {
-        return false;
-    }
-    let expected = sign_peer_rpc_hmac(secret, ts_sec, session_key, body);
-    let Ok(a) = hex::decode(expected) else {
-        return false;
-    };
-    let Ok(b) = hex::decode(provided_hex.trim()) else {
-        return false;
-    };
-    a.len() == b.len() && a.ct_eq(&b).unwrap_u8() == 1
+    fn dkg_phase2<'a>(
+        &'a self,
+        party_index: u8,
+        req: DkgPhase2Request,
+    ) -> BoxFuture<'a, Result<DkgPhase2Response, String>>;
+
+    fn dkg_phase3<'a>(
+        &'a self,
+        party_index: u8,
+        req: DkgPhase3Request,
+    ) -> BoxFuture<'a, Result<DkgPhase3Response, String>>;
+
+    fn dkg_phase4<'a>(
+        &'a self,
+        party_index: u8,
+        req: DkgPhase4Request,
+    ) -> BoxFuture<'a, Result<DistributedCeremonyPublicResult, String>>;
+
+    fn refresh_phase1<'a>(
+        &'a self,
+        party_index: u8,
+        req: RefreshPhase1Request,
+    ) -> BoxFuture<'a, Result<DkgPhase1Response, String>>;
+
+    fn refresh_phase2<'a>(
+        &'a self,
+        party_index: u8,
+        req: RefreshPhase2Request,
+    ) -> BoxFuture<'a, Result<RefreshPhase2Response, String>>;
+
+    fn refresh_phase3<'a>(
+        &'a self,
+        party_index: u8,
+        req: RefreshPhase3Request,
+    ) -> BoxFuture<'a, Result<RefreshPhase3Response, String>>;
+
+    fn refresh_phase4<'a>(
+        &'a self,
+        party_index: u8,
+        req: RefreshPhase4Request,
+    ) -> BoxFuture<'a, Result<DistributedCeremonyPublicResult, String>>;
+
+    fn repair_term<'a>(
+        &'a self,
+        party_index: u8,
+        req: RepairTermRequest,
+    ) -> BoxFuture<'a, Result<RepairTermResponse, String>>;
+
+    fn repair_assemble<'a>(
+        &'a self,
+        party_index: u8,
+        req: RepairAssembleRequest,
+    ) -> BoxFuture<'a, Result<RepairAssembleResponse, String>>;
 }
 
 pub struct HttpPeerTransport {
-    client: reqwest::Client,
-    peers: BTreeMap<u8, String>,
-    peer_auth_secret: String,
+    clients: BTreeMap<u8, (reqwest::Client, String)>,
+    gateway_signing_key: SigningKey,
 }
 
 impl HttpPeerTransport {
     pub fn new(
         peer_configs: &[PeerEndpointConfig],
-        peer_auth_secret: String,
+        gateway_ed25519_seed_hex: &str,
         ca_cert_pem: Option<&[u8]>,
         client_identity_pem: Option<&[u8]>,
     ) -> Result<Self, String> {
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let mut builder = reqwest::Client::builder()
-            .timeout(Duration::from_secs(10))
-            .redirect(reqwest::redirect::Policy::none());
+        let gateway_signing_key = parse_ed25519_signing_key(gateway_ed25519_seed_hex)?;
 
-        if let Some(ca_pem) = ca_cert_pem {
-            let cert = reqwest::Certificate::from_pem(ca_pem)
-                .map_err(|e| format!("PEER_TRANSPORT_CA_INVALID:{e}"))?;
-            builder = builder.add_root_certificate(cert);
-        }
-        if let Some(id_pem) = client_identity_pem {
-            let identity = reqwest::Identity::from_pem(id_pem)
-                .map_err(|e| format!("PEER_TRANSPORT_IDENTITY_INVALID:{e}"))?;
-            builder = builder.identity(identity);
-        }
-
-        let client = builder
-            .build()
-            .map_err(|e| format!("PEER_TRANSPORT_HTTP_BUILD_FAILED:{e}"))?;
-
-        let mut peers = BTreeMap::new();
+        let mut clients = BTreeMap::new();
         for p in peer_configs {
-            peers.insert(
+            let mut builder = reqwest::Client::builder()
+                .timeout(Duration::from_secs(15))
+                .redirect(reqwest::redirect::Policy::none());
+
+            if let Some(ca_pem) = ca_cert_pem {
+                let cert = reqwest::Certificate::from_pem(ca_pem)
+                    .map_err(|e| format!("PEER_TRANSPORT_CA_INVALID:{e}"))?;
+                builder = builder.add_root_certificate(cert);
+            }
+            if let Some(id_pem) = client_identity_pem {
+                let identity = reqwest::Identity::from_pem(id_pem)
+                    .map_err(|e| format!("PEER_TRANSPORT_IDENTITY_INVALID:{e}"))?;
+                builder = builder.identity(identity);
+            }
+            let client = builder
+                .build()
+                .map_err(|e| format!("PEER_TRANSPORT_HTTP_BUILD_FAILED:{e}"))?;
+
+            clients.insert(
                 p.party_index,
-                p.base_url.trim().trim_end_matches('/').to_string(),
+                (client, p.base_url.trim().trim_end_matches('/').to_string()),
             );
         }
 
         Ok(Self {
-            client,
-            peers,
-            peer_auth_secret,
+            clients,
+            gateway_signing_key,
         })
     }
 
@@ -195,8 +685,8 @@ impl HttpPeerTransport {
         session_key: &str,
         req: &Req,
     ) -> Result<Resp, String> {
-        let base = self
-            .peers
+        let (client, base) = self
+            .clients
             .get(&party_index)
             .ok_or_else(|| format!("PEER_{party_index}_NOT_CONFIGURED"))?;
         let url = format!("{base}{path}");
@@ -206,15 +696,25 @@ impl HttpPeerTransport {
             return Err("PEER_RPC_PAYLOAD_TOO_LARGE".to_string());
         }
         let ts = chrono::Utc::now().timestamp();
-        let sig = sign_peer_rpc_hmac(&self.peer_auth_secret, ts, session_key, &body);
+        let nonce = uuid::Uuid::new_v4().to_string();
+        let sig = sign_caller_rpc_ed25519(
+            &self.gateway_signing_key,
+            "gateway",
+            party_index,
+            ts,
+            &nonce,
+            session_key,
+            &body,
+        );
 
-        let resp = self
-            .client
+        let resp = client
             .post(&url)
             .header("Content-Type", "application/json")
-            .header("X-Wayones-Peer-Timestamp", ts.to_string())
+            .header("X-Wayones-Caller-Role", "gateway")
+            .header("X-Wayones-Caller-Timestamp", ts.to_string())
+            .header("X-Wayones-Caller-Nonce", &nonce)
             .header("X-Wayones-Peer-Session", session_key)
-            .header("X-Wayones-Peer-Signature", sig)
+            .header("X-Wayones-Caller-Ed25519-Sig", sig)
             .body(body)
             .send()
             .await
@@ -229,7 +729,12 @@ impl HttpPeerTransport {
             return Err("PEER_RPC_RESPONSE_TOO_LARGE".to_string());
         }
         if !status.is_success() {
-            return Err(format!("PEER_{party_index}_REJECTED_HTTP_{}", status.as_u16()));
+            let err_txt = String::from_utf8_lossy(&raw_resp);
+            return Err(format!(
+                "PEER_{party_index}_REJECTED_HTTP_{}:{}",
+                status.as_u16(),
+                err_txt.chars().take(160).collect::<String>()
+            ));
         }
         serde_json::from_slice(&raw_resp)
             .map_err(|e| format!("PEER_{party_index}_RESPONSE_INVALID:{e}"))
@@ -280,17 +785,128 @@ impl PeerTransport for HttpPeerTransport {
             self.post_json(party_index, "/peer/sign/round4", &sk, &req).await
         })
     }
+
+    fn dkg_phase1<'a>(
+        &'a self,
+        party_index: u8,
+        req: DkgPhase1Request,
+    ) -> BoxFuture<'a, Result<DkgPhase1Response, String>> {
+        Box::pin(async move {
+            let sk = req.ceremony_id.clone();
+            self.post_json(party_index, "/peer/dkg/phase1", &sk, &req).await
+        })
+    }
+
+    fn dkg_phase2<'a>(
+        &'a self,
+        party_index: u8,
+        req: DkgPhase2Request,
+    ) -> BoxFuture<'a, Result<DkgPhase2Response, String>> {
+        Box::pin(async move {
+            let sk = req.ceremony_id.clone();
+            self.post_json(party_index, "/peer/dkg/phase2", &sk, &req).await
+        })
+    }
+
+    fn dkg_phase3<'a>(
+        &'a self,
+        party_index: u8,
+        req: DkgPhase3Request,
+    ) -> BoxFuture<'a, Result<DkgPhase3Response, String>> {
+        Box::pin(async move {
+            let sk = req.ceremony_id.clone();
+            self.post_json(party_index, "/peer/dkg/phase3", &sk, &req).await
+        })
+    }
+
+    fn dkg_phase4<'a>(
+        &'a self,
+        party_index: u8,
+        req: DkgPhase4Request,
+    ) -> BoxFuture<'a, Result<DistributedCeremonyPublicResult, String>> {
+        Box::pin(async move {
+            let sk = req.ceremony_id.clone();
+            self.post_json(party_index, "/peer/dkg/phase4", &sk, &req).await
+        })
+    }
+
+    fn refresh_phase1<'a>(
+        &'a self,
+        party_index: u8,
+        req: RefreshPhase1Request,
+    ) -> BoxFuture<'a, Result<DkgPhase1Response, String>> {
+        Box::pin(async move {
+            let sk = req.ceremony_id.clone();
+            self.post_json(party_index, "/peer/refresh/phase1", &sk, &req).await
+        })
+    }
+
+    fn refresh_phase2<'a>(
+        &'a self,
+        party_index: u8,
+        req: RefreshPhase2Request,
+    ) -> BoxFuture<'a, Result<RefreshPhase2Response, String>> {
+        Box::pin(async move {
+            let sk = req.ceremony_id.clone();
+            self.post_json(party_index, "/peer/refresh/phase2", &sk, &req).await
+        })
+    }
+
+    fn refresh_phase3<'a>(
+        &'a self,
+        party_index: u8,
+        req: RefreshPhase3Request,
+    ) -> BoxFuture<'a, Result<RefreshPhase3Response, String>> {
+        Box::pin(async move {
+            let sk = req.ceremony_id.clone();
+            self.post_json(party_index, "/peer/refresh/phase3", &sk, &req).await
+        })
+    }
+
+    fn refresh_phase4<'a>(
+        &'a self,
+        party_index: u8,
+        req: RefreshPhase4Request,
+    ) -> BoxFuture<'a, Result<DistributedCeremonyPublicResult, String>> {
+        Box::pin(async move {
+            let sk = req.ceremony_id.clone();
+            self.post_json(party_index, "/peer/refresh/phase4", &sk, &req).await
+        })
+    }
+
+    fn repair_term<'a>(
+        &'a self,
+        party_index: u8,
+        req: RepairTermRequest,
+    ) -> BoxFuture<'a, Result<RepairTermResponse, String>> {
+        Box::pin(async move {
+            let sk = req.ceremony_id.clone();
+            self.post_json(party_index, "/peer/repair/term", &sk, &req).await
+        })
+    }
+
+    fn repair_assemble<'a>(
+        &'a self,
+        party_index: u8,
+        req: RepairAssembleRequest,
+    ) -> BoxFuture<'a, Result<RepairAssembleResponse, String>> {
+        Box::pin(async move {
+            let sk = req.ceremony_id.clone();
+            self.post_json(party_index, "/peer/repair/assemble", &sk, &req).await
+        })
+    }
 }
 
-/// Runs an authenticated interactive DKLs23 threshold signature session across `quorum_peers`
-/// (e.g. `[1, 2]` or `[1, 3]` or `[2, 3]`) using `transport`. Coordinator NEVER sees key shares!
+#[allow(clippy::too_many_arguments)]
 pub async fn coordinate_distributed_signature(
     transport: &Arc<dyn PeerTransport>,
     quorum_peers: &[u8],
     key_id: &str,
     intent_digest: &str,
     intent: &SigningIntentContract,
+    policy_authorization: &SignedPolicyAuthorization,
     task_index: usize,
+    total_tasks: usize,
     base_session_id: &str,
 ) -> Result<(AffinePoint, ([u8; 32], [u8; 32], u8)), String> {
     if quorum_peers.len() < 2 {
@@ -320,8 +936,10 @@ pub async fn coordinate_distributed_signature(
                     key_id: key_id.to_string(),
                     intent_digest: intent_digest.to_string(),
                     intent: intent.clone(),
+                    policy_authorization: policy_authorization.clone(),
                     counterparties,
                     task_index,
+                    total_tasks,
                 },
             )
             .await?;
@@ -410,4 +1028,290 @@ pub async fn coordinate_distributed_signature(
     s.copy_from_slice(&s_vec);
 
     Ok((derived_pk, (r, s, resp4.recovery_id)))
+}
+
+/// Orchestrates GENUINE distributed 2-of-3 DKG across `share_count` live independent peers.
+/// Coordinator NEVER receives any secret key share, fragment, OT seed, ZeroShare seed, or KEK!
+pub async fn coordinate_distributed_dkg(
+    transport: &Arc<dyn PeerTransport>,
+    party_indices: &[u8],
+    threshold: u8,
+    key_id: &str,
+) -> Result<DistributedCeremonyPublicResult, String> {
+    let share_count = party_indices.len() as u8;
+    if threshold < 2 || share_count < threshold {
+        return Err("DKG_INVALID_PARAMS".to_string());
+    }
+    let ceremony_id = format!("dkg-{}", uuid::Uuid::new_v4());
+    let mut sid_bytes = [0u8; 32];
+    rand::rng().fill(&mut sid_bytes);
+    let session_id_hex = hex::encode(sid_bytes);
+
+    let mut all_p1_sealed: Vec<SealedPeerMessage> = Vec::new();
+    for &idx in party_indices {
+        let r = transport
+            .dkg_phase1(
+                idx,
+                DkgPhase1Request {
+                    ceremony_id: ceremony_id.clone(),
+                    key_id: key_id.to_string(),
+                    session_id_hex: session_id_hex.clone(),
+                    threshold,
+                    share_count,
+                },
+            )
+            .await?;
+        all_p1_sealed.extend(r.sealed_fragments);
+    }
+
+    let mut proofs = Vec::with_capacity(party_indices.len());
+    let mut all_zero_2to4: Vec<SealedPeerMessage> = Vec::new();
+    let mut bip_2to4: BTreeMap<u8, BroadcastDerivationPhase2to4> = BTreeMap::new();
+    for &idx in party_indices {
+        let dest_frags: Vec<SealedPeerMessage> = all_p1_sealed
+            .iter()
+            .filter(|m| m.receiver_party == idx)
+            .cloned()
+            .collect();
+        let r = transport
+            .dkg_phase2(
+                idx,
+                DkgPhase2Request {
+                    ceremony_id: ceremony_id.clone(),
+                    session_id_hex: session_id_hex.clone(),
+                    sealed_fragments: dest_frags,
+                },
+            )
+            .await?;
+        proofs.push(r.proof_commitment);
+        all_zero_2to4.extend(r.sealed_zero_2to4);
+        bip_2to4.insert(idx, r.bip_broadcast_2to4);
+    }
+
+    let mut all_zero_3to4: Vec<SealedPeerMessage> = Vec::new();
+    let mut all_mul_3to4: Vec<SealedPeerMessage> = Vec::new();
+    let mut bip_3to4: BTreeMap<u8, BroadcastDerivationPhase3to4> = BTreeMap::new();
+    for &idx in party_indices {
+        let r = transport
+            .dkg_phase3(
+                idx,
+                DkgPhase3Request {
+                    ceremony_id: ceremony_id.clone(),
+                },
+            )
+            .await?;
+        all_zero_3to4.extend(r.sealed_zero_3to4);
+        all_mul_3to4.extend(r.sealed_mul_3to4);
+        bip_3to4.insert(idx, r.bip_broadcast_3to4);
+    }
+
+    let mut canonical_pub: Option<DistributedCeremonyPublicResult> = None;
+    for &idx in party_indices {
+        let res = transport
+            .dkg_phase4(
+                idx,
+                DkgPhase4Request {
+                    ceremony_id: ceremony_id.clone(),
+                    proofs_commitments: proofs.clone(),
+                    sealed_zero_2to4: all_zero_2to4
+                        .iter()
+                        .filter(|m| m.receiver_party == idx)
+                        .cloned()
+                        .collect(),
+                    sealed_zero_3to4: all_zero_3to4
+                        .iter()
+                        .filter(|m| m.receiver_party == idx)
+                        .cloned()
+                        .collect(),
+                    sealed_mul_3to4: all_mul_3to4
+                        .iter()
+                        .filter(|m| m.receiver_party == idx)
+                        .cloned()
+                        .collect(),
+                    bip_2to4: bip_2to4.clone(),
+                    bip_3to4: bip_3to4.clone(),
+                },
+            )
+            .await?;
+        if let Some(ref existing) = canonical_pub {
+            if existing.pk_hex != res.pk_hex || existing.chain_code_hex != res.chain_code_hex {
+                return Err("DKG_PEER_PUBLIC_KEY_DISAGREEMENT".to_string());
+            }
+        } else {
+            canonical_pub = Some(res);
+        }
+    }
+
+    canonical_pub.ok_or_else(|| "DKG_NO_RESULT".to_string())
+}
+
+/// Orchestrates GENUINE distributed `RefreshComplete` across all `party_indices`.
+pub async fn coordinate_distributed_refresh(
+    transport: &Arc<dyn PeerTransport>,
+    party_indices: &[u8],
+    key_id: &str,
+) -> Result<DistributedCeremonyPublicResult, String> {
+    let ceremony_id = format!("ref-{}", uuid::Uuid::new_v4());
+    let mut sid_bytes = [0u8; 32];
+    rand::rng().fill(&mut sid_bytes);
+    let refresh_sid_hex = hex::encode(sid_bytes);
+
+    let mut all_p1_sealed: Vec<SealedPeerMessage> = Vec::new();
+    for &idx in party_indices {
+        let r = transport
+            .refresh_phase1(
+                idx,
+                RefreshPhase1Request {
+                    ceremony_id: ceremony_id.clone(),
+                    key_id: key_id.to_string(),
+                    refresh_sid_hex: refresh_sid_hex.clone(),
+                },
+            )
+            .await?;
+        all_p1_sealed.extend(r.sealed_fragments);
+    }
+
+    let mut proofs = Vec::with_capacity(party_indices.len());
+    let mut all_zero_2to4: Vec<SealedPeerMessage> = Vec::new();
+    for &idx in party_indices {
+        let r = transport
+            .refresh_phase2(
+                idx,
+                RefreshPhase2Request {
+                    ceremony_id: ceremony_id.clone(),
+                    refresh_sid_hex: refresh_sid_hex.clone(),
+                    sealed_fragments: all_p1_sealed
+                        .iter()
+                        .filter(|m| m.receiver_party == idx)
+                        .cloned()
+                        .collect(),
+                },
+            )
+            .await?;
+        proofs.push(r.proof_commitment);
+        all_zero_2to4.extend(r.sealed_zero_2to4);
+    }
+
+    let mut all_zero_3to4: Vec<SealedPeerMessage> = Vec::new();
+    let mut all_mul_3to4: Vec<SealedPeerMessage> = Vec::new();
+    for &idx in party_indices {
+        let r = transport
+            .refresh_phase3(
+                idx,
+                RefreshPhase3Request {
+                    ceremony_id: ceremony_id.clone(),
+                },
+            )
+            .await?;
+        all_zero_3to4.extend(r.sealed_zero_3to4);
+        all_mul_3to4.extend(r.sealed_mul_3to4);
+    }
+
+    let mut canonical_pub: Option<DistributedCeremonyPublicResult> = None;
+    let mut merged_shares = BTreeMap::new();
+    for &idx in party_indices {
+        let res = transport
+            .refresh_phase4(
+                idx,
+                RefreshPhase4Request {
+                    ceremony_id: ceremony_id.clone(),
+                    proofs_commitments: proofs.clone(),
+                    sealed_zero_2to4: all_zero_2to4
+                        .iter()
+                        .filter(|m| m.receiver_party == idx)
+                        .cloned()
+                        .collect(),
+                    sealed_zero_3to4: all_zero_3to4
+                        .iter()
+                        .filter(|m| m.receiver_party == idx)
+                        .cloned()
+                        .collect(),
+                    sealed_mul_3to4: all_mul_3to4
+                        .iter()
+                        .filter(|m| m.receiver_party == idx)
+                        .cloned()
+                        .collect(),
+                },
+            )
+            .await?;
+        let pi = dkls23_core::protocols::PartyIndex::new(res.party_index)
+            .map_err(|e| e.to_string())?;
+        if let Some(vs) = res.public_package.verifying_share(pi) {
+            merged_shares.insert(pi, *vs);
+        }
+        if let Some(ref existing) = canonical_pub {
+            if existing.pk_hex != res.pk_hex {
+                return Err("REFRESH_PEER_PUBLIC_KEY_DISAGREEMENT".to_string());
+            }
+        } else {
+            canonical_pub = Some(res);
+        }
+    }
+
+    let mut out = canonical_pub.ok_or_else(|| "REFRESH_NO_RESULT".to_string())?;
+    let merged_params = dkls23_core::protocols::Parameters::new(
+        out.public_package.threshold(),
+        out.public_package.share_count(),
+    )
+    .map_err(|e| format!("REFRESH_PKG_PARAMS_INVALID:{e}"))?;
+    out.public_package = dkls23_secp256k1::PublicKeyPackage::new(
+        *out.public_package.verifying_key(),
+        merged_shares,
+        merged_params,
+    );
+    Ok(out)
+}
+
+/// Orchestrates GENUINE distributed lost-peer Repair (sealed E2E terms -> replacement target -> RefreshComplete).
+pub async fn coordinate_distributed_repair(
+    transport: &Arc<dyn PeerTransport>,
+    all_party_indices: &[u8],
+    helpers: &[u8],
+    target_party: u8,
+    key_id: &str,
+    public_package: &dkls23_secp256k1::PublicKeyPackage,
+) -> Result<DistributedCeremonyPublicResult, String> {
+    if helpers.len() < usize::from(public_package.threshold()) || helpers.contains(&target_party) {
+        return Err("REPAIR_INVALID_HELPERS".to_string());
+    }
+    let ceremony_id = format!("rep-{}", uuid::Uuid::new_v4());
+    let mut rid = [0u8; 32];
+    rand::rng().fill(&mut rid);
+    let repair_id_hex = hex::encode(rid);
+
+    let mut sealed_terms = Vec::with_capacity(helpers.len());
+    for &h in helpers {
+        let resp = transport
+            .repair_term(
+                h,
+                RepairTermRequest {
+                    ceremony_id: ceremony_id.clone(),
+                    key_id: key_id.to_string(),
+                    repair_id_hex: repair_id_hex.clone(),
+                    helpers: helpers.to_vec(),
+                    target_party,
+                },
+            )
+            .await?;
+        sealed_terms.push(resp.sealed_term);
+    }
+
+    let assembled = transport
+        .repair_assemble(
+            target_party,
+            RepairAssembleRequest {
+                ceremony_id: ceremony_id.clone(),
+                key_id: key_id.to_string(),
+                repair_id_hex,
+                public_package: public_package.clone(),
+                sealed_terms,
+            },
+        )
+        .await?;
+
+    if !assembled.assembled_hollow_share || assembled.party_index != target_party {
+        return Err("REPAIR_ASSEMBLE_DID_NOT_COMPLETE".to_string());
+    }
+
+    coordinate_distributed_refresh(transport, all_party_indices, key_id).await
 }

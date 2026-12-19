@@ -20,6 +20,10 @@ import {
   verifyReconstructedSignedEnvelope,
   verifySigningIntentPolicy,
 } from '@/lib/custody/non-exportable-signer';
+import {
+  type SignedPolicyAuthorization,
+  verifySignedPolicyAuthorization,
+} from '@/lib/custody/policy-authorization-attestor';
 
 const MAX_GATEWAY_BODY_BYTES = 262_144;
 const MAX_TIMESTAMP_DRIFT_SECONDS = 60;
@@ -61,6 +65,7 @@ export interface CustodySignerGatewayOptions {
   failInProductionIfNonProductionSigner?: boolean;
   env?: Readonly<Record<string, string | undefined>>;
   durableStore?: CustodySignerOperationStore;
+  trustedAttestorPubkeys?: Readonly<Record<string, string>>;
 }
 
 function getHeaderCaseInsensitive(
@@ -130,6 +135,12 @@ export class CustodySignerGatewayService {
         body: { error: 'CUSTODY_SIGNER_POC_FORBIDDEN_IN_PRODUCTION' },
       };
     }
+    if (env.NODE_ENV === 'production' && !this.options.durableStore) {
+      return {
+        status: 503,
+        body: { error: 'CUSTODY_GATEWAY_DURABLE_STORE_REQUIRED' },
+      };
+    }
 
     if (req.method.toUpperCase() !== 'POST') {
       return { status: 405, body: { error: 'CUSTODY_GATEWAY_METHOD_NOT_ALLOWED' } };
@@ -166,6 +177,7 @@ export class CustodySignerGatewayService {
       keyId?: string;
       intentDigest?: string;
       intent?: SigningIntentContract;
+      policyAuthorization?: SignedPolicyAuthorization;
     };
     try {
       parsedBody = JSON.parse(req.rawBody);
@@ -251,6 +263,25 @@ export class CustodySignerGatewayService {
         status: 422,
         body: { error: `CUSTODY_GATEWAY_POLICY_REJECTED:${policyCheck.reason || 'UNKNOWN'}` },
       };
+    }
+
+    if (this.options.trustedAttestorPubkeys || env.NODE_ENV === 'production') {
+      const auth = parsedBody.policyAuthorization;
+      const trustedKeys = this.options.trustedAttestorPubkeys ?? {};
+      if (!auth) {
+        return { status: 422, body: { error: 'CUSTODY_GATEWAY_POLICY_ATTESTATION_REQUIRED' } };
+      }
+      const authCheck = verifySignedPolicyAuthorization({
+        authorization: auth,
+        intent,
+        expectedIntentDigest: policyCheck.intentDigest,
+        expectedKeyId: keyId,
+        trustedAttestorPubkeys: trustedKeys,
+        nowMs: this.options.nowMs?.() ?? Date.now(),
+      });
+      if (!authCheck.valid) {
+        return { status: 422, body: { error: `CUSTODY_GATEWAY_ATTESTATION_REJECTED:${authCheck.reason}` } };
+      }
     }
 
     const opReplayKey = `${intent.operationId.trim()}:${policyCheck.intentDigest}`;

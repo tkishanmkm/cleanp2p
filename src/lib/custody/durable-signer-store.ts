@@ -28,11 +28,13 @@ export interface ReserveCustodySignerInput {
   intent: SigningIntentContract;
   signingSessionId?: string;
   thresholdRequired?: number;
+  attestationId?: string;
+  attestorKeyId?: string;
 }
 
 export interface RecordCustodySignerOutcomeInput {
   operationRowId: string;
-  status: 'SIGNING' | 'SIGNED' | 'BROADCASTED' | 'CONFIRMED' | 'REJECTED' | 'FAILED';
+  status: 'SIGNING' | 'SIGNED' | 'BROADCASTED' | 'CONFIRMED' | 'REJECTED' | 'FAILED' | 'EXPIRED' | 'RETIRED';
   txHash?: string | null;
   signedEnvelopeSha256?: string | null;
   signingSessionId?: string | null;
@@ -41,6 +43,7 @@ export interface RecordCustodySignerOutcomeInput {
 }
 
 export interface CustodySignerDurableStore {
+  verifyReady?(): Promise<void>;
   reserveOperation(input: ReserveCustodySignerInput): Promise<DurableSignerReservationOutcome>;
   recordOutcome(input: RecordCustodySignerOutcomeInput): Promise<void>;
 }
@@ -68,6 +71,16 @@ function normalizeNetworkForDb(networkCode: string): string {
 export class SupabaseCustodySignerDurableStore implements CustodySignerDurableStore {
   constructor(private readonly clientFactory: () => SupabaseClient = getSupabaseServiceClient) {}
 
+  async verifyReady(): Promise<void> {
+    const client = this.clientFactory();
+    const { data, error } = await client.rpc('check_custody_signer_durable_state_ready', {});
+    if (error || !data || typeof data !== 'object' || (data as Record<string, unknown>).ready !== true) {
+      throw new Error(
+        `CUSTODY_SIGNER_DURABLE_STATE_NOT_READY: ${error?.message || JSON.stringify(data || null)}`,
+      );
+    }
+  }
+
   async reserveOperation(input: ReserveCustodySignerInput): Promise<DurableSignerReservationOutcome> {
     const client = this.clientFactory();
     const kytRef = input.intent.policyContext?.kytScreeningId?.trim() || '';
@@ -80,7 +93,7 @@ export class SupabaseCustodySignerDurableStore implements CustodySignerDurableSt
       ? userIdRaw
       : null;
 
-    const { data, error } = await client.rpc('reserve_custody_signer_operation', {
+    const { data, error } = await client.rpc('reserve_custody_signer_operation_v2', {
       p_request_id: input.requestId,
       p_operation_id: input.intent.operationId.trim(),
       p_idempotency_key: input.idempotencyKey,
@@ -100,6 +113,8 @@ export class SupabaseCustodySignerDurableStore implements CustodySignerDurableSt
       p_expires_at: input.intent.expiresAtIso,
       p_signing_session_id: input.signingSessionId ?? randomUUID(),
       p_threshold_required: input.thresholdRequired ?? 2,
+      p_attestation_id: input.attestationId ?? input.intent.policyAuthorization?.payload?.attestationId ?? null,
+      p_attestor_key_id: input.attestorKeyId ?? input.intent.policyAuthorization?.attestorKeyId ?? null,
     });
 
     if (error || !data || typeof data !== 'object') {
@@ -149,7 +164,10 @@ export class SupabaseCustodySignerDurableStore implements CustodySignerDurableSt
 export function resolveOptionalDurableSignerStore(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): CustodySignerDurableStore | undefined {
-  const explicitlyEnabled = env.CUSTODY_SIGNER_DURABLE_STORE === 'true' || env.NODE_ENV === 'production';
+  const explicitlyEnabled =
+    env.CUSTODY_SIGNER_DURABLE_STORE === 'true' ||
+    env.CUSTODY_REQUIRE_DURABLE_STORE === 'true' ||
+    env.NODE_ENV === 'production';
   if (explicitlyEnabled && hasSupabaseServiceConfig()) {
     return new SupabaseCustodySignerDurableStore();
   }

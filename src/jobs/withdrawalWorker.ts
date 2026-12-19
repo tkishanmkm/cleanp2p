@@ -457,8 +457,9 @@ export async function processWithdrawalQueueWithSigner(
 
   // Fail closed before claiming a queue row or allocating nonces when a
   // production/remote non-exportable signer is required but unprovisioned.
+  const durableSignerStore = resolveOptionalDurableSignerStore(process.env);
   try {
-    assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+    assertNonExportableSignerAvailable(process.env, options?.signerProvider, durableSignerStore);
   } catch (signerErr: unknown) {
     return {
       processed: false,
@@ -468,7 +469,7 @@ export async function processWithdrawalQueueWithSigner(
   const remoteSigner = resolveNonExportableSigner(
     process.env,
     options?.signerProvider,
-    resolveOptionalDurableSignerStore(process.env),
+    durableSignerStore,
   );
 
   const circuitCheck = await checkCircuitBreakers();

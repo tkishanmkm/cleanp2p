@@ -1,7 +1,8 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::str::FromStr;
 
 use alloy_rlp::{Encodable, Header};
+use ed25519_dalek::{Signature as Ed25519Sig, VerifyingKey as Ed25519VerifyingKey};
 use bitcoin::base64::Engine as _;
 use bitcoin::hashes::Hash as BtcHash;
 use bitcoin::psbt::Psbt;
@@ -137,12 +138,251 @@ pub struct SigningIntentContract {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct VerifiedAdminApprovalClaim {
+    pub approver_id: String,
+    pub role: String,
+    pub approval_record_id: String,
+    pub aal2_session_verified_at_iso: String,
+    pub approval_digest: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyAuthorizationPayload {
+    pub version: String,
+    pub attestation_id: String,
+    pub key_id: String,
+    pub operation_id: String,
+    pub operation_type: String,
+    pub initiator_user_id: Option<String>,
+    pub asset: String,
+    pub network_code: String,
+    pub chain_id: Option<u64>,
+    pub token_contract: Option<String>,
+    pub source_hot_wallet_address: String,
+    pub destination_address: String,
+    pub amount_base_units: String,
+    pub max_fee_base_units: String,
+    pub intent_digest: String,
+    pub kyt_screening_id: String,
+    pub kyt_provider_name: String,
+    pub kyt_decision: String,
+    pub kyt_outcome: String,
+    pub kyt_evaluated_at_iso: String,
+    pub kyt_raw_response_sha256: String,
+    pub kyt_verification_mode: String,
+    pub approvals_required: usize,
+    pub approved_by: Vec<VerifiedAdminApprovalClaim>,
+    pub policy_version: String,
+    pub issued_at_iso: String,
+    pub expires_at_iso: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignedPolicyAuthorization {
+    pub payload: PolicyAuthorizationPayload,
+    pub attestor_key_id: String,
+    pub signature_hex: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GatewaySignRequest {
     pub request_id: String,
     pub idempotency_key: Option<String>,
     pub key_id: String,
     pub intent_digest: String,
     pub intent: SigningIntentContract,
+    pub policy_authorization: Option<SignedPolicyAuthorization>,
+}
+
+pub fn canonical_policy_authorization_bytes(payload: &PolicyAuthorizationPayload) -> Vec<u8> {
+    let mut sorted_approvals = payload.approved_by.clone();
+    sorted_approvals.sort_by(|a, b| a.approver_id.cmp(&b.approver_id));
+    let approval_tuples: Vec<serde_json::Value> = sorted_approvals
+        .into_iter()
+        .map(|a| {
+            serde_json::json!([
+                a.approver_id.trim(),
+                a.role.trim().to_lowercase(),
+                a.approval_record_id.trim(),
+                a.aal2_session_verified_at_iso.trim(),
+                a.approval_digest.trim().to_lowercase(),
+            ])
+        })
+        .collect();
+
+    let tuple = serde_json::json!([
+        payload.version,
+        payload.attestation_id.trim(),
+        payload.key_id.trim(),
+        payload.operation_id.trim(),
+        payload.operation_type,
+        payload.initiator_user_id.as_ref().map(|s| s.trim().to_string()),
+        payload.asset,
+        payload.network_code,
+        payload.chain_id,
+        payload.token_contract.as_ref().map(|s| s.trim().to_string()),
+        payload.source_hot_wallet_address.trim(),
+        payload.destination_address.trim(),
+        payload.amount_base_units.trim(),
+        payload.max_fee_base_units.trim(),
+        payload.intent_digest.trim().to_lowercase(),
+        payload.kyt_screening_id.trim(),
+        payload.kyt_provider_name.trim().to_lowercase(),
+        payload.kyt_decision,
+        payload.kyt_outcome,
+        payload.kyt_evaluated_at_iso.trim(),
+        payload.kyt_raw_response_sha256.trim().to_lowercase(),
+        payload.kyt_verification_mode,
+        payload.approvals_required,
+        approval_tuples,
+        payload.policy_version.trim(),
+        payload.issued_at_iso.trim(),
+        payload.expires_at_iso.trim(),
+    ]);
+
+    format!("wayones-policy-attestation-v1|{}", serde_json::to_string(&tuple).unwrap_or_default())
+        .into_bytes()
+}
+
+pub fn verify_signed_policy_authorization(
+    auth: &SignedPolicyAuthorization,
+    intent: &SigningIntentContract,
+    expected_intent_digest: &str,
+    expected_key_id: &str,
+    trusted_attestor_pubkeys: &BTreeMap<String, String>,
+    revoked_attestation_ids: &HashSet<String>,
+    now_ms: i64,
+) -> Result<(), String> {
+    let attestor_key_id = auth.attestor_key_id.trim();
+    let pub_hex = trusted_attestor_pubkeys
+        .get(attestor_key_id)
+        .ok_or_else(|| "POLICY_ATTESTOR_KEY_UNTRUSTED".to_string())?;
+    let pub_bytes = hex::decode(pub_hex.trim())
+        .map_err(|_| "POLICY_ATTESTOR_PUBKEY_INVALID".to_string())?;
+    if pub_bytes.len() != 32 {
+        return Err("POLICY_ATTESTOR_PUBKEY_LEN_INVALID".to_string());
+    }
+    let mut pub_arr = [0u8; 32];
+    pub_arr.copy_from_slice(&pub_bytes);
+    let vk = Ed25519VerifyingKey::from_bytes(&pub_arr)
+        .map_err(|_| "POLICY_ATTESTOR_PUBKEY_DECODE_FAILED".to_string())?;
+
+    let sig_bytes = hex::decode(auth.signature_hex.trim())
+        .map_err(|_| "POLICY_ATTESTATION_SIGNATURE_MALFORMED".to_string())?;
+    let sig = Ed25519Sig::from_slice(&sig_bytes)
+        .map_err(|_| "POLICY_ATTESTATION_SIGNATURE_MALFORMED".to_string())?;
+
+    let msg = canonical_policy_authorization_bytes(&auth.payload);
+    vk.verify_strict(&msg, &sig)
+        .map_err(|_| "POLICY_ATTESTATION_SIGNATURE_INVALID".to_string())?;
+
+    let p = &auth.payload;
+    if p.version != "wayones-policy-attestation-v1" {
+        return Err("POLICY_ATTESTATION_VERSION_INVALID".to_string());
+    }
+    let att_id = p.attestation_id.trim();
+    if att_id.len() < 16 || att_id.len() > 64 {
+        return Err("POLICY_ATTESTATION_ID_INVALID".to_string());
+    }
+    if revoked_attestation_ids.contains(att_id) {
+        return Err("POLICY_ATTESTATION_REVOKED".to_string());
+    }
+    if p.key_id.trim() != expected_key_id.trim() {
+        return Err("POLICY_ATTESTATION_KEY_ID_MISMATCH".to_string());
+    }
+
+    let intent_contract_norm = intent.token_contract.as_deref().map(|s| s.trim().to_lowercase());
+    let att_contract_norm = p.token_contract.as_deref().map(|s| s.trim().to_lowercase());
+    if p.operation_id.trim() != intent.operation_id.trim()
+        || p.operation_type != intent.operation_type
+        || p.asset != intent.asset
+        || p.network_code != intent.network_code
+        || p.chain_id != intent.chain_id
+        || att_contract_norm != intent_contract_norm
+        || !p.source_hot_wallet_address.trim().eq_ignore_ascii_case(intent.source_hot_wallet_address.trim())
+        || !p.destination_address.trim().eq_ignore_ascii_case(intent.destination_address.trim())
+        || p.amount_base_units.trim() != intent.amount_base_units.trim()
+        || p.max_fee_base_units.trim() != intent.max_fee_base_units.trim()
+        || !p.intent_digest.trim().eq_ignore_ascii_case(expected_intent_digest.trim())
+    {
+        return Err("POLICY_ATTESTATION_INTENT_MISMATCH".to_string());
+    }
+
+    if p.kyt_provider_name.trim().to_lowercase() != "publicaml"
+        || p.kyt_decision != "APPROVED"
+        || p.kyt_outcome != "APPROVED"
+        || p.kyt_verification_mode != "SERVER_DB_VERIFIED"
+        || !is_valid_hex_64(p.kyt_raw_response_sha256.trim())
+    {
+        return Err("POLICY_ATTESTATION_KYT_INVALID".to_string());
+    }
+
+    if let Some(ctx_kyt) = intent
+        .policy_context
+        .as_ref()
+        .and_then(|c| c.kyt_screening_id.as_deref())
+    {
+        if ctx_kyt.trim().is_empty() {
+            return Err("POLICY_ATTESTATION_KYT_INVALID".to_string());
+        }
+    }
+
+    let kyt_eval_ms = parse_iso_ms(&p.kyt_evaluated_at_iso)
+        .map_err(|_| "POLICY_ATTESTATION_KYT_STALE".to_string())?;
+    if kyt_eval_ms > now_ms + 60_000 || now_ms - kyt_eval_ms > 15 * 60_000 {
+        return Err("POLICY_ATTESTATION_KYT_STALE".to_string());
+    }
+
+    let issued_ms = parse_iso_ms(&p.issued_at_iso)
+        .map_err(|_| "POLICY_ATTESTATION_EXPIRED".to_string())?;
+    let exp_ms = parse_iso_ms(&p.expires_at_iso)
+        .map_err(|_| "POLICY_ATTESTATION_EXPIRED".to_string())?;
+    if issued_ms > now_ms + 5_000 || exp_ms <= now_ms {
+        return Err("POLICY_ATTESTATION_EXPIRED".to_string());
+    }
+
+    if p.approved_by.len() < p.approvals_required {
+        return Err("POLICY_ATTESTATION_APPROVALS_INSUFFICIENT".to_string());
+    }
+
+    let mut seen_approvers = HashSet::new();
+    for app in &p.approved_by {
+        let id = app.approver_id.trim();
+        let role = app.role.trim().to_lowercase();
+        if id.is_empty()
+            || p.initiator_user_id
+                .as_deref()
+                .map(|u| u.trim() == id)
+                .unwrap_or(false)
+        {
+            return Err("POLICY_ATTESTATION_SELF_APPROVAL_FORBIDDEN".to_string());
+        }
+        if role.is_empty()
+            || role.contains("support")
+            || role.contains("user")
+            || role.contains("customer")
+            || role.contains("read_only")
+            || role.contains("readonly")
+        {
+            return Err("POLICY_ATTESTATION_APPROVER_ROLE_INSUFFICIENT".to_string());
+        }
+        let aal2_ms = parse_iso_ms(&app.aal2_session_verified_at_iso)
+            .map_err(|_| "POLICY_ATTESTATION_APPROVAL_UNVERIFIED".to_string())?;
+        if aal2_ms > now_ms + 5_000 || app.approval_record_id.trim().is_empty() {
+            return Err("POLICY_ATTESTATION_APPROVAL_UNVERIFIED".to_string());
+        }
+        if !is_valid_hex_64(app.approval_digest.trim()) {
+            return Err("POLICY_ATTESTATION_APPROVAL_DIGEST_INVALID".to_string());
+        }
+        if !seen_approvers.insert(id.to_string()) {
+            return Err("POLICY_ATTESTATION_DUPLICATE_APPROVER".to_string());
+        }
+    }
+
+    Ok(())
 }
 
 #[derive(Debug, Clone)]

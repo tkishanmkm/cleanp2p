@@ -728,7 +728,7 @@ export async function fundGasForAddress(
     throw new Error('EVM gas funding requires a database-claimed sweep ID and active worker lease.');
   }
   await assertPreBroadcastOwnership(sweepId, workerId, 'GAS_FUNDING');
-  assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
   const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
 
   let hotWalletAddress: string;
@@ -1251,7 +1251,7 @@ export async function fundTronGasForAddress(
     throw new Error('TRON gas funding requires a database-claimed sweep ID and active worker lease.');
   }
   await assertPreBroadcastOwnership(sweepId, workerId, 'GAS_FUNDING');
-  assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
 
   if (sweepId && workerId) {
     const { data: claimRes, error: claimErr } = await supabaseAdmin.rpc('claim_gas_funding_operation', {
@@ -1606,7 +1606,7 @@ export async function delegateEnergyFromPool(
   energyNeeded: number,
   options?: SweeperSignerOptions
 ): Promise<{ success: boolean; delegatedAmountSun: bigint }> {
-  assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
   const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
   const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
 
@@ -1911,7 +1911,7 @@ export async function undelegateEnergyToPool(
   workerId: string,
   options?: SweeperSignerOptions
 ): Promise<boolean> {
-  assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
   const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
   const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
 
@@ -2195,7 +2195,7 @@ export async function sweepTronDepositAddress(
   let delegatedEnergy = false;
 
   try {
-    assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+    assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
     const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
 
     let childTronPrivKey = '';
@@ -2763,7 +2763,7 @@ export async function sweepBtcDepositAddress(
   }
   const stopHeartbeat = startSweeperHeartbeat(sweepId, workerId);
   try {
-    assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+    assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
     const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
 
     let btcChildPrivKeyHex = '';
@@ -3097,7 +3097,7 @@ export async function sweepLtcDepositAddress(
   }
   const stopHeartbeat = startSweeperHeartbeat(sweepId, workerId);
   try {
-    assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+    assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
     const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
 
     let ltcChildPrivKeyHex = '';
@@ -3433,7 +3433,7 @@ export async function sweepUserDepositAddress(
     return { address: depositAddress, network: normNet || 'UNKNOWN', amountSwept: '0', txHash: '', status: 'FAILED', error: 'A database-claimed sweep ID and worker lease are required before deposit sweep.' };
   }
 
-  assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
 
   if (normNet === 'TRC20' || normNet === 'TRON' || normAsset === 'TRX') {
     return sweepTronDepositAddress(depositAddress, derivationIndex, sweepId, workerId, options);
@@ -5821,7 +5821,7 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
     return [];
   }
 
-  assertNonExportableSignerAvailable(process.env, options?.signerProvider);
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
 
   const workerId = randomUUID();
   const results: SweepResult[] = [];
