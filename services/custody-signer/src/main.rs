@@ -18,6 +18,7 @@ use wayones_custody_signer::transport::{
     coordinate_distributed_dkg, coordinate_distributed_refresh, coordinate_distributed_repair,
     HttpPeerTransport, PeerTransport,
 };
+use zeroize::Zeroizing;
 
 fn env_required(name: &str) -> Result<String, String> {
     env::var(name)
@@ -30,15 +31,18 @@ fn env_required(name: &str) -> Result<String, String> {
 fn load_secret_from_file_or_env(prefix: &str) -> Result<SecretHexString, String> {
     if let Ok(path) = env::var(format!("{prefix}_FILE")) {
         if !path.trim().is_empty() {
-            let content = std::fs::read_to_string(path.trim())
-                .map_err(|e| format!("{prefix}_FILE_READ_FAILED:{e}"))?;
+            let content = Zeroizing::new(
+                std::fs::read_to_string(path.trim())
+                    .map_err(|_| format!("{prefix}_FILE_READ_FAILED"))?,
+            );
             return Ok(SecretHexString {
                 value: content.trim().to_string(),
             });
         }
     }
+    let value = Zeroizing::new(env_required(&format!("{prefix}_HEX"))?);
     Ok(SecretHexString {
-        value: env_required(&format!("{prefix}_HEX"))?,
+        value: value.to_string(),
     })
 }
 
@@ -48,7 +52,7 @@ fn load_kek_for_test_env(prefix: &str) -> Result<ShareKek, String> {
             return ShareKek::from_file(PathBuf::from(path.trim()).as_path());
         }
     }
-    let hex = env_required(&format!("{prefix}_KEK_HEX"))?;
+    let hex = Zeroizing::new(env_required(&format!("{prefix}_KEK_HEX"))?);
     ShareKek::from_hex(&hex)
 }
 
