@@ -621,6 +621,7 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
   // 5. Server-Authoritative Fee and USD Quote. Any missing RPC, live price,
   // hot-wallet signer, or governance setting blocks the request before reservation.
   let feeInfo: AuthoritativeWithdrawalFee;
+  let usdEquivalentText: string;
   let usdEquivalent: number;
   try {
     feeInfo = await resolveAuthoritativeWithdrawalFee(
@@ -629,7 +630,8 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
       validDestination,
       strictAmount.decimal,
     );
-    usdEquivalent = await calculateWithdrawalUsdEquivalent(assetSymbol, strictAmount.decimal);
+    usdEquivalentText = await calculateWithdrawalUsdEquivalent(assetSymbol, strictAmount.decimal);
+    usdEquivalent = Number(usdEquivalentText);
   } catch {
     return {
       success: false,
@@ -639,7 +641,10 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
       statusCode: 503,
     };
   }
-  if (!Number.isFinite(usdEquivalent) || usdEquivalent < 5) {
+  if (
+    !Number.isFinite(usdEquivalent) ||
+    BigInt(usdEquivalentText.replace('.', '')) < 500n
+  ) {
     return {
       success: false,
       status: 'MIN_WITHDRAWAL_USD_NOT_MET',
@@ -732,7 +737,7 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
     p_amount: strictAmount.decimal,
     p_fee: feeInfo.feeCryptoText,
     p_asset: assetSymbol,
-    p_usd_equivalent: usdEquivalent,
+    p_usd_equivalent: usdEquivalentText,
     p_idempotency_key: input.idempotencyKey,
   });
 
