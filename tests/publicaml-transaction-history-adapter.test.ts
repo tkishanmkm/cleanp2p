@@ -202,7 +202,7 @@ test('wrong tx hash, block, focus direction, token contract, and partial history
     'KYT_TRANSACTION_HISTORY_PARTIAL');
 });
 
-test('provider outages, deprecated endpoint responses, and unsupported Litecoin fail closed', async () => {
+test('provider outages, unsunset deprecation review, sunset and unsupported Litecoin fail closed', async () => {
   const throttled = sequentialFetch([
     { status: 429, raw: 'rate limited', headers: { 'Retry-After': '17' } },
   ]);
@@ -211,12 +211,26 @@ test('provider outages, deprecated endpoint responses, and unsupported Litecoin 
   assert.equal(throttledResult.errorCode, 'KYT_RATE_LIMITED_429');
   assert.equal(throttledResult.retryAfterSeconds, 17);
 
+  // PublicAML still lists the v1 history operation and does not publish a Sunset date.
+  // Its deprecation header may supply evidence, but the consuming policy must demote it to REVIEW.
   const deprecated = sequentialFetch([
-    { body: historyBody(), headers: { Deprecation: 'true', Sunset: 'Wed, 31 Dec 2026 00:00:00 GMT' } },
+    { body: historyBody(), headers: { Deprecation: 'true', 'X-API-Recommended-Version': 'v2' } },
+    { body: enrichBody() },
   ]);
   const deprecatedResult = await screenPublicAmlTransactionHistory(input(), { NODE_ENV: 'test' }, deprecated.fetchImpl as typeof fetch);
-  assert.equal(deprecatedResult.ok, false);
-  assert.equal(deprecatedResult.errorCode, 'KYT_SUPPORTED_ENDPOINT_DEPRECATED');
+  assert.equal(deprecatedResult.ok, true);
+  assert.equal(deprecatedResult.deprecatedHeader, true);
+  assert.equal(deprecatedResult.sunsetHeader, null);
+  assert.equal((deprecatedResult.body?.risk as Record<string, unknown>).decision, 'allow');
+
+  const sunset = sequentialFetch([
+    { body: historyBody(), headers: { Deprecation: 'true', Sunset: 'Wed, 31 Dec 2026 00:00:00 GMT' } },
+  ]);
+  const sunsetResult = await screenPublicAmlTransactionHistory(input(), { NODE_ENV: 'test' }, sunset.fetchImpl as typeof fetch);
+  assert.equal(sunsetResult.ok, false);
+  assert.equal(sunsetResult.errorCode, 'KYT_PROVIDER_ENDPOINT_SUNSET');
+  assert.equal(sunsetResult.deprecatedHeader, true);
+  assert.ok(sunsetResult.sunsetHeader);
 
   let called = false;
   const unsupported = await screenPublicAmlTransactionHistory(
