@@ -18,7 +18,7 @@ export function multiplyPositiveDecimalStringsCeil(
     throw new RangeError('Invalid decimal output precision.');
   }
 
-  const parsePositiveDecimal = (value: string): { coefficient: bigint; scale: number } => {
+  const parsePositiveDecimal = (value: string, allowExponent: boolean): { coefficient: bigint; scale: number } => {
     if (typeof value !== 'string' || value.length === 0 || value.length > 128) {
       throw new TypeError('A bounded positive decimal string is required.');
     }
@@ -26,6 +26,10 @@ export function multiplyPositiveDecimalStringsCeil(
     const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(value);
     if (!match) {
       throw new TypeError('A positive decimal value is required.');
+    }
+
+    if (!allowExponent && match[3] !== undefined) {
+      throw new TypeError('The amount operand must use plain decimal notation.');
     }
 
     const integerPart = match[1];
@@ -60,8 +64,8 @@ export function multiplyPositiveDecimalStringsCeil(
     return { coefficient, scale };
   };
 
-  const leftValue = parsePositiveDecimal(left);
-  const rightValue = parsePositiveDecimal(right);
+  const leftValue = parsePositiveDecimal(left, false);
+  const rightValue = parsePositiveDecimal(right, true);
   const coefficient = leftValue.coefficient * rightValue.coefficient;
   const scale = leftValue.scale + rightValue.scale;
   if (scale > 120) {
