@@ -6029,7 +6029,7 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
       .maybeSingle();
     const { data: previousKyt, error: previousKytError } = await supabaseAdmin
       .from('onchain_kyt_screenings')
-      .select('id, tx_hash, block_hash, network_code, asset_code, decision, canonical_outcome, partial_evidence, deprecated_endpoint_detected, participant_addresses, counterparty_addresses, transaction_screening_reference, transaction_decision, transaction_block_number, transaction_focus_address, token_contract, raw_response_sha256, reason_codes, evaluated_at')
+      .select('id, tx_hash, block_hash, network_code, asset_code, decision, canonical_outcome, partial_evidence, deprecated_endpoint_detected, participant_addresses, counterparty_addresses, transaction_screening_reference, transaction_decision, transaction_block_number, transaction_focus_address, token_contract, raw_response_sha256, reason_codes, sanitized_evidence, evaluated_at')
       .eq('operation_type', 'deposit')
       .eq('operation_id', depositId)
       .eq('decision', 'APPROVED')
@@ -6076,10 +6076,34 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
     const depositBlockHash = typeof depositForKyt?.block_hash === 'string'
       ? depositForKyt.block_hash.trim()
       : '';
+    const priorSanitizedEvidence =
+      previousKyt?.sanitized_evidence && typeof previousKyt.sanitized_evidence === 'object' &&
+      !Array.isArray(previousKyt.sanitized_evidence)
+        ? previousKyt.sanitized_evidence as Record<string, unknown>
+        : {};
+    const expectedVerificationMethod = expectedKytNetwork === 'BTC'
+      ? 'UTXO_CANONICAL_TRANSACTION_AND_OUTPUT'
+      : ['TRC20', 'TRON'].includes(expectedKytNetwork)
+        ? 'TRON_SOLIDITY_RECEIPT_AND_TRANSFER'
+        : ['ETH', 'ERC20', 'BEP20', 'BSC'].includes(expectedKytNetwork)
+          ? 'EVM_CANONICAL_RECEIPT_AND_TRANSFER'
+          : null;
+    const priorTransactionEvidenceDigest = priorSanitizedEvidence.transactionEvidenceDigest;
+    const priorTransactionEvidenceComplete =
+      priorSanitizedEvidence.transactionEvidenceMode === 'CHAIN_VERIFIED_PARTICIPANT_V2_ENRICH' &&
+      priorSanitizedEvidence.transactionEvidenceParticipantsComplete === true &&
+      priorSanitizedEvidence.transactionVerificationMethod === expectedVerificationMethod &&
+      typeof priorTransactionEvidenceDigest === 'string' &&
+      /^[a-f0-9]{64}$/i.test(priorTransactionEvidenceDigest) &&
+      typeof priorSanitizedEvidence.transactionBlockHash === 'string' &&
+      priorSanitizedEvidence.transactionBlockHash.toLowerCase() === previousKytBlockHash.toLowerCase() &&
+      typeof priorSanitizedEvidence.transactionFocusAddress === 'string' &&
+      normalizeKytParticipant(priorSanitizedEvidence.transactionFocusAddress) === normalizeKytParticipant(String(depositForKyt?.to_address || ''));
     const previousKytTransactionProofComplete =
       previousKyt?.decision === 'APPROVED' &&
       previousKyt?.canonical_outcome === 'APPROVED' &&
       previousKyt?.partial_evidence !== true &&
+      priorTransactionEvidenceComplete &&
       previousKyt?.deprecated_endpoint_detected !== true &&
       String(previousKyt?.network_code || '').toUpperCase().trim() === expectedKytNetwork &&
       String(previousKyt?.asset_code || '').toUpperCase().trim() === expectedKytAsset &&
@@ -6146,6 +6170,20 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
         tx_hash: depositForKyt.tx_hash,
         block_hash: previousKyt.block_hash,
         token_contract: previousKyt.token_contract ?? null,
+        sanitized_evidence: {
+          ...(sweepKytResult.sanitizedEvidence && typeof sweepKytResult.sanitizedEvidence === 'object'
+            ? sweepKytResult.sanitizedEvidence
+            : {}),
+          ...priorSanitizedEvidence,
+          transactionEvidenceMode: priorSanitizedEvidence.transactionEvidenceMode,
+          transactionEvidenceDigest: priorSanitizedEvidence.transactionEvidenceDigest,
+          transactionEvidenceParticipantsComplete: priorSanitizedEvidence.transactionEvidenceParticipantsComplete,
+          transactionVerificationMethod: priorSanitizedEvidence.transactionVerificationMethod,
+          transactionBlockHash: priorSanitizedEvidence.transactionBlockHash,
+          transactionFocusAddress: priorSanitizedEvidence.transactionFocusAddress,
+          sweepAddressRiskRefresh: true,
+          priorKytScreeningId: previousKyt.id,
+        },
         transaction_screening_reference: previousKyt.transaction_screening_reference,
         transaction_risk_score: previousKyt.transaction_risk_score ?? null,
         transaction_risk_level: previousKyt.transaction_risk_level ?? null,
