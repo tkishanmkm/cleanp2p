@@ -56,6 +56,7 @@ function createCleanKytRow(overrides: Record<string, unknown> = {}) {
 function buildMockAttestorSupabase(opts: {
   kytRow?: Record<string, unknown> | null;
   dualThresholdUsd?: number;
+  usdEquivalent?: number;
   approvals?: Array<{
     id: string;
     approverId: string;
@@ -67,13 +68,41 @@ function buildMockAttestorSupabase(opts: {
     revoked?: boolean;
     consumed?: boolean;
   }>;
+  withdrawalPolicy?: Record<string, unknown>;
+  atomicPolicy?: Record<string, unknown> | null;
 }) {
   const consumedIds = new Set<string>();
   const client = {
     from(table: string) {
-      assert.equal(table, 'onchain_kyt_screenings');
+      let row: Record<string, unknown> | null = null;
+      if (table === 'onchain_withdrawals') {
+        row = {
+          id: BASE_OP_UUID,
+          user_id: BASE_USER_ID,
+          network: 'ERC20',
+          to_address: BASE_DEST_EVM,
+          amount: '25',
+          asset_symbol: 'USDT',
+          status: 'PENDING',
+        };
+      } else if (table === 'withdrawals') {
+        row = {
+          id: BASE_OP_UUID,
+          user_id: BASE_USER_ID,
+          network: 'ERC20',
+          to_address: BASE_DEST_EVM,
+          amount: '25',
+          asset_symbol: 'USDT',
+          usd_equivalent: opts.usdEquivalent ?? 100,
+          status: 'queued',
+        };
+      } else if (table !== 'onchain_kyt_screenings') {
+        throw new Error('UNEXPECTED_ATTESTOR_TABLE:' + table);
+      }
       return {
         select() { return this; },
+        eq() { return this; },
+        maybeSingle: async () => ({ data: row, error: null }),
         or() { return this; },
         order() { return this; },
         limit: async () => ({
@@ -83,6 +112,22 @@ function buildMockAttestorSupabase(opts: {
       };
     },
     async rpc(fn: string, args: Record<string, unknown>) {
+      if (fn === 'load_authoritative_custody_withdrawal_limits') {
+        return {
+          data: {
+            maxSingleWithdrawalUsd: 4000,
+            dailyWithdrawalLimitUsd: 10000,
+            approvalThresholdUsd: opts.dualThresholdUsd ?? 2000,
+            withdrawalsEnabled: true,
+            globalKillSwitchActive: false,
+            preventWithdrawals: false,
+            emergencyMode: false,
+            rolling24hUsd: 0,
+            ...(opts.withdrawalPolicy ?? {}),
+          },
+          error: null,
+        };
+      }
       assert.equal(fn, 'consume_authoritative_custody_approvals');
       const threshold = opts.dualThresholdUsd ?? 2000;
       const usd = typeof args.p_usd_amount === 'number' ? args.p_usd_amount : 0;
@@ -120,6 +165,16 @@ function buildMockAttestorSupabase(opts: {
             aal2SessionVerifiedAtIso: a.aal2VerifiedAtIso,
             approvalDigest: a.approvalDigest,
           })),
+          withdrawalPolicySnapshot: opts.atomicPolicy === undefined ? {
+            maxSingleWithdrawalUsd: 4000,
+            dailyWithdrawalLimitUsd: 10000,
+            rolling24hBeforeUsd: 0,
+            withdrawalUsd: opts.usdEquivalent ?? 100,
+            withdrawalsEnabled: true,
+            globalKillSwitchActive: false,
+            preventWithdrawals: false,
+            emergencyMode: false,
+          } : opts.atomicPolicy,
         },
         error: null,
       };
@@ -288,6 +343,7 @@ test('Priority 1: attestor ignores caller-supplied approvals, enforces DB policy
         supabaseClient: buildMockAttestorSupabase({
           kytRow: createCleanKytRow(),
           dualThresholdUsd: 2000,
+          usdEquivalent: 3500,
           approvals: [
             {
               id: 'cccccccc-cccc-4ccc-8ccc-000000000001',
@@ -434,4 +490,93 @@ test('Priority 2: attestor fails closed on every KYT mismatch (dest, focus, net,
   assert.equal(normalizeChainAddressForKyt('ERC20', '0xAbCd'), '0xabcd');
   assert.equal(normalizeChainAddressForKyt('TRC20', 'TAbCd123'), 'TAbCd123');
   assert.equal(normalizeChainAddressForKyt('BTC', 'BC1QTestAddress'), 'bc1qtestaddress');
+});
+
+test('Priority 3: withdrawal attestor enforces authoritative platform enablement, kill switches, single cap, daily cap and USD binding', async () => {
+  const seedHex = randomBytes(32).toString('hex');
+  const now = Date.now();
+  const approval = [{
+    id: 'eeeeeeee-eeee-4eee-8eee-000000000001',
+    approverId: '88888888-8888-4888-8888-000000000001',
+    role: 'super_admin',
+    aal2VerifiedAtIso: new Date(now - 5_000).toISOString(),
+    approvalDigest: '77'.repeat(32),
+  }];
+
+  const cases: Array<{ name: string; policy: Record<string, unknown>; code: RegExp }> = [
+    { name: 'platform withdrawals disabled', policy: { withdrawalsEnabled: false }, code: /POLICY_ATTESTOR_WITHDRAWALS_DISABLED/ },
+    { name: 'platform kill switch active', policy: { globalKillSwitchActive: true }, code: /POLICY_ATTESTOR_WITHDRAWALS_DISABLED/ },
+    { name: 'system withdrawal pause active', policy: { preventWithdrawals: true }, code: /POLICY_ATTESTOR_WITHDRAWALS_DISABLED/ },
+    { name: 'emergency mode active', policy: { emergencyMode: true }, code: /POLICY_ATTESTOR_WITHDRAWALS_DISABLED/ },
+    { name: 'single withdrawal cap exceeded', policy: { maxSingleWithdrawalUsd: 50 }, code: /POLICY_ATTESTOR_WITHDRAWAL_MAX_SINGLE_LIMIT_EXCEEDED/ },
+    { name: 'rolling 24 hour cap exceeded', policy: { dailyWithdrawalLimitUsd: 500, rolling24hUsd: 450 }, code: /POLICY_ATTESTOR_WITHDRAWAL_DAILY_LIMIT_EXCEEDED/ },
+    { name: 'daily governance missing', policy: { dailyWithdrawalLimitUsd: null }, code: /POLICY_ATTESTOR_WITHDRAWAL_GOVERNANCE_INVALID/ },
+  ];
+
+  for (const tc of cases) {
+    const intent = buildIntent();
+    const db = buildMockAttestorSupabase({
+      kytRow: createCleanKytRow(),
+      approvals: approval,
+      withdrawalPolicy: tc.policy,
+    });
+    await assert.rejects(
+      () => issueServerVerifiedPolicyAuthorization({
+        supabaseClient: db,
+        intent,
+        intentDigest: computeCanonicalSigningIntentDigest(intent),
+        keyId: 'k1',
+        attestorKeyId: 'att-k1',
+        attestorPrivateKeyHex: seedHex,
+      }),
+      tc.code,
+      `Expected authoritative withdrawal governance to reject: ${tc.name}`,
+    );
+  }
+
+  const mismatchedIntent = buildIntent({}, { usdAmount: 99 });
+  await assert.rejects(
+    () => issueServerVerifiedPolicyAuthorization({
+      supabaseClient: buildMockAttestorSupabase({ kytRow: createCleanKytRow(), approvals: approval }),
+      intent: mismatchedIntent,
+      intentDigest: computeCanonicalSigningIntentDigest(mismatchedIntent),
+      keyId: 'k1',
+      attestorKeyId: 'att-k1',
+      attestorPrivateKeyHex: seedHex,
+    }),
+    /POLICY_ATTESTOR_WITHDRAWAL_USD_VALUE_MISMATCH/,
+  );
+});
+
+test('Priority 4: attestor rejects missing or altered atomic withdrawal policy snapshot returned with consumed approvals', async () => {
+  const seedHex = randomBytes(32).toString('hex');
+  const now = Date.now();
+  const approvals = [{
+    id: 'ffffffff-ffff-4fff-8fff-000000000001',
+    approverId: '88888888-8888-4888-8888-000000000001',
+    role: 'super_admin',
+    aal2VerifiedAtIso: new Date(now - 5_000).toISOString(),
+    approvalDigest: '88'.repeat(32),
+  }];
+  const cases: Array<{ name: string; atomicPolicy: Record<string, unknown> | null; code: RegExp }> = [
+    { name: 'missing snapshot', atomicPolicy: null, code: /POLICY_ATTESTOR_ATOMIC_WITHDRAWAL_POLICY_SNAPSHOT_MISSING/ },
+    { name: 'atomic pause changed', atomicPolicy: { maxSingleWithdrawalUsd: 4000, dailyWithdrawalLimitUsd: 10000, rolling24hBeforeUsd: 0, withdrawalUsd: 100, withdrawalsEnabled: true, globalKillSwitchActive: false, preventWithdrawals: true, emergencyMode: false }, code: /POLICY_ATTESTOR_ATOMIC_WITHDRAWAL_POLICY_DISABLED/ },
+    { name: 'atomic snapshot single cap breach', atomicPolicy: { maxSingleWithdrawalUsd: 50, dailyWithdrawalLimitUsd: 10000, rolling24hBeforeUsd: 0, withdrawalUsd: 100, withdrawalsEnabled: true, globalKillSwitchActive: false, preventWithdrawals: false, emergencyMode: false }, code: /POLICY_ATTESTOR_ATOMIC_WITHDRAWAL_SINGLE_LIMIT_EXCEEDED/ },
+    { name: 'atomic snapshot daily cap breach', atomicPolicy: { maxSingleWithdrawalUsd: 4000, dailyWithdrawalLimitUsd: 150, rolling24hBeforeUsd: 60, withdrawalUsd: 100, withdrawalsEnabled: true, globalKillSwitchActive: false, preventWithdrawals: false, emergencyMode: false }, code: /POLICY_ATTESTOR_ATOMIC_WITHDRAWAL_DAILY_LIMIT_EXCEEDED/ },
+  ];
+  for (const tc of cases) {
+    const intent = buildIntent();
+    await assert.rejects(
+      () => issueServerVerifiedPolicyAuthorization({
+        supabaseClient: buildMockAttestorSupabase({ kytRow: createCleanKytRow(), approvals, atomicPolicy: tc.atomicPolicy }),
+        intent,
+        intentDigest: computeCanonicalSigningIntentDigest(intent),
+        keyId: 'k1',
+        attestorKeyId: 'att-k1',
+        attestorPrivateKeyHex: seedHex,
+      }),
+      tc.code,
+      `Expected atomic policy snapshot to reject: ${tc.name}`,
+    );
+  }
 });

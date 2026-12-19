@@ -57,6 +57,13 @@ async function withRole(client, role, sub, fn) {
   }
 }
 
+async function withJwtClaims(client, subject, claims, fn) {
+  return withRole(client, 'authenticated', subject, async () => {
+    const payload = { ...claims, sub: subject, role: 'authenticated' };
+    await client.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify(payload)]);
+    return fn();
+  });
+}
 test(
   'disposable PostgreSQL 17: authoritative custody approvals, v2 durable state, KYT binding, stale retirement, RLS & clean rollback',
   { skip: SKIP_REASON },
@@ -113,6 +120,9 @@ test(
         'CREATE ROLE service_role NOLOGIN BYPASSRLS;',
         'GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;',
         'CREATE SCHEMA auth;',
+`CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$;`,
+`CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_setting('request.jwt.claim.role', true) $$;`,
+`CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;`,
         'GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;',
         'CREATE TABLE auth.users (id uuid PRIMARY KEY, email text);',
         `CREATE TABLE public.profiles (
@@ -128,11 +138,19 @@ test(
           is_restricted boolean DEFAULT false,
           is_on_hold boolean DEFAULT false,
           is_emergency_frozen boolean DEFAULT false,
-          is_minor_restricted boolean DEFAULT false
+          is_minor_restricted boolean DEFAULT false,
+          is_withdrawal_locked boolean DEFAULT false,
+          withdrawals_disabled boolean DEFAULT false,
+          is_kyc_locked boolean DEFAULT false,
+          kyc_status text DEFAULT 'approved',
+          password_changed_at timestamptz
         );`,
         'CREATE TABLE public.app_admins (user_id uuid PRIMARY KEY REFERENCES auth.users(id));',
-        'CREATE TABLE public.platform_settings (id int PRIMARY KEY DEFAULT 1, withdrawal_approval_threshold_usd numeric NOT NULL DEFAULT 2000.00);',
-        'INSERT INTO public.platform_settings (id, withdrawal_approval_threshold_usd) VALUES (1, 2000.00);',
+        'CREATE TABLE public.platform_settings (id int PRIMARY KEY DEFAULT 1, withdrawal_approval_threshold_usd numeric NOT NULL DEFAULT 2000.00, max_single_withdrawal_usd numeric NOT NULL DEFAULT 4000.00, daily_withdrawal_limit_usd numeric NOT NULL DEFAULT 10000.00, withdrawals_enabled boolean NOT NULL DEFAULT true, global_kill_switch_active boolean NOT NULL DEFAULT false, password_change_withdrawal_hold_hours numeric NOT NULL DEFAULT 24);',
+        'INSERT INTO public.platform_settings (id, withdrawal_approval_threshold_usd, max_single_withdrawal_usd, daily_withdrawal_limit_usd, withdrawals_enabled, global_kill_switch_active) VALUES (1, 2000.00, 4000.00, 10000.00, true, false);',
+        'CREATE TABLE public.system_settings (key text PRIMARY KEY, value jsonb NOT NULL);',
+        `INSERT INTO public.system_settings(key, value) VALUES ('prevent_withdrawals', 'false'::jsonb), ('emergency_mode', 'false'::jsonb);`,
+        'CREATE TABLE public.withdrawals (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), status text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), usd_equivalent numeric(18,2));',
         `CREATE OR REPLACE FUNCTION public.is_active_admin_identity(p_user_id uuid)
         RETURNS boolean
         LANGUAGE sql
@@ -178,6 +196,10 @@ test(
         'supabase/migrations/20261219100000_custody_signer_durable_state.sql',
         'supabase/migrations/20261219110000_custody_signer_strict_recovery.sql',
         'supabase/migrations/20261219120000_custody_authoritative_approvals.sql',
+        'supabase/migrations/20261219130000_custody_approval_authenticated_boundary.sql',
+        'supabase/migrations/20261219140000_custody_authoritative_withdrawal_limits.sql',
+        'supabase/migrations/20261219150000_custody_atomic_withdrawal_approval_policy.sql',
+        'supabase/migrations/20261219160000_custody_durable_attestor_replay.sql',
       ]) {
         const sql = readFileSync(join(process.cwd(), relPath), 'utf8');
         await pool.query(sql);
@@ -186,6 +208,56 @@ test(
 
       const client = await pool.connect();
       try {
+        // 0. Durable policy-attestor replay claims are service_role-only and atomic across instances.
+        const replayRequestId = 'eeeeeeee-eeee-4eee-8eee-000000000016';
+        const replayDigest = 'a'.repeat(64);
+        const replayFunctionPrivileges = await client.query(
+          "SELECT has_function_privilege('service_role', 'public.claim_custody_policy_attestor_request(uuid,text,text)', 'EXECUTE') AS service_can_call, has_function_privilege('authenticated', 'public.claim_custody_policy_attestor_request(uuid,text,text)', 'EXECUTE') AS user_can_call, has_function_privilege('anon', 'public.claim_custody_policy_attestor_request(uuid,text,text)', 'EXECUTE') AS anon_can_call, has_table_privilege('service_role', 'public.custody_policy_attestor_requests', 'SELECT') AS service_can_read_table",
+        );
+        assert.equal(replayFunctionPrivileges.rows[0].service_can_call, true);
+        assert.equal(replayFunctionPrivileges.rows[0].user_can_call, false);
+        assert.equal(replayFunctionPrivileges.rows[0].anon_can_call, false);
+        assert.equal(replayFunctionPrivileges.rows[0].service_can_read_table, false);
+
+        const claimReplayRequest = (requestId, keyId, digest) => withRole(client, 'service_role', '', () => client.query(
+          'SELECT public.claim_custody_policy_attestor_request($1, $2, $3) AS claimed',
+          [requestId, keyId, digest],
+        ));
+        const initialReplayClaim = await claimReplayRequest(replayRequestId, 'attestor-k1', replayDigest);
+        assert.equal(initialReplayClaim.rows[0].claimed, true);
+        const duplicateReplayClaim = await claimReplayRequest(replayRequestId, 'attestor-k1', replayDigest);
+        assert.equal(duplicateReplayClaim.rows[0].claimed, false);
+        const changedReplayClaim = await claimReplayRequest(replayRequestId, 'attestor-k2', 'b'.repeat(64));
+        assert.equal(changedReplayClaim.rows[0].claimed, false);
+        await assert.rejects(
+          () => withRole(client, 'service_role', '', () => client.query(
+            'SELECT * FROM public.custody_policy_attestor_requests',
+          )),
+          /permission denied/i,
+        );
+        await assert.rejects(
+          () => withRole(client, 'authenticated', userA, () => client.query(
+            'SELECT public.claim_custody_policy_attestor_request($1, $2, $3)',
+            [replayRequestId, 'attestor-k1', replayDigest],
+          )),
+          /permission denied/i,
+        );
+        await assert.rejects(
+          () => withRole(client, 'anon', '', () => client.query(
+            'SELECT public.claim_custody_policy_attestor_request($1, $2, $3)',
+            [replayRequestId, 'attestor-k1', replayDigest],
+          )),
+          /permission denied/i,
+        );
+        await client.query(
+          'UPDATE public.custody_policy_attestor_requests SET received_at = now() - interval \'130 seconds\', expires_at = now() - interval \'1 second\' WHERE request_id = $1',
+          [replayRequestId],
+        );
+        const expiredReplayClaim = await claimReplayRequest(replayRequestId, 'attestor-k2', 'b'.repeat(64));
+        assert.equal(expiredReplayClaim.rows[0].claimed, true);
+        const postReclaimReplay = await claimReplayRequest(replayRequestId, 'attestor-k2', 'b'.repeat(64));
+        assert.equal(postReclaimReplay.rows[0].claimed, false);
+
         // 1. Verify deep readiness check + role privilege isolation
         const readyRes = await client.query('SELECT public.check_custody_signer_durable_state_ready() AS out');
         assert.equal(readyRes.rows[0].out.ready, true);
@@ -250,11 +322,123 @@ test(
 
         // 3. Authoritative admin approvals (Priority 1): self, support, suspended, stale AAL2 rejected; valid admins succeed & consume atomically
         const digest1 = 'a'.repeat(64);
+        const withdrawalOpId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb9';
+        const priorWithdrawalId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb8';
+        await client.query(
+          "INSERT INTO public.withdrawals(id, user_id, status, created_at, usd_equivalent) VALUES ($1, $3, 'processing', now(), 100.00), ($2, $3, 'completed', now() - interval '1 hour', 3950.00)",
+          [withdrawalOpId, priorWithdrawalId, userA],
+        );
+        const policySnapshot = await withRole(client, 'service_role', '', () => client.query(
+          'SELECT public.load_authoritative_custody_withdrawal_limits($1, $2) AS out', [userA, withdrawalOpId],
+        ));
+        assert.equal(Number(policySnapshot.rows[0].out.maxSingleWithdrawalUsd), 4000);
+        assert.equal(Number(policySnapshot.rows[0].out.dailyWithdrawalLimitUsd), 10000);
+        assert.equal(Number(policySnapshot.rows[0].out.rolling24hUsd), 3950);
+        assert.equal(policySnapshot.rows[0].out.withdrawalsEnabled, true);
+        assert.equal(policySnapshot.rows[0].out.globalKillSwitchActive, false);
+        assert.equal(policySnapshot.rows[0].out.preventWithdrawals, false);
+        assert.equal(policySnapshot.rows[0].out.emergencyMode, false);
+        const policyFunctionPrivileges = await client.query(
+          "SELECT has_function_privilege('service_role', 'public.load_authoritative_custody_withdrawal_limits(uuid,uuid)', 'EXECUTE') AS service_can_call, has_function_privilege('authenticated', 'public.load_authoritative_custody_withdrawal_limits(uuid,uuid)', 'EXECUTE') AS user_can_call, has_function_privilege('anon', 'public.load_authoritative_custody_withdrawal_limits(uuid,uuid)', 'EXECUTE') AS anon_can_call",
+        );
+        assert.equal(policyFunctionPrivileges.rows[0].service_can_call, true);
+        assert.equal(policyFunctionPrivileges.rows[0].user_can_call, false);
+        assert.equal(policyFunctionPrivileges.rows[0].anon_can_call, false);
+        await assert.rejects(
+          () => withRole(client, 'authenticated', userA, () => client.query(
+            'SELECT public.load_authoritative_custody_withdrawal_limits($1, $2)', [userA, withdrawalOpId],
+          )),
+          /permission denied/i,
+        );
+        await client.query("UPDATE public.system_settings SET value = 'true'::jsonb WHERE key = 'prevent_withdrawals'");
+        const pauseSnapshot = await withRole(client, 'service_role', '', () => client.query(
+          'SELECT public.load_authoritative_custody_withdrawal_limits($1, $2) AS out', [userA, withdrawalOpId],
+        ));
+        assert.equal(pauseSnapshot.rows[0].out.preventWithdrawals, true);
+        await client.query("UPDATE public.system_settings SET value = 'false'::jsonb WHERE key = 'prevent_withdrawals'");
+        await client.query('UPDATE public.platform_settings SET withdrawals_enabled = false WHERE id = 1');
+        const disabledSnapshot = await withRole(client, 'service_role', '', () => client.query(
+          'SELECT public.load_authoritative_custody_withdrawal_limits($1, $2) AS out', [userA, withdrawalOpId],
+        ));
+        assert.equal(disabledSnapshot.rows[0].out.withdrawalsEnabled, false);
+        await client.query('UPDATE public.platform_settings SET withdrawals_enabled = true, global_kill_switch_active = false WHERE id = 1');
+        await client.query("INSERT INTO public.withdrawals(id, user_id, status, created_at, usd_equivalent) VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb7', $1, 'broadcasted', now() - interval '10 minutes', NULL)", [userA]);
+        await assert.rejects(
+          () => withRole(client, 'service_role', '', () => client.query(
+            'SELECT public.load_authoritative_custody_withdrawal_limits($1, $2)', [userA, withdrawalOpId],
+          )),
+          /CUSTODY_WITHDRAWAL_POLICY_DAILY_HISTORY_UNVERIFIABLE/,
+        );
+        await client.query("DELETE FROM public.withdrawals WHERE id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb7'");
+
+        const atomicPolicyDigest = 'f'.repeat(64);
+        const runAtomicPolicyProbe = (attestationId, usdAmount) => withRole(client, 'service_role', '', () => client.query(
+          "SELECT public.consume_authoritative_custody_approvals($1, $2, 'WITHDRAWAL', $3, $4, 'USDT', 'ERC20', '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111', '0x2222222222222222222222222222222222222222', $5, '50000', $6)",
+          [attestationId, withdrawalOpId, atomicPolicyDigest, userA, '1000000', usdAmount],
+        ));
+        await client.query('UPDATE public.platform_settings SET max_single_withdrawal_usd = 50 WHERE id = 1');
+        await assert.rejects(() => runAtomicPolicyProbe('att-atomic-single-cap', 100), /CUSTODY_WITHDRAWAL_POLICY_MAX_SINGLE_LIMIT_EXCEEDED/);
+        await client.query('UPDATE public.platform_settings SET max_single_withdrawal_usd = 4000, daily_withdrawal_limit_usd = 4000 WHERE id = 1');
+        await assert.rejects(() => runAtomicPolicyProbe('att-atomic-daily-cap', 100), /CUSTODY_WITHDRAWAL_POLICY_DAILY_LIMIT_EXCEEDED/);
+        await client.query('UPDATE public.platform_settings SET daily_withdrawal_limit_usd = 10000 WHERE id = 1');
+        await client.query("UPDATE public.system_settings SET value = 'true'::jsonb WHERE key = 'prevent_withdrawals'");
+        await assert.rejects(() => runAtomicPolicyProbe('att-atomic-system-pause', 100), /CUSTODY_WITHDRAWAL_POLICY_PAUSED/);
+        await client.query("UPDATE public.system_settings SET value = 'false'::jsonb WHERE key = 'prevent_withdrawals'");
+
+        await client.query('UPDATE public.profiles SET is_suspended = true WHERE id = $1', [userA]);
+        await assert.rejects(() => runAtomicPolicyProbe('att-atomic-profile-suspended', 100), /CUSTODY_WITHDRAWAL_POLICY_PROFILE_RESTRICTED/);
+        await client.query("UPDATE public.profiles SET is_suspended = false, status = 'active' WHERE id = $1", [userA]);
+        await client.query("UPDATE public.profiles SET kyc_status = 'pending' WHERE id = $1", [userA]);
+        await assert.rejects(() => runAtomicPolicyProbe('att-atomic-kyc-downgrade', 100), /CUSTODY_WITHDRAWAL_POLICY_KYC_REQUIRED/);
+        await client.query("UPDATE public.profiles SET kyc_status = 'approved' WHERE id = $1", [userA]);
+        await client.query('UPDATE public.profiles SET password_changed_at = now() WHERE id = $1', [userA]);
+        await assert.rejects(() => runAtomicPolicyProbe('att-atomic-password-hold', 100), /CUSTODY_WITHDRAWAL_POLICY_PASSWORD_CHANGE_HOLD/);
+        await client.query('UPDATE public.profiles SET password_changed_at = NULL WHERE id = $1', [userA]);
+
+        const approvalPrivileges = await client.query(`
+          SELECT
+            has_table_privilege('service_role', 'public.custody_operation_approvals', 'SELECT') AS can_select,
+            has_table_privilege('service_role', 'public.custody_operation_approvals', 'INSERT') AS can_insert,
+            has_table_privilege('service_role', 'public.custody_operation_approvals', 'UPDATE') AS can_update,
+            has_function_privilege('service_role', 'public.record_authoritative_custody_approval(text,text,text,uuid,uuid,text,text,text,text,text,text,text,timestamptz,text,text,timestamptz)', 'EXECUTE') AS can_record,
+            has_function_privilege('service_role', 'public.revoke_authoritative_custody_approval(uuid,text)', 'EXECUTE') AS can_revoke,
+            has_function_privilege('service_role', 'public.consume_authoritative_custody_approvals(text,text,text,text,uuid,text,text,text,text,text,text,text,numeric)', 'EXECUTE') AS can_consume
+        `);
+        assert.equal(approvalPrivileges.rows[0].can_select, true);
+        assert.equal(approvalPrivileges.rows[0].can_insert, false);
+        assert.equal(approvalPrivileges.rows[0].can_update, false);
+        assert.equal(approvalPrivileges.rows[0].can_record, false);
+        assert.equal(approvalPrivileges.rows[0].can_revoke, false);
+        assert.equal(approvalPrivileges.rows[0].can_consume, true);
+
+        const authAal1Claims = { aal: 'aal1', session_id: 'pg17-aal1-session-00000001', iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 };
+        await assert.rejects(
+          () => withJwtClaims(client, admin1, authAal1Claims, () => client.query(
+            `SELECT public.record_authoritative_custody_approval_authenticated(
+              '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
+              '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
+              $3, '1000000', '50000'
+            )`, [digest1, userA, destEth],
+          )),
+          /CUSTODY_APPROVAL_AAL2_REQUIRED/
+        );
+
+        const validJwtClaims = (sessionId) => ({ aal: 'aal2', session_id: sessionId, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 });
+        await assert.rejects(
+          () => withJwtClaims(client, userA, validJwtClaims('pg17-nonadmin-session-0001'), () => client.query(
+            `SELECT public.record_authoritative_custody_approval_authenticated(
+              '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
+              '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
+              $3, '1000000', '50000'
+            )`, [digest1, userA, destEth],
+          )),
+          /CUSTODY_APPROVAL_ADMIN_NOT_ACTIVE/
+        );
         await assert.rejects(
           () =>
             client.query(
               `SELECT public.record_authoritative_custody_approval(
-                'wd:pg:v2-1', 'WITHDRAWAL', $1, $2, $2, 'USDT', 'ERC20',
+                '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, $2, 'USDT', 'ERC20',
                 '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
                 $3, '1000000', '50000', now() - interval '1 minute', 'admin_2fa_hmac_session', $4
               )`,
@@ -267,7 +451,7 @@ test(
           () =>
             client.query(
               `SELECT public.record_authoritative_custody_approval(
-                'wd:pg:v2-1', 'WITHDRAWAL', $1, $2, $3, 'USDT', 'ERC20',
+                '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, $3, 'USDT', 'ERC20',
                 '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
                 $4, '1000000', '50000', now() - interval '1 minute', 'admin_2fa_hmac_session', $5
               )`,
@@ -280,7 +464,7 @@ test(
           () =>
             client.query(
               `SELECT public.record_authoritative_custody_approval(
-                'wd:pg:v2-1', 'WITHDRAWAL', $1, $2, $3, 'USDT', 'ERC20',
+                '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, $3, 'USDT', 'ERC20',
                 '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
                 $4, '1000000', '50000', now() - interval '1 minute', 'admin_2fa_hmac_session', $5
               )`,
@@ -289,61 +473,60 @@ test(
           /CUSTODY_APPROVAL_ADMIN_NOT_ACTIVE/,
         );
 
-        await client.query(
-          `SELECT public.record_authoritative_custody_approval(
-            'wd:pg:v2-1', 'WITHDRAWAL', $1, $2, $3, 'USDT', 'ERC20',
+        await withJwtClaims(client, admin1, validJwtClaims('pg17-admin1-session-00000001'), () => client.query(
+          `SELECT public.record_authoritative_custody_approval_authenticated(
+            '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
             '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
-            $4, '1000000', '50000', now() - interval '1 minute', 'admin_2fa_hmac_session', $5
+            $3, '1000000', '50000'
           )`,
-          [digest1, userA, admin1, destEth, '1'.repeat(64)],
-        );
+          [digest1, userA, destEth],
+        ));
+        await client.query('UPDATE public.withdrawals SET usd_equivalent = 2500.00 WHERE id = $1', [withdrawalOpId]);
 
         // Dual approval ($2500 >= $2000) rejects with only 1 admin
         await assert.rejects(
-          () =>
-            client.query(
-              `SELECT public.consume_authoritative_custody_approvals(
-                'att-high-1', 'wd:pg:v2-1', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
-                '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
-                $3, '1000000', '50000', 2500
-              )`,
-              [digest1, userA, destEth],
-            ),
+          () => withRole(client, 'service_role', '', () => client.query(
+            `SELECT public.consume_authoritative_custody_approvals(
+              'att-high-1', '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
+              '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
+              $3, '1000000', '50000', 2500
+            )`,
+            [digest1, userA, destEth],
+          )),
           /POLICY_ATTESTOR_AUTHORITATIVE_APPROVALS_INSUFFICIENT:required_2_matched_1/,
         );
 
         // Add second active admin -> dual approval succeeds and consumes atomically
-        await client.query(
-          `SELECT public.record_authoritative_custody_approval(
-            'wd:pg:v2-1', 'WITHDRAWAL', $1, $2, $3, 'USDT', 'ERC20',
+        await withJwtClaims(client, admin2, validJwtClaims('pg17-admin2-session-00000002'), () => client.query(
+          `SELECT public.record_authoritative_custody_approval_authenticated(
+            '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
             '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
-            $4, '1000000', '50000', now() - interval '1 minute', 'supabase_aal2_jwt', $5
+            $3, '1000000', '50000'
           )`,
-          [digest1, userA, admin2, destEth, '2'.repeat(64)],
-        );
+          [digest1, userA, destEth],
+        ));
 
-        const consumed = await client.query(
+        const consumed = await withRole(client, 'service_role', '', () => client.query(
           `SELECT public.consume_authoritative_custody_approvals(
-            'att-high-2', 'wd:pg:v2-1', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
+            'att-high-2', '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
             '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
             $3, '1000000', '50000', 2500
           ) AS out`,
           [digest1, userA, destEth],
-        );
+        ));
         assert.equal(consumed.rows[0].out.approvalsRequired, 2);
         assert.equal(consumed.rows[0].out.approvedBy.length, 2);
 
         // Second consume on already-consumed approvals fails closed!
         await assert.rejects(
-          () =>
-            client.query(
-              `SELECT public.consume_authoritative_custody_approvals(
-                'att-high-3', 'wd:pg:v2-1', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
-                '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
-                $3, '1000000', '50000', 2500
-              )`,
-              [digest1, userA, destEth],
-            ),
+          () => withRole(client, 'service_role', '', () => client.query(
+            `SELECT public.consume_authoritative_custody_approvals(
+              'att-high-3', '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
+              '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
+              $3, '1000000', '50000', 2500
+            )`,
+            [digest1, userA, destEth],
+          )),
           /POLICY_ATTESTOR_AUTHORITATIVE_APPROVALS_INSUFFICIENT:required_2_matched_0/,
         );
 
@@ -366,7 +549,7 @@ test(
         // 5. Valid v2 reservation -> quorum check -> SIGNED -> exact-byte IDEMPOTENT_REPLAY
         const v2Res = await client.query(
           `SELECT public.reserve_custody_signer_operation_v2(
-            'req-pg-v2-1', 'wd:pg:v2-1', 'idem-pg-v2-1', 'WITHDRAWAL', $1, 'ERC20', 'USDT',
+            'req-pg-v2-1', '${withdrawalOpId}', 'idem-pg-v2-1', 'WITHDRAWAL', $1, 'ERC20', 'USDT',
             '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
             $2, '1000000', '50000', $3, 'wayones-main-k1', 'wayones_dkls23_0.6.2_gateway',
             'pubaml-ref-valid-1', now() + interval '10 minutes', 'sess-v2-1', 2::smallint,
@@ -394,7 +577,7 @@ test(
 
         const replayRes = await client.query(
           `SELECT public.reserve_custody_signer_operation_v2(
-            'req-pg-v2-retry', 'wd:pg:v2-1', 'idem-pg-v2-1', 'WITHDRAWAL', $1, 'ERC20', 'USDT',
+            'req-pg-v2-retry', '${withdrawalOpId}', 'idem-pg-v2-1', 'WITHDRAWAL', $1, 'ERC20', 'USDT',
             '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
             $2, '1000000', '50000', $3, 'wayones-main-k1', 'wayones_dkls23_0.6.2_gateway',
             'pubaml-ref-valid-1', now() + interval '10 minutes', 'sess-v2-retry', 2::smallint,
@@ -455,6 +638,10 @@ test(
         for (const relPath of [
           'supabase/migrations/20261219110000_custody_signer_strict_recovery.sql',
           'supabase/migrations/20261219120000_custody_authoritative_approvals.sql',
+          'supabase/migrations/20261219130000_custody_approval_authenticated_boundary.sql',
+          'supabase/migrations/20261219140000_custody_authoritative_withdrawal_limits.sql',
+          'supabase/migrations/20261219150000_custody_atomic_withdrawal_approval_policy.sql',
+        'supabase/migrations/20261219160000_custody_durable_attestor_replay.sql',
         ]) {
           await client.query(readFileSync(join(process.cwd(), relPath), 'utf8'));
         }

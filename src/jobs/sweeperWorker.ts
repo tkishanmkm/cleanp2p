@@ -16,17 +16,19 @@ import { verifyTronSignedWithdrawalPayload, verifyTronWithdrawalEvidence } from 
 import { screenOnchainOperation } from '@/lib/compliance/onchain-kyt-screening';
 import {
   assertNonExportableSignerAvailable,
+  buildUnsignedBitcoinPsbtForIntent,
   canonicalSweepDerivationPath,
-  computeCanonicalSigningIntentDigest,
   resolveNonExportableSigner,
-  verifyReconstructedSignedEnvelope,
-  verifySigningIntentPolicy,
   type NonExportableSignerProvider,
   type SignedTransactionEnvelope,
   type SigningIntentContract,
   type SupportedCustodyNetwork,
 } from '@/lib/custody/non-exportable-signer';
-import { resolveOptionalDurableSignerStore } from '@/lib/custody/durable-signer-store';
+import { type PolicyAttestorClient } from '@/lib/custody/policy-attestor-client';
+import {
+  resolveWorkerDurableSignerStore,
+  signCanonicalIntentWithAttestor,
+} from '@/lib/custody/worker-signing-helper';
 import { normalizeAndValidateDepositMnemonic } from '@/lib/crypto/mnemonic-validation';
 import {
   getDepositHdMnemonic,
@@ -301,20 +303,53 @@ async function resolveTronHotWalletPrivateKey(): Promise<string> {
 
 export interface SweeperSignerOptions {
   signerProvider?: NonExportableSignerProvider;
+  attestorClient?: PolicyAttestorClient;
   kytScreeningId?: string | null;
+}
+
+export interface SweepKytMetadata {
+  screeningId: string;
+  evaluatedAtIso: string;
+  policyVersion: string;
 }
 
 function buildSweeperSha256Hex(payload: unknown): string {
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 
-async function resolveSweepKytScreeningId(
+function extractTronIntentMetadata(
+  txObj: { raw_data?: Record<string, unknown> } | null | undefined,
+  feeLimitSun = '0',
+) {
+  const raw = txObj?.raw_data;
+  if (
+    raw &&
+    typeof raw.ref_block_bytes === 'string' &&
+    typeof raw.ref_block_hash === 'string' &&
+    Number.isFinite(Number(raw.expiration))
+  ) {
+    return {
+      expirationMs: Number(raw.expiration),
+      refBlockBytes: String(raw.ref_block_bytes),
+      refBlockHash: String(raw.ref_block_hash),
+      feeLimitSun: String(raw.fee_limit ?? feeLimitSun),
+      ...(Number.isFinite(Number(raw.timestamp)) ? { timestampMs: Number(raw.timestamp) } : {}),
+    };
+  }
+  return undefined;
+}
+
+async function resolveSweepKytMetadata(
   sweepId: string,
   explicitKytScreeningId?: string | null,
-): Promise<string> {
+): Promise<SweepKytMetadata> {
   const direct = typeof explicitKytScreeningId === 'string' ? explicitKytScreeningId.trim() : '';
   if (direct) {
-    return direct;
+    return {
+      screeningId: direct,
+      evaluatedAtIso: new Date().toISOString(),
+      policyVersion: 'stage7-v1',
+    };
   }
 
   const { data: sweepOp, error: sweepErr } = await supabaseAdmin
@@ -331,7 +366,7 @@ async function resolveSweepKytScreeningId(
 
   const { data: screening, error: screeningErr } = await supabaseAdmin
     .from('onchain_kyt_screenings')
-    .select('id, screening_reference, canonical_outcome, evaluated_at, expires_at')
+    .select('id, screening_reference, canonical_outcome, evaluated_at, expires_at, policy_version')
     .eq('operation_type', 'deposit')
     .eq('operation_id', String(sweepOp.deposit_id))
     .eq('decision', 'APPROVED')
@@ -339,35 +374,36 @@ async function resolveSweepKytScreeningId(
     .limit(1)
     .maybeSingle();
 
-  const resolved = String(screening?.screening_reference || screening?.id || '').trim();
+  const resolved = String(screening?.id || screening?.screening_reference || '').trim();
   const canonicalOk = !screening?.canonical_outcome || screening.canonical_outcome === 'APPROVED';
   const nowMs = Date.now();
   const evalMs = screening?.evaluated_at ? Date.parse(String(screening.evaluated_at)) : Number.NaN;
-  const freshOk = !screening?.evaluated_at || (Number.isFinite(evalMs) && nowMs - evalMs >= 0 && nowMs - evalMs <= 15 * 60_000);
-  const notExpired = !screening?.expires_at || Date.parse(String(screening.expires_at)) > nowMs;
+  const freshOk = Number.isFinite(evalMs) && nowMs - evalMs >= -60_000 && nowMs - evalMs <= 15 * 60_000;
+  const notExpired = Boolean(screening?.expires_at && Date.parse(String(screening.expires_at)) > nowMs);
   if (screeningErr || !resolved || !canonicalOk || !freshOk || !notExpired) {
     throw new Error(
       'CUSTODY_SIGNING_KYT_NOT_APPROVED: No fresh approved KYT screening decision exists for this deposit sweep.',
     );
   }
-  return resolved;
+  return {
+    screeningId: resolved,
+    evaluatedAtIso: String(screening!.evaluated_at),
+    policyVersion: String(screening!.policy_version || 'stage7-v1'),
+  };
 }
 
 async function signSweeperIntent(
   signer: NonExportableSignerProvider,
   intent: SigningIntentContract,
+  options?: SweeperSignerOptions,
+  expectedTxHash?: string | null,
 ): Promise<SignedTransactionEnvelope> {
-  const digest = computeCanonicalSigningIntentDigest(intent);
-  const policyCheck = verifySigningIntentPolicy(intent, digest);
-  if (!policyCheck.valid || !policyCheck.intentDigest) {
-    throw new Error(`CUSTODY_SIGNING_POLICY_REJECTED: ${policyCheck.reason || 'INVALID_INTENT'}`);
-  }
-  const envelope = await signer.signCanonicalIntent(intent, policyCheck.intentDigest);
-  const envelopeVerification = verifyReconstructedSignedEnvelope(intent, envelope);
-  if (!envelopeVerification.valid) {
-    throw new Error(`CUSTODY_SIGNER_ENVELOPE_REJECTED: ${envelopeVerification.reason || 'INVALID_ENVELOPE'}`);
-  }
-  return envelope;
+  return signCanonicalIntentWithAttestor({
+    signer,
+    intent,
+    attestorClient: options?.attestorClient,
+    expectedTxHash: expectedTxHash ?? null,
+  });
 }
 
 function applyTronEnvelopeSignature<T extends Record<string, any>>(
@@ -728,8 +764,8 @@ export async function fundGasForAddress(
     throw new Error('EVM gas funding requires a database-claimed sweep ID and active worker lease.');
   }
   await assertPreBroadcastOwnership(sweepId, workerId, 'GAS_FUNDING');
-  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
-  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
+  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
 
   let hotWalletAddress: string;
   let masterWallet: ethers.Wallet | null = null;
@@ -1085,7 +1121,7 @@ export async function fundGasForAddress(
   // Step 8: Sign transaction and compute deterministic hash
   let signedTxHex: string;
   if (remoteSigner) {
-    const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+    const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
     const custodyNetwork: SupportedCustodyNetwork = chainId === 56 ? 'BEP20' : 'ERC20';
     const effectiveFeeCap = (maxFeePerGas ?? priorityGasPrice) * fundingTxGasLimit;
     const intent: SigningIntentContract = {
@@ -1099,16 +1135,30 @@ export async function fundGasForAddress(
       destinationAddress: targetAddress,
       amountBaseUnits: fundingAmount.toString(),
       maxFeeBaseUnits: effectiveFeeCap.toString(),
+      txNonce: nonceNumber,
       nonceOrUtxoDigest: buildSweeperSha256Hex({ sweepId, chainId, hotWalletAddress, nonce: nonceNumber }),
       approvalDigest: buildSweeperSha256Hex({ sweepId, workerId, asset: nativeSymbol, networkCode: custodyNetwork, targetAddress, amountBaseUnits: fundingAmount.toString() }),
       expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
       policyContext: {
         kytDecision: 'APPROVED',
-        kytScreeningId,
+        kytOutcome: 'APPROVED',
+        kytScreeningId: kytMeta.screeningId,
+        kytPolicyVersion: kytMeta.policyVersion,
+        kytEvaluatedAtIso: kytMeta.evaluatedAtIso,
         calldataHex: '0x',
+        gasParameters: {
+          type: (maxFeePerGas ? 2 : 0) as 0 | 2,
+          gasLimit: fundingTxGasLimit.toString(),
+          ...(maxFeePerGas
+            ? {
+                maxFeePerGas: maxFeePerGas.toString(),
+                ...(maxPriorityFeePerGas ? { maxPriorityFeePerGas: maxPriorityFeePerGas.toString() } : {}),
+              }
+            : { gasPrice: priorityGasPrice.toString() }),
+        },
       },
     };
-    const envelope = await signSweeperIntent(remoteSigner, intent);
+    const envelope = await signSweeperIntent(remoteSigner, intent, options);
     signedTxHex = envelope.rawSignedTxHex.startsWith('0x') ? envelope.rawSignedTxHex : `0x${envelope.rawSignedTxHex}`;
   } else {
     const populatedTx = await masterWallet!.populateTransaction(txReq);
@@ -1251,7 +1301,7 @@ export async function fundTronGasForAddress(
     throw new Error('TRON gas funding requires a database-claimed sweep ID and active worker lease.');
   }
   await assertPreBroadcastOwnership(sweepId, workerId, 'GAS_FUNDING');
-  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
 
   if (sweepId && workerId) {
     const { data: claimRes, error: claimErr } = await supabaseAdmin.rpc('claim_gas_funding_operation', {
@@ -1352,7 +1402,7 @@ export async function fundTronGasForAddress(
     }
   }
 
-  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
+  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
   let tronPrivKey = '';
   let configuredTronHotWalletAddress = '';
   try {
@@ -1411,7 +1461,8 @@ export async function fundTronGasForAddress(
   let deterministicTxHash: string;
   try {
     if (remoteSigner) {
-      const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+      const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
+      const tronMetadata = extractTronIntentMetadata(txObj, '0');
       const intent: SigningIntentContract = {
         operationId: `gas-${sweepId}`,
         operationType: 'GAS_FUNDING',
@@ -1427,12 +1478,16 @@ export async function fundTronGasForAddress(
         expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
         policyContext: {
           kytDecision: 'APPROVED',
-          kytScreeningId,
+          kytOutcome: 'APPROVED',
+          kytScreeningId: kytMeta.screeningId,
+          kytPolicyVersion: kytMeta.policyVersion,
+          kytEvaluatedAtIso: kytMeta.evaluatedAtIso,
           tronRawDataHex: String(txObj.raw_data_hex || ''),
           tronContractType: 'TransferContract',
+          ...(tronMetadata ? { tronMetadata } : {}),
         },
       };
-      const envelope = await signSweeperIntent(remoteSigner, intent);
+      const envelope = await signSweeperIntent(remoteSigner, intent, options, String(txObj.txID).toLowerCase());
       signedTx = applyTronEnvelopeSignature(txObj, envelope);
       deterministicTxHash = signedTx.txID;
     } else {
@@ -1606,8 +1661,8 @@ export async function delegateEnergyFromPool(
   energyNeeded: number,
   options?: SweeperSignerOptions
 ): Promise<{ success: boolean; delegatedAmountSun: bigint }> {
-  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
-  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
+  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
   const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
 
   let poolPrivateKey = '';
@@ -1805,7 +1860,8 @@ export async function delegateEnergyFromPool(
   let deterministicTxHash;
   try {
     if (remoteSigner) {
-      const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+      const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
+      const tronMetadata = extractTronIntentMetadata(delegationTxObj, '0');
       const intent: SigningIntentContract = {
         operationId: `del-${sweepId}`,
         operationType: 'RESOURCE_DELEGATION',
@@ -1821,12 +1877,16 @@ export async function delegateEnergyFromPool(
         expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
         policyContext: {
           kytDecision: 'APPROVED',
-          kytScreeningId,
+          kytOutcome: 'APPROVED',
+          kytScreeningId: kytMeta.screeningId,
+          kytPolicyVersion: kytMeta.policyVersion,
+          kytEvaluatedAtIso: kytMeta.evaluatedAtIso,
           tronRawDataHex: String(delegationTxObj.raw_data_hex || ''),
           tronContractType: 'DelegateResourceContract',
+          ...(tronMetadata ? { tronMetadata } : {}),
         },
       };
-      const envelope = await signSweeperIntent(remoteSigner, intent);
+      const envelope = await signSweeperIntent(remoteSigner, intent, options, String(delegationTxObj.txID).toLowerCase());
       signedTx = applyTronEnvelopeSignature(delegationTxObj, envelope);
       deterministicTxHash = signedTx.txID;
     } else {
@@ -1911,8 +1971,8 @@ export async function undelegateEnergyToPool(
   workerId: string,
   options?: SweeperSignerOptions
 ): Promise<boolean> {
-  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
-  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
+  const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
   const tronHost = process.env.TRON_RPC_URL || 'https://api.trongrid.io';
 
   let poolPrivateKey = '';
@@ -2042,7 +2102,8 @@ export async function undelegateEnergyToPool(
 
     try {
       if (remoteSigner) {
-        const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+        const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
+        const tronMetadata = extractTronIntentMetadata(undelegationTxObj, '0');
         const intent: SigningIntentContract = {
           operationId: `undel-${sweepId}`,
           operationType: 'RESOURCE_UNDELEGATION',
@@ -2058,12 +2119,16 @@ export async function undelegateEnergyToPool(
           expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
           policyContext: {
             kytDecision: 'APPROVED',
-            kytScreeningId,
+            kytOutcome: 'APPROVED',
+            kytScreeningId: kytMeta.screeningId,
+            kytPolicyVersion: kytMeta.policyVersion,
+            kytEvaluatedAtIso: kytMeta.evaluatedAtIso,
             tronRawDataHex: String(undelegationTxObj.raw_data_hex || ''),
             tronContractType: 'UnDelegateResourceContract',
+            ...(tronMetadata ? { tronMetadata } : {}),
           },
         };
-        const envelope = await signSweeperIntent(remoteSigner, intent);
+        const envelope = await signSweeperIntent(remoteSigner, intent, options, String(undelegationTxObj.txID).toLowerCase());
         signedTx = applyTronEnvelopeSignature(undelegationTxObj, envelope);
         deterministicTxHash = signedTx.txID;
       } else {
@@ -2195,8 +2260,8 @@ export async function sweepTronDepositAddress(
   let delegatedEnergy = false;
 
   try {
-    assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
-    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
+    assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
+    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
 
     let childTronPrivKey = '';
     let childTronAddress = depositAddress.trim();
@@ -2437,7 +2502,8 @@ export async function sweepTronDepositAddress(
     let signedTx: any;
     let deterministicTxHash: string;
     if (remoteSigner) {
-      const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+      const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
+      const tronMetadata = extractTronIntentMetadata(triggerTx.transaction, '30000000');
       const intent: SigningIntentContract = {
         operationId: `sweep-${sweepId}`,
         operationType: 'SWEEP',
@@ -2453,14 +2519,18 @@ export async function sweepTronDepositAddress(
         expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
         policyContext: {
           kytDecision: 'APPROVED',
-          kytScreeningId,
+          kytOutcome: 'APPROVED',
+          kytScreeningId: kytMeta.screeningId,
+          kytPolicyVersion: kytMeta.policyVersion,
+          kytEvaluatedAtIso: kytMeta.evaluatedAtIso,
           tronRawDataHex: String(triggerTx.transaction.raw_data_hex || ''),
           tronContractType: 'TriggerSmartContract',
+          ...(tronMetadata ? { tronMetadata } : {}),
           derivationIndex,
           derivationPath: canonicalSweepDerivationPath('TRC20', derivationIndex),
         },
       };
-      const envelope = await signSweeperIntent(remoteSigner, intent);
+      const envelope = await signSweeperIntent(remoteSigner, intent, options, String(triggerTx.transaction.txID).toLowerCase());
       signedTx = applyTronEnvelopeSignature(triggerTx.transaction, envelope);
       deterministicTxHash = signedTx.txID;
     } else {
@@ -2763,8 +2833,8 @@ export async function sweepBtcDepositAddress(
   }
   const stopHeartbeat = startSweeperHeartbeat(sweepId, workerId);
   try {
-    assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
-    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
+    assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
+    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
 
     let btcChildPrivKeyHex = '';
     let btcChildAddress = depositAddress.trim();
@@ -2907,7 +2977,27 @@ export async function sweepBtcDepositAddress(
     let deterministicTxHash: string;
     let rawTxHex: string;
     if (remoteSigner) {
-      const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+      const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
+      const btcScriptHex = bitcoin.address
+        .toOutputScript(btcChildAddress, bitcoin.networks.bitcoin)
+        .toString('hex');
+      const btcUtxoInputs = utxos.map((u) => ({
+        txid: u.txid.toLowerCase(),
+        vout: u.vout,
+        valueSat: String(u.value),
+        scriptPubKeyHex: btcScriptHex,
+      }));
+      const btcUtxoOutputs = [{ address: hotWalletBtcAddress, valueSat: String(sweepSat), role: 'payout' as const }];
+      const btcPsbtBundle = buildUnsignedBitcoinPsbtForIntent({
+        network: 'BTC',
+        inputs: btcUtxoInputs.map((inp) => ({
+          txid: inp.txid,
+          vout: inp.vout,
+          valueSat: inp.valueSat,
+          witnessUtxoScriptHex: inp.scriptPubKeyHex,
+        })),
+        outputs: btcUtxoOutputs,
+      });
       const intent: SigningIntentContract = {
         operationId: `sweep-${sweepId}`,
         operationType: 'SWEEP',
@@ -2923,14 +3013,19 @@ export async function sweepBtcDepositAddress(
         expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
         policyContext: {
           kytDecision: 'APPROVED',
-          kytScreeningId,
-          utxoInputs: utxos.map((u) => ({ txid: u.txid.toLowerCase(), vout: u.vout, valueSat: String(u.value) })),
-          utxoOutputs: [{ address: hotWalletBtcAddress, valueSat: String(sweepSat), role: 'payout' }],
+          kytOutcome: 'APPROVED',
+          kytScreeningId: kytMeta.screeningId,
+          kytPolicyVersion: kytMeta.policyVersion,
+          kytEvaluatedAtIso: kytMeta.evaluatedAtIso,
+          utxoInputs: btcUtxoInputs,
+          utxoOutputs: btcUtxoOutputs,
+          psbtBase64: btcPsbtBundle.psbtBase64,
+          psbtDigest: btcPsbtBundle.psbtDigest,
           derivationIndex,
           derivationPath: canonicalSweepDerivationPath('BTC', derivationIndex),
         },
       };
-      const envelope = await signSweeperIntent(remoteSigner, intent);
+      const envelope = await signSweeperIntent(remoteSigner, intent, options);
       rawTxHex = envelope.rawSignedTxHex.replace(/^0x/i, '').toLowerCase();
       deterministicTxHash = envelope.txHash.toLowerCase();
     } else {
@@ -3097,8 +3192,8 @@ export async function sweepLtcDepositAddress(
   }
   const stopHeartbeat = startSweeperHeartbeat(sweepId, workerId);
   try {
-    assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
-    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
+    assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
+    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
 
     let ltcChildPrivKeyHex = '';
     let ltcChildAddress = depositAddress.trim();
@@ -3239,7 +3334,7 @@ export async function sweepLtcDepositAddress(
     let deterministicTxHash: string;
     let rawTxHex: string;
     if (remoteSigner) {
-      const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+      const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
       const intent: SigningIntentContract = {
         operationId: `sweep-${sweepId}`,
         operationType: 'SWEEP',
@@ -3255,14 +3350,17 @@ export async function sweepLtcDepositAddress(
         expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
         policyContext: {
           kytDecision: 'APPROVED',
-          kytScreeningId,
+          kytOutcome: 'APPROVED',
+          kytScreeningId: kytMeta.screeningId,
+          kytPolicyVersion: kytMeta.policyVersion,
+          kytEvaluatedAtIso: kytMeta.evaluatedAtIso,
           utxoInputs: utxos.map((u) => ({ txid: u.txid.toLowerCase(), vout: u.vout, valueSat: String(u.value) })),
           utxoOutputs: [{ address: hotWalletLtcAddress, valueSat: String(sweepLit), role: 'payout' }],
           derivationIndex,
           derivationPath: canonicalSweepDerivationPath('LTC', derivationIndex),
         },
       };
-      const envelope = await signSweeperIntent(remoteSigner, intent);
+      const envelope = await signSweeperIntent(remoteSigner, intent, options);
       rawTxHex = envelope.rawSignedTxHex.replace(/^0x/i, '').toLowerCase();
       deterministicTxHash = envelope.txHash.toLowerCase();
     } else {
@@ -3433,7 +3531,7 @@ export async function sweepUserDepositAddress(
     return { address: depositAddress, network: normNet || 'UNKNOWN', amountSwept: '0', txHash: '', status: 'FAILED', error: 'A database-claimed sweep ID and worker lease are required before deposit sweep.' };
   }
 
-  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
 
   if (normNet === 'TRC20' || normNet === 'TRON' || normAsset === 'TRX') {
     return sweepTronDepositAddress(depositAddress, derivationIndex, sweepId, workerId, options);
@@ -3464,7 +3562,7 @@ export async function sweepUserDepositAddress(
       );
     }
 
-    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
+    const remoteSigner = resolveNonExportableSigner(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
     let derivedWallet: ethers.Wallet | null = null;
     if (!remoteSigner) {
       derivedWallet = await getDerivedEVMWallet(derivationIndex, provider);
@@ -3585,7 +3683,7 @@ export async function sweepUserDepositAddress(
 
       let signedTxHex: string;
       if (remoteSigner) {
-        const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+        const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
         const intent: SigningIntentContract = {
           operationId: `sweep-${sweepId}`,
           operationType: 'SWEEP',
@@ -3597,18 +3695,27 @@ export async function sweepUserDepositAddress(
           destinationAddress: evmHotWalletAddress,
           amountBaseUnits: sweepAmount.toString(),
           maxFeeBaseUnits: (maxGasPrice * gasLimit).toString(),
+          txNonce: nonceVal,
           nonceOrUtxoDigest: buildSweeperSha256Hex({ sweepId, chainId: 1, depositAddress: depositAddress.trim(), nonce: nonceVal }),
           approvalDigest: buildSweeperSha256Hex({ sweepId, workerId, asset: 'ETH', networkCode: 'ERC20', depositAddress: depositAddress.trim(), evmHotWalletAddress, amountBaseUnits: sweepAmount.toString() }),
           expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
           policyContext: {
             kytDecision: 'APPROVED',
-            kytScreeningId,
+            kytOutcome: 'APPROVED',
+            kytScreeningId: kytMeta.screeningId,
+            kytPolicyVersion: kytMeta.policyVersion,
+            kytEvaluatedAtIso: kytMeta.evaluatedAtIso,
             calldataHex: '0x',
+            gasParameters: {
+              type: 0,
+              gasLimit: gasLimit.toString(),
+              gasPrice: maxGasPrice.toString(),
+            },
             derivationIndex,
             derivationPath: canonicalSweepDerivationPath('ERC20', derivationIndex),
           },
         };
-        const envelope = await signSweeperIntent(remoteSigner, intent);
+        const envelope = await signSweeperIntent(remoteSigner, intent, options);
         signedTxHex = envelope.rawSignedTxHex.startsWith('0x') ? envelope.rawSignedTxHex : `0x${envelope.rawSignedTxHex}`;
         const decodedTx = ethers.Transaction.from(signedTxHex);
         if (decodedTx.nonce !== nonceVal) {
@@ -3846,7 +3953,7 @@ export async function sweepUserDepositAddress(
 
     let signedTxHex: string;
     if (remoteSigner) {
-      const kytScreeningId = await resolveSweepKytScreeningId(sweepId, options?.kytScreeningId);
+      const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
       const evmChainId = normNet === 'BEP20' || normNet === 'BSC' ? 56 : 1;
       const custodyNetwork: SupportedCustodyNetwork = evmChainId === 56 ? 'BEP20' : 'ERC20';
       const transferCalldata = tokenContract.interface.encodeFunctionData('transfer', [evmHotWalletAddress, balanceRaw]);
@@ -3861,18 +3968,27 @@ export async function sweepUserDepositAddress(
         destinationAddress: evmHotWalletAddress,
         amountBaseUnits: balanceRaw.toString(),
         maxFeeBaseUnits: (priorityGasPrice * estimatedGasLimit).toString(),
+        txNonce: nonceVal,
         nonceOrUtxoDigest: buildSweeperSha256Hex({ sweepId, chainId: evmChainId, depositAddress: depositAddress.trim(), nonce: nonceVal }),
         approvalDigest: buildSweeperSha256Hex({ sweepId, workerId, asset: 'USDT', networkCode: custodyNetwork, depositAddress: depositAddress.trim(), evmHotWalletAddress, amountBaseUnits: balanceRaw.toString() }),
         expiresAtIso: new Date(Date.now() + 5 * 60_000).toISOString(),
         policyContext: {
           kytDecision: 'APPROVED',
-          kytScreeningId,
+          kytOutcome: 'APPROVED',
+          kytScreeningId: kytMeta.screeningId,
+          kytPolicyVersion: kytMeta.policyVersion,
+          kytEvaluatedAtIso: kytMeta.evaluatedAtIso,
           calldataHex: transferCalldata,
+          gasParameters: {
+            type: 0,
+            gasLimit: estimatedGasLimit.toString(),
+            gasPrice: priorityGasPrice.toString(),
+          },
           derivationIndex,
           derivationPath: canonicalSweepDerivationPath(custodyNetwork, derivationIndex),
         },
       };
-      const envelope = await signSweeperIntent(remoteSigner, intent);
+      const envelope = await signSweeperIntent(remoteSigner, intent, options);
       signedTxHex = envelope.rawSignedTxHex.startsWith('0x') ? envelope.rawSignedTxHex : `0x${envelope.rawSignedTxHex}`;
       const decodedTx = ethers.Transaction.from(signedTxHex);
       if (decodedTx.nonce !== nonceVal) {
@@ -5821,7 +5937,7 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
     return [];
   }
 
-  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveOptionalDurableSignerStore(process.env));
+  assertNonExportableSignerAvailable(process.env, options?.signerProvider, resolveWorkerDurableSignerStore(process.env));
 
   const workerId = randomUUID();
   const results: SweepResult[] = [];

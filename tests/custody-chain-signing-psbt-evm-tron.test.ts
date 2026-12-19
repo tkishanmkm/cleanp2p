@@ -50,7 +50,7 @@ function buildSyntheticFundingTx(script: Buffer, valueSat: number, net: bitcoin.
   };
 }
 
-test('Custody policy enforces dual non-support 2FA quorum, KYT, spend limits, allowlists & EVM calldata', () => {
+test('Custody signing policy enforces KYT, spend limits, allowlists and EVM calldata; approval authority is attestor-bound', () => {
   const srcSigner = createEphemeralTestSecp256k1Signer({ network: 'ERC20', privateKeyHex: TEST_KEY_EVM });
   const dstSigner = createEphemeralTestSecp256k1Signer({ network: 'ERC20', privateKeyHex: DEST_KEY });
   const atkSigner = createEphemeralTestSecp256k1Signer({ network: 'ERC20', privateKeyHex: ATTACKER_KEY });
@@ -117,45 +117,30 @@ test('Custody policy enforces dual non-support 2FA quorum, KYT, spend limits, al
     'SIGNING_EVM_UNAPPROVED_CALLDATA_SELECTOR',
   );
 
-  // Single admin below required dual-quorum threshold ($2500 >= $2000) must be rejected
+  // Caller-supplied approval claims are not authoritative and are excluded from signer policy.
+  // The signer gateway separately requires an attestor signature backed by consumed DB approvals.
+  const callerApprovalVariants = [
+    [baseIntent.policyContext!.approvals![0]],
+    [baseIntent.policyContext!.approvals![0], { ...baseIntent.policyContext!.approvals![1], role: 'support_admin' }],
+    [baseIntent.policyContext!.approvals![0], { ...baseIntent.policyContext!.approvals![1], approverId: 'user-1' }],
+    [],
+  ];
+  for (const approvals of callerApprovalVariants) {
+    assert.equal(
+      verifySigningIntentPolicy({
+        ...baseIntent,
+        policyContext: { ...baseIntent.policyContext, approvals },
+      }).valid,
+      true,
+    );
+  }
   assert.equal(
-    verifySigningIntentPolicy({
+    computeCanonicalSigningIntentDigest({
       ...baseIntent,
-      policyContext: { ...baseIntent.policyContext, approvals: [baseIntent.policyContext!.approvals![0]] },
-    }).reason,
-    'SIGNING_INSUFFICIENT_APPROVAL_QUORUM',
+      policyContext: { ...baseIntent.policyContext, approvals: [] },
+    }),
+    computeCanonicalSigningIntentDigest(baseIntent),
   );
-
-  // Support admin cannot satisfy quorum
-  assert.equal(
-    verifySigningIntentPolicy({
-      ...baseIntent,
-      policyContext: {
-        ...baseIntent.policyContext,
-        approvals: [
-          baseIntent.policyContext!.approvals![0],
-          { ...baseIntent.policyContext!.approvals![1], role: 'support_admin' },
-        ],
-      },
-    }).reason,
-    'SIGNING_APPROVER_ROLE_INSUFFICIENT',
-  );
-
-  // Self-approval blocked
-  assert.equal(
-    verifySigningIntentPolicy({
-      ...baseIntent,
-      policyContext: {
-        ...baseIntent.policyContext,
-        approvals: [
-          baseIntent.policyContext!.approvals![0],
-          { ...baseIntent.policyContext!.approvals![1], approverId: 'user-1' },
-        ],
-      },
-    }).reason,
-    'SIGNING_SELF_APPROVAL_FORBIDDEN',
-  );
-
   // Non-allowlisted destination & unapproved KYT blocked
   assert.equal(
     verifySigningIntentPolicy({

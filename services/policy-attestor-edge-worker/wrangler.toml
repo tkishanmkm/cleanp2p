@@ -1,0 +1,13 @@
+name = "wayones-policy-attestor-edge"
+main = "src/index.ts"
+compatibility_date = "2026-12-19"
+workers_dev = false
+
+# Add the dedicated, proxied attestor hostname only after the Cloudflare
+# managed mTLS CA, fail-closed zone rule, and staging origin are configured.
+# Configure EDGE_ORIGIN_HMAC_SECRET with `wrangler secret put`.
+# Never store secret material in this file.
+
+[vars]
+ATTESTOR_ORIGIN = "https://REPLACE_WITH_STAGING_ORIGIN"
+ALLOWED_CLIENT_CERT_SHA256 = ""

@@ -292,18 +292,368 @@ export function verifySignedPolicyAuthorization(params: {
   return { valid: true };
 }
 
+export interface AuthoritativeOperationSnapshot {
+  operationType: SigningOperationType;
+  canonicalOperationId: string;
+  correlatedDepositId: string | null;
+  initiatorUserId: string | null;
+  assetCode: string;
+  networkCode: SupportedCustodyNetwork;
+  tokenContract: string | null;
+  sourceAddress: string | null;
+  destinationAddress: string;
+  amountBaseUnits: string | null;
+  usdAmount: number | null;
+}
+
+function getCustodyAssetDecimals(networkCode: string, assetCode: string): number | null {
+  const net = normalizeKytNetworkCode(networkCode);
+  const asset = String(assetCode || '').trim().toUpperCase();
+  if (asset === 'BTC' && net === 'BTC') return 8;
+  if (asset === 'ETH' && net === 'ERC20') return 18;
+  if (asset === 'BNB' && net === 'BEP20') return 18;
+  if (asset === 'TRX' && net === 'TRC20') return 6;
+  if (asset === 'USDT' && (net === 'TRC20' || net === 'ERC20')) return 6;
+  if (asset === 'USDT' && net === 'BEP20') return 18;
+  return null;
+}
+
+function isAsciiDigitString(value: string): boolean {
+  if (value.length === 0) return false;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 48 || code > 57) return false;
+  }
+  return true;
+}
+
+function decimalToBaseUnitsString(value: unknown, decimals: number): string | null {
+  const raw = String(value ?? '').trim();
+  const parts = raw.split('.');
+  if (parts.length > 2 || !isAsciiDigitString(parts[0] ?? '')) return null;
+  const whole = parts[0];
+  const frac = parts[1] ?? '';
+  if (parts.length === 2 && !isAsciiDigitString(frac)) return null;
+  if (frac.length > decimals && frac.slice(decimals).split('').some((digit) => digit !== '0')) return null;
+  const padded = (frac + '0'.repeat(decimals)).slice(0, decimals);
+  const combined = BigInt(whole) * 10n ** BigInt(decimals) + BigInt(padded || '0');
+  return combined.toString();
+}
+
+async function resolveAuthoritativeMarketUsdAmount(
+  supabaseClient: SupabaseClient,
+  assetCode: string,
+  humanAmount: number,
+  explicitUsdEquivalent?: unknown,
+): Promise<number | null> {
+  const explicit = Number(explicitUsdEquivalent);
+  if (Number.isFinite(explicit) && explicit > 0) {
+    return explicit;
+  }
+  if (!Number.isFinite(humanAmount) || humanAmount <= 0) {
+    return null;
+  }
+  const upperAsset = assetCode.trim().toUpperCase();
+  if (upperAsset === 'USDT' || upperAsset === 'USDC') {
+    return humanAmount;
+  }
+  const { data: priceRow, error } = await supabaseClient
+    .from('crypto_market_prices')
+    .select('price_in_fiat, updated_at')
+    .eq('asset_symbol', upperAsset)
+    .eq('fiat_symbol', 'USD')
+    .maybeSingle();
+  if (error || !priceRow) {
+    return null;
+  }
+  const price = Number((priceRow as { price_in_fiat?: unknown }).price_in_fiat);
+  const updatedMs = (priceRow as { updated_at?: unknown }).updated_at
+    ? Date.parse(String((priceRow as { updated_at?: unknown }).updated_at))
+    : Number.NaN;
+  const nowMs = Date.now();
+  if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(updatedMs) || nowMs - updatedMs > 30 * 60_000) {
+    return null;
+  }
+  const computed = humanAmount * price;
+  return Number.isFinite(computed) && computed > 0 ? computed : null;
+}
+
+/**
+ * Loads authoritative operation attributes and USD equivalent strictly from database records.
+ * Never trusts caller-supplied user IDs, amounts, recipients, or USD values.
+ */
+export async function loadAuthoritativeOperationDetails(
+  supabaseClient: SupabaseClient,
+  params: {
+    operationId: string;
+    operationType: SigningOperationType;
+    expectedIntent?: Pick<
+      SigningIntentContract,
+      'asset' | 'networkCode' | 'destinationAddress' | 'sourceHotWalletAddress' | 'amountBaseUnits' | 'tokenContract' | 'policyContext'
+    >;
+  },
+): Promise<AuthoritativeOperationSnapshot> {
+  const opType = params.operationType;
+  const rawOp = params.operationId.trim();
+
+  if (opType === 'WITHDRAWAL') {
+    const cleanId = rawOp.replace(/^wd:/i, '');
+    const { data: ow, error: owErr } = await supabaseClient
+      .from('onchain_withdrawals')
+      .select('id, user_id, network, to_address, amount, asset_symbol, status')
+      .eq('id', cleanId)
+      .maybeSingle();
+    if (owErr || !ow) {
+      throw new Error('POLICY_ATTESTOR_OPERATION_NOT_FOUND');
+    }
+    const { data: wd, error: wdErr } = await supabaseClient
+      .from('withdrawals')
+      .select('id, user_id, network, to_address, amount, asset_symbol, usd_equivalent, status')
+      .eq('id', cleanId)
+      .maybeSingle();
+    if (wdErr || !wd) {
+      throw new Error('POLICY_ATTESTOR_PAIRED_WITHDRAWAL_NOT_FOUND');
+    }
+
+    const owStatus = String((ow as { status?: unknown }).status || '').toUpperCase();
+    const wdStatus = String((wd as { status?: unknown }).status || '').toLowerCase();
+    if (!['PENDING', 'PROCESSING'].includes(owStatus) || !['queued', 'pending', 'approved', 'processing'].includes(wdStatus)) {
+      throw new Error('POLICY_ATTESTOR_OPERATION_NOT_DISPATCHABLE');
+    }
+
+    const dbUserId = String((ow as { user_id?: unknown }).user_id || '').trim();
+    const pairedUserId = String((wd as { user_id?: unknown }).user_id || '').trim();
+    if (!dbUserId || dbUserId !== pairedUserId) {
+      throw new Error('POLICY_ATTESTOR_DB_USER_MISMATCH');
+    }
+
+    const dbNet = normalizeKytNetworkCode(String((ow as { network?: unknown }).network || '')) as SupportedCustodyNetwork;
+    const dbAsset = String((ow as { asset_symbol?: unknown }).asset_symbol || '').trim().toUpperCase();
+    const dbDest = String((ow as { to_address?: unknown }).to_address || '').trim();
+    const dbAmountHuman = Number((ow as { amount?: unknown }).amount);
+    const decimals = getCustodyAssetDecimals(dbNet, dbAsset);
+    const dbBaseUnits = decimals !== null ? decimalToBaseUnitsString((ow as { amount?: unknown }).amount, decimals) : null;
+
+    if (
+      !dbDest ||
+      !Number.isFinite(dbAmountHuman) ||
+      dbAmountHuman <= 0 ||
+      !dbBaseUnits ||
+      normalizeKytNetworkCode(String((wd as { network?: unknown }).network || '')) !== dbNet ||
+      String((wd as { asset_symbol?: unknown }).asset_symbol || '').trim().toUpperCase() !== dbAsset ||
+      normalizeChainAddressForKyt(dbNet, String((wd as { to_address?: unknown }).to_address || '')) !==
+        normalizeChainAddressForKyt(dbNet, dbDest)
+    ) {
+      throw new Error('POLICY_ATTESTOR_PAIRED_WITHDRAWAL_MISMATCH');
+    }
+
+    if (params.expectedIntent) {
+      const e = params.expectedIntent;
+      const eNet = normalizeKytNetworkCode(e.networkCode);
+      if (eNet !== dbNet || e.asset.trim().toUpperCase() !== dbAsset) {
+        throw new Error('POLICY_ATTESTOR_DB_INTENT_MISMATCH');
+      }
+      if (normalizeChainAddressForKyt(dbNet, e.destinationAddress) !== normalizeChainAddressForKyt(dbNet, dbDest)) {
+        throw new Error('POLICY_ATTESTOR_DB_DESTINATION_MISMATCH');
+      }
+      if (e.amountBaseUnits.trim() !== dbBaseUnits) {
+        throw new Error('POLICY_ATTESTOR_DB_AMOUNT_MISMATCH');
+      }
+      const eUser = e.policyContext?.initiatorUserId?.trim();
+      if (eUser && eUser.toLowerCase() !== dbUserId.toLowerCase()) {
+        throw new Error('POLICY_ATTESTOR_DB_USER_MISMATCH');
+      }
+    }
+
+    const usdAmount = await resolveAuthoritativeMarketUsdAmount(
+      supabaseClient,
+      dbAsset,
+      dbAmountHuman,
+      (wd as { usd_equivalent?: unknown }).usd_equivalent,
+    );
+
+    return {
+      operationType: 'WITHDRAWAL',
+      canonicalOperationId: cleanId,
+      correlatedDepositId: null,
+      initiatorUserId: dbUserId,
+      assetCode: dbAsset,
+      networkCode: dbNet,
+      tokenContract: params.expectedIntent?.tokenContract ?? null,
+      sourceAddress: params.expectedIntent?.sourceHotWalletAddress ?? null,
+      destinationAddress: dbDest,
+      amountBaseUnits: dbBaseUnits,
+      usdAmount,
+    };
+  }
+
+  if (opType === 'SWEEP') {
+    const cleanId = rawOp.replace(/^sweep-/i, '');
+    const { data: sweep, error: sweepErr } = await supabaseClient
+      .from('sweep_operations')
+      .select('id, deposit_id, deposit_address, network, asset_symbol, status')
+      .eq('id', cleanId)
+      .maybeSingle();
+    if (sweepErr || !sweep) {
+      throw new Error('POLICY_ATTESTOR_OPERATION_NOT_FOUND');
+    }
+    const status = String((sweep as { status?: unknown }).status || '').toUpperCase();
+    if (!['CLAIMED', 'GAS_FUNDING', 'GAS_FUNDED', 'SWEEPING', 'READY_TO_BROADCAST', 'RECOVERY_REQUIRED'].includes(status)) {
+      throw new Error('POLICY_ATTESTOR_OPERATION_NOT_DISPATCHABLE');
+    }
+    const depositId = String((sweep as { deposit_id?: unknown }).deposit_id || '').trim();
+    const { data: deposit } = depositId
+      ? await supabaseClient
+          .from('onchain_deposits')
+          .select('id, amount, asset_symbol')
+          .eq('id', depositId)
+          .maybeSingle()
+      : { data: null };
+
+    const dbNet = normalizeKytNetworkCode(String((sweep as { network?: unknown }).network || '')) as SupportedCustodyNetwork;
+    const dbAsset = String((sweep as { asset_symbol?: unknown }).asset_symbol || '').trim().toUpperCase();
+    const dbSource = String((sweep as { deposit_address?: unknown }).deposit_address || '').trim();
+    if (params.expectedIntent) {
+      const e = params.expectedIntent;
+      if (normalizeKytNetworkCode(e.networkCode) !== dbNet || e.asset.trim().toUpperCase() !== dbAsset) {
+        throw new Error('POLICY_ATTESTOR_DB_INTENT_MISMATCH');
+      }
+      if (normalizeChainAddressForKyt(dbNet, e.sourceHotWalletAddress) !== normalizeChainAddressForKyt(dbNet, dbSource)) {
+        throw new Error('POLICY_ATTESTOR_DB_SOURCE_MISMATCH');
+      }
+    }
+    const humanAmount = Number((deposit as { amount?: unknown } | null)?.amount ?? 0);
+    const usdAmount = humanAmount > 0
+      ? await resolveAuthoritativeMarketUsdAmount(supabaseClient, dbAsset, humanAmount)
+      : null;
+
+    return {
+      operationType: 'SWEEP',
+      canonicalOperationId: cleanId,
+      correlatedDepositId: depositId || null,
+      initiatorUserId: null,
+      assetCode: dbAsset,
+      networkCode: dbNet,
+      tokenContract: params.expectedIntent?.tokenContract ?? null,
+      sourceAddress: dbSource,
+      destinationAddress: params.expectedIntent?.destinationAddress ?? '',
+      amountBaseUnits: params.expectedIntent?.amountBaseUnits ?? null,
+      usdAmount,
+    };
+  }
+
+  if (opType === 'GAS_FUNDING') {
+    const cleanSweepId = rawOp.replace(/^gas-/i, '');
+    const { data: gasOp, error: gasErr } = await supabaseClient
+      .from('gas_funding_operations')
+      .select('id, sweep_id, deposit_address, network, amount_allocated, funding_wallet_address, status')
+      .eq('sweep_id', cleanSweepId)
+      .maybeSingle();
+    if (gasErr || !gasOp) {
+      throw new Error('POLICY_ATTESTOR_OPERATION_NOT_FOUND');
+    }
+    const { data: sweep } = await supabaseClient
+      .from('sweep_operations')
+      .select('id, deposit_id')
+      .eq('id', cleanSweepId)
+      .maybeSingle();
+    const dbNet = normalizeKytNetworkCode(String((gasOp as { network?: unknown }).network || '')) as SupportedCustodyNetwork;
+    const dbDest = String((gasOp as { deposit_address?: unknown }).deposit_address || '').trim();
+    const dbSrc = String((gasOp as { funding_wallet_address?: unknown }).funding_wallet_address || '').trim();
+    const nativeAsset = dbNet === 'BEP20' ? 'BNB' : dbNet === 'TRC20' ? 'TRX' : 'ETH';
+    if (params.expectedIntent) {
+      const e = params.expectedIntent;
+      if (normalizeKytNetworkCode(e.networkCode) !== dbNet || e.asset.trim().toUpperCase() !== nativeAsset) {
+        throw new Error('POLICY_ATTESTOR_DB_INTENT_MISMATCH');
+      }
+      if (normalizeChainAddressForKyt(dbNet, e.destinationAddress) !== normalizeChainAddressForKyt(dbNet, dbDest)) {
+        throw new Error('POLICY_ATTESTOR_DB_DESTINATION_MISMATCH');
+      }
+      if (dbSrc && normalizeChainAddressForKyt(dbNet, e.sourceHotWalletAddress) !== normalizeChainAddressForKyt(dbNet, dbSrc)) {
+        throw new Error('POLICY_ATTESTOR_DB_SOURCE_MISMATCH');
+      }
+    }
+    const humanAmount = Number((gasOp as { amount_allocated?: unknown }).amount_allocated ?? 0);
+    const usdAmount = humanAmount > 0
+      ? await resolveAuthoritativeMarketUsdAmount(supabaseClient, nativeAsset, humanAmount)
+      : null;
+
+    return {
+      operationType: 'GAS_FUNDING',
+      canonicalOperationId: cleanSweepId,
+      correlatedDepositId: (sweep as { deposit_id?: string } | null)?.deposit_id ?? null,
+      initiatorUserId: null,
+      assetCode: nativeAsset,
+      networkCode: dbNet,
+      tokenContract: null,
+      sourceAddress: dbSrc || (params.expectedIntent?.sourceHotWalletAddress ?? null),
+      destinationAddress: dbDest,
+      amountBaseUnits: params.expectedIntent?.amountBaseUnits ?? null,
+      usdAmount,
+    };
+  }
+
+  // RESOURCE_DELEGATION | RESOURCE_UNDELEGATION
+  const cleanSweepId = rawOp.replace(/^(?:undel|del)-/i, '');
+  const { data: delOp, error: delErr } = await supabaseClient
+    .from('resource_delegation_operations')
+    .select('id, sweep_id, pool_address, receiver_address, delegated_amount_sun, status')
+    .eq('sweep_id', cleanSweepId)
+    .maybeSingle();
+  if (delErr || !delOp) {
+    throw new Error('POLICY_ATTESTOR_OPERATION_NOT_FOUND');
+  }
+  const { data: sweep } = await supabaseClient
+    .from('sweep_operations')
+    .select('id, deposit_id')
+    .eq('id', cleanSweepId)
+    .maybeSingle();
+
+  const dbSrc = String((delOp as { pool_address?: unknown }).pool_address || '').trim();
+  const dbDest = String((delOp as { receiver_address?: unknown }).receiver_address || '').trim();
+  const dbSun = String((delOp as { delegated_amount_sun?: unknown }).delegated_amount_sun ?? '').trim();
+  if (params.expectedIntent) {
+    const e = params.expectedIntent;
+    if (normalizeKytNetworkCode(e.networkCode) !== 'TRC20' || e.asset.trim().toUpperCase() !== 'TRX') {
+      throw new Error('POLICY_ATTESTOR_DB_INTENT_MISMATCH');
+    }
+    if (e.destinationAddress.trim() !== dbDest || e.sourceHotWalletAddress.trim() !== dbSrc || e.amountBaseUnits.trim() !== dbSun) {
+      throw new Error('POLICY_ATTESTOR_DB_INTENT_MISMATCH');
+    }
+  }
+  const humanTrx = Number(dbSun) / 1_000_000;
+  const usdAmount = Number.isFinite(humanTrx) && humanTrx > 0
+    ? await resolveAuthoritativeMarketUsdAmount(supabaseClient, 'TRX', humanTrx)
+    : null;
+
+  return {
+    operationType: opType,
+    canonicalOperationId: cleanSweepId,
+    correlatedDepositId: (sweep as { deposit_id?: string } | null)?.deposit_id ?? null,
+    initiatorUserId: null,
+    assetCode: 'TRX',
+    networkCode: 'TRC20',
+    tokenContract: null,
+    sourceAddress: dbSrc,
+    destinationAddress: dbDest,
+    amountBaseUnits: dbSun,
+    usdAmount,
+  };
+}
+
 /**
  * Isolated Server-Side Policy Authorization Issuer.
  *
  * Security invariants:
  * - Never accepts caller-supplied approval claims or `approvalsRequired = 0` overrides.
+ * - Derives operation attributes and USD equivalent authoritatively from DB tables; missing
+ *   USD amounts never downgrade dual-approval requirements.
  * - Independently loads and strictly binds ALL 24 KYT evidence fields from
  *   `public.onchain_kyt_screenings` to the exact operation, user, direction, network, asset,
  *   token contract, chain-normalized destination/focus address, tx hash or pre-broadcast stage,
  *   non-partial/non-deprecated status, and persisted `raw_response_sha256` (no synthesis).
  * - Atomically validates and consumes authoritative server-side administrator approvals via
- *   `public.consume_authoritative_custody_approvals(...)` (checking active admin status,
- *   non-support roles, AAL2 evidence, uniqueness, non-self-approval, expiry, and revocation).
+ *   `public.consume_authoritative_custody_approvals(...)`.
  * - Honestly sets `kytVerificationMode = 'SERVER_DB_VERIFIED'` (PublicAML provides no
  *   provider-signed cryptographic attestations).
  */
@@ -328,6 +678,52 @@ export async function issueServerVerifiedPolicyAuthorization(params: {
   const kytRef = intent.policyContext?.kytScreeningId?.trim();
   if (!kytRef) {
     throw new Error('POLICY_ATTESTOR_KYT_REF_MISSING');
+  }
+
+  // Load authoritative DB operation attributes and USD value before KYT & approval checks.
+  const authoritativeOp = await loadAuthoritativeOperationDetails(params.supabaseClient, {
+    operationId: intent.operationId,
+    operationType: intent.operationType,
+    expectedIntent: intent,
+  });
+
+  if (intent.operationType === 'WITHDRAWAL') {
+    const userId = authoritativeOp.initiatorUserId;
+    const withdrawalId = authoritativeOp.canonicalOperationId;
+    const usdAmount = authoritativeOp.usdAmount;
+    if (!userId || !/^[0-9a-f-]{36}$/i.test(userId) || !withdrawalId || !/^[0-9a-f-]{36}$/i.test(withdrawalId)) {
+      throw new Error('POLICY_ATTESTOR_WITHDRAWAL_POLICY_IDENTITY_INVALID');
+    }
+    if (!Number.isFinite(usdAmount) || (usdAmount ?? 0) <= 0) {
+      throw new Error('POLICY_ATTESTOR_WITHDRAWAL_USD_VALUATION_UNAVAILABLE');
+    }
+    const claimedUsd = intent.policyContext?.usdAmount;
+    if (claimedUsd !== undefined && (!Number.isFinite(claimedUsd) || Math.abs(Math.round(claimedUsd * 100) - Math.round((usdAmount as number) * 100)) > 0)) {
+      throw new Error('POLICY_ATTESTOR_WITHDRAWAL_USD_VALUE_MISMATCH');
+    }
+    const { data: governance, error: governanceError } = await params.supabaseClient.rpc(
+      'load_authoritative_custody_withdrawal_limits' as never,
+      { p_user_id: userId, p_exclude_withdrawal_id: withdrawalId } as never,
+    );
+    if (governanceError || !governance || typeof governance !== 'object') {
+      throw new Error('POLICY_ATTESTOR_WITHDRAWAL_GOVERNANCE_UNAVAILABLE');
+    }
+    const g = governance as Record<string, unknown>;
+    const maxSingleUsd = Number(g.maxSingleWithdrawalUsd);
+    const dailyLimitUsd = Number(g.dailyWithdrawalLimitUsd);
+    const dailySpentUsd = Number(g.rolling24hUsd);
+    if (!Number.isFinite(maxSingleUsd) || maxSingleUsd <= 0 || !Number.isFinite(dailyLimitUsd) || dailyLimitUsd <= 0 || !Number.isFinite(dailySpentUsd) || dailySpentUsd < 0) {
+      throw new Error('POLICY_ATTESTOR_WITHDRAWAL_GOVERNANCE_INVALID');
+    }
+    if (g.withdrawalsEnabled !== true || g.globalKillSwitchActive !== false || g.preventWithdrawals !== false || g.emergencyMode !== false) {
+      throw new Error('POLICY_ATTESTOR_WITHDRAWALS_DISABLED');
+    }
+    if ((usdAmount as number) > maxSingleUsd) {
+      throw new Error('POLICY_ATTESTOR_WITHDRAWAL_MAX_SINGLE_LIMIT_EXCEEDED');
+    }
+    if (dailySpentUsd + (usdAmount as number) > dailyLimitUsd) {
+      throw new Error('POLICY_ATTESTOR_WITHDRAWAL_DAILY_LIMIT_EXCEEDED');
+    }
   }
 
   const isUuidRef = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -416,9 +812,9 @@ export async function issueServerVerifiedPolicyAuthorization(params: {
     throw new Error('POLICY_ATTESTOR_KYT_RAW_HASH_MISSING');
   }
 
-  // Operation & direction binding
-  const intentOpClean = intent.operationId.trim().replace(/^wd:/i, '');
-  const initiatorRaw = intent.policyContext?.initiatorUserId?.trim() || null;
+  // Operation & direction binding strictly against DB-derived operation & user
+  const intentOpClean = authoritativeOp.canonicalOperationId;
+  const authoritativeUserId = authoritativeOp.initiatorUserId;
   if (intent.operationType === 'WITHDRAWAL') {
     if (row.operation_type !== 'withdrawal' || row.direction !== 'withdrawal') {
       throw new Error('POLICY_ATTESTOR_KYT_DIRECTION_MISMATCH');
@@ -426,15 +822,20 @@ export async function issueServerVerifiedPolicyAuthorization(params: {
     if (!row.operation_id || String(row.operation_id).trim().toLowerCase() !== intentOpClean.toLowerCase()) {
       throw new Error('POLICY_ATTESTOR_KYT_OPERATION_MISMATCH');
     }
-    if (!initiatorRaw || !row.user_id || String(row.user_id).trim().toLowerCase() !== initiatorRaw.toLowerCase()) {
+    if (!authoritativeUserId || !row.user_id || String(row.user_id).trim().toLowerCase() !== authoritativeUserId.toLowerCase()) {
       throw new Error('POLICY_ATTESTOR_KYT_USER_MISMATCH');
     }
   } else {
-    if (row.operation_id && String(row.operation_id).trim().toLowerCase() !== intentOpClean.toLowerCase()) {
+    const allowedIds = new Set(
+      [intentOpClean, authoritativeOp.correlatedDepositId]
+        .filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+        .map((v) => v.trim().toLowerCase()),
+    );
+    if (!row.operation_id || !allowedIds.has(String(row.operation_id).trim().toLowerCase())) {
       throw new Error('POLICY_ATTESTOR_KYT_OPERATION_MISMATCH');
     }
-    if (initiatorRaw && row.user_id && String(row.user_id).trim().toLowerCase() !== initiatorRaw.toLowerCase()) {
-      throw new Error('POLICY_ATTESTOR_KYT_USER_MISMATCH');
+    if (row.operation_type === 'withdrawal') {
+      throw new Error('POLICY_ATTESTOR_KYT_DIRECTION_MISMATCH');
     }
   }
 
@@ -442,7 +843,12 @@ export async function issueServerVerifiedPolicyAuthorization(params: {
   if (normalizeKytNetworkCode(String(row.network_code || '')) !== normIntentNet) {
     throw new Error('POLICY_ATTESTOR_KYT_NETWORK_MISMATCH');
   }
-  if (String(row.asset_code || '').trim().toUpperCase() !== normAsset) {
+  const kytAssetUpper = String(row.asset_code || '').trim().toUpperCase();
+  const isInternalNativeGasOrDelegation =
+    intent.operationType === 'GAS_FUNDING' ||
+    intent.operationType === 'RESOURCE_DELEGATION' ||
+    intent.operationType === 'RESOURCE_UNDELEGATION';
+  if (!isInternalNativeGasOrDelegation && kytAssetUpper !== normAsset) {
     throw new Error('POLICY_ATTESTOR_KYT_ASSET_MISMATCH');
   }
   const intentContract = normalizeContractForKyt(normIntentNet, intent.tokenContract);
@@ -450,32 +856,36 @@ export async function issueServerVerifiedPolicyAuthorization(params: {
     normIntentNet,
     typeof row.token_contract === 'string' ? row.token_contract : null,
   );
-  if ((rowContract !== null || (intentContract !== null && row.token_contract !== undefined)) && rowContract !== intentContract) {
-    if (rowContract !== null && rowContract !== intentContract) {
-      throw new Error('POLICY_ATTESTOR_KYT_CONTRACT_MISMATCH');
-    }
+  if (!isInternalNativeGasOrDelegation && rowContract !== null && rowContract !== intentContract) {
+    throw new Error('POLICY_ATTESTOR_KYT_CONTRACT_MISMATCH');
   }
 
-  // Chain-normalized recipient & focus-address binding
-  const expectedDestNorm = normalizeChainAddressForKyt(normIntentNet, intent.destinationAddress);
+  // Chain-normalized recipient (withdrawal) or deposit address (internal sweep/gas/delegation) & focus-address binding
+  const expectedFocusAddress =
+    intent.operationType === 'WITHDRAWAL'
+      ? intent.destinationAddress
+      : intent.operationType === 'SWEEP'
+        ? intent.sourceHotWalletAddress
+        : intent.destinationAddress;
+  const expectedFocusNorm = normalizeChainAddressForKyt(normIntentNet, expectedFocusAddress);
   const counterpartyList = Array.isArray(row.counterparty_addresses)
     ? row.counterparty_addresses.filter((v): v is string => typeof v === 'string')
     : [];
   const matchesCounterparty = counterpartyList.some(
-    (addr) => normalizeChainAddressForKyt(normIntentNet, addr) === expectedDestNorm,
+    (addr) => normalizeChainAddressForKyt(normIntentNet, addr) === expectedFocusNorm,
   );
   if (!matchesCounterparty) {
     throw new Error('POLICY_ATTESTOR_KYT_RECIPIENT_MISMATCH');
   }
 
   if (typeof row.transaction_focus_address === 'string' && row.transaction_focus_address.trim() !== '') {
-    if (normalizeChainAddressForKyt(normIntentNet, row.transaction_focus_address) !== expectedDestNorm) {
+    if (normalizeChainAddressForKyt(normIntentNet, row.transaction_focus_address) !== expectedFocusNorm) {
       throw new Error('POLICY_ATTESTOR_KYT_FOCUS_ADDRESS_MISMATCH');
     }
   }
 
   // Post-broadcast txHash match vs pre-broadcast recipient/stage validation
-  if (typeof row.tx_hash === 'string' && row.tx_hash.trim() !== '') {
+  if (intent.operationType === 'WITHDRAWAL' && typeof row.tx_hash === 'string' && row.tx_hash.trim() !== '') {
     const rowTx = row.tx_hash.trim().replace(/^0x/i, '').toLowerCase();
     const expectedTx =
       params.expectedTxHash?.trim().replace(/^0x/i, '').toLowerCase() ||
@@ -483,20 +893,21 @@ export async function issueServerVerifiedPolicyAuthorization(params: {
     if (!expectedTx || rowTx !== expectedTx) {
       throw new Error('POLICY_ATTESTOR_KYT_TX_HASH_MISMATCH');
     }
-  } else {
+  } else if (intent.operationType === 'WITHDRAWAL') {
     // Explicit pre-broadcast screening validation without fabricating a tx_hash
-    if (intent.operationType === 'WITHDRAWAL' && row.direction !== 'withdrawal') {
+    if (row.direction !== 'withdrawal') {
       throw new Error('POLICY_ATTESTOR_KYT_PREBROADCAST_STAGE_INVALID');
     }
   }
 
-  // Atomically load & consume authoritative server-side admin approvals (never caller-supplied!)
+  // Atomically load & consume authoritative server-side admin approvals using DB-derived USD value.
+  // Missing USD value (`null`) intentionally forces dual-approval (`>= 2`) in the DB RPC.
   const attestationId = randomUUID();
-  const usdRaw = intent.policyContext?.usdAmount;
-  const parsedUsd = typeof usdRaw === 'number' && Number.isFinite(usdRaw) ? usdRaw : null;
+  const parsedUsd = authoritativeOp.usdAmount;
   const initiatorUuid =
-    initiatorRaw && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(initiatorRaw)
-      ? initiatorRaw
+    authoritativeUserId &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(authoritativeUserId)
+      ? authoritativeUserId
       : null;
 
   const { data: approvalResult, error: approvalError } = await params.supabaseClient.rpc(
@@ -527,7 +938,35 @@ export async function issueServerVerifiedPolicyAuthorization(params: {
   const approvalRec = approvalResult as {
     approvalsRequired?: unknown;
     approvedBy?: unknown;
+    withdrawalPolicySnapshot?: unknown;
   };
+
+  if (intent.operationType === 'WITHDRAWAL') {
+    if (!approvalRec.withdrawalPolicySnapshot || typeof approvalRec.withdrawalPolicySnapshot !== 'object') {
+      throw new Error('POLICY_ATTESTOR_ATOMIC_WITHDRAWAL_POLICY_SNAPSHOT_MISSING');
+    }
+    const atomicPolicy = approvalRec.withdrawalPolicySnapshot as Record<string, unknown>;
+    const atomicMax = Number(atomicPolicy.maxSingleWithdrawalUsd);
+    const atomicDailyLimit = Number(atomicPolicy.dailyWithdrawalLimitUsd);
+    const atomicDailySpent = Number(atomicPolicy.rolling24hBeforeUsd);
+    const atomicAmount = Number(atomicPolicy.withdrawalUsd);
+    if (!Number.isFinite(atomicMax) || atomicMax <= 0 || !Number.isFinite(atomicDailyLimit) || atomicDailyLimit <= 0 || !Number.isFinite(atomicDailySpent) || atomicDailySpent < 0 || !Number.isFinite(atomicAmount) || atomicAmount <= 0) {
+      throw new Error('POLICY_ATTESTOR_ATOMIC_WITHDRAWAL_POLICY_SNAPSHOT_INVALID');
+    }
+    if (atomicPolicy.withdrawalsEnabled !== true || atomicPolicy.globalKillSwitchActive !== false || atomicPolicy.preventWithdrawals !== false || atomicPolicy.emergencyMode !== false) {
+      throw new Error('POLICY_ATTESTOR_ATOMIC_WITHDRAWAL_POLICY_DISABLED');
+    }
+    if (!Number.isFinite(parsedUsd) || Math.abs(Math.round(atomicAmount * 100) - Math.round((parsedUsd as number) * 100)) > 0) {
+      throw new Error('POLICY_ATTESTOR_ATOMIC_WITHDRAWAL_VALUE_MISMATCH');
+    }
+    if (atomicAmount > atomicMax) {
+      throw new Error('POLICY_ATTESTOR_ATOMIC_WITHDRAWAL_SINGLE_LIMIT_EXCEEDED');
+    }
+    if (atomicDailySpent + atomicAmount > atomicDailyLimit) {
+      throw new Error('POLICY_ATTESTOR_ATOMIC_WITHDRAWAL_DAILY_LIMIT_EXCEEDED');
+    }
+  }
+
   const approvalsRequired = Number(approvalRec.approvalsRequired);
   const approvedBy = Array.isArray(approvalRec.approvedBy)
     ? (approvalRec.approvedBy as VerifiedAdminApprovalClaim[])
@@ -544,7 +983,7 @@ export async function issueServerVerifiedPolicyAuthorization(params: {
     keyId: keyId.trim(),
     operationId: intent.operationId.trim(),
     operationType: intent.operationType,
-    initiatorUserId: initiatorRaw,
+    initiatorUserId: authoritativeUserId,
     asset: intent.asset,
     networkCode: intent.networkCode,
     chainId: intent.chainId ?? null,

@@ -1,8 +1,14 @@
--- Verified transactional rollback helper for 20261219120000 and 20261219110000
--- Reverses all objects added by those two custody-signer remediation migrations cleanly
+-- Verified transactional rollback helper for custody signer remediation migrations 20261219110000 through 20261219160000.
+-- Reverses the complete custody signer authorization chain cleanly.
 -- without touching 20261219100000 base state or unrelated tables.
 
-DROP TRIGGER IF EXISTS trg_guard_custody_operation_approvals_immutability ON public.custody_operation_approvals;
+DROP FUNCTION IF EXISTS public.claim_custody_policy_attestor_request(uuid, text, text);
+DROP TABLE IF EXISTS public.custody_policy_attestor_requests;
+DROP FUNCTION IF EXISTS public.load_authoritative_custody_withdrawal_limits(uuid, uuid);
+DROP FUNCTION IF EXISTS public.revoke_authoritative_custody_approval_authenticated(uuid, text);
+DROP FUNCTION IF EXISTS public.record_authoritative_custody_approval_authenticated(
+  text, text, text, uuid, text, text, text, text, text, text, text, timestamptz
+);DROP TRIGGER IF EXISTS trg_guard_custody_operation_approvals_immutability ON public.custody_operation_approvals;
 DROP FUNCTION IF EXISTS public.consume_authoritative_custody_approvals(
   text, text, text, text, uuid, text, text, text, text, text, text, text, numeric
 );
