@@ -13,8 +13,17 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = v_totp AND p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres') THEN
     RAISE EXCEPTION 'Expected postgres-owned SECURITY DEFINER MFA functions; refusing search_path hardening.';
   END IF;
-  IF NOT (COALESCE(v_assert_config, ARRAY[]::text[]) @> ARRAY['search_path=public, auth, pg_temp'])
-     OR NOT (COALESCE(v_totp_config, ARRAY[]::text[]) @> ARRAY['search_path=public, auth, pg_temp']) THEN
+  -- The preceding 20261219180000 migration performs the same hardening.
+  -- Accept its empty path as an already-satisfied state so chronological replay
+  -- does not reject a correct earlier application.
+  IF NOT (
+       COALESCE(v_assert_config, ARRAY[]::text[]) @> ARRAY['search_path=public, auth, pg_temp']
+       OR COALESCE(v_assert_config, ARRAY[]::text[]) @> ARRAY['search_path=""']
+     )
+     OR NOT (
+       COALESCE(v_totp_config, ARRAY[]::text[]) @> ARRAY['search_path=public, auth, pg_temp']
+       OR COALESCE(v_totp_config, ARRAY[]::text[]) @> ARRAY['search_path=""']
+     ) THEN
     RAISE EXCEPTION 'Unexpected MFA function search_path; refusing migration.';
   END IF;
   IF NOT has_function_privilege('authenticated', v_assert, 'EXECUTE')
