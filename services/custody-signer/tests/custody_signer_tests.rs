@@ -902,6 +902,12 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
     );
 
     // 7. PeerDaemonConfig: production_mode rejects missing TLS AND rejects raw file/env KEK without HSM/KMS
+    let production_peer_directory = ids
+        .peer_directory
+        .iter()
+        .filter(|(party_index, _)| **party_index <= 3)
+        .map(|(party_index, identity)| (*party_index, identity.clone()))
+        .collect();
     let bad_peer = PeerDaemonConfig {
         party_index: 1,
         listen_addr: "0.0.0.0:9101".to_string(),
@@ -913,7 +919,7 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
         },
         trusted_gateway_ed25519_pubkey_hex: ids.gw_ed_pub_hex.clone(),
         expected_gateway_tls_san: Some("gateway.custody.internal".to_string()),
-        peer_directory: ids.peer_directory.clone(),
+        peer_directory: production_peer_directory,
         trusted_attestor_pubkeys: ids.trusted_attestors.clone(),
         revoked_attestation_ids: HashSet::new(),
         share_dir: dir.path().to_path_buf(),
