@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const read = (name) => readFileSync(`supabase/migrations/${name}`, 'utf8').replaceAll('\\r\\n', '\\n');
+const read = (name) => readFileSync(`supabase/migrations/${name}`, 'utf8').replaceAll(String.fromCharCode(13), '');
 
 function extractValuesTargets(sql) {
   return sql
@@ -57,7 +57,7 @@ test('withdrawal worker and reservation migrations target the exact deployed ser
 
 test('deposit and sweep worker migration exactly matches the current EVM gas receipt worker RPC signature', () => {
   const migration = read('20261219205000_harden_deposit_sweep_worker_service_role_jwt.sql');
-  const worker = readFileSync('src/jobs/sweeperWorker.ts', 'utf8').replaceAll('\\r\\n', '\\n');
+  const worker = readFileSync('src/jobs/sweeperWorker.ts', 'utf8').replaceAll(String.fromCharCode(13), '');
   const expected = 'public.record_evm_gas_funding_receipt(uuid,text,text,smallint,integer,numeric,numeric,bigint,text)';
   const stale = 'public.record_evm_gas_funding_receipt(uuid,text,smallint,integer,numeric,numeric,bigint,text)';
   const targets = extractValuesTargets(migration);
