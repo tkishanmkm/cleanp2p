@@ -379,7 +379,7 @@ test('Stage 6 KYT [13-28]: Rebuilding propagation, broken/truncated risk-path, s
   );
   assert.equal(strictDeprecatedRes.deprecatedEndpointDetected, true);
   assert.equal(strictDeprecatedRes.outcome, 'REVIEW');
-  assert.ok(strictDeprecatedRes.warnings.includes('PUBLICAML_TX_ENRICH_DEPRECATED_HEADER'));
+  assert.ok(strictDeprecatedRes.warnings.includes('PUBLICAML_TRANSACTION_EVIDENCE_DEPRECATED_HEADER'));
 
   // [22] Fake token contract mismatch on tx fails closed
   const fakeTokenRes = await screenTransactionWithEvidenceAggregator(
