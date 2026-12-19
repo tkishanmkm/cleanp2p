@@ -40,7 +40,7 @@ BEGIN
       ('public.process_deposit_atomic_with_lease(uuid,text,text,text,text,numeric,text,integer,bigint,text,text,integer,text,text)'),
       ('public.record_confirmed_sweep_finality_observation(uuid,text,text,text,text,bigint,integer,text,text,jsonb)'),
       ('public.record_evm_gas_funding_nonce_incident(uuid,text,text,bigint,text,bigint,bigint,text)'),
-      ('public.record_evm_gas_funding_receipt(uuid,text,smallint,integer,numeric,numeric,bigint,text)'),
+      ('public.record_evm_gas_funding_receipt(uuid,text,text,smallint,integer,numeric,numeric,bigint,text)'),
       ('public.record_sweep_recovery_attempt(uuid,text,text)'),
       ('public.release_pending_deposit_confirmation_claim(uuid,text)'),
       ('public.reserve_utxos_for_sweep(uuid,text,text,jsonb,integer)'),
