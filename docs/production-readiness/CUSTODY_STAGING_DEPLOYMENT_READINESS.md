@@ -6,7 +6,7 @@
 
 | Component | Verified state |
 |---|---|
-| Production Supabase | paxonesflows, project eaiwgfxoiwxepinvcykg; latest migration previously observed: 20261218122210. No database writes were made during this staging task. |
+| Production Supabase | paxonesflows, project eaiwgfxoiwxepinvcykg; read-only refresh 2026-12-19: 370 applied migrations, latest 20261218122210. Release locks remain closed; no database writes were made. |
 | Staging Supabase | cleanp2p-staging, project tazvjyrdondcrdrkggqe, PostgreSQL 17.11.0.003, ACTIVE_HEALTHY. |
 | Render | Existing WAYONES web service only; no independent policy attestor, signer gateway, or signer peer service deployed. |
 | Local build host | Docker is not installed. Node 24.20.0 and OpenSSL are available. |
@@ -126,6 +126,7 @@ The latest complete verification after the Cloudflare edge-proxy implementation 
 - Rust custody signer release tests: `cargo test --release --locked --manifest-path services/custody-signer/Cargo.toml` passed 12/12 tests (13.97 seconds), including 2-of-3 DKG, share refresh and repair, peer authentication/replay, durable restart recovery, adversarial gateway checks, real mutual-TLS socket BTC/TRON signing, and a regression test proving caller-supplied approval hints do not affect the signing-intent digest.
 - Cross-language production-shaped signer E2E: `npm run test:custody-rust-e2e` passed 1/1 (26.87 seconds) using three live peer OS daemons, a gateway, real distributed DKG/refresh/repair, Node/Rust BIP-32 address parity, EVM policy-attested signing, exact-byte idempotent replay after gateway restart, peer-loss quorum failover, and recovery. This test initially exposed and then verified the fix for a TypeScript/Rust digest mismatch: Rust now matches the TypeScript canonical context and ignores caller-supplied approval hints; actual approver quorum, role, AAL2 timestamp and approval digest are enforced only by the separate signed `PolicyAuthorization`.
 - Rust quality checks after formatting: `cargo fmt --check` passed; `cargo clippy --locked --all-targets` exited 0 with non-fatal warnings, including deprecated rustls ring-provider calls and existing argument-count/type-complexity/style lints. Release build succeeded; three rustls ring-provider deprecation warnings remain to be reviewed before the cryptographic provider is finalized.
+- Full `npm run test:all` on 2026-12-19 exited 0. The 18 PostgreSQL 17 rehearsals self-skipped in this elevated Windows session because they require a standard non-admin token; retain the separately recorded non-elevated 18/18 rehearsal result and do not count this skipped run as a new PG17 pass.
 - git diff --check: exit code 0; Git reported only line-ending conversion warnings.
 
 These are local automated results. They do not substitute for a deployed Worker/origin mTLS handshake, testnet signer lifecycle, certificate-rotation/revocation rehearsal, or production failover testing.
