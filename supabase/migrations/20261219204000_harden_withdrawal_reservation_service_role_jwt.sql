@@ -1,6 +1,6 @@
--- The withdrawal request, idempotent reservation and replay helpers are
--- invoked only by the server with the Supabase service-role JWT. Do not accept
--- current_setting('role') as an alternate authentication signal.
+-- Withdrawal reservation and idempotency RPCs are executed only by the
+-- server-side Supabase service-role client. Require the signed JWT role claim;
+-- do not treat the SQL session role GUC as authentication.
 BEGIN;
 
 DO $migration$
