@@ -125,6 +125,7 @@ test('P2P capacity SECURITY DEFINER RPCs reject missing subjects and cross-user 
   assert.ok(capacityRpcMigration.includes('v_legacy_identity_anchor'));
   assert.ok(capacityRpcMigration.includes('v_production_identity_anchor'));
   assert.ok(capacityRpcMigration.includes('v_production_identity_patch'));
+  assert.ok(capacityRpcMigration.includes('v_production_identity_count <> 1 OR v_legacy_identity_count <> 1'));
   assert.ok(capacityRpcMigration.includes('declaration/identity anchor counts legacy declaration %, production declaration %, legacy identity %, production identity %'));
   assert.ok(capacityRpcMigration.includes("pg_catalog.strpos(v_rep_definition, E'\\n  IF v_role NOT IN (''service_role'', ''postgres'')') > 0"));
   assert.ok(helperAclMigration.includes('P2P trigger-side helper call graph differs'));

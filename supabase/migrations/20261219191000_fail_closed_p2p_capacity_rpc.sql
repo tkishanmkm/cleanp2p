@@ -192,7 +192,7 @@ BEGIN
        )
        OR (
          v_production_declare_count = 1
-         AND (v_production_identity_count <> 1 OR v_legacy_identity_count <> 0)
+         AND (v_production_identity_count <> 1 OR v_legacy_identity_count <> 1)
        ) THEN
       RAISE EXCEPTION 'P2P_REPUTATION_CALLER_BOUNDARY_PREFLIGHT_FAILED: declaration/identity anchor counts legacy declaration %, production declaration %, legacy identity %, production identity %', v_legacy_declare_count, v_production_declare_count, v_legacy_identity_count, v_production_identity_count;
     END IF;
