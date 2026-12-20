@@ -250,9 +250,17 @@ test(
       await client.query(leaseMigrationSql);
       await client.query(leaseMigrationSql); // migration must remain safely re-runnable
 
-      // The later scheduled-maintenance migration is applied after the separate
-      // anonymisation migration in production version order. Its function body
-      // must therefore preserve the same anonymisation contract.
+      // Production applies anonymisation before the later scheduled-maintenance
+      // migration. Apply the anonymiser first, then replay the finalizer definition
+      // from the later migration to prove that migration order cannot remove it.
+      const anonymisationSql = readFileSync(ANONYMISATION_MIGRATION, "utf8");
+      await client.query(anonymisationSql);
+      const scheduledMigrationSql = readFileSync(MIGRATION, "utf8");
+      const scheduledFinalizerSql = scheduledMigrationSql.match(
+        /CREATE OR REPLACE FUNCTION public\.finalize_due_account_deletions\(\)[\s\S]*?\$function\$;/,
+      )?.[0];
+      assert.ok(scheduledFinalizerSql, "The scheduled maintenance migration must define the account finalizer.");
+      await client.query(scheduledFinalizerSql);
       await client.query(deletion.command);
       const scheduledFinalizerProfile = await client.query(
         "SELECT account_status,username,full_name,address,address_city,email,id_document_number,deletion_completed_at FROM public.profiles WHERE id='00000000-0000-4000-8000-000000000099'",
@@ -275,9 +283,7 @@ test(
           "Scheduled finalizer Auth metadata must not retain " + field);
       }
 
-      const anonymisationSql = readFileSync(ANONYMISATION_MIGRATION, "utf8");
-      await client.query(anonymisationSql);
-      await client.query(anonymisationSql); // finalizer/trigger hardening must remain safely re-runnable
+      await client.query(anonymisationSql); // anonymisation migration remains idempotent after the later maintenance function replacement
 
       await client.query("CREATE POLICY test_authenticated_profile_access ON public.profiles FOR ALL TO authenticated USING (true) WITH CHECK (true)");
       await client.query("GRANT SELECT,UPDATE ON public.profiles TO authenticated");

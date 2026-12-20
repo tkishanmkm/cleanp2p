@@ -65,6 +65,10 @@ test('disposable PG17 KYC minimisation rehearsal: atomic fingerprint upsert, nul
         SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.role', true), ''), current_user);
       $$;
 
+      CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+        SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid;
+      $$;
+
       CREATE TYPE public.kyc_status_enum AS ENUM ('NOT_STARTED', 'PENDING_REVIEW', 'APPROVED', 'DECLINED', 'RESUBMIT_REQUIRED', 'SUPPORT_REQUIRED', 'EXPIRED', 'ABANDONED');
 
       CREATE TABLE public.profiles (
