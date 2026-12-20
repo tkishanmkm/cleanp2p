@@ -564,3 +564,18 @@ A timestamp/name alias is not proof that the SQL body or all of its effects matc
 No migration was applied during this refresh. It was read-only except for local report/crosswalk regeneration. Production deploy, application settings, Auth configuration, cron state, secrets, signing, broadcast, and funds movement were not changed.
 
 Mainnet/commercial readiness remains **NOT READY**. Keep signer, on-chain screening release flag, deposits, withdrawals, sweeps, and broadcasts disabled.
+
+
+## Production-only source recovery classification — 2026-12-20
+
+The current CSV now records all four production-only ledger rows as production_only_unmapped_source_recovered, not as exact/local migration matches. Their exact SQL statement text was preserved earlier in supabase/recovered-production-migrations/ from the production ledger archive. They remain **semantically unmapped to the normal local migration chain**: no local version or filename is assigned, and no source file was copied into supabase/migrations/.
+
+The four recovered archive files are:
+- 20261218120848_restore_account_deletion_grace_period_no_cron.sql
+- 20261218121435_profile_wallet_identity_guard_current_schema.sql
+- 20261218121925_optimize_auth_rls_and_index_new_foreign_keys.sql
+- 20261218122121_enforce_self_scope_p2p_reputation_rpc.sql
+
+This classification means only that exact source statements were recovered and integrity-preserved. The live production effects have not yet been fully semantically reconciled to a local migration. The recovered archive README explicitly forbids replaying them through Supabase CLI or direct SQL. The four records continue to count as production-only exceptions, not as part of the 346 exact, 25 filename/name-alias, or 2 verified semantic mapping groups.
+
+The updated crosswalk builder validates that each recovered archive path exists inside the repository and keeps it separate from local migration mappings. Regression coverage is now 5/5.

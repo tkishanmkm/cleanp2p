@@ -64,3 +64,29 @@ test("classifies zero-byte placeholders and pre-bootstrap baselines without gues
   assert.equal(result.counts.zero_byte_placeholder, 1);
   assert.equal(result.counts.local_only_requires_classification, 1);
 });
+
+test("records recovered production-only SQL separately without mapping it to a local migration", () => {
+  const result = buildCrosswalk({
+    sourceFiles: [
+      { name: "20261220000000_local_pending.sql", bytes: 500 }
+    ],
+    appliedMigrations: [
+      { version: "20261218120848", name: "restore_account_deletion_grace_period_no_cron" },
+      { version: "20261218121435", name: "profile_wallet_identity_guard_current_schema" }
+    ],
+    priorRows: [
+      {
+        status: "production_only_unmapped_source_recovered",
+        production_version: "20261218120848",
+        recovered_source: "supabase/recovered-production-migrations/20261218120848_restore_account_deletion_grace_period_no_cron.sql"
+      }
+    ]
+  });
+
+  assert.equal(result.counts.production_only_unmapped_source_recovered, 1);
+  assert.equal(result.counts.production_only_unmapped, 1);
+  assert.equal(result.production_only_count, 2);
+  const recovered = result.rows.find((row) => row.production_version === "20261218120848");
+  assert.equal(recovered.local_version, "");
+  assert.equal(recovered.recovered_source, "supabase/recovered-production-migrations/20261218120848_restore_account_deletion_grace_period_no_cron.sql");
+});

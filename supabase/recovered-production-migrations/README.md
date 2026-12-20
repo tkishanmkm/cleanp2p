@@ -22,3 +22,8 @@ Each ledger row contained one recorded SQL statement and an empty rollback array
 - Before any future schema rollout, compare the recovered SQL with the current live schema and local candidate migrations, then use a new forward-only migration after an external backup/restore drill and disposable PostgreSQL 17 rehearsal.
 - The SHA-256 manifest records local archive integrity only.
 - A bounded scan found no PEM private-key block, JWT literal, AWS access-key pattern, or obvious long credential assignment. This is not a comprehensive secrets audit.
+
+
+## Crosswalk refresh — 2026-12-20
+
+The live production ledger now confirms these four archived statements remain production-only. The current crosswalk marks each as production_only_unmapped_source_recovered: exact statement text is preserved in this audit archive, but none is semantically mapped to a local migration. They are not normal Supabase migrations, must not be moved into supabase/migrations/, and must never be replayed. Archive presence proves source recovery only, not effect equivalence.

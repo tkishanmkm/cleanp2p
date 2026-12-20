@@ -72,3 +72,8 @@ This section supersedes the older December 18 migration counts, PR #112 referenc
 - Free-tier hosted backup/PITR/restore, independent always-on custody peer infrastructure, legal entity/jurisdiction, AML operating program, terms/privacy, external security review and commercial scale remain unverified.
 
 **Release verdict: NOT MAINNET OR COMMERCIAL READY.** Keep PR #113 draft. Do not merge/deploy or unlock ads, trading, deposits, transfers, withdrawals, sweeps or broadcast until external and operational gates are independently verified.
+
+
+## Recovered production-only migration sources — current classification
+
+Four production-only migration statements have exact archived SQL sources in supabase/recovered-production-migrations/. The current crosswalk calls them production_only_unmapped_source_recovered. This is source recovery only, not semantic equivalence with any local migration. The recovered SQL remains outside supabase/migrations/ and must never be replayed. The other 202 local-only migrations remain individually unclassified. The crosswalk builder's 5 regression tests pass.

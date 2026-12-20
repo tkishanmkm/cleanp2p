@@ -1,5 +1,5 @@
-import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from "node:fs";
-import { dirname, resolve, basename } from "node:path";
+import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { dirname, resolve, basename, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -44,6 +44,7 @@ function buildCrosswalk({ sourceFiles, appliedMigrations, priorRows }) {
   const localByVersion = new Map();
   const productionByVersion = new Map();
   const priorAliases = new Map();
+  const recoveredProductionSources = new Map();
   const mappedProduction = new Map();
 
   for (const file of sourceFiles) {
@@ -62,6 +63,14 @@ function buildCrosswalk({ sourceFiles, appliedMigrations, priorRows }) {
   }
 
   for (const prior of priorRows) {
+    if (prior.status === "production_only_unmapped_source_recovered") {
+      if (!prior.production_version || !prior.recovered_source || !productionByVersion.has(prior.production_version)) continue;
+      if (recoveredProductionSources.has(prior.production_version)) {
+        throw new Error("Duplicate recovered production source record: " + prior.production_version);
+      }
+      recoveredProductionSources.set(prior.production_version, prior);
+      continue;
+    }
     if (!["mcp_timestamp_name_match", "verified_semantic_effect_match"].includes(prior.status)) continue;
     if (!prior.local_version || !prior.production_version) continue;
     if (!localByVersion.has(prior.local_version) || !productionByVersion.has(prior.production_version)) continue;
@@ -145,14 +154,15 @@ function buildCrosswalk({ sourceFiles, appliedMigrations, priorRows }) {
 
   for (const production of [...productionByVersion.values()].sort((a, b) => a.version.localeCompare(b.version))) {
     if (mappedProduction.has(production.version)) continue;
+    const recovered = recoveredProductionSources.get(production.version);
     rows.push({
-      status: "production_only_unmapped",
+      status: recovered ? "production_only_unmapped_source_recovered" : "production_only_unmapped",
       local_version: "",
       local_filename: "",
       local_bytes: "",
       production_version: production.version,
       production_name: production.name,
-      recovered_source: ""
+      recovered_source: recovered?.recovered_source ?? ""
     });
   }
 
@@ -167,7 +177,12 @@ function buildCrosswalk({ sourceFiles, appliedMigrations, priorRows }) {
   const localCount = [...localByVersion.values()].length;
   const productionCount = [...productionByVersion.values()].length;
   const localRows = rows.filter((row) => row.local_version).length;
-  const productionOnly = rows.filter((row) => row.status === "production_only_unmapped").length;
+  const productionOnly = rows.filter((row) =>
+    row.status === "production_only_unmapped" || row.status === "production_only_unmapped_source_recovered"
+  ).length;
+  const productionOnlyRecovered = rows.filter((row) =>
+    row.status === "production_only_unmapped_source_recovered"
+  ).length;
   if (localRows !== localCount || rows.length !== localCount + productionOnly) {
     throw new Error("Crosswalk row-count invariant failed.");
   }
@@ -182,20 +197,33 @@ function buildCrosswalk({ sourceFiles, appliedMigrations, priorRows }) {
     production_count: productionCount,
     mapped_production_count: mappedProduction.size,
     production_only_count: productionOnly,
+    production_only_recovered_count: productionOnlyRecovered,
     earliest_production_version: earliestProductionVersion
   };
 }
 
 function main() {
-  const [manifestArg, priorCsvArg, outputArg] = process.argv.slice(2);
+  const [manifestArg, priorCsvArg, outputArg, recoveredCsvArg] = process.argv.slice(2);
   if (!manifestArg || !priorCsvArg || !outputArg) {
-    console.error("Usage: node scripts/rebuild-migration-crosswalk.mjs <production-ledger.json> <prior-crosswalk.csv> <output-crosswalk.csv>");
+    console.error("Usage: node scripts/rebuild-migration-crosswalk.mjs <production-ledger.json> <prior-crosswalk.csv> <output-crosswalk.csv> [recovered-source-crosswalk.csv]");
     process.exit(2);
   }
 
   const manifest = JSON.parse(readFileSync(resolve(process.cwd(), manifestArg), "utf8"));
   if (!manifest || !Array.isArray(manifest.migrations)) throw new Error("Ledger manifest must contain a migrations array.");
-  const priorRows = parseCsv(readFileSync(resolve(process.cwd(), priorCsvArg), "utf8"));
+  const priorRows = [
+    ...parseCsv(readFileSync(resolve(process.cwd(), priorCsvArg), "utf8")),
+    ...(recoveredCsvArg
+      ? parseCsv(readFileSync(resolve(process.cwd(), recoveredCsvArg), "utf8"))
+          .filter((row) => row.status === "production_only_unmapped_source_recovered")
+      : [])
+  ];
+  for (const recovered of priorRows.filter((row) => row.status === "production_only_unmapped_source_recovered")) {
+    const archivedPath = resolve(repoRoot, recovered.recovered_source);
+    if (!archivedPath.startsWith(repoRoot + sep) || !existsSync(archivedPath) || !statSync(archivedPath).isFile()) {
+      throw new Error("Recovered production migration source is missing or outside the repository: " + recovered.recovered_source);
+    }
+  }
   const sourceFiles = readdirSync(migrationsDir)
     .filter((name) => name.endsWith(".sql"))
     .map((name) => ({ name, bytes: statSync(resolve(migrationsDir, name)).size }));

@@ -88,3 +88,10 @@ Exact candidate SHA: e98d3eebff2bf6763dc5357cd9b448a53416bc93.
 - Hosted Supabase financial integration npm run test:financial-integration remains unexecuted because no separate schema-matched hosted test project/environment is provisioned; production and incompatible staging remain off-limits for mutation.
 
 No test enabled a live Didit session, deposit, withdrawal, signing operation, sweep, broadcast, or customer-fund movement.
+
+
+## Migration crosswalk recovered-source classification test — 2026-12-20
+
+- scripts/rebuild-migration-crosswalk.mjs accepts the optional recovered-source crosswalk as a distinct input. It imports only rows marked production_only_unmapped_source_recovered, verifies the archive is present under the repository root, and preserves those rows without assigning a local migration version or filename.
+- Four production ledger sources are recovered in supabase/recovered-production-migrations/, but they remain semantically unmapped and prohibited from replay.
+- The expanded tests/migration-crosswalk-rebuild.test.mjs passes **5/5**. node scripts/check-migration-versions.mjs passes **686/686**.
