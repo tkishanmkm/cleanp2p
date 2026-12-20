@@ -61,6 +61,12 @@ BEGIN
        OR NOT pg_catalog.has_function_privilege('service_role', 'vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea)', 'EXECUTE')
        OR NOT pg_catalog.has_function_privilege('service_role', 'vault.create_secret(text,text,text,uuid)', 'EXECUTE')
        OR NOT pg_catalog.has_function_privilege('service_role', 'vault.update_secret(uuid,text,text,text,uuid)', 'EXECUTE')
+       OR pg_catalog.has_function_privilege('anon', 'vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea)', 'EXECUTE')
+       OR pg_catalog.has_function_privilege('authenticated', 'vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea)', 'EXECUTE')
+       OR pg_catalog.has_function_privilege('anon', 'vault.create_secret(text,text,text,uuid)', 'EXECUTE')
+       OR pg_catalog.has_function_privilege('authenticated', 'vault.create_secret(text,text,text,uuid)', 'EXECUTE')
+       OR pg_catalog.has_function_privilege('anon', 'vault.update_secret(uuid,text,text,text,uuid)', 'EXECUTE')
+       OR pg_catalog.has_function_privilege('authenticated', 'vault.update_secret(uuid,text,text,text,uuid)', 'EXECUTE')
        OR pg_catalog.has_schema_privilege('anon', 'vault', 'USAGE')
        OR pg_catalog.has_schema_privilege('authenticated', 'vault', 'USAGE')
        OR pg_catalog.has_table_privilege('anon', 'vault.secrets', 'SELECT')
@@ -194,7 +200,13 @@ BEGIN
      OR pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'DELETE')
      OR pg_catalog.has_function_privilege('service_role', 'vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea)', 'EXECUTE')
      OR pg_catalog.has_function_privilege('service_role', 'vault.create_secret(text,text,text,uuid)', 'EXECUTE')
-     OR pg_catalog.has_function_privilege('service_role', 'vault.update_secret(uuid,text,text,text,uuid)', 'EXECUTE') THEN
+     OR pg_catalog.has_function_privilege('service_role', 'vault.update_secret(uuid,text,text,text,uuid)', 'EXECUTE')
+     OR pg_catalog.has_function_privilege('anon', 'vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea)', 'EXECUTE')
+     OR pg_catalog.has_function_privilege('authenticated', 'vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea)', 'EXECUTE')
+     OR pg_catalog.has_function_privilege('anon', 'vault.create_secret(text,text,text,uuid)', 'EXECUTE')
+     OR pg_catalog.has_function_privilege('authenticated', 'vault.create_secret(text,text,text,uuid)', 'EXECUTE')
+     OR pg_catalog.has_function_privilege('anon', 'vault.update_secret(uuid,text,text,text,uuid)', 'EXECUTE')
+     OR pg_catalog.has_function_privilege('authenticated', 'vault.update_secret(uuid,text,text,text,uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'CUSTODY_VAULT_SECRET_RPC_POSTCONDITION_FAILED';
   END IF;
 

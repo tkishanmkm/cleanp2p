@@ -39,17 +39,17 @@ test('disposable PostgreSQL 17 denies application access to exportable mnemonic/
   const host = '127.0.0.1';
   let pgProc = null;
   let startupError = '';
-  const pool = new pg.Pool({ host, port, user: 'postgres', database: 'postgres' });
+  let pool = new pg.Pool({ host, port, user: 'bootstrap', database: 'postgres' });
   const migrationPath = join(process.cwd(), 'supabase/migrations/20261220360000_deny_exportable_custody_vault_secret_reads.sql');
   try {
-    execFileSync(INITDB_BIN, ['-D', clusterDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8', '--locale=C'], { stdio: 'ignore' });
+    execFileSync(INITDB_BIN, ['-D', clusterDir, '-U', 'bootstrap', '-A', 'trust', '--encoding=UTF8', '--locale=C'], { stdio: 'ignore' });
     pgProc = spawn(POSTGRES_BIN, ['-D', clusterDir, '-p', String(port), '-h', host, ...(process.platform === 'win32' ? [] : ['-k', clusterDir])], { stdio: ['ignore', 'ignore', 'pipe'] });
     pgProc.stderr?.setEncoding('utf8');
     pgProc.stderr?.on('data', (chunk) => { startupError += chunk; });
     let ready = false;
     for (let attempt = 0; attempt < 40; attempt += 1) {
       if (pgProc.exitCode !== null) break;
-      try { execFileSync(PG_ISREADY_BIN, ['-h', host, '-p', String(port), '-U', 'postgres'], { stdio: 'ignore' }); ready = true; break; }
+      try { execFileSync(PG_ISREADY_BIN, ['-h', host, '-p', String(port), '-U', 'bootstrap'], { stdio: 'ignore' }); ready = true; break; }
       catch { await new Promise((resolve) => setTimeout(resolve, 250)); }
     }
     assert.ok(ready, 'Disposable PostgreSQL did not start: ' + startupError);
@@ -58,22 +58,33 @@ test('disposable PostgreSQL 17 denies application access to exportable mnemonic/
       'CREATE ROLE anon NOLOGIN;',
       'CREATE ROLE authenticated NOLOGIN;',
       'CREATE ROLE service_role NOLOGIN BYPASSRLS;',
+      'CREATE ROLE supabase_admin NOLOGIN;',
+      'CREATE ROLE postgres LOGIN CREATEDB CREATEROLE BYPASSRLS;',
+      'GRANT CREATE ON SCHEMA public TO postgres;',
       'CREATE SCHEMA auth;',
-      'CREATE SCHEMA vault;',
-      'GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;',
-      'GRANT USAGE ON SCHEMA vault TO service_role;',
+      'GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role, postgres;',
       "CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_setting('request.jwt.claim.role', true) $$;",
+      'SET ROLE supabase_admin;',
+      'CREATE SCHEMA vault;',
+      'GRANT USAGE ON SCHEMA vault TO service_role;',
+      'GRANT USAGE ON SCHEMA vault TO postgres WITH GRANT OPTION;',
       'CREATE TABLE vault.secrets (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text, secret text);',
       'CREATE TABLE vault.decrypted_secrets (name text PRIMARY KEY, decrypted_secret text);',
       'GRANT SELECT, DELETE ON vault.secrets, vault.decrypted_secrets TO service_role;',
+      'GRANT SELECT, DELETE ON vault.secrets, vault.decrypted_secrets TO postgres WITH GRANT OPTION;',
       "CREATE FUNCTION vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea) RETURNS bytea LANGUAGE sql AS $$ SELECT NULL::bytea $$;",
       "CREATE FUNCTION vault.create_secret(text,text,text,uuid) RETURNS uuid LANGUAGE sql AS $$ SELECT '00000000-0000-0000-0000-000000000001'::uuid $$;",
       "CREATE FUNCTION vault.update_secret(uuid,text,text,text,uuid) RETURNS void LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$;",
+      'REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA vault FROM PUBLIC;',
       'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA vault TO service_role;',
+      'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA vault TO postgres WITH GRANT OPTION;',
       "INSERT INTO vault.decrypted_secrets(name,decrypted_secret) VALUES ('wayones_deposit_hd_mnemonic','TEST_ONLY_MOCK_MNEMONIC_NOT_A_REAL_SECRET'),('wayones_evm_hot_wallet_private_key','TEST_ONLY_MOCK_EVM_KEY'),('wayones_tron_hot_wallet_private_key','TEST_ONLY_MOCK_TRON_KEY'),('wayones_btc_hot_wallet_private_key','TEST_ONLY_MOCK_BTC_KEY'),('wayones_ltc_hot_wallet_private_key','TEST_ONLY_MOCK_LTC_KEY'),('wayones_evm_hot_wallet_address','0x1111111111111111111111111111111111111111'),('wayones_tron_hot_wallet_address','TTestOnlyPublicAddress1234567890'),('wayones_btc_hot_wallet_address','bc1qtestonlypublicaddress'),('wayones_ltc_hot_wallet_address','ltc1qtestonlypublicaddress'),('wayones_tron_api_key','TEST_ONLY_PUBLIC_API_CREDENTIAL');",
+      'RESET ROLE;',
+      'SET ROLE postgres;',
       'CREATE OR REPLACE FUNCTION public.get_wallet_custody_vault_secret(p_secret_name text) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path TO \'\' AS $function$ DECLARE v_secret_name text; v_match_count bigint; v_secret_value text; BEGIN IF auth.role() IS DISTINCT FROM \'service_role\' AND current_setting(\'role\', true) IS DISTINCT FROM \'service_role\' THEN RAISE EXCEPTION \'Service role required\' USING ERRCODE = \'42501\'; END IF; v_secret_name := NULLIF(pg_catalog.btrim(p_secret_name), \'\'); IF v_secret_name IS NULL OR v_secret_name NOT IN (\'wayones_deposit_hd_mnemonic\',\'wayones_evm_hot_wallet_private_key\',\'wayones_tron_hot_wallet_private_key\',\'wayones_btc_hot_wallet_private_key\',\'wayones_ltc_hot_wallet_private_key\',\'wayones_evm_hot_wallet_address\',\'wayones_tron_hot_wallet_address\',\'wayones_btc_hot_wallet_address\',\'wayones_ltc_hot_wallet_address\',\'wayones_tron_api_key\') THEN RAISE EXCEPTION \'Secret name is not on the wallet custody allowlist\' USING ERRCODE = \'42501\'; END IF; SELECT count(*) INTO v_match_count FROM vault.decrypted_secrets AS ds WHERE ds.name=v_secret_name; IF v_match_count>1 THEN RAISE EXCEPTION \'Ambiguous duplicate custody secret record detected\' USING ERRCODE = \'42501\'; END IF; SELECT NULLIF(pg_catalog.btrim(ds.decrypted_secret), \'\') INTO v_secret_value FROM vault.decrypted_secrets AS ds WHERE ds.name=v_secret_name LIMIT 1; RETURN v_secret_value; END; $function$;',
       'REVOKE ALL ON FUNCTION public.get_wallet_custody_vault_secret(text) FROM PUBLIC, anon, authenticated, service_role;',
       'GRANT EXECUTE ON FUNCTION public.get_wallet_custody_vault_secret(text) TO service_role;',
+      'RESET ROLE;',
     ].join('\n'));
 
     const baselineClient = await pool.connect();
@@ -112,9 +123,28 @@ test('disposable PostgreSQL 17 denies application access to exportable mnemonic/
     assert.equal(before.rows[0].prosecdef, true);
     assert.ok(before.rows[0].proconfig.includes('search_path=""'));
 
+    const vaultOwners = await pool.query(
+      "SELECT pg_get_userbyid(n.nspowner) AS schema_owner, (SELECT pg_get_userbyid(c.relowner) FROM pg_class c JOIN pg_namespace cn ON cn.oid=c.relnamespace WHERE cn.nspname='vault' AND c.relname='secrets') AS secrets_owner"
+    );
+    assert.deepEqual(vaultOwners.rows[0], { schema_owner: 'supabase_admin', secrets_owner: 'supabase_admin' });
+
+    // The production migration connection is postgres, not the bootstrap superuser.
+    await pool.end();
+    pool = new pg.Pool({ host, port, user: 'postgres', database: 'postgres' });
+    const migrationRole = await pool.query(
+      "SELECT rolsuper, rolbypassrls, rolcreaterole FROM pg_roles WHERE rolname='postgres'",
+    );
+    assert.equal(migrationRole.rows[0].rolsuper, false);
+    assert.equal(migrationRole.rows[0].rolbypassrls, true);
+    assert.equal(migrationRole.rows[0].rolcreaterole, true);
+
     const migration = readFileSync(migrationPath, 'utf8');
     await pool.query(migration);
     await pool.query(migration); // exact idempotent re-application
+
+    // Use the disposable bootstrap superuser only to emulate PostgREST role switching.
+    await pool.end();
+    pool = new pg.Pool({ host, port, user: 'bootstrap', database: 'postgres' });
 
     const privateNames = [
       'wayones_deposit_hd_mnemonic',
