@@ -669,7 +669,7 @@ test(
         await client.query('SET session_replication_role = replica');
         try {
           await client.query(
-            "UPDATE public.custody_operation_approvals SET reservation_expires_at = now() - interval '1 second' WHERE operation_id = $1 AND reserved_by_attestation_id = $2",
+            "UPDATE public.custody_operation_approvals SET reserved_at = now() - interval '2 seconds', reservation_expires_at = now() - interval '1 second' WHERE operation_id = $1 AND reserved_by_attestation_id = $2",
             [expiryOperationId, expiryAttestationId],
           );
         } finally {
