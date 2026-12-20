@@ -386,3 +386,21 @@ Run 26 (`50572699755`) executed 34 PG17 rehearsals: 33 passed, one failed, zero 
 The remaining withdrawal-network test failure occurred on the second idempotent migration application. It ran while the session still had `SET ROLE service_role`; metadata visibility through `information_schema.columns` was therefore restricted, causing the migration's fail-closed preflight to report missing canonical asset/network columns. The fixture now `RESET ROLE`s before migration reapplication so DDL and schema preflight run as the postgres/database owner. Service-role RPC behavior remains tested under service_role, and registry toggling is still performed as the owner. No production SQL/grants changed.
 
 Changed test syntax and `git diff --check` pass. Hosted run 27 is the next acceptance gate.
+## Stage LXXXV — PG17 run-26 and production integration configuration refresh (2026-12-20)
+
+Run 26 (`50572699755`, commit `f7c06fb5`) executed 34 PG17 tests: 33 pass, 1 fail, 0 skipped. Migration preflight 685/685, custody contracts 14/14 and standalone custody runtime rehearsal 1/1 passed. The only failing test was the withdrawal migration's second application while `service_role` was still active; its `information_schema.columns` preflight correctly refused because the service role has no direct registry-table privileges. The fixture now resets to the database owner before the DBA-owned idempotent migration re-apply, while keeping the approval RPC call under `service_role`. No production SQL or grants changed.
+
+Local checks after this fixture edit: Node syntax pass, withdrawal contracts 17/17, TypeScript pass, full production-hardening pass (81.75 seconds), diff check pass. Hosted run 27 is required.
+
+Render's direct environment variable names still omit the remote signer endpoint/HMAC/key ID, policy-attestor endpoint/HMAC and mTLS certificate/key/server-CA configuration; no KYT API key is listed. The current source `PRODUCTION_FUNDS_CAPABILITIES` object keeps both `nonExportableSigner` and `onchainScreening` false. All known production Vault reads of legacy exportable seeds/private keys are blocked before the Vault RPC; `assertLegacyExportableSigningDisabled` also guards the local signing helpers. The lower-case legacy hot-wallet/mnemonic variable names remain configured in Render but their values were not inspected and must not be removed without key ownership/recovery review.
+
+PublicAML v2 evidence aggregation reads `KYT_SCREENING_API_KEY`; Render has only `KYT_PROVIDER_NAME` and `KYT_SCREENING_API_URL`. The legacy `/v1/tx-enrich` direct helper intentionally fails closed in production, and the main v2 path is still source-gated by `onchainScreening=false`.
+## Stage LXXXVI — PG17 release-gate result and production gaps (2026-12-20)
+
+Hosted run 27 (`50572960044`, commit `bc4dca857ca825ef505325e474093c835c4fc305`) completed with **34/34 PG17 tests passing, zero failed and zero skipped**. The migration-prefix preflight passed 685/685 unique versions; two-phase custody contracts passed 14/14; dedicated custody PG17 rehearsal passed 1/1. All 34 matrix rehearsals passed.
+
+The passing fixture contained two consecutive `RESET ROLE` calls before the second DBA-owned application of the withdrawal network migration. The local branch has been cleaned to one reset only; that test-only de-duplication must be rerun in hosted PG17 before claiming the latest branch tip itself has the same runtime proof.
+
+Current local verification after the cleanup: PG17 test syntax pass; withdrawal network contracts 17/17; TypeScript pass; full production-hardening suite pass (81.75 seconds, before removing the redundant second reset); diff check pass.
+
+Production status is unchanged: 370 migration records through `20261218122210`; custody durable audit/approval/attestor schema gaps; account-deletion lease/RPC gaps; no selected maintenance cron jobs; custody_signer_operations still has direct service_role DML grants and `SIGNED` default. Keep all financial release controls closed.

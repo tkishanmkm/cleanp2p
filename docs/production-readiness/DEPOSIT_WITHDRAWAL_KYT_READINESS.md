@@ -51,3 +51,19 @@
 - **Complete Evidence Aggregator (`src/lib/compliance/publicaml-evidence-aggregator.ts`):** Handles `/v2/enrich` (including `PropagationRebuild` lower-bound escalation to `REVIEW`), `/v2/risk-path` (`broken`/`too_long`/`unsupported`/`not_found`/`txs_truncated`), `/v1/swap-through` beneficiaries, raw-edge non-approval enforcement (`/v1/transactions` & `/v1/address-transactions`), HTTP `Deprecation: true` tracking, token-contract checks on tx transfers, `429 Retry-After` backoff, 4-concurrency semaphore, and 5-failure circuit breaker.
 - **Reorg & Stale KYT Database Gate:** `20261218130000_kyt_evidence_audit_and_signer_intent_binding.sql` + `confirmationsWorker.ts` enforce exact `block_hash` matching across chain confirmations + `expires_at` bounds (`STAGE6_KYT_BLOCK_HASH_OR_EXPIRY_GATE_FAILED`), while `withdrawalWorker.ts` and `sweeperWorker.ts` enforce 15-minute freshness before signing.
 - **Verdict Unchanged:** **`KYT NOT PRODUCTION VERIFIED`** (`onchainScreening = false`; commercial `KYT_SCREENING_API_KEY`, vendor SLA, and non-deprecated tx screening acceptance remain required).
+
+## Stage LXXXV — KYT runtime gate and provider environment refresh (2026-12-20, read-only)
+
+- Current source-controlled production capability `onchainScreening=false`; it cannot be overridden by Render variables. The main `screenOnchainOperation` path delegates to the v2 PublicAML evidence aggregator, but returns unavailable before a provider request while the source gate is closed.
+- The older direct `/v1/tx-enrich` transaction helper is explicitly blocked in production with `KYT_TX_ENRICH_DEPRECATED_PRODUCTION_BLOCKED`; it must not be treated as commercial transaction screening. The v2 aggregator requires evidence-complete participant screening and fails closed on unsupported/partial/deprecated provider results.
+- The v2 aggregator reads `KYT_SCREENING_API_KEY` (optional at source level but expected for a commercial provider account where required). Render's direct env-name list has only `KYT_PROVIDER_NAME` and `KYT_SCREENING_API_URL`; no `KYT_SCREENING_API_KEY`. Values were not read.
+- Litecoin transaction graph coverage remains explicitly unsupported by the PublicAML adapter and is fail-closed; do not claim LTC screening availability.
+- KYT gate cannot be released until a currently supported contract and commercial SLA are verified, authenticated API key is configured, EVM/BTC/TRON chain-specific participant coverage is tested, LTC is either contractually covered or excluded from financial operations, transaction screening evidence is complete, and production trigger/worker interlocks pass.
+- No KYT provider setting, credential, release flag, production SQL, Render deployment or financial operation was changed. Mainnet remains NOT READY.
+## Stage LXXXVI — current KYT release boundary after hosted PG17 pass (2026-12-20)
+
+Hosted PG17 passing the disposable matrix does not validate a commercial KYT account or enable production screening. Source `onchainScreening=false` remains hard-coded in `PRODUCTION_FUNDS_CAPABILITIES` and cannot be enabled by environment variable.
+
+The production aggregator uses PublicAML v2 enrichment combined with independently chain-verified transaction/participant evidence. The legacy direct `/v1/tx-enrich` helper refuses production calls. Render has `KYT_PROVIDER_NAME` and `KYT_SCREENING_API_URL`, but no `KYT_SCREENING_API_KEY`; no provider credential values were read. Litecoin coverage remains unsupported/fail-closed. No commercial SLA or verified PEP/sanctions source coverage is claimed.
+
+Do not release the gate until supported endpoint/API contract, account/SLA, authenticated credentials, chain-specific coverage, transaction evidence, block reorg behavior, LTC treatment and sanctions/freeze screening have external evidence and production tests.

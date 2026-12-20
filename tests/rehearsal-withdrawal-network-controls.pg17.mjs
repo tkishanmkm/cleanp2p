@@ -128,10 +128,8 @@ test('disposable PostgreSQL 17: withdrawal request, approval and queue claim enf
     const approved = await client.query("SELECT public.approve_withdrawal('00000000-0000-4000-8000-000000000003',gen_random_uuid()) AS result");
     assert.equal(approved.rows[0].result.success, true);
 
-    // Migrations are DBA-owned; the service_role worker must not need direct
-    // registry privileges or access to information_schema metadata.
-    await client.query('RESET ROLE');
-    // Migration ownership/preflight checks require the database owner, not service_role.
+    // Re-apply DDL as the database owner; workers do not need registry or
+    // information_schema privileges for the service-role approval RPC.
     await client.query('RESET ROLE');
     await client.query(readFileSync(MIGRATION, 'utf8'));
     console.log('PASS: request/approval/queue enforce per-network controls, all four RPCs require JWT-only service role, and migration rerun is idempotent.');
