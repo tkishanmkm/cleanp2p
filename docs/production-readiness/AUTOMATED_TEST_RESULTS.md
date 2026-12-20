@@ -118,9 +118,19 @@ No funds-moving flag was enabled, no Render deployment was performed, and no Did
 
 ## Custody signer interim direct-write lock — local verification (2026-12-20)
 
-- Candidate migration 20261220121500_revoke_direct_custody_signer_table_writes.sql is a narrow pre-RPC lock; it preserves service_role SELECT and removes all direct mutation rights, but only if the empty terminal-status schema and service-only RLS contract match exactly.
+- Candidate migration 20261220122213_revoke_direct_custody_signer_table_writes.sql is a narrow pre-RPC lock; it preserves service_role SELECT and removes all direct mutation rights, but only if the empty terminal-status schema and service-only RLS contract match exactly.
 - Static migration contract tests: 3/3 PASS. Rehearsal JavaScript syntax check: PASS.
 - Local npm run test:production-hardening: PASS, exit 0; new custody lock static tests 3/3, financial-table privilege tests 3/3, crosswalk tests 5/5, and all existing KYT/custody/P2P/deposit/withdrawal/MFA/account-cleanup suites passed.
 - TypeScript typecheck: PASS. git diff --check: PASS. Local migration prefix preflight: 688/688.
 - Disposable PostgreSQL 17 rehearsal: SKIPPED on Windows because the connected identity is in the local Administrators group. No bypass attempted. Candidate awaits hosted Linux PG17 proof.
 - No live custody ACL, status default, table data, release flag or signer setting has been changed by this candidate.
+
+
+## Interim custody signer direct-write lock — production application evidence (2026-12-20)
+
+- Hosted GitHub Actions push run #74 on commit 25423b74 completed successfully. Migration prefix validation 688/688; dedicated signer migration 1/1; Vault export-control 1/1; full PostgreSQL 17 matrix **37/37, zero failures, zero skips**. The interim custody lock rehearsal explicitly proved service_role read-only SELECT, denied direct INSERT/UPDATE, denied authenticated access, and idempotent migration application.
+- Production migration 20261220122213 was applied only after that hosted rehearsal passed.
+- Independent live postflight: custody_signer_operations remains empty; postgres-owned, RLS/FORCE RLS, terminal-only status/default unchanged; existing RLS service-only policy unchanged; service_role SELECT true; service_role INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER false; anon/authenticated SELECT/INSERT false; no column-level write ACLs remain.
+- Supabase migration ledger 379 entries, latest 20261220122213. Rebuilt crosswalk 688/379: 348 exact, 25 timestamp/name aliases, 2 semantic matches, 107 pre-bootstrap, 4 zero-byte, 202 local-only unclassified, 4 recovered production-only source archives still semantically unmapped.
+- Local full production-hardening passed, typecheck passed, all static contracts passed 11/11, migration prefix 688/688, diff-check passed. Local PG17 skipped on the Windows administrator identity by design; hosted Linux PG17 is the actual database proof.
+- The separate signer Rust quality workflow on the current code commit is still being checked; the database privilege remediation does not change Rust signer code.

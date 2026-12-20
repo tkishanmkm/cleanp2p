@@ -23,7 +23,7 @@ const SKIP_REASON = !HAS_PG17
   : IS_ADMINISTRATOR
     ? "Run under a standard non-admin Windows identity."
     : false;
-const MIGRATION = "supabase/migrations/20261220121500_revoke_direct_custody_signer_table_writes.sql";
+const MIGRATION = "supabase/migrations/20261220122213_revoke_direct_custody_signer_table_writes.sql";
 
 test("disposable PG17: interim custody operations state is read-only to service_role until durable RPCs exist", {
   skip: SKIP_REASON

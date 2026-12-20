@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 
 const sql = readFileSync(
-  new URL("../supabase/migrations/20261220121500_revoke_direct_custody_signer_table_writes.sql", import.meta.url),
+  new URL("../supabase/migrations/20261220122213_revoke_direct_custody_signer_table_writes.sql", import.meta.url),
   "utf8",
 );
 

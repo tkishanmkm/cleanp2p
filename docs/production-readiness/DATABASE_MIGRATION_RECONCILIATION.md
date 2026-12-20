@@ -620,3 +620,26 @@ The new migration is now locally named supabase/migrations/20261220120556_revoke
 - 4 production-only recovered SQL archives, still semantically unmapped and prohibited from replay.
 
 The new security finding is closed in production. This does not close the remaining custody, KYT, KYC, recovery, operational, legal or commercial release blockers.
+
+
+## Interim custody signer direct-write lock — APPLIED and live-verified (2026-12-20)
+
+Production migration 20261220122213 / revoke_direct_custody_signer_table_writes was applied after hosted PostgreSQL 17 run #74 succeeded on the candidate. Independent live postflight verifies:
+- custody_signer_operations remains postgres-owned with RLS and FORCE RLS enabled.
+- The table remains empty (0 rows); status default is still 'SIGNED'::text and the original terminal-only check constraint is unchanged.
+- The existing custody_signer_operations_service_only RLS policy is unchanged.
+- service_role SELECT remains true for read-only diagnostics.
+- service_role INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER are all false.
+- anon and authenticated table SELECT/INSERT are false; no column-level ACLs remain.
+- The audit table and durable reservation/outcome/recovery RPCs remain absent. Therefore the only secure state-changing RPC layer is still not deployed; signing remains disabled and cannot proceed.
+
+The migration does not enable the signer, change the status constraint/default, modify rows, or alter the release flag. It creates an intentional temporary read-only custody operations state until the complete database-owned state machine and immutable audit schema are installed and rehearsed. Do not apply the full later RPC-only migration until its exact table/function prerequisites are present and the complete migration matrix passes.
+
+Current live production ledger is 379 rows through 20261220122213. Fresh crosswalk is 688 local / 379 production:
+- 348 exact version/name matches;
+- 25 timestamp/name aliases (not semantic proof);
+- 2 independently verified semantic-effect matches;
+- 107 pre-bootstrap baselines;
+- 4 zero-byte placeholders;
+- 202 local-only migrations requiring individual classification;
+- 4 production-only recovered SQL sources that remain semantically unmapped and must never be replayed.

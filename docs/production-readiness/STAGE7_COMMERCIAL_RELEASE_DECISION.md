@@ -92,3 +92,8 @@ The PostgreSQL 17 MAINTAIN and anonymous transfer SELECT issue has been correcte
 ## Additional custody signer release blocker — direct table write ACL
 
 Production custody_signer_operations still grants service_role direct INSERT/UPDATE because the durable signer RPC/audit schema is absent. A narrowly scoped interim migration and disposable PostgreSQL 17 role-switched rehearsal have been added, but the interim migration is not yet applied. It must pass hosted PG17 before the privilege is removed; service_role diagnostic SELECT is preserved. Do not activate signer functionality in this interim state.
+
+
+## Current custody status correction — 2026-12-20
+
+The interim custody signer direct-write lock has now been applied in production as migration 20261220122213 and independently verified. The earlier interim-candidate sections in this report are superseded: service_role is now SELECT-only on the empty pre-RPC operations table. The secure durable reservation/outcome/recovery RPCs and immutable audit schema remain missing, so custody is still unavailable and the signer must remain disabled. Current migration crosswalk is 688 local / 379 production with 348 exact matches and 202 local-only migrations still unclassified.
