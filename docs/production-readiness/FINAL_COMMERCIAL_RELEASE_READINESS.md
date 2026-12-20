@@ -1,20 +1,28 @@
 # WAYONES — Final Commercial Production-Readiness Report
 
-**Date:** 2026-12-18
+**Current recheck date:** 2026-12-21 (historical Stage 1–6 addenda below retain their original dates)
+
 **Application:** WAYONES (`tkishanmkm/cleanp2p`)
-**Candidate Branch:** `wayones/production-hardening-20261215` (Pull Request [#112](https://github.com/tkishanmkm/cleanp2p/pull/112))
-**Live Production URL:** `https://wayones.onrender.com` (currently running older `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539`)
-**Supabase Production Ref:** `eaiwgfxoiwxepinvcykg` (`paxonesflows`, PostgreSQL `17.6.1.166`, read-only verified)
+
+**Candidate branch:** `wayones/production-hardening-20261215`, PR [#112](https://github.com/tkishanmkm/cleanp2p/pull/112)
+
+**Current candidate HEAD:** `aca559d0d0fe0c5dad1d3b8e6b94c7e76b1f6fb3`
+
+**Live Production URL:** `https://wayones.onrender.com` (still running older `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539`)
+
+**Supabase Production Ref:** `eaiwgfxoiwxepinvcykg` (`paxonesflows`, PostgreSQL `17.6.1.166`)
 
 ---
 
-## A. Executive Result
+## A. Executive Result — Current
 
-**CONDITIONALLY READY — local implementation and tests pass, but identified external release gates remain.**
+**NOT APPROVED FOR COMMERCIAL CUSTOMER FUNDS.** The PR remains open/draft/unmerged and the candidate has not been deployed.
 
-The WAYONES codebase on `wayones/production-hardening-20261215` has completed comprehensive source security auditing, defect remediation, non-exportable signer boundary integration across every withdrawal/sweep/gas path, full migration-drift reconciliation, local PostgreSQL 17 functional/concurrency/load rehearsals, build verification, and Playwright UI/responsive/accessibility verification.
+Current candidate verification includes production-hardening tests, TypeScript, worker bundle and Next.js production build. That is not a substitute for real HSM/KMS signer attestation, supported non-deprecated transaction-level KYT, full hosted database migration and backup/restore rehearsals, Didit live privacy/webhook verification, hosting/monitoring capacity, or jurisdiction-specific legal approval.
 
-**However, WAYONES MUST NOT enable customer deposits, P2P trading, escrow settlement, or withdrawals today.** External prerequisites — provisioned HSM/KMS signer, commercial KYT validation, Didit workflow/billing/webhook activation, independent TRON secondary RPC, Supabase tier upgrade + verified backup/restore + pending schema rollout, Render scaling + deployment, and legal/compliance sign-off — remain open.
+The production release interlocks remain closed: `nonExportableSigner: false`, `onchainScreening: false`, global kill switch active, withdrawals disabled, transfer/trade/ad controls blocked, and cron jobs 17/18/19 inactive.
+
+The current source and independent production recheck are recorded in [PRODUCTION-RECHECK-2026-12-21.md](PRODUCTION-RECHECK-2026-12-21.md). This report supersedes older executive verdicts and infrastructure counts below; historical addenda remain as dated evidence only.
 
 ---
 
@@ -109,3 +117,23 @@ Continuing from `cd0e78af`, the Second-Stage Security Hardening Addendum resolve
 - **Stage 6 Code & Migration Deliverables:** Hardened `non-exportable-signer.ts` (BIP-174 PSBT, EVM gas/nonce, TRON permission weight/expiry, KYT freshness), `threshold-mpc-poc.ts` (sealed share corruption checks, dynamic replacement resharing, zeroization), `mpc-signer-service.ts` (isolated HMAC gateway verifier), `publicaml-evidence-aggregator.ts` + `onchain-kyt-screening.ts` (live OpenAPI `3.1.0` contract, `PropagationRebuild` guard, `Deprecation: true` detection, circuit breaker, SHA-256 evidence digest), fixed `withdrawalWorker.ts` (`script_hex`, PSBT, KYT re-screening) and `confirmationsWorker.ts` (`block_hash` reorg check), and added idempotent migration `20261218130000_kyt_evidence_audit_and_signer_intent_binding.sql` (`custody_signer_operations` + reorg/freshness triggers).
 - **Post-Edit Verification:** `bun run test:production-hardening` (`124/124` in 13 blocks), `bun run test:all` (`367` test-runner + `7` bun + `15/15` PG17 + `13` standalone `tsx`, with `1` hosted-DB `[SKIPPED]`), `5/5` standalone PG17 (`20/20` total PG17), `scripts/agentic-quality-gate.ps1` (`5/5` PASS including `23/23` Playwright E2E and Next build), `npm run build:worker` (`633.6kb`), `npm audit --omit=dev` (`0` vulnerabilities), and `645/645` unique valid migrations.
 - **Final Release Decision:** **NOT READY FOR COMMERCIAL FUNDS (`NON-EXPORTABLE SIGNER NOT PRODUCTION ATTESTED` / `KYT NOT PRODUCTION VERIFIED`; CODE GATES REMAIN CLOSED AT `false`, PRODUCTION RUNTIME & `main` UNCHANGED).**
+
+
+---
+
+## Current Production Recheck Addendum — 2026-12-21
+
+This addendum is authoritative over the older Stage 1–6 executive status and infrastructure counts above. Historical entries remain unchanged as point-in-time evidence.
+
+- Current pushed candidate: `aca559d0d0fe0c5dad1d3b8e6b94c7e76b1f6fb3`; PR #112 remains open/draft/unmerged.
+- Production remains on Render `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539`; candidate code is not deployed.
+- Supabase now reports 397 migration-ledger rows; local migration preflight reports 647 local files and 647 unique prefixes. The exact version-by-version difference and full rollout order are not yet reconciled.
+- KYC service-only RLS optimization was applied to production in commit `d100d23b`; both policy role/command boundaries remain unchanged.
+- PublicAML deprecated transaction endpoint now remains REVIEW under strict policy even without the deprecation response header. A non-deprecated transaction verdict provider is still required.
+- Free HIBP application-level password screening was added to signup/reset/password-change paths. It does not replace the hosted Supabase Auth leaked-password feature; direct Supabase Auth calls can bypass the app-level check.
+- Latest Supabase advisor: zero critical security findings; Auth configuration warnings remain; 17 authenticated-callable security-definer warnings reviewed (anon EXECUTE denied); 144 unused-index INFO notices not blindly removed. All public tables have RLS enabled; the private trade-attachments storage bucket remains default-deny for browser roles.
+- Latest local candidate verification: production-hardening exit 0; password breach 7/7; OAuth recovery/rate-limit contracts 8/8; typecheck, worker build, Next.js build 31/31 pages and production dependency audit (0 vulnerabilities) passed.
+- Latest full test run had 17/17 PG17 disposable rehearsals skipped because the active Windows process was elevated; hosted financial integration was skipped without a separate disposable Supabase environment. No guard was bypassed.
+- Live financial interlocks remain closed; Render remains Free; signer, KYT API key, independent TRON secondary RPC and Didit live privacy/webhook prerequisites remain absent or unverified.
+
+**Current release verdict: NOT APPROVED FOR COMMERCIAL CUSTOMER FUNDS.** See [PRODUCTION-RECHECK-2026-12-21.md](PRODUCTION-RECHECK-2026-12-21.md) and the 2026-12-21 addendum in [SECURITY_FINDINGS.md](SECURITY_FINDINGS.md).

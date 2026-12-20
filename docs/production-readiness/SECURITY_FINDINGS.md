@@ -117,3 +117,38 @@
 ### SEC-S5-02 (CRITICAL CUSTODY): Local Threshold MPC Proof-of-Concept & PublicAML Contract Hardening
 - Added local decentralized `secp256k1` Feldman VSS + Paillier MtA threshold MPC proof-of-concept (`src/lib/custody/threshold-mpc-poc.ts`, `tests/custody-threshold-mpc-poc.test.ts`) with strict production hard-block (`NON-EXPORTABLE SIGNER NOT PRODUCTION ATTESTED`).
 - Hardened `src/lib/compliance/onchain-kyt-screening.ts` against live `intelapi.publicaml.org/openapi.json` (`not_found`, `txs_truncated`/`partial`/`degraded`, partial UTXO sender checks, `429 Retry-After`, single-flight + bounded TTL cache).
+
+
+## Current Security Recheck Addendum — 2026-12-21
+
+### SEC-S7-04 (HIGH DEFENSE-IN-DEPTH): Breached-password screening on application credential mutations
+- Added `src/lib/security/password-breach.ts` using the free Have I Been Pwned Pwned Passwords range endpoint. The server sends only the first five SHA-1 hexadecimal characters, requests Add-Padding, ignores zero-count padding entries, and reads the response with a 256 KB streaming cap. Raw passwords/full hashes are not sent to HIBP or logged.
+- Wired the check into email/password signup, shared signup helpers, recovery reset, and account password-change forms. Recovery repeats the check server-side after identity/security-answer validation and before writing the security hold or changing Auth credentials.
+- The endpoint is bounded, rate-limited, same-origin, no-store and fail-closed on provider errors. Regression suite: `tests/password-breach-screening.test.ts` 7/7 PASS.
+- **Important limitation:** this is app-level mitigation and does not replace Supabase hosted Auth leaked-password protection. Direct Auth API calls can bypass app checks; the hosted advisor remains unresolved on the current Free project.
+
+### SEC-S7-05 (HIGH FAIL-CLOSED): Deprecated PublicAML transaction endpoint cannot silently approve
+- Updated `publicaml-evidence-aggregator.ts` so the known-deprecated `/v1/tx-enrich` contract triggers strict review even when a particular HTTP response omits `Deprecation: true`.
+- Production cannot use the test-only strict-gate opt-out. A supported non-deprecated complete transaction verdict is still required for commercial release.
+- Adversarial regression simulating a missing deprecation header passes in the KYT suite.
+
+### SEC-S7-06 (PERFORMANCE): KYC service-only RLS initplan rewrite
+- Commit `d100d23b` and migration `20261220181450_optimize_kyc_service_only_rls_initplans.sql` applied to production.
+- The two KYC policies remain restricted to `service_role` with the same `ALL` and `SELECT` commands respectively; anon/authenticated grants remain denied.
+- The two corresponding Supabase `auth_rls_initplan` performance findings have cleared.
+
+### Current hosted security-advisor snapshot
+- Critical security findings: **0**.
+- Auth warnings remain: insufficient supported MFA options and hosted leaked-password protection disabled.
+- 17 authenticated-callable `SECURITY DEFINER` warnings remain. Current catalogue review found no anon EXECUTE grants; all 17 have `search_path = ''` and the intended actor-bound or active-admin/AAL2 checks. Preserve required RPCs unless a specific bypass is proved.
+- Performance advisor now reports 144 INFO unused-index findings only; do not drop indexes solely from usage counters, especially financial/custody/rate-limit indexes.
+- All public tables have RLS enabled. Supabase Storage `objects` RLS is enabled; `trade-attachments` is private with no object policies (default deny for browser roles). No broad policy was created.
+
+### Verification snapshot
+- Candidate HEAD: `aca559d0d0fe0c5dad1d3b8e6b94c7e76b1f6fb3`.
+- Production-hardening suite: exit 0; password screening 7/7; OAuth recovery + distributed rate limit 8/8; typecheck, worker build and Next.js 31/31 page build PASS.
+- `npm audit --omit=dev --audit-level=high`: 0 vulnerabilities.
+- Local migration preflight: 647 files / 647 unique version prefixes; hosted Supabase migration ledger currently reports 397 entries. Version-by-version reconciliation remains outstanding.
+- 17/17 PostgreSQL 17 disposable rehearsals skipped in the latest full suite because the current Windows process is elevated; hosted financial integration also skipped because no disposable Supabase project/mutation opt-in exists. These are not passes.
+
+**Release posture remains NOT APPROVED for commercial customer funds.** Production remains on old Render `main` SHA `445458fd`; signer and on-chain screening capability constants remain false; kill switch and financial controls remain locked. See [PRODUCTION-RECHECK-2026-12-21.md](PRODUCTION-RECHECK-2026-12-21.md) for the full current release matrix.
