@@ -248,10 +248,28 @@ $fn$;`,
         'supabase/migrations/20261220330000_enforce_monotonic_custody_signer_transitions.sql',
         'supabase/migrations/20261220340000_serialize_custody_approval_consumption.sql',
         'supabase/migrations/20261220350000_two_phase_custody_approval_reservations.sql',
+        'supabase/migrations/20261220133625_harden_custody_approval_authenticated_search_path.sql',
       ]) {
         const sql = readFileSync(join(process.cwd(), relPath), 'utf8');
         await pool.query(sql);
         await pool.query(sql); // verify idempotency
+      }
+
+      const custodyApprovalSearchPaths = await pool.query(
+        "SELECT proname, proconfig, " +
+        "has_function_privilege('authenticated', oid, 'EXECUTE') AS authenticated_execute, " +
+        "has_function_privilege('anon', oid, 'EXECUTE') AS anon_execute, " +
+        "has_function_privilege('service_role', oid, 'EXECUTE') AS service_execute " +
+        "FROM pg_proc WHERE oid IN (" +
+        "'public.record_authoritative_custody_approval_authenticated(text,text,text,uuid,text,text,text,text,text,text,text,timestamp with time zone)'::regprocedure, " +
+        "'public.revoke_authoritative_custody_approval_authenticated(uuid,text)'::regprocedure) ORDER BY proname"
+      );
+      assert.equal(custodyApprovalSearchPaths.rows.length, 2);
+      for (const fn of custodyApprovalSearchPaths.rows) {
+        assert.deepEqual(fn.proconfig, ['search_path=""'], fn.proname);
+        assert.equal(fn.authenticated_execute, true, fn.proname + ' authenticated caller access preserved');
+        assert.equal(fn.anon_execute, false, fn.proname + ' anonymous access denied');
+        assert.equal(fn.service_execute, false, fn.proname + ' service-role direct RPC access denied');
       }
 
       const client = await pool.connect();
@@ -1045,6 +1063,7 @@ $fn$;`,
           'supabase/migrations/20261220330000_enforce_monotonic_custody_signer_transitions.sql',
           'supabase/migrations/20261220340000_serialize_custody_approval_consumption.sql',
           'supabase/migrations/20261220350000_two_phase_custody_approval_reservations.sql',
+        'supabase/migrations/20261220133625_harden_custody_approval_authenticated_search_path.sql',
         ]) {
           await client.query(readFileSync(join(process.cwd(), relPath), 'utf8'));
         }

@@ -53,3 +53,21 @@ test('AAL2 restrictive RLS policies call the hardened session helper for all fin
   assert.match(aal2HelperRlsMigration, /DROP POLICY IF EXISTS/);
   assert.doesNotMatch(aal2HelperRlsMigration, /user_has_verified_supabase_totp|auth\.jwt\(\)/);
 });
+
+
+const custodyApprovalSearchPathMigration = readFileSync(
+  'supabase/migrations/20261220133625_harden_custody_approval_authenticated_search_path.sql',
+  'utf8',
+);
+
+test('authenticated custody approval SECURITY DEFINER RPCs retain caller-bound grants and use an empty search_path', () => {
+  assert.match(custodyApprovalSearchPathMigration, /record_authoritative_custody_approval_authenticated/);
+  assert.match(custodyApprovalSearchPathMigration, /revoke_authoritative_custody_approval_authenticated/);
+  assert.ok(custodyApprovalSearchPathMigration.includes("auth.uid()"));
+  assert.ok(custodyApprovalSearchPathMigration.includes("auth.jwt()"));
+  assert.ok(custodyApprovalSearchPathMigration.includes("public.is_active_admin_identity"));
+  assert.match(custodyApprovalSearchPathMigration, /SET search_path = ''/);
+  assert.match(custodyApprovalSearchPathMigration, /CUSTODY_APPROVAL_SEARCH_PATH_OWNER_OR_ACL_MISMATCH/);
+  assert.match(custodyApprovalSearchPathMigration, /CUSTODY_APPROVAL_SEARCH_PATH_POSTFLIGHT_FAILED/);
+  assert.doesNotMatch(custodyApprovalSearchPathMigration, /GRANT EXECUTE|REVOKE ALL ON FUNCTION/);
+});
