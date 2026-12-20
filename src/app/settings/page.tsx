@@ -206,6 +206,8 @@ export default function SettingsPage() {
   const [kycCooldownHours, setKycCooldownHours] = useState<number>(0);
   const [kycIsPermanentlyRejected, setKycIsPermanentlyRejected] = useState(false);
   const [submittingKyc, setSubmittingKyc] = useState(false);
+  const [declaredNonUsResident, setDeclaredNonUsResident] = useState(false);
+  const [declaredNotPep, setDeclaredNotPep] = useState(false);
 
   // ----------------------------------------------------
   // 3. PREFERENCES STATE
@@ -1201,30 +1203,29 @@ export default function SettingsPage() {
   const handleSubmitKycPermanent = async (e: FormEvent) => {
     e.preventDefault();
 
-    if (!kycCountry) {
-      notify('error', 'Please select your regional country.');
-      return;
-    }
-    if (!kycStreet.trim() || !kycCity.trim()) {
-      notify('error', 'Please enter your street address and city.');
+    if (!declaredNonUsResident || !declaredNotPep) {
+      notify('error', 'Please confirm both regulatory declarations before starting identity verification.');
       return;
     }
 
     setSubmittingKyc(true);
     try {
-      const fullAddress = `${kycStreet.trim()}, ${kycCity.trim()} ${kycPostalCode.trim()}`.trim();
       const targetUserId = userId || profile?.id;
       const res = await fetch('/api/kyc/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: targetUserId,
-          country: kycCountry,
-          address: fullAddress,
+          nonUsResident: declaredNonUsResident,
+          notPoliticallyExposed: declaredNotPep,
         }),
       });
 
       const data = await res.json();
+      if (!res.ok && data.declarationsRecorded === true) {
+        notify('info', 'Your declarations have been securely recorded. Identity verification is currently unavailable; no verification session was started.');
+        return;
+      }
       if (!res.ok) {
         if (res.status === 503 && data.error === 'Verification service is not configured') {
           throw new Error('Identity verification is temporarily unavailable. Your KYC has not been submitted. Please contact support and try again later.');
@@ -1237,11 +1238,9 @@ export default function SettingsPage() {
       setProfile((prev: any) => ({
         ...prev,
         kyc_status: 'pending',
-        country: kycCountry,
-        address: fullAddress,
       }));
 
-      notify('success', 'Address saved. Launching biometric identity verification...');
+      notify('success', 'Regulatory declarations recorded. Opening secure identity verification...');
 
       if (data.url) {
         window.location.href = data.url;
@@ -1378,7 +1377,7 @@ export default function SettingsPage() {
                 </div>
 
                 {/* Username */}
-                <p className="text-xs sm:text-sm font-semibold text-primary truncate">
+                <p className="min-w-0 max-w-full whitespace-nowrap text-xs sm:text-sm font-semibold text-primary truncate">
                   @{profile?.username || username || 'username'}
                 </p>
 
@@ -1609,8 +1608,8 @@ export default function SettingsPage() {
 
                   return (
                     <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-                      <div className="flex items-center justify-between pb-3 border-b border-border">
-                        <div>
+                      <div className="flex flex-col gap-2 pb-3 border-b border-border sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0 flex-1">
                           <h2 className="text-base font-bold text-foreground">{t('settingsUi.changeUsername')}</h2>
                           <p className="text-xs text-muted-foreground mt-0.5">
                             {isUsernameLocked
@@ -1628,7 +1627,7 @@ export default function SettingsPage() {
                           <span className="flex items-center gap-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
                             <X className="w-3.5 h-3.5" /> {<LocalizedText value={"Taken / Invalid"} />}</span>
                         ) : (
-                          <span className="text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full border border-primary/20">
+                          <span className="inline-flex w-fit max-w-full whitespace-nowrap text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full border border-primary/20">
                             {t('settingsUi.oneChangeAvailable')}
                           </span>
                         )}
@@ -3165,156 +3164,12 @@ export default function SettingsPage() {
                     </div>
                   ) : (
                     <form onSubmit={handleSubmitKycPermanent} className="space-y-4 sm:space-y-5">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-                        {/* Regional Country Selection with Search & Flags */}
-                        <div className="space-y-1.5 relative">
-                          <label className="block text-xs font-semibold text-foreground">
-                            {<LocalizedText value={"\n                            Regional Country "} />}<span className="text-rose-500">*</span>
-                          </label>
-                          <button
-                            type="button"
-                            id="country-select-trigger"
-                            onClick={() => {
-                              setIsCountryModalOpen(!isCountryModalOpen);
-                              setCountrySearchQuery('');
-                            }}
-                            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm text-left hover:border-primary transition-all cursor-pointer"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <FlagIcon countryCode={selectedCountryObj.code} className="h-4 w-5 shrink-0 rounded-xs" />
-                              <span className="font-bold text-foreground">{selectedCountryObj.name}</span>
-                              <span className="text-xs text-muted-foreground">({selectedCountryObj.code})</span>
-                            </div>
-                            <Search className="w-4 h-4 text-muted-foreground shrink-0 ml-2" />
-                          </button>
-
-                          {/* Searchable Countries Popup */}
-                          {isCountryModalOpen && (
-                            <div className="absolute z-40 left-0 right-0 top-full mt-1.5 bg-card border border-border rounded-2xl shadow-xl p-3 space-y-2 max-h-72 flex flex-col">
-                              <div className="relative">
-                                <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                                <LocalizedInput
-                                  type="text"
-                                  autoFocus
-                                  placeholder="Search country by name or code..."
-                                  value={countrySearchQuery}
-                                  onChange={(e) => setCountrySearchQuery(e.target.value)}
-                                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-input bg-background focus:outline-none focus:ring-1 focus:ring-primary"
-                                />
-                              </div>
-                              <div className="overflow-y-auto space-y-1 flex-1 pr-1">
-                                {filteredCountries.map((c) => (
-                                  <button
-                                    key={c.code}
-                                    type="button"
-                                    onClick={() => {
-                                      setKycCountry(c.code);
-                                      setIsCountryModalOpen(false);
-                                    }}
-                                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                                      kycCountry === c.code
-                                        ? 'bg-primary/10 text-primary font-bold'
-                                        : 'hover:bg-muted/60 text-foreground'
-                                    }`}
-                                  >
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      <FlagIcon countryCode={c.code} className="h-3.5 w-5 shrink-0 rounded-xs" />
-                                      <span className="font-medium truncate">{c.name}</span>
-                                    </div>
-                                    <span className="font-mono text-muted-foreground shrink-0">{c.code}</span>
-                                  </button>
-                                ))}
-                                {filteredCountries.length === 0 && (
-                                  <p className="text-xs text-muted-foreground text-center py-4">
-                                    {<LocalizedText value={"\n                                    No countries found matching &quot;"} />}{countrySearchQuery}{<LocalizedText value={"&quot;\n                                  "} />}</p>
-                                )}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Document Type */}
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-semibold text-foreground">
-                            {<LocalizedText value={"\n                            Document Type "} />}<span className="text-rose-500">*</span>
-                          </label>
-                          <select
-                            id="select-kyc-doctype"
-                            value={kycDocType}
-                            onChange={(e) => setKycDocType(e.target.value)}
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none cursor-pointer"
-                          >
-                            {KYC_DOC_TYPES.map((t) => (
-                              <option key={t.id} value={t.id}>
-                                {t.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        {/* Document ID Number */}
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-semibold text-foreground">
-                            {<LocalizedText value={"\n                            Document ID Number "} />}<span className="text-rose-500">*</span>
-                          </label>
-                          <LocalizedInput
-                            type="text"
-                            id="input-kyc-docnum"
-                            value={kycDocNumber}
-                            onChange={(e) => setKycDocNumber(e.target.value)}
-                            placeholder="e.g. A12345678"
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none"
-                            required
-                          />
-                        </div>
-
-                        {/* Residential Street Address */}
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-semibold text-foreground">
-                            {<LocalizedText value={"\n                            Residential Street Address "} />}<span className="text-rose-500">*</span>
-                          </label>
-                          <LocalizedInput
-                            type="text"
-                            id="input-kyc-street"
-                            value={kycStreet}
-                            onChange={(e) => setKycStreet(e.target.value)}
-                            placeholder="Street address"
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none"
-                            required
-                          />
-                        </div>
-
-                        {/* City */}
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-semibold text-foreground">
-                            {<LocalizedText value={"\n                            City "} />}<span className="text-rose-500">*</span>
-                          </label>
-                          <LocalizedInput
-                            type="text"
-                            id="input-kyc-city"
-                            value={kycCity}
-                            onChange={(e) => setKycCity(e.target.value)}
-                            placeholder="City"
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none"
-                            required
-                          />
-                        </div>
-
-                        {/* Postal / ZIP Code */}
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-semibold text-foreground">
-                            {<LocalizedText value={"\n                            Postal / ZIP Code\n                          "} />}</label>
-                          <LocalizedInput
-                            type="text"
-                            id="input-kyc-zip"
-                            value={kycPostalCode}
-                            onChange={(e) => setKycPostalCode(e.target.value)}
-                            placeholder="Postal code"
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none"
-                          />
-                        </div>
+                      <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-2">
+                        <h3 className="text-sm font-semibold text-foreground">Your identity documents stay in the secure verification session</h3>
+                        <p className="text-xs leading-relaxed text-muted-foreground">
+                          After you start, you will be redirected to the secure hosted verification page to provide your identity document, address and liveness checks. This form does not collect document numbers, address details or raw ID images.
+                        </p>
                       </div>
-
                       {/* Biometric & Identity Verification Flow (No file upload on Wayones) */}
                       <div className="p-4 rounded-xl border border-primary/20 bg-primary/5 space-y-3">
                         <div className="flex items-center gap-2 text-xs font-bold text-foreground">
@@ -3343,14 +3198,41 @@ export default function SettingsPage() {
                       <div className="p-3.5 rounded-xl bg-secondary/60 border border-border flex items-start gap-2.5 text-xs text-foreground">
                         <Info className="w-4 h-4 shrink-0 text-primary mt-0.5" />
                         <span>
-                          <strong>{<LocalizedText value={"Verification Policy:"} />}</strong> {<LocalizedText value={" Submitting your residential address initiates your biometric verification. Once approved, your legal name and date of birth are permanently saved and locked for regulatory compliance.\n                        "} />}</span>
+                          <strong>{<LocalizedText value={"Verification Policy:"} />}</strong> {<LocalizedText value={" Your identity documents and address are entered in the secure hosted verification session. Wayones records only your declaration and verification outcome, not raw document scans in this form.\n                        "} />}</span>
+                      </div>
+
+                      <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+                        <p className="text-xs font-semibold text-foreground">Regulatory declarations</p>
+                        <label htmlFor="declaration-non-us-resident" className="flex items-start gap-3 text-sm leading-relaxed cursor-pointer">
+                          <input
+                            id="declaration-non-us-resident"
+                            type="checkbox"
+                            checked={declaredNonUsResident}
+                            onChange={(event) => setDeclaredNonUsResident(event.target.checked)}
+                            className="mt-0.5 h-4 w-4 shrink-0 rounded border-input accent-primary"
+                          />
+                          <span>I confirm that I am not a resident of the United States.</span>
+                        </label>
+                        <label htmlFor="declaration-not-pep" className="flex items-start gap-3 text-sm leading-relaxed cursor-pointer">
+                          <input
+                            id="declaration-not-pep"
+                            type="checkbox"
+                            checked={declaredNotPep}
+                            onChange={(event) => setDeclaredNotPep(event.target.checked)}
+                            className="mt-0.5 h-4 w-4 shrink-0 rounded border-input accent-primary"
+                          />
+                          <span>I confirm that I am not a politically exposed person (PEP), nor a close family member or known close associate of a PEP.</span>
+                        </label>
+                        <p className="text-[11px] leading-relaxed text-muted-foreground">
+                          Confirm only if both statements are accurate. These self-declarations do not replace identity checks, independent PEP/sanctions screening, or any additional compliance review.
+                        </p>
                       </div>
 
                       <div className="pt-2">
                         <button
                           type="submit"
                           id="submit-kyc-btn"
-                          disabled={submittingKyc}
+                          disabled={submittingKyc || !declaredNonUsResident || !declaredNotPep}
                           className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
                         >
                           {submittingKyc ? (
@@ -3358,7 +3240,7 @@ export default function SettingsPage() {
                           ) : (
                             <ShieldCheck className="w-4 h-4" />
                           )}
-                          <span>{<LocalizedText value={"Save Address & Start Verification"} />}</span>
+                          <span>{<LocalizedText value={"Agree & Start Secure Verification"} />}</span>
                         </button>
                       </div>
                     </form>

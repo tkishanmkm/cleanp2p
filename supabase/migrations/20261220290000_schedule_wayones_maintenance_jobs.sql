@@ -72,19 +72,36 @@ $preflight$;
 
 -- Harden account deletion itself: empty Vault rows are not valid configuration.
 CREATE OR REPLACE FUNCTION public.finalize_due_account_deletions()
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
 AS $function$
-DECLARE v_anonymized_count bigint := 0;
+DECLARE
+  v_anonymized_count bigint := 0;
+  v_anonymized_ids uuid[] := ARRAY[]::uuid[];
 BEGIN
-  PERFORM pg_advisory_xact_lock(2070110805, 1);
-  IF NOT EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'paxones_app_url' AND COALESCE(NULLIF(pg_catalog.btrim(decrypted_secret), ''), '') <> '')
-     OR NOT EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'paxones_cron_secret' AND COALESCE(NULLIF(pg_catalog.btrim(decrypted_secret), ''), '') <> '') THEN
-    RETURN jsonb_build_object('profiles_anonymized', 0, 'blocked', true, 'reason', 'Account-deletion media-cleanup Vault secrets are missing or empty.', 'checked_at', pg_catalog.clock_timestamp());
+  PERFORM pg_catalog.pg_advisory_xact_lock(2070110805, 1);
+
+  IF NOT EXISTS (
+       SELECT 1 FROM vault.decrypted_secrets
+       WHERE name = 'paxones_app_url'
+         AND COALESCE(NULLIF(pg_catalog.btrim(decrypted_secret), ''), '') <> ''
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM vault.decrypted_secrets
+       WHERE name = 'paxones_cron_secret'
+         AND COALESCE(NULLIF(pg_catalog.btrim(decrypted_secret), ''), '') <> ''
+     ) THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'profiles_anonymized', 0,
+      'blocked', true,
+      'reason', 'Account-deletion media-cleanup Vault secrets are missing or empty.',
+      'checked_at', pg_catalog.clock_timestamp()
+    );
   END IF;
 
   -- WAYONES_ACCOUNT_DELETION_LEASE_DEPENDENCY_V1
-  -- Do not anonymize a profile until the worker's atomic lease RPC and all
-  -- lease/retry columns are installed. This migration sorts before 20320000.
   IF pg_catalog.to_regprocedure('public.claim_account_deletion_cleanup_batch(integer,integer)') IS NULL
      OR NOT EXISTS (
        SELECT 1
@@ -104,18 +121,102 @@ BEGIN
          AND table_name = 'account_deletion_cleanup_queue'
          AND column_name IN ('lease_token','lease_expires_at','next_attempt_at','attempt_count')
      ) <> 4 THEN
-    RETURN jsonb_build_object('profiles_anonymized', 0, 'blocked', true, 'reason', 'Lease-backed account-deletion media cleanup migration is not installed.', 'checked_at', pg_catalog.clock_timestamp());
+    RETURN pg_catalog.jsonb_build_object(
+      'profiles_anonymized', 0,
+      'blocked', true,
+      'reason', 'Lease-backed account-deletion media cleanup migration is not installed.',
+      'checked_at', pg_catalog.clock_timestamp()
+    );
   END IF;
 
   PERFORM pg_catalog.set_config('request.jwt.claim.role', 'service_role', true);
-  INSERT INTO public.account_deletion_cleanup_queue (user_id, b2_cleanup_required, avatar_url, photo_url)
-  SELECT p.id, (COALESCE(p.avatar_url, '') LIKE '/api/media/avatar/%' OR COALESCE(p.photo_url, '') LIKE '/api/media/avatar/%' OR COALESCE(p.avatar_url, '') ILIKE '%backblazeb2.com%' OR COALESCE(p.photo_url, '') ILIKE '%backblazeb2.com%'), p.avatar_url, p.photo_url
-  FROM public.profiles AS p WHERE p.account_status = 'DELETION_PENDING' AND p.deletion_scheduled_for IS NOT NULL AND p.deletion_scheduled_for <= pg_catalog.clock_timestamp() AND p.deletion_completed_at IS NULL
+
+  INSERT INTO public.account_deletion_cleanup_queue (
+    user_id, b2_cleanup_required, avatar_url, photo_url
+  )
+  SELECT
+    p.id,
+    (
+      COALESCE(p.avatar_url, '') LIKE '/api/media/avatar/%'
+      OR COALESCE(p.photo_url, '') LIKE '/api/media/avatar/%'
+      OR COALESCE(p.avatar_url, '') ILIKE '%backblazeb2.com%'
+      OR COALESCE(p.photo_url, '') ILIKE '%backblazeb2.com%'
+    ),
+    p.avatar_url,
+    p.photo_url
+  FROM public.profiles AS p
+  WHERE p.account_status = 'DELETION_PENDING'
+    AND p.deletion_scheduled_for IS NOT NULL
+    AND p.deletion_scheduled_for <= pg_catalog.clock_timestamp()
+    AND p.deletion_completed_at IS NULL
   ON CONFLICT (user_id) DO NOTHING;
-  WITH due_profiles AS (SELECT p.id FROM public.profiles AS p WHERE p.account_status = 'DELETION_PENDING' AND p.deletion_scheduled_for IS NOT NULL AND p.deletion_scheduled_for <= pg_catalog.clock_timestamp() AND p.deletion_completed_at IS NULL FOR UPDATE SKIP LOCKED)
-  UPDATE public.profiles AS p SET status = 'deleted'::public.user_status_enum, account_status = 'DELETED', is_suspended = true, full_name = NULL, name = NULL, display_name = 'Deleted Account', photo_url = NULL, avatar_url = NULL, dob = NULL, date_of_birth = NULL, email = NULL, country = NULL, is_online = false, last_seen_at = NULL, deletion_completed_at = pg_catalog.clock_timestamp(), updated_at = pg_catalog.clock_timestamp() FROM due_profiles AS d WHERE p.id = d.id;
-  GET DIAGNOSTICS v_anonymized_count = ROW_COUNT;
-  RETURN jsonb_build_object('profiles_anonymized', v_anonymized_count, 'blocked', false, 'completed_at', pg_catalog.clock_timestamp());
+
+  WITH due_profiles AS (
+    SELECT p.id
+    FROM public.profiles AS p
+    WHERE p.account_status = 'DELETION_PENDING'
+      AND p.deletion_scheduled_for IS NOT NULL
+      AND p.deletion_scheduled_for <= pg_catalog.clock_timestamp()
+      AND p.deletion_completed_at IS NULL
+    FOR UPDATE SKIP LOCKED
+  ),
+  anonymized_profiles AS (
+    UPDATE public.profiles AS p
+       SET status = 'deleted'::public.user_status_enum,
+           account_status = 'DELETED',
+           is_suspended = true,
+           username = 'deleted' || pg_catalog.substr(pg_catalog.md5(p.id::text), 1, 18),
+           full_name = NULL,
+           name = NULL,
+           display_name = 'Deleted Account',
+           photo_url = NULL,
+           avatar_url = NULL,
+           dob = NULL,
+           date_of_birth = NULL,
+           email = NULL,
+           country = NULL,
+           country_code = NULL,
+           address = NULL,
+           address_street = NULL,
+           address_city = NULL,
+           address_postal_code = NULL,
+           id_document_number = NULL,
+           name_visibility = NULL,
+           name_privacy = NULL,
+           is_online = false,
+           last_seen_at = NULL,
+           deletion_completed_at = pg_catalog.clock_timestamp(),
+           updated_at = pg_catalog.clock_timestamp()
+      FROM due_profiles AS d
+     WHERE p.id = d.id
+    RETURNING p.id
+  )
+  SELECT
+    COALESCE(pg_catalog.count(*)::bigint, 0),
+    COALESCE(pg_catalog.array_agg(id), ARRAY[]::uuid[])
+  INTO v_anonymized_count, v_anonymized_ids
+  FROM anonymized_profiles;
+
+  -- Keep the Auth identity/email internally reserved, but remove optional public
+  -- identity metadata. The username synchronisation trigger has already written
+  -- the neutral tombstone username above.
+  IF pg_catalog.cardinality(v_anonymized_ids) > 0 THEN
+    UPDATE auth.users AS u
+       SET raw_user_meta_data = COALESCE(u.raw_user_meta_data, '{}'::jsonb)
+         - ARRAY[
+             'full_name','name','display_name','avatar_url','photo_url',
+             'picture','given_name','family_name','phone','country','country_code',
+             'address','dob','date_of_birth','email','phone_number','first_name',
+             'last_name','middle_name','birthdate','postal_code','city','region','state'
+           ]::text[]
+     WHERE u.id = ANY(v_anonymized_ids);
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'profiles_anonymized', v_anonymized_count,
+    'blocked', false,
+    'completed_at', pg_catalog.clock_timestamp()
+  );
 END;
 $function$;
 ALTER FUNCTION public.finalize_due_account_deletions() OWNER TO postgres;

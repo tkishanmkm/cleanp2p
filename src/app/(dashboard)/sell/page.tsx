@@ -669,16 +669,16 @@ function P2PMarketplaceContent() {
                         <Button 
                           size="sm" 
                           onClick={() => handleToggle('buy')} 
-                          className={cn('inline-flex min-w-0 flex-1 flex-nowrap items-center justify-center gap-1 whitespace-nowrap text-[11px] font-semibold px-2 sm:px-4 sm:text-xs transition-all', isBuyPage ? 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-md' : 'bg-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white')}
+                          className={cn('h-9 min-h-9 w-full sm:w-auto inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-2 sm:px-4 text-xs font-semibold leading-none transition-all duration-200', isBuyPage ? 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-md' : 'bg-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white')}
                         >
-                            <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> <span className="whitespace-nowrap">{t("marketplacePage.buy")}</span>
+                            <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span className="inline-flex shrink-0 items-center whitespace-nowrap align-middle leading-none">{t("marketplacePage.buy")}</span>
                         </Button>
                         <Button 
                           size="sm" 
                           onClick={() => handleToggle('sell')} 
-                          className={cn('flex-1 text-xs font-semibold px-4 transition-all', !isBuyPage ? 'bg-rose-700 hover:bg-rose-800 text-white shadow-md' : 'bg-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white')}
+                          className={cn('h-9 min-h-9 w-full sm:w-auto inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-2 sm:px-4 text-xs font-semibold leading-none transition-all duration-200', !isBuyPage ? 'bg-rose-700 hover:bg-rose-800 text-white shadow-md' : 'bg-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white')}
                         >
-                            <ArrowUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t('marketplacePage.sell')}
+                            <ArrowUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span className="inline-flex shrink-0 items-center whitespace-nowrap align-middle leading-none">{t('marketplacePage.sell')}</span>
                         </Button>
                     </div>
 

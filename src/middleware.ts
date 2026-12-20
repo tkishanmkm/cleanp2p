@@ -465,9 +465,23 @@ export async function middleware(request: NextRequest) {
       }
 
       const isVerifiedAdmin = verificationResult?.[0]?.is_valid === true;
+      // A narrowly enumerated support surface is allowed to reach its own
+      // server-side support-grant, active-session and 2FA checks. No other
+      // admin page/API can be reached with a support grant.
+      const isSupportAdminScopedRoute = [
+        '/adminnarayan',
+        '/adminnarayan/dashboard',
+        '/api/admin/support-admins/status',
+        '/api/admin/support-admins/emergency/activate',
+        '/api/admin/support-admins/restrict-user',
+        '/api/admin/security/2fa/enroll',
+        '/api/admin/security/2fa/verify-enable',
+        '/adminnarayan/support-security',
+      ].includes(url.pathname);
 
-      // 3. Reject users whose canonical admin verification fails.
-      if (!isVerifiedAdmin) {
+      // 3. Reject users whose canonical admin verification fails unless this
+      // exact request is independently authorized by a support-only handler/layout.
+      if (!isVerifiedAdmin && !isSupportAdminScopedRoute) {
         if (url.pathname.startsWith('/api/admin')) {
           return NextResponse.json({ success: false, error: 'Access denied. Administrator privileges required.' }, { status: 403 });
         }

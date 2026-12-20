@@ -8,7 +8,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: '*',
       allow: '/',
-      disallow: ['/api/', '/admin/'],
+      disallow: ['/api/', '/admin/', '/adminnarayan', '/api/admin/'],
     },
     sitemap: `${WAYONES_ORIGIN}/sitemap.xml`,
     host: WAYONES_ORIGIN,

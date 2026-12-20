@@ -104,6 +104,14 @@ test('disposable PG17 KYC minimisation rehearsal: atomic fingerprint upsert, nul
         vendor_data jsonb DEFAULT '{}'::jsonb,
         updated_at timestamptz DEFAULT now()
       );
+      ALTER TABLE public.kyc_verifications ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY "Service role full access to kyc_verifications"
+        ON public.kyc_verifications FOR ALL TO service_role
+        USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
+      CREATE POLICY "Users can view own kyc verifications"
+        ON public.kyc_verifications FOR SELECT TO authenticated
+        USING (auth.uid() = user_id);
+      GRANT ALL ON public.kyc_verifications TO anon, authenticated, service_role;
 
       CREATE TABLE public.kyc_webhook_events (
         id bigserial PRIMARY KEY,
@@ -145,6 +153,55 @@ test('disposable PG17 KYC minimisation rehearsal: atomic fingerprint upsert, nul
     `);
 
     await pool.query(minSql);
+    const declarationsSql = readFileSync(
+      'supabase/migrations/20261220151000_kyc_regulatory_declarations_and_access.sql',
+      'utf8',
+    );
+    await pool.query(declarationsSql);
+
+    const kycAcl = await pool.query("SELECT has_table_privilege('anon','public.kyc_verifications','SELECT') AS anon_select, has_table_privilege('authenticated','public.kyc_verifications','SELECT') AS authenticated_select, has_table_privilege('service_role','public.kyc_verifications','SELECT') AS service_select, has_table_privilege('service_role','public.kyc_verifications','INSERT') AS service_insert, has_table_privilege('service_role','public.kyc_verifications','UPDATE') AS service_update, has_table_privilege('service_role','public.kyc_verifications','DELETE') AS service_delete");
+    assert.deepEqual(kycAcl.rows[0], {
+      anon_select: false,
+      authenticated_select: false,
+      service_select: true,
+      service_insert: false,
+      service_update: false,
+      service_delete: false,
+    });
+
+    const declarationClient = await pool.connect();
+    try {
+      await declarationClient.query('BEGIN');
+      await declarationClient.query("SET LOCAL request.jwt.claim.role = 'service_role'; SET LOCAL ROLE service_role;");
+      const insertedDeclaration = await declarationClient.query("INSERT INTO public.kyc_regulatory_declarations (user_id,declaration_version,non_us_resident,not_politically_exposed_person) VALUES ($1,'wayones-kyc-2026-12-20.v1',true,true) RETURNING id,user_id,non_us_resident,not_politically_exposed_person", [u1]);
+      assert.equal(insertedDeclaration.rowCount, 1);
+      assert.equal(insertedDeclaration.rows[0].user_id, u1);
+      await declarationClient.query('COMMIT');
+    } catch (error) {
+      await declarationClient.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      declarationClient.release();
+    }
+
+    const browserClient = await pool.connect();
+    try {
+      await browserClient.query('BEGIN');
+      await browserClient.query("SET LOCAL request.jwt.claim.role = 'authenticated'; SET LOCAL ROLE authenticated;");
+      await assert.rejects(
+        browserClient.query('SELECT * FROM public.kyc_regulatory_declarations'),
+        (error) => error?.code === '42501',
+      );
+      await browserClient.query('ROLLBACK');
+    } catch (error) {
+      await browserClient.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      browserClient.release();
+    }
+
+    const declarationAfter = await pool.query('SELECT count(*)::integer AS count FROM public.kyc_regulatory_declarations WHERE user_id=$1 AND non_us_resident AND not_politically_exposed_person', [u1]);
+    assert.equal(declarationAfter.rows[0].count, 1);
 
     const cleared = await pool.query(`SELECT id_document_number FROM public.profiles WHERE id = $1`, [u1]);
     assert.equal(cleared.rows[0].id_document_number, null);

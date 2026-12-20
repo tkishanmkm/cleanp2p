@@ -75,17 +75,6 @@ async function readDiditSessionResponse(response: Response): Promise<Record<stri
 }
 
 export async function POST(req: NextRequest) {
-  if (process.env.WAYONES_DISABLE_DIDIT_KYC?.trim().toLowerCase() === 'true') {
-    return NextResponse.json(
-      {
-        error: 'KYC_PROVIDER_DISABLED',
-        code: 'KYC_PROVIDER_DISABLED',
-        message: 'Identity verification is temporarily disabled. No Didit session was created; your existing account restrictions remain in place.',
-      },
-      { status: 503, headers: { 'Cache-Control': 'no-store, max-age=0' } },
-    );
-  }
-
   try {
     // 1. Authenticate one explicit credential source. A supplied Bearer token
     // must validate independently and may not fall back to a different cookie user.
@@ -164,13 +153,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Malformed KYC request JSON.' }, { status: 400 });
     }
 
-    // Hosted Didit collects identity documents directly. WAYONES accepts only
-    // the authenticated user reference; no browser-supplied document data is stored.
-    const allowedBodyKeys = new Set(['userId']);
+    // Identity documents and personal address data are collected only in the
+    // hosted verification flow. The two booleans are explicit, versioned declarations.
+    const allowedBodyKeys = new Set(['userId', 'nonUsResident', 'notPoliticallyExposed']);
     const unsupportedFields = Object.keys(body).filter((key) => !allowedBodyKeys.has(key));
     if (unsupportedFields.length > 0) {
       return NextResponse.json(
-        { error: 'Only the authenticated user reference is accepted. Complete document capture on Didit.' },
+        { error: 'Only the authenticated user reference and the two required declarations are accepted. Complete document capture in the hosted verification session.' },
         { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } },
       );
     }
@@ -192,20 +181,26 @@ export async function POST(req: NextRequest) {
       targetUserId = requestedUserId;
     }
 
-    const userId = targetUserId;
-    const diditReadiness = getDiditConfigurationReadiness();
-    const diditConfig = getDiditServerConfig();
-    if (!diditReadiness.ready || !diditConfig) {
+    const isSelfInitiated = targetUserId === user.id;
+    if (isSelfInitiated &&
+        (body.nonUsResident !== true || body.notPoliticallyExposed !== true)) {
       return NextResponse.json(
         {
-          error: 'Didit verification is not configured or has invalid server settings.',
-          code: diditReadiness.status === 'disabled' ? 'KYC_PROVIDER_DISABLED' : 'DIDIT_CONFIGURATION_NOT_READY',
+          error: 'Both regulatory declarations must be confirmed before identity verification.',
+          code: 'KYC_REGULATORY_DECLARATIONS_REQUIRED',
         },
-        { status: 503, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+        { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
+    }
+    if (!isSelfInitiated &&
+        (body.nonUsResident !== undefined || body.notPoliticallyExposed !== undefined)) {
+      return NextResponse.json(
+        { error: 'An administrator cannot submit regulatory declarations on behalf of another person.' },
+        { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } },
       );
     }
 
-    const { apiKey, workflowId, sessionUrl: targetUrl, callbackUrl } = diditConfig;
+    const userId = targetUserId;
     const supabase = getSupabaseAdminClient();
 
     // 1. Fetch user status
@@ -299,6 +294,72 @@ export async function POST(req: NextRequest) {
         message: 'Your verification is currently under review (active for up to 24 hours). Please wait or sync status.',
       }, { status: 400 });
     }
+
+    // Persist the user's self-attestation as a minimal immutable audit record.
+    // A full administrator may initiate a session only when the target user has
+    // already made the same declarations in their own authenticated session.
+    const declarationVersion = 'wayones-kyc-2026-12-20.v1';
+    if (isSelfInitiated) {
+      const { error: declarationError } = await supabase
+        .from('kyc_regulatory_declarations')
+        .insert({
+          user_id: userId,
+          declaration_version: declarationVersion,
+          non_us_resident: true,
+          not_politically_exposed_person: true,
+        });
+      if (declarationError) {
+        console.error('[KYC INITIATE] Regulatory declaration persistence failed:', {
+          code: declarationError.code || null,
+        });
+        return NextResponse.json(
+          { error: 'Your regulatory declarations could not be recorded. No verification session was started.', code: 'KYC_DECLARATION_PERSIST_FAILED' },
+          { status: 503, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+        );
+      }
+    } else {
+      const { data: declaration, error: declarationLookupError } = await supabase
+        .from('kyc_regulatory_declarations')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('declaration_version', declarationVersion)
+        .eq('non_us_resident', true)
+        .eq('not_politically_exposed_person', true)
+        .order('declared_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (declarationLookupError) {
+        return NextResponse.json(
+          { error: 'The target user declarations could not be verified.', code: 'KYC_DECLARATION_LOOKUP_FAILED' },
+          { status: 503, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+        );
+      }
+      if (!declaration) {
+        return NextResponse.json(
+          { error: 'The target user must submit both regulatory declarations before an administrator can start verification.', code: 'KYC_REGULATORY_DECLARATIONS_REQUIRED' },
+          { status: 403, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+        );
+      }
+    }
+
+    // The user declaration is retained even while the external verification
+    // provider is disabled. The disabled-provider gate still prevents session creation.
+    const diditReadiness = getDiditConfigurationReadiness();
+    const diditConfig = getDiditServerConfig();
+    if (!diditReadiness.ready || !diditConfig ||
+        process.env.WAYONES_DISABLE_DIDIT_KYC?.trim().toLowerCase() === 'true') {
+      return NextResponse.json(
+        {
+          error: 'Identity verification is temporarily unavailable. Your declarations were recorded, but no verification session was created.',
+          code: diditReadiness.status === 'disabled' || process.env.WAYONES_DISABLE_DIDIT_KYC?.trim().toLowerCase() === 'true'
+            ? 'KYC_PROVIDER_DISABLED'
+            : 'DIDIT_CONFIGURATION_NOT_READY',
+          declarationsRecorded: true,
+        },
+        { status: 503, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
+    }
+    const { apiKey, workflowId, sessionUrl: targetUrl, callbackUrl } = diditConfig;
 
     // Create a hosted Didit session. Government ID images and OCR payloads remain in Didit.
     // WAYONES never accepts or stores raw identity documents in this initiation request.

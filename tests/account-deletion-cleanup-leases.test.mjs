@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 const migration = readFileSync(
   new URL(
-    "../supabase/migrations/20261220320000_account_deletion_cleanup_leases.sql",
+    "../supabase/migrations/20261220140237_account_deletion_cleanup_leases.sql",
     import.meta.url,
   ),
   "utf8",

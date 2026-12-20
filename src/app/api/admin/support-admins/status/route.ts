@@ -5,25 +5,45 @@ import { verifyServerAdmin } from "@/lib/server-admin-auth";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const auth = await verifyServerAdmin(req, { allowSupportReadOnly: true });
+  // This own-account status endpoint is the sole support read surface before
+  // TOTP enrollment. It returns no customer or platform data.
+  const auth = await verifyServerAdmin(req, {
+    allowSupportReadOnly: true,
+    allowUnenrolled2FA: true,
+  });
   if (!auth.authorized || !auth.user) {
     return auth.response || NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
 
-  const db = getSupabaseAdminClient();
-  const { data: grant, error: grantError } = await db
-    .from("support_admin_grants")
-    .select("is_enabled, emergency_uses_granted, emergency_uses_consumed, emergency_uses_remaining")
-    .eq("user_id", auth.user.id)
-    .maybeSingle();
+  if (auth.supportAdmin !== true && auth.supportReadOnly !== true) {
+    return NextResponse.json({ success: true, isSupportAdmin: false, emergencyActive: false, twoFactorEnabled: true });
+  }
 
-  if (grantError) {
-    console.error("[SUPPORT_ADMIN_STATUS] grant lookup failed:", grantError.code || "unknown");
+  const db = getSupabaseAdminClient();
+  const [{ data: grant, error: grantError }, { data: profile, error: profileError }] = await Promise.all([
+    db.from("support_admin_grants")
+      .select("is_enabled, emergency_uses_granted, emergency_uses_consumed, emergency_uses_remaining")
+      .eq("user_id", auth.user.id)
+      .maybeSingle(),
+    db.from("profiles")
+      .select("admin_2fa_enabled, is_2fa_enabled")
+      .eq("id", auth.user.id)
+      .maybeSingle(),
+  ]);
+
+  if (grantError || profileError || !profile) {
+    console.error("[SUPPORT_ADMIN_STATUS] own-account lookup failed:", grantError?.code || profileError?.code || "profile_missing");
     return NextResponse.json({ success: false, error: "Support-admin status is unavailable." }, { status: 503 });
   }
 
+  const twoFactorEnabled = profile.admin_2fa_enabled === true || profile.is_2fa_enabled === true;
   if (!grant || !grant.is_enabled) {
-    return NextResponse.json({ success: true, isSupportAdmin: false, emergencyActive: false });
+    return NextResponse.json({
+      success: true,
+      isSupportAdmin: false,
+      emergencyActive: false,
+      twoFactorEnabled,
+    }, { headers: { "Cache-Control": "no-store, max-age=0" } });
   }
 
   const { data: session, error: sessionError } = await db
@@ -51,5 +71,6 @@ export async function GET(req: NextRequest) {
     usesConsumed: grant.emergency_uses_consumed,
     usesRemaining: grant.emergency_uses_remaining,
     supportReadOnly: !session,
-  });
+    twoFactorEnabled,
+  }, { headers: { "Cache-Control": "no-store, max-age=0" } });
 }

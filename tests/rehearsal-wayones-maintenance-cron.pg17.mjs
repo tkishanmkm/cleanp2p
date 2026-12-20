@@ -39,6 +39,8 @@ const SKIP_REASON = !HAS_PG17
     : false;
 const MIGRATION =
   "supabase/migrations/20261220290000_schedule_wayones_maintenance_jobs.sql";
+const ANONYMISATION_MIGRATION =
+  "supabase/migrations/20261220150000_account_deletion_public_anonymisation.sql";
 
 test(
   "disposable PostgreSQL 17: schedule maintenance, run trusted worker claims, and keep deletion dormant without Vault secrets",
@@ -119,12 +121,34 @@ test(
           "CREATE FUNCTION cron.unschedule(bigint) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN DELETE FROM cron.job WHERE jobid=$1; RETURN FOUND; END $$",
           "CREATE TABLE public.maintenance_calls(name text PRIMARY KEY, calls integer NOT NULL DEFAULT 0)",
           "CREATE TABLE public.account_deletion_cleanup_queue(user_id uuid PRIMARY KEY, b2_cleanup_required boolean NOT NULL DEFAULT false, avatar_url text, photo_url text, created_at timestamptz NOT NULL DEFAULT now(), completed_at timestamptz, last_error text)",
+          "ALTER TABLE public.account_deletion_cleanup_queue ENABLE ROW LEVEL SECURITY",
+          "GRANT SELECT,INSERT,UPDATE,DELETE ON public.account_deletion_cleanup_queue TO service_role",
+          "CREATE POLICY account_deletion_cleanup_queue_service_only ON public.account_deletion_cleanup_queue FOR ALL TO service_role USING (auth.role()='service_role') WITH CHECK (auth.role()='service_role')",
           "CREATE TYPE public.user_status_enum AS ENUM ('active','deleted')",
-          "CREATE TABLE public.profiles(id uuid PRIMARY KEY, account_status text NOT NULL, deletion_scheduled_for timestamptz, deletion_completed_at timestamptz, status public.user_status_enum NOT NULL DEFAULT 'active', is_suspended boolean NOT NULL DEFAULT false, full_name text, name text, display_name text, photo_url text, avatar_url text, dob date, date_of_birth date, email text, country text, is_online boolean NOT NULL DEFAULT false, last_seen_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now())",
-          "INSERT INTO public.profiles(id,account_status,deletion_scheduled_for,full_name,name,display_name,avatar_url,photo_url) VALUES ('00000000-0000-4000-8000-000000000099','DELETION_PENDING',now()-interval '1 day','Test User','Test User','Test User',NULL,NULL)",
+          "CREATE TABLE auth.users(id uuid PRIMARY KEY, email text NOT NULL, raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb)",
+          "CREATE TABLE public.profiles(id uuid PRIMARY KEY, username text, username_changed_count integer NOT NULL DEFAULT 0, account_status text NOT NULL, deletion_scheduled_for timestamptz, deletion_completed_at timestamptz, status public.user_status_enum NOT NULL DEFAULT 'active', is_suspended boolean NOT NULL DEFAULT false, full_name text, name text, display_name text, photo_url text, avatar_url text, dob date, date_of_birth date, email text, country text, country_code text, address text, address_street text, address_city text, address_postal_code text, id_document_number text, name_visibility text, name_privacy text, is_online boolean NOT NULL DEFAULT false, last_seen_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now(), CONSTRAINT username_format_check CHECK (username ~ '^[a-z0-9._]{5,25}$'))",
+          "CREATE UNIQUE INDEX idx_profiles_username_unique ON public.profiles (lower(username))",
+          "ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY",
+          "CREATE TABLE public.public_profiles(id uuid PRIMARY KEY, username text, display_name text, avatar_url text, photo_url text, country text, country_code text, is_online boolean, is_trading_eligible boolean)",
+          "INSERT INTO public.profiles(id,username,username_changed_count,account_status,deletion_scheduled_for,full_name,name,display_name,avatar_url,photo_url,email,country,country_code,address,address_street,address_city,address_postal_code,id_document_number,name_visibility,name_privacy) VALUES ('00000000-0000-4000-8000-000000000099','testtrader',1,'DELETION_PENDING',now()-interval '1 day','Test User','Test User','Test User','https://cdn.invalid/avatar.png','https://cdn.invalid/photo.png','test@example.invalid','IN','IN','1 Test Road','1 Test Road','Test City','12345','DOC-12345','FULL','FULL')",
+          "INSERT INTO auth.users(id,email,raw_user_meta_data) VALUES ('00000000-0000-4000-8000-000000000099','test@example.invalid','{\"username\":\"testtrader\",\"full_name\":\"Test User\",\"name\":\"Test User\",\"avatar_url\":\"https://cdn.invalid/avatar.png\",\"picture\":\"https://cdn.invalid/photo.png\",\"country\":\"IN\",\"country_code\":\"IN\",\"address\":\"1 Test Road\",\"dob\":\"1990-01-01\",\"date_of_birth\":\"1990-01-01\"}'::jsonb)",
+          "UPDATE auth.users SET raw_user_meta_data = raw_user_meta_data || jsonb_build_object('email','test@example.invalid','phone_number','+15555550123','first_name','Test','last_name','User','middle_name','M','birthdate','1990-01-01','postal_code','12345','city','Test City','region','Test Region','state','Test State') WHERE id='00000000-0000-4000-8000-000000000099'",
+          "INSERT INTO public.public_profiles(id,username,display_name,avatar_url,photo_url,country,country_code,is_online,is_trading_eligible) VALUES ('00000000-0000-4000-8000-000000000099','testtrader','Test User','https://cdn.invalid/avatar.png','https://cdn.invalid/photo.png','IN','IN',true,true)",
+          "CREATE FUNCTION public.check_username_change_limit() RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $$ BEGIN IF OLD.username IS DISTINCT FROM NEW.username THEN IF COALESCE(OLD.username_changed_count, 0) >= 1 THEN RAISE EXCEPTION 'Username can only be changed once! You have already changed it.'; ELSE NEW.username_changed_count := COALESCE(OLD.username_changed_count, 0) + 1; END IF; END IF; RETURN NEW; END $$",
+          "CREATE TRIGGER enforce_username_change_limit BEFORE UPDATE ON public.profiles FOR EACH ROW EXECUTE FUNCTION public.check_username_change_limit()",
+          "CREATE FUNCTION public.sync_auth_metadata_from_profile() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN UPDATE auth.users SET raw_user_meta_data=jsonb_set(COALESCE(raw_user_meta_data,'{}'::jsonb),'{username}',to_jsonb(NEW.username)) WHERE id=NEW.id; RETURN NEW; END $$",
+          "CREATE TRIGGER on_profile_username_update AFTER UPDATE OF username ON public.profiles FOR EACH ROW EXECUTE FUNCTION public.sync_auth_metadata_from_profile()",
+          "CREATE FUNCTION public.sync_public_profile_projection() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN UPDATE public.public_profiles SET username=NEW.username,display_name=NEW.display_name,avatar_url=NEW.avatar_url,photo_url=NEW.photo_url,country=NEW.country,country_code=NEW.country_code,is_online=NEW.is_online,is_trading_eligible=(NEW.account_status='ACTIVE') WHERE id=NEW.id; RETURN NEW; END $$",
+          "CREATE TRIGGER trg_sync_public_profile_projection AFTER UPDATE ON public.profiles FOR EACH ROW EXECUTE FUNCTION public.sync_public_profile_projection()",
+          "CREATE TABLE public.trades(id uuid PRIMARY KEY,buyer_id uuid,seller_id uuid)",
+          "CREATE TABLE public.feedback(id uuid PRIMARY KEY,from_user_id uuid,to_user_id uuid,comment text)",
+          "CREATE TABLE public.user_blocks(id uuid PRIMARY KEY,blocker_id uuid,blocked_id uuid)",
+          "INSERT INTO public.trades(id,buyer_id,seller_id) VALUES ('10000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000099','20000000-0000-4000-8000-000000000002')",
+          "INSERT INTO public.feedback(id,from_user_id,to_user_id,comment) VALUES ('10000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000099','historic review')",
+          "INSERT INTO public.user_blocks(id,blocker_id,blocked_id) VALUES ('10000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000099','20000000-0000-4000-8000-000000000002')",
           "CREATE FUNCTION public.expire_and_restore_eligible_p2p_restrictions(uuid) RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN IF auth.role() <> 'service_role' THEN RAISE EXCEPTION 'service role required'; END IF; INSERT INTO public.maintenance_calls(name,calls) VALUES ('p2p',1) ON CONFLICT(name) DO UPDATE SET calls=maintenance_calls.calls+1; RETURN 0; END $$",
           "CREATE FUNCTION public.purge_expired_api_rate_limit_buckets(integer) RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN IF auth.role() <> 'service_role' THEN RAISE EXCEPTION 'service role required'; END IF; INSERT INTO public.maintenance_calls(name,calls) VALUES ('gcra',1) ON CONFLICT(name) DO UPDATE SET calls=maintenance_calls.calls+1; RETURN 0; END $$",
-          "CREATE FUNCTION public.finalize_due_account_deletions() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN INSERT INTO public.maintenance_calls(name,calls) VALUES ('finalizer',1) ON CONFLICT(name) DO UPDATE SET calls=maintenance_calls.calls+1; RETURN jsonb_build_object('profiles_anonymized',0,'blocked',false); END $$",
+          "CREATE FUNCTION public.finalize_due_account_deletions() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN /* WAYONES_ACCOUNT_DELETION_LEASE_DEPENDENCY_V1 */ IF to_regprocedure('public.claim_account_deletion_cleanup_batch(integer,integer)') IS NULL OR NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='account_deletion_cleanup_queue' AND column_name='lease_expires_at') THEN RETURN jsonb_build_object('profiles_anonymized',0,'blocked',true); END IF; IF NOT EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name='paxones_app_url') OR NOT EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name='paxones_cron_secret') THEN RETURN jsonb_build_object('profiles_anonymized',0,'blocked',true); END IF; INSERT INTO public.maintenance_calls(name,calls) VALUES ('finalizer',1) ON CONFLICT(name) DO UPDATE SET calls=maintenance_calls.calls+1; RETURN jsonb_build_object('profiles_anonymized',0,'blocked',false); END $$",
           "CREATE FUNCTION public.schedule_account_deletion_media_cleanup() RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ DECLARE v_id bigint; BEGIN INSERT INTO public.maintenance_calls(name,calls) VALUES ('media_schedule',1) ON CONFLICT(name) DO UPDATE SET calls=maintenance_calls.calls+1; SELECT cron.schedule('paxones-account-deletion-media-cleanup','17 4 * * *','SELECT 1') INTO v_id; RETURN v_id; END $$",
           "REVOKE ALL ON FUNCTION public.expire_and_restore_eligible_p2p_restrictions(uuid) FROM PUBLIC",
           "REVOKE ALL ON FUNCTION public.purge_expired_api_rate_limit_buckets(integer) FROM PUBLIC",
@@ -221,17 +245,95 @@ test(
       assert.equal(finalJobs.rows[0].count, 3);
 
       const leaseMigration =
-        "supabase/migrations/20261220320000_account_deletion_cleanup_leases.sql";
+        "supabase/migrations/20261220140237_account_deletion_cleanup_leases.sql";
       const leaseMigrationSql = readFileSync(leaseMigration, "utf8");
       await client.query(leaseMigrationSql);
       await client.query(leaseMigrationSql); // migration must remain safely re-runnable
-      // Once the worker RPC and lease columns exist, scheduling precedes anonymization.
+
+      // The later scheduled-maintenance migration is applied after the separate
+      // anonymisation migration in production version order. Its function body
+      // must therefore preserve the same anonymisation contract.
+      await client.query(deletion.command);
+      const scheduledFinalizerProfile = await client.query(
+        "SELECT account_status,username,full_name,address,address_city,email,id_document_number,deletion_completed_at FROM public.profiles WHERE id='00000000-0000-4000-8000-000000000099'",
+      );
+      assert.equal(scheduledFinalizerProfile.rows[0].account_status, "DELETED");
+      assert.match(scheduledFinalizerProfile.rows[0].username, /^deleted[0-9a-f]{18}$/);
+      assert.equal(scheduledFinalizerProfile.rows[0].full_name, null);
+      assert.equal(scheduledFinalizerProfile.rows[0].address, null);
+      assert.equal(scheduledFinalizerProfile.rows[0].address_city, null);
+      assert.equal(scheduledFinalizerProfile.rows[0].email, null);
+      assert.equal(scheduledFinalizerProfile.rows[0].id_document_number, null);
+      assert.ok(scheduledFinalizerProfile.rows[0].deletion_completed_at);
+
+      const scheduledAuthIdentity = await client.query(
+        "SELECT email,raw_user_meta_data FROM auth.users WHERE id='00000000-0000-4000-8000-000000000099'",
+      );
+      assert.equal(scheduledAuthIdentity.rows[0].email, "test@example.invalid");
+      for (const field of ["full_name","name","display_name","avatar_url","photo_url","picture","given_name","family_name","phone","country","country_code","address","dob","date_of_birth","email","phone_number","first_name","last_name","middle_name","birthdate","postal_code","city","region","state"]) {
+        assert.equal(scheduledAuthIdentity.rows[0].raw_user_meta_data[field], undefined,
+          "Scheduled finalizer Auth metadata must not retain " + field);
+      }
+
+      const anonymisationSql = readFileSync(ANONYMISATION_MIGRATION, "utf8");
+      await client.query(anonymisationSql);
+      await client.query(anonymisationSql); // finalizer/trigger hardening must remain safely re-runnable
+
+      await client.query("CREATE POLICY test_authenticated_profile_access ON public.profiles FOR ALL TO authenticated USING (true) WITH CHECK (true)");
+      await client.query("GRANT SELECT,UPDATE ON public.profiles TO authenticated");
+      await client.query("BEGIN");
+      await client.query("SET LOCAL ROLE authenticated");
+      await assert.rejects(
+        () => client.query("UPDATE public.profiles SET username='othertrader',account_status='DELETED',deletion_completed_at=clock_timestamp() WHERE id='00000000-0000-4000-8000-000000000099'"),
+        /Username can only be changed once/,
+        "Authenticated users must not use the deletion-only username exception",
+      );
+      await client.query("ROLLBACK");
+
+      // Once the worker RPC and lease columns exist, the postgres-owned finalizer
+      // clears public identity while preserving the private Auth email and history.
       await client.query(deletion.command);
       const afterLeaseProfile = await client.query(
-        "SELECT account_status,deletion_completed_at FROM public.profiles WHERE id='00000000-0000-4000-8000-000000000099'",
+        "SELECT account_status,deletion_completed_at,username,username_changed_count,full_name,name,display_name,photo_url,avatar_url,dob,date_of_birth,email,country,country_code,address,address_street,address_city,address_postal_code,name_visibility,name_privacy,id_document_number,is_online FROM public.profiles WHERE id='00000000-0000-4000-8000-000000000099'",
       );
       assert.equal(afterLeaseProfile.rows[0].account_status, "DELETED");
       assert.ok(afterLeaseProfile.rows[0].deletion_completed_at);
+      assert.match(afterLeaseProfile.rows[0].username, /^deleted[0-9a-f]{18}$/);
+      assert.equal(afterLeaseProfile.rows[0].username_changed_count, 1,
+        "Deletion must not consume or reset the user's one-time username allowance");
+      for (const field of ["full_name","name","photo_url","avatar_url","dob","date_of_birth","email","country","country_code","address","address_street","address_city","address_postal_code","id_document_number","name_visibility","name_privacy"]) {
+        assert.equal(afterLeaseProfile.rows[0][field], null, field + " must be anonymised");
+      }
+      assert.equal(afterLeaseProfile.rows[0].display_name, "Deleted Account");
+      assert.equal(afterLeaseProfile.rows[0].is_online, false);
+
+      const publicProfile = await client.query(
+        "SELECT username,display_name,avatar_url,photo_url,country,country_code,is_online,is_trading_eligible FROM public.public_profiles WHERE id='00000000-0000-4000-8000-000000000099'",
+      );
+      assert.equal(publicProfile.rows[0].username, afterLeaseProfile.rows[0].username);
+      assert.equal(publicProfile.rows[0].display_name, "Deleted Account");
+      assert.equal(publicProfile.rows[0].avatar_url, null);
+      assert.equal(publicProfile.rows[0].photo_url, null);
+      assert.equal(publicProfile.rows[0].country, null);
+      assert.equal(publicProfile.rows[0].country_code, null);
+      assert.equal(publicProfile.rows[0].is_online, false);
+      assert.equal(publicProfile.rows[0].is_trading_eligible, false);
+
+      const authIdentity = await client.query(
+        "SELECT email,raw_user_meta_data FROM auth.users WHERE id='00000000-0000-4000-8000-000000000099'",
+      );
+      assert.equal(authIdentity.rows[0].email, "test@example.invalid",
+        "The private Auth email reservation is retained");
+      assert.equal(authIdentity.rows[0].raw_user_meta_data.username, afterLeaseProfile.rows[0].username);
+      for (const field of ["full_name","name","display_name","avatar_url","photo_url","picture","given_name","family_name","phone","country","country_code","address","dob","date_of_birth","email","phone_number","first_name","last_name","middle_name","birthdate","postal_code","city","region","state"]) {
+        assert.equal(authIdentity.rows[0].raw_user_meta_data[field], undefined,
+          "Auth metadata must not retain " + field);
+      }
+
+      for (const table of ["trades","feedback","user_blocks"]) {
+        const retained = await client.query("SELECT count(*)::integer AS count FROM public." + table);
+        assert.equal(retained.rows[0].count, 1, table + " history must be retained");
+      }
       const queuedDeletion = await client.query(
         "SELECT b2_cleanup_required,completed_at,attempt_count FROM public.account_deletion_cleanup_queue WHERE user_id='00000000-0000-4000-8000-000000000099'",
       );

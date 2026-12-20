@@ -13,9 +13,6 @@ export default function UnauthorizedPage() {
       <p className="text-muted-foreground max-w-md mb-8">
         {<LocalizedText value={"\r\n        You do not have administrative privileges to view this area. Please sign in with an authorized administrator account.\r\n      "} />}</p>
       <div className="flex flex-col sm:flex-row gap-3">
-        <Button asChild variant="default">
-          <Link href="/adminnarayan/login">{<LocalizedText value={"Admin Login"} />}</Link>
-        </Button>
         <Button asChild variant="outline">
           <Link href="/">{<LocalizedText value={"Back to Home"} />}</Link>
         </Button>
