@@ -182,3 +182,24 @@ test('custody signer outcome RPC enforces monotonic evidence-bound state transit
   assert.ok(sql.includes('CUSTODY_SIGNER_OUTCOME_RPC_POSTCONDITION_FAILED'));
   assert.ok(sql.includes('INSERT INTO public.custody_signer_audit_events'));
 });
+
+
+
+test('custody approval actor foreign keys have exact ownership/RLS preflight and dedicated btree indexes', () => {
+  const sql = read('20261220134929_index_custody_approval_actor_foreign_keys.sql');
+  assert.ok(sql.includes('CUSTODY_APPROVAL_ACTOR_INDEX_TABLE_MISSING'));
+  assert.ok(sql.includes('CUSTODY_APPROVAL_ACTOR_INDEX_OWNER_OR_RLS_MISMATCH'));
+  assert.ok(sql.includes('FOREIGN KEY (approver_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT'));
+  assert.ok(sql.includes('FOREIGN KEY (initiator_user_id) REFERENCES auth.users(id) ON DELETE SET NULL'));
+  assert.ok(sql.includes('FOREIGN KEY (revoked_by_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT'));
+  assert.ok(sql.includes('idx_custody_operation_approvals_approver_user_id'));
+  assert.ok(sql.includes('idx_custody_operation_approvals_initiator_user_id'));
+  assert.ok(sql.includes('idx_custody_operation_approvals_revoked_by_user_id'));
+  assert.match(sql, /CREATE INDEX IF NOT EXISTS/);
+  assert.match(sql, /indisvalid/);
+  assert.match(sql, /indisready/);
+  assert.ok(sql.includes("am.amname = 'btree'"));
+  assert.doesNotMatch(sql, /DROP POLICY|CREATE POLICY|GRANT |REVOKE /);
+  assert.ok(sql.includes('BEGIN;'));
+  assert.ok(sql.includes('COMMIT;'));
+});

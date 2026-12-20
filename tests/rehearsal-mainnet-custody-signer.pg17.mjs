@@ -248,7 +248,8 @@ $fn$;`,
         'supabase/migrations/20261220330000_enforce_monotonic_custody_signer_transitions.sql',
         'supabase/migrations/20261220340000_serialize_custody_approval_consumption.sql',
         'supabase/migrations/20261220350000_two_phase_custody_approval_reservations.sql',
-        'supabase/migrations/20261220133625_harden_custody_approval_authenticated_search_path.sql',
+        'supabase/migrations/20261220134610_harden_custody_approval_authenticated_search_path.sql',
+        'supabase/migrations/20261220134929_index_custody_approval_actor_foreign_keys.sql',
       ]) {
         const sql = readFileSync(join(process.cwd(), relPath), 'utf8');
         await pool.query(sql);
@@ -271,6 +272,25 @@ $fn$;`,
         assert.equal(fn.anon_execute, false, fn.proname + ' anonymous access denied');
         assert.equal(fn.service_execute, false, fn.proname + ' service-role direct RPC access denied');
       }
+
+      const approvalForeignKeyIndexes = await pool.query(
+        "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' " +
+        "AND tablename = 'custody_operation_approvals' " +
+        "AND indexname = ANY($1::text[]) ORDER BY indexname",
+        [[
+          'idx_custody_operation_approvals_approver_user_id',
+          'idx_custody_operation_approvals_initiator_user_id',
+          'idx_custody_operation_approvals_revoked_by_user_id',
+        ]]
+      );
+      assert.deepEqual(
+        approvalForeignKeyIndexes.rows.map((row) => row.indexname),
+        [
+          'idx_custody_operation_approvals_approver_user_id',
+          'idx_custody_operation_approvals_initiator_user_id',
+          'idx_custody_operation_approvals_revoked_by_user_id',
+        ],
+      );
 
       const client = await pool.connect();
       try {
@@ -1063,7 +1083,8 @@ $fn$;`,
           'supabase/migrations/20261220330000_enforce_monotonic_custody_signer_transitions.sql',
           'supabase/migrations/20261220340000_serialize_custody_approval_consumption.sql',
           'supabase/migrations/20261220350000_two_phase_custody_approval_reservations.sql',
-        'supabase/migrations/20261220133625_harden_custody_approval_authenticated_search_path.sql',
+        'supabase/migrations/20261220134610_harden_custody_approval_authenticated_search_path.sql',
+        'supabase/migrations/20261220134929_index_custody_approval_actor_foreign_keys.sql',
         ]) {
           await client.query(readFileSync(join(process.cwd(), relPath), 'utf8'));
         }

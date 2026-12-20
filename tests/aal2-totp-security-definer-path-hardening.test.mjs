@@ -56,7 +56,7 @@ test('AAL2 restrictive RLS policies call the hardened session helper for all fin
 
 
 const custodyApprovalSearchPathMigration = readFileSync(
-  'supabase/migrations/20261220133625_harden_custody_approval_authenticated_search_path.sql',
+  'supabase/migrations/20261220134610_harden_custody_approval_authenticated_search_path.sql',
   'utf8',
 );
 

@@ -97,3 +97,8 @@ Production custody_signer_operations still grants service_role direct INSERT/UPD
 ## Current custody status correction — 2026-12-20
 
 The interim custody signer direct-write lock has now been applied in production as migration 20261220122213 and independently verified. The earlier interim-candidate sections in this report are superseded: service_role is now SELECT-only on the empty pre-RPC operations table. The secure durable reservation/outcome/recovery RPCs and immutable audit schema remain missing, so custody is still unavailable and the signer must remain disabled. Current migration crosswalk is 688 local / 379 production with 348 exact matches and 202 local-only migrations still unclassified.
+
+
+## Latest security/performance hardening candidate — 2026-12-20
+
+Candidate 20261220134929_index_custody_approval_actor_foreign_keys.sql addresses the three Supabase-reported unindexed custody approval actor foreign keys. Local full production-hardening and TypeScript pass; static contract passes 9/9; migration prefix preflight 690/690. Await exact hosted PostgreSQL 17 release-matrix proof before any production application. Production remains unchanged by this candidate; financial controls and cron jobs remain closed.

@@ -137,3 +137,8 @@ Live production currently allows service_role direct INSERT/UPDATE on the pre-RP
 ## Resolved: direct service_role writes to pre-RPC custody signer operations
 
 Production migration 20261220122213 is applied and independently verified. service_role retains SELECT-only diagnostics on custody_signer_operations; INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER are revoked. The table remains empty, the status default and terminal-only constraint are unchanged, FORCE RLS remains enabled, and the existing service-only policy remains unchanged. The missing durable audit/reservation/outcome/recovery RPC schema has not been installed. This closes only the direct-table-write exposure; it does not make custody signing operational or commercially ready. Signer release remains disabled until the complete database-owned state machine, external HSM/KMS peers, mTLS identities, ceremony, address reconciliation and recovery process are installed and verified.
+
+
+## Custody approvals — unindexed auth-user actor foreign keys (performance finding)
+
+Supabase Performance Advisor reported that approver_user_id, initiator_user_id, and revoked_by_user_id foreign keys on public.custody_operation_approvals have no covering indexes. Candidate migration 20261220134929_index_custody_approval_actor_foreign_keys.sql creates one btree index per column under an exact-schema preflight. It is not yet applied. The existing RLS and ACL posture is unchanged.

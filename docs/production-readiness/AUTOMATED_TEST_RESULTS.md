@@ -134,3 +134,13 @@ No funds-moving flag was enabled, no Render deployment was performed, and no Did
 - Supabase migration ledger 379 entries, latest 20261220122213. Rebuilt crosswalk 688/379: 348 exact, 25 timestamp/name aliases, 2 semantic matches, 107 pre-bootstrap, 4 zero-byte, 202 local-only unclassified, 4 recovered production-only source archives still semantically unmapped.
 - Local full production-hardening passed, typecheck passed, all static contracts passed 11/11, migration prefix 688/688, diff-check passed. Local PG17 skipped on the Windows administrator identity by design; hosted Linux PG17 is the actual database proof.
 - The separate signer Rust quality workflow on the current code commit is still being checked; the database privilege remediation does not change Rust signer code.
+
+
+## Custody approval FK indexing candidate — local verification (2026-12-20)
+
+- Added forward-only candidate migration 20261220134929_index_custody_approval_actor_foreign_keys.sql.
+- Static custody-schema-migration-preflight.test.mjs: 9/9 pass; authenticated custody approval search-path tests: 4/4 pass.
+- Full npm run test:production-hardening: PASS, exit 0; TypeScript PASS; migration prefixes 690/690; git diff --check PASS.
+- End-to-end custody PG17 harness syntax check passes and includes the migration in apply and reapply phases, with post-apply checks for all three indexes.
+- Local PG17 rehearsal is SKIPPED (not passed) because the Windows identity is an administrator. Hosted Linux PG17 must pass before any production application.
+- Supabase production ledger remains at 391 entries through 20261220134610. The new index migration is only a local candidate and is not recorded in production.

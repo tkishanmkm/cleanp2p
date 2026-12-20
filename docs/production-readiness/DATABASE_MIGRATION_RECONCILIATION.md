@@ -643,3 +643,12 @@ Current live production ledger is 379 rows through 20261220122213. Fresh crosswa
 - 4 zero-byte placeholders;
 - 202 local-only migrations requiring individual classification;
 - 4 production-only recovered SQL sources that remain semantically unmapped and must never be replayed.
+
+
+## Custody approval actor foreign-key indexes — candidate, awaiting hosted PostgreSQL 17 (2026-12-20)
+
+The current Supabase performance advisor identified three unindexed auth.users foreign keys on public.custody_operation_approvals: approver_user_id (ON DELETE RESTRICT), initiator_user_id (ON DELETE SET NULL), and revoked_by_user_id (ON DELETE RESTRICT). A narrow migration candidate 20261220134929_index_custody_approval_actor_foreign_keys.sql adds one btree index for each exact UUID FK.
+
+The migration preflights postgres ownership, RLS + FORCE RLS, UUID column types, and exact FK definitions. Postflight checks all three indexes are valid, ready, non-partial btree indexes on the intended leading column. It does not alter table rows, grants, RLS policies, functions, approvals, or release controls. No index has been applied to production yet.
+
+Static custody schema contracts pass 9/9; the full production-hardening suite and TypeScript pass; migration version preflight is 690/690. Local PG17 is deliberately skipped under the Windows administrator identity. The exact disposable PostgreSQL 17 rehearsal is registered in tests/rehearsal-mainnet-custody-signer.pg17.mjs and requires hosted Linux validation before production application.

@@ -147,3 +147,8 @@ Production custody_signer_operations still grants service_role direct INSERT/UPD
 ## Current custody status correction — 2026-12-20
 
 The interim custody signer direct-write lock has now been applied in production as migration 20261220122213 and independently verified. The earlier interim-candidate sections in this report are superseded: service_role is now SELECT-only on the empty pre-RPC operations table. The secure durable reservation/outcome/recovery RPCs and immutable audit schema remain missing, so custody is still unavailable and the signer must remain disabled. Current migration crosswalk is 688 local / 379 production with 348 exact matches and 202 local-only migrations still unclassified.
+
+
+## Latest custody FK indexing candidate — 2026-12-20
+
+The three missing actor FK indexes on custody_operation_approvals have a guarded candidate migration and full disposable PG17 rehearsal coverage. Hosted validation is pending. Do not apply or count this as resolved until hosted PG17 passes and independent live postflight confirms all three btree indexes. Mainnet readiness remains blocked by external HSM/KMS signing, commercial KYT, Didit, backup/recovery, migration classification, Auth configuration and legal/AML operating readiness.
