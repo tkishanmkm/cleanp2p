@@ -379,18 +379,18 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
         [buyer4],
       );
       await triggerClient.query('SAVEPOINT sp_direct_cross_user_reputation');
+      await assert.rejects(
+        () => triggerClient.query('SELECT public.compute_user_p2p_30d_reputation($1)', [buyer3]),
+        (err) => err.code === '42501' && (err.message.includes('another user P2P reputation') || err.message.includes('permission denied for function compute_user_p2p_30d_reputation')),
+      );
+      await triggerClient.query('ROLLBACK TO SAVEPOINT sp_direct_cross_user_reputation');
+      await triggerClient.query("SELECT set_config('request.jwt.claim.sub', '', true)");
       await triggerClient.query('SAVEPOINT sp_missing_subject_reputation');
       await assert.rejects(
         () => triggerClient.query('SELECT public.compute_user_p2p_30d_reputation($1)', [buyer3]),
         (err) => err.code === '42501' && (err.message.includes('another user P2P reputation') || err.message.includes('permission denied for function compute_user_p2p_30d_reputation')),
       );
       await triggerClient.query('ROLLBACK TO SAVEPOINT sp_missing_subject_reputation');
-      await triggerClient.query('ROLLBACK TO SAVEPOINT sp_direct_cross_user_reputation');
-      await triggerClient.query("SELECT set_config('request.jwt.claim.sub', '', true)");
-      await assert.rejects(
-        () => triggerClient.query('SELECT public.compute_user_p2p_30d_reputation($1)', [buyer3]),
-        (err) => err.code === '42501' && (err.message.includes('another user P2P reputation') || err.message.includes('permission denied for function compute_user_p2p_30d_reputation')),
-      );
       await triggerClient.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [buyer4]);
       const triggerTrade = await triggerClient.query(
         "INSERT INTO public.trades (buyer_id, seller_id, crypto, fiat_currency, status, escrow_status) VALUES ($1, $2, 'USDT', 'USD', 'created', 'escrow_locked') RETURNING id",

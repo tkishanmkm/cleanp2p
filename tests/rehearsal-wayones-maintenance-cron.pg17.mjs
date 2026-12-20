@@ -285,6 +285,10 @@ test(
       // A failed item must respect its retry deadline; once due, it becomes claimable.
       const deferredUser = '00000000-0000-4000-8000-000000000003';
       await client.query(
+        "UPDATE public.account_deletion_cleanup_queue SET completed_at=clock_timestamp() WHERE completed_at IS NULL AND user_id NOT IN ($1,$2,$3)",
+        [deferredUser, firstLease.user_id, secondLease.user_id],
+      );
+      await client.query(
         "SELECT set_config('request.jwt.claim.role','service_role',false)",
       );
       await client.query(

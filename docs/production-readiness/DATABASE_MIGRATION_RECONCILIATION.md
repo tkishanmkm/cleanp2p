@@ -346,3 +346,16 @@ Run 22 on `e63f66f8c629395517d71211b1417ab1df0851ac` executed 34 PostgreSQL 17 r
 Local verification for the follow-up edits: P2P contracts 16/16, maintenance contracts 6/6, typecheck PASS, production-hardening PASS (87.68s), changed PG17 syntax PASS and diff check PASS. Hosted PG17 run 23 is pending; do not claim runtime verification until it reports 34/34 and zero skips.
 
 No production SQL or setting was changed.
+## Stage LXXXII — PG17 run-23 follow-up (2026-12-20)
+
+Run 23 (`50571434180`) executed 34 tests on PostgreSQL 17.12: 31 passed, three failed, zero skipped. Prefix preflight 685/685, custody two-phase contracts 14/14 and standalone custody runtime rehearsal 1/1 passed.
+
+Three remaining issues were fixture defects:
+
+- P2P savepoint ordering corrected so each direct-call permission denial is individually rolled back before exercising the trigger-mediated caller path.
+- Maintenance retry rehearsal now completes unrelated available queue rows before asserting that the target item's future `next_attempt_at` prevents a claim; two concurrency-held leases remain active and disjoint.
+- Withdrawal-network fixture now places `WAYONES_WITHDRAWAL_ADMIN_PAIR_IDENTITY_TOTALS_V1` on the exact standalone line expected by the migration's fail-closed anchor. No production migration anchor or SQL was relaxed.
+
+Local validation: PG17 source syntax PASS; P2P contracts 16/16; maintenance contracts 6/6; TypeScript PASS; full production-hardening PASS (86.04 seconds); diff check PASS. Hosted PG17 run 24 is the next acceptance gate; no full-matrix runtime pass is claimed yet.
+
+No production database write, migration, cron activation, secret change, deployment or release-flag change was performed.
