@@ -51,6 +51,7 @@ test('disposable PostgreSQL 17: revoke legacy escrow APIs, preserve canonical se
       'CREATE FUNCTION public.admin_release_escrow(varchar,uuid,text) RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=\'\' AS $$ SELECT true $$',
       'CREATE FUNCTION public.admin_resolve_dispute(uuid,uuid,text,text) RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=\'\' AS $$ SELECT true $$',
       'CREATE FUNCTION public.release_trade_escrow(uuid,uuid) RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=\'\' AS $$ SELECT true $$',
+      'REVOKE ALL ON FUNCTION public.release_trade_escrow(uuid,uuid) FROM PUBLIC, anon, authenticated',
       'GRANT EXECUTE ON FUNCTION public.admin_refund_escrow(varchar,uuid,text) TO PUBLIC, anon, authenticated, service_role',
       'GRANT EXECUTE ON FUNCTION public.admin_release_escrow(varchar,uuid,text) TO PUBLIC, anon, authenticated, service_role',
       'GRANT EXECUTE ON FUNCTION public.admin_resolve_dispute(uuid,uuid,text,text) TO PUBLIC, anon, authenticated, service_role',

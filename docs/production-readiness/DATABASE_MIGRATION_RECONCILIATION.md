@@ -312,3 +312,26 @@ The local hardening worktree was reconciled in a separate worktree rooted at rem
 - No production/staging migration or SQL change was made. The latest production read-only snapshot remains separate from the local disposable PG17 runtime proof. Production migration inventory and schema parity still require a fresh read-only hosted refresh before any application.
 
 Release boundary remains unchanged: mainnet NOT READY; signer, KYT, Didit, production migration reconciliation, external backup/restore proof, and owner-side release prerequisites remain outstanding. Keep deposits, credits, withdrawals, sweeps, custody signer activation and P2P financial release controls closed.
+## Stage LXXVII — current migration crosswalk and test status (2026-12-20)
+
+The migration reconciliation CSV has been refreshed to the current branch. It now contains 689 data rows: 685 local migration files with 685 unique 14-digit version prefixes and four production-only ledger rows. Status counts are 339 exact-version matches, 27 timestamp/name matches, 107 pre-bootstrap baselines, 208 local-only migrations requiring semantic classification, four zero-byte placeholders, and four production-only unmapped records.
+
+The current live production ledger remains 370 entries through `20261218122210` based on the latest read-only Supabase refresh. The local-only migrations and timestamp/name matches are not assumed applied. The four production-only entries remain a reconciliation task.
+
+The full disposable PG17 matrix run 20 on `6885d35e` executed 34 tests (25 pass, nine fail, zero skipped). The nine failures exposed two real migration defects and seven harness/assertion defects. Fixes are in isolated branch commit `c07270046a70349fd1f261d7fcba534ba3dd38c6`. Run 21 is active; no successful outcome is claimed until the hosted job reports it.
+
+The P2P reputation migration is now tied to the actual preceding function definition through exact declaration and null-identity anchors, and refuses any unexpected drift before dynamic replacement. It restricts authenticated direct reads to the caller's own reputation but preserves the trigger-depth internal counterparty lookup. The withdrawal-network migration's outer dollar-quote delimiter is now unique from the nested SQL snippet delimiters. Test fixture fixes cover UUID-safe dispute selection, statement termination, exact MFA denial behavior, UUID/text comparison, temporary Linux socket directory, regular expressions, and explicit integer conversion.
+
+No production write, migration application, deployment, financial action, secret mutation, cron change, or release switch change was performed. Keep deposits, balance credits, withdrawals, sweeps, signer activation and P2P financial releases closed.
+## Stage LXXVIII — fresh production read-only refresh and hosted matrix follow-up (2026-12-20)
+
+A fresh Supabase read-only query confirms 370 production migration records through `20261218122210`.
+
+- `account_deletion_cleanup_queue` exists, is owned by postgres, and has RLS enabled but FORCE RLS disabled. `service_role` has SELECT/INSERT/UPDATE/DELETE. The columns `lease_token`, `lease_expires_at`, `next_attempt_at`, and `attempt_count` are all absent.
+- No rows were returned for the four selected WayOnes maintenance jobs: `wayones-p2p-restriction-expiry`, `wayones-gcra-bucket-purge`, `wayones-account-deletion-finalizer`, and `paxones-account-deletion-media-cleanup`.
+- `custody_signer_operations` remains postgres-owned with RLS and FORCE RLS enabled. Direct `service_role` SELECT/INSERT/UPDATE remain granted; DELETE is false. Its status default remains `SIGNED`.
+- The latest catalog count is 18 public SECURITY DEFINER routines executable by authenticated, zero executable by anon, and zero without any function-level search_path setting. This does not mean all paths are empty or safe; the two AAL2 helper paths previously identified as `public, auth, pg_temp` still require their specific hardening migration.
+
+Run 21 on `c0727004` executed 34 PG17 tests: 29 passed, 5 failed, zero skipped. Follow-up corrections address the five diagnostics: exact canonical escrow fixture ACL; P2P ACL-denial assertion; exclusion of external cloud-link messages from persistent media quota counts; maintenance test statement delimiters; and removal of a trailing tool-output artifact from the withdrawal network migration. Local static/typecheck/full hardening verification is passing. A new hosted PG17 run is required before treating these changes as runtime verified.
+
+No production or staging database mutation, migration application, ACL change, cron activation, secret update, deployment, key ceremony, signing, broadcast, balance mutation, or release-flag change occurred. Keep the global kill switch and all deposit/withdrawal/sweep/P2P financial release gates closed.

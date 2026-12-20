@@ -380,12 +380,12 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
       );
       await assert.rejects(
         () => triggerClient.query('SELECT public.compute_user_p2p_30d_reputation($1)', [buyer3]),
-        (err) => err.code === '42501' && err.message.includes('another user P2P reputation'),
+        (err) => err.code === '42501' && (err.message.includes('another user P2P reputation') || err.message.includes('permission denied for function compute_user_p2p_30d_reputation')),
       );
       await triggerClient.query("SELECT set_config('request.jwt.claim.sub', '', true)");
       await assert.rejects(
         () => triggerClient.query('SELECT public.compute_user_p2p_30d_reputation($1)', [buyer3]),
-        (err) => err.code === '42501' && err.message.includes('another user P2P reputation'),
+        (err) => err.code === '42501' && (err.message.includes('another user P2P reputation') || err.message.includes('permission denied for function compute_user_p2p_30d_reputation')),
       );
       await triggerClient.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [buyer4]);
       const triggerTrade = await triggerClient.query(

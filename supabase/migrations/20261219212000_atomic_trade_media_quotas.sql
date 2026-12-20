@@ -157,6 +157,7 @@ BEGIN
         AND m.sender_id::text = v_sender_id
         AND pg_catalog.lower(COALESCE(m.media_type, '')) = v_media_type
         AND m.media_url IS NOT NULL
+        AND NOT (m.media_url ~* '^https?://' AND pg_catalog.strpos(m.media_url, 'key=') = 0)
         AND NOT (
           TG_TABLE_NAME = 'trade_messages'
           AND TG_OP = 'UPDATE'

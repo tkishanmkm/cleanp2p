@@ -403,5 +403,3 @@ END;
 $postflight$;
 
 COMMIT;
-
-[executed on device: Kishan (6253a27c-a3da-4afa-a420-0080f922c86d)]

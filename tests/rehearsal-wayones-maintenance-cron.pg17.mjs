@@ -131,7 +131,7 @@ test(
           "REVOKE ALL ON FUNCTION public.schedule_account_deletion_media_cleanup() FROM PUBLIC",
           "GRANT EXECUTE ON FUNCTION public.expire_and_restore_eligible_p2p_restrictions(uuid) TO service_role",
           "GRANT EXECUTE ON FUNCTION public.purge_expired_api_rate_limit_buckets(integer) TO service_role",
-        ].join("\n"),
+        ].join(";\n") + ";",
       );
 
       await client.query(readFileSync(MIGRATION, "utf8"));
