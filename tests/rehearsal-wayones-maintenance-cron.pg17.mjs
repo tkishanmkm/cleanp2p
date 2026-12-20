@@ -40,7 +40,7 @@ const SKIP_REASON = !HAS_PG17
 const MIGRATION =
   "supabase/migrations/20261220290000_schedule_wayones_maintenance_jobs.sql";
 const ANONYMISATION_MIGRATION =
-  "supabase/migrations/20261220150000_account_deletion_public_anonymisation.sql";
+  "supabase/migrations/20261220161923_account_deletion_public_anonymisation.sql";
 
 test(
   "disposable PostgreSQL 17: schedule maintenance, run trusted worker claims, and keep deletion dormant without Vault secrets",

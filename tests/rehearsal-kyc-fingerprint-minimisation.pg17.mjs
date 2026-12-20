@@ -158,7 +158,7 @@ test('disposable PG17 KYC minimisation rehearsal: atomic fingerprint upsert, nul
 
     await pool.query(minSql);
     const declarationsSql = readFileSync(
-      'supabase/migrations/20261220151000_kyc_regulatory_declarations_and_access.sql',
+      'supabase/migrations/20261220162003_kyc_regulatory_declarations_and_access.sql',
       'utf8',
     );
     await pool.query(declarationsSql);

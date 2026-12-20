@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-const migration = read("../supabase/migrations/20261220150000_account_deletion_public_anonymisation.sql");
+const migration = read("../supabase/migrations/20261220161923_account_deletion_public_anonymisation.sql");
 const maintenanceMigration = read("../supabase/migrations/20261220290000_schedule_wayones_maintenance_jobs.sql");
 const rehearsal = read("./rehearsal-wayones-maintenance-cron.pg17.mjs");
 
