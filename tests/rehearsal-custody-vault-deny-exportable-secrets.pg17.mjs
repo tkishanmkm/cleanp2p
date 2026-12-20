@@ -125,7 +125,7 @@ test('disposable PostgreSQL 17 denies application access to exportable mnemonic/
     assert.ok(before.rows[0].proconfig.includes('search_path=""'));
 
     const vaultOwners = await pool.query(
-      "SELECT pg_get_userbyid(n.nspowner) AS schema_owner, (SELECT pg_get_userbyid(c.relowner) FROM pg_class c JOIN pg_namespace cn ON cn.oid=c.relnamespace WHERE cn.nspname='vault' AND c.relname='secrets') AS secrets_owner"
+      "SELECT pg_get_userbyid(n.nspowner) AS schema_owner, (SELECT pg_get_userbyid(c.relowner) FROM pg_class c JOIN pg_namespace cn ON cn.oid=c.relnamespace WHERE cn.nspname='vault' AND c.relname='secrets') AS secrets_owner FROM pg_namespace n WHERE n.nspname='vault'"
     );
     assert.deepEqual(vaultOwners.rows[0], { schema_owner: 'supabase_admin', secrets_owner: 'supabase_admin' });
 
