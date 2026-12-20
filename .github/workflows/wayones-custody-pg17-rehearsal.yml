@@ -1,0 +1,55 @@
+name: WayOnes disposable PostgreSQL 17 custody rehearsal
+
+on:
+  push:
+    branches:
+      - wayones/full-app-production-closure-20261219
+    paths:
+      - ".github/workflows/wayones-custody-pg17-rehearsal.yml"
+      - "supabase/migrations/**"
+      - "tests/rehearsal-mainnet-custody-signer.pg17.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wayones-custody-pg17-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  custody-pg17:
+    name: Disposable PostgreSQL 17 custody migrations and rehearsal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PG17_BIN: /usr/lib/postgresql/17/bin
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install PostgreSQL 17 server binaries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get update
+          sudo apt-get install -y postgresql-17
+
+      - name: Install locked project dependencies
+        run: npm ci
+
+      - name: Validate migration version prefixes
+        run: node scripts/check-migration-versions.mjs
+
+      - name: Run two-phase approval and lock-order contracts
+        run: node --test tests/custody-approval-two-phase-reservation.test.mjs tests/custody-approval-consumption-lock-order.test.mjs tests/custody-schema-migration-preflight.test.mjs
+
+      - name: Run disposable PostgreSQL 17 custody migration rehearsal
+        run: node --test tests/rehearsal-mainnet-custody-signer.pg17.mjs
