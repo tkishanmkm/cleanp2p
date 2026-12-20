@@ -127,3 +127,8 @@ The live database grants MAINTAIN to anon and authenticated on ads, p2p_ads and 
 ## Resolved: unintended PostgreSQL 17 MAINTAIN and anonymous transfer-read privileges
 
 Production migration 20261220120556 / revoke_browser_maintain_financial_table_privileges has been applied after hosted PG17 verification. Independent postflight confirms browser-role MAINTAIN is removed from ads, p2p_ads and transfers, and anon transfer SELECT is removed. Public active-ad discovery, authenticated participant transfer reads, service_role financial reads/writes, and service_role MAINTAIN remain effective. Existing RLS policy definitions were verified unchanged. This targeted database privilege finding is **resolved**; the broader mainnet/commercial release remains blocked by the separate custody, KYT, KYC and operations gates.
+
+
+## Custody signer direct-write exposure — interim candidate, still open
+
+Live production currently allows service_role direct INSERT/UPDATE on the pre-RPC custody_signer_operations table. The table is empty and the signer is disabled; full RPC-only migration prerequisites (audit table, reservation/outcome/recovery routines and RESERVED state constraint) are absent. Candidate migration 20261220121500_revoke_direct_custody_signer_table_writes.sql safely targets the current terminal-only empty schema and retains service_role read access while removing direct mutation privileges. Static contracts pass 3/3; hosted PG17 proof is pending. **The migration is not yet applied.** Continue to keep the signer disabled and do not perform any signing/broadcast.

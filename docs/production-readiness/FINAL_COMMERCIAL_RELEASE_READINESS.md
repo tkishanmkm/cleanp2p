@@ -137,3 +137,8 @@ Four production-only migration statements have exact archived SQL sources in sup
 ## Resolved production database permission finding — 2026-12-20
 
 The PostgreSQL 17 MAINTAIN and anonymous transfer SELECT issue has been corrected in live Supabase by migration 20261220120556 and independently verified. Public active-ad reads, authenticated participant transfer reads and service-role writes remain preserved. The migration crosswalk is refreshed to 687 local / 378 production entries, with 202 local-only records still requiring individual review. This targeted security remediation does not change the overall verdict: **NOT MAINNET OR COMMERCIAL READY**. Keep PR #113 draft and keep signer, on-chain screening, deposits, transfers, withdrawals, sweeps and broadcasts locked.
+
+
+## Additional custody signer release blocker — direct table write ACL
+
+Production custody_signer_operations still grants service_role direct INSERT/UPDATE because the durable signer RPC/audit schema is absent. A narrowly scoped interim migration and disposable PostgreSQL 17 role-switched rehearsal have been added, but the interim migration is not yet applied. It must pass hosted PG17 before the privilege is removed; service_role diagnostic SELECT is preserved. Do not activate signer functionality in this interim state.

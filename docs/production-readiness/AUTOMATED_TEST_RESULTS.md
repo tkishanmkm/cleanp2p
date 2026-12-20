@@ -114,3 +114,13 @@ No test enabled a live Didit session, deposit, withdrawal, signing operation, sw
 - Current production migration count 378; crosswalk 687/378 with 347 exact, 25 timestamp/name aliases, 2 semantic matches, 107 baseline, 4 empty placeholders, 202 local-only unclassified and 4 recovered production-only unclassified statements.
 
 No funds-moving flag was enabled, no Render deployment was performed, and no Didit session, signer operation, sweep or broadcast was executed.
+
+
+## Custody signer interim direct-write lock — local verification (2026-12-20)
+
+- Candidate migration 20261220121500_revoke_direct_custody_signer_table_writes.sql is a narrow pre-RPC lock; it preserves service_role SELECT and removes all direct mutation rights, but only if the empty terminal-status schema and service-only RLS contract match exactly.
+- Static migration contract tests: 3/3 PASS. Rehearsal JavaScript syntax check: PASS.
+- Local npm run test:production-hardening: PASS, exit 0; new custody lock static tests 3/3, financial-table privilege tests 3/3, crosswalk tests 5/5, and all existing KYT/custody/P2P/deposit/withdrawal/MFA/account-cleanup suites passed.
+- TypeScript typecheck: PASS. git diff --check: PASS. Local migration prefix preflight: 688/688.
+- Disposable PostgreSQL 17 rehearsal: SKIPPED on Windows because the connected identity is in the local Administrators group. No bypass attempted. Candidate awaits hosted Linux PG17 proof.
+- No live custody ACL, status default, table data, release flag or signer setting has been changed by this candidate.

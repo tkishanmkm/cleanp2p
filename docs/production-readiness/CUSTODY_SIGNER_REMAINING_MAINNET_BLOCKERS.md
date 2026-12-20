@@ -37,3 +37,20 @@ All identified code-level security defects in `wayones-custody-signer`, the Type
 ## 7. Independent Third-Party Cryptographic & Penetration Audit
 - **Status:** Pinned `0xCarbon/DKLs23` `v0.6.2` (`beb6d3b066f870421e1707a22bd400b735e300d7`), `services/custody-signer`, `SealedPeerMessage`, mTLS transport, and multi-host operations have **not** undergone an independent third-party commercial security audit.
 - **Required:** Complete external cryptographic and penetration review before flipping `PRODUCTION_FUNDS_CAPABILITIES.nonExportableSigner = true` or unlocking financial kill switches.
+
+
+## Interim custody signer state-write lock — candidate only, not yet applied (2026-12-20)
+
+The live pre-RPC production table public.custody_signer_operations is postgres-owned, RLS and FORCE RLS enabled, service-role-only policy, and has zero rows. Its status default is 'SIGNED'::text, and its current status constraint permits only terminal statuses SIGNED/BROADCASTED/CONFIRMED/REJECTED/FAILED. The durable audit table and reservation/outcome/recovery RPCs do not exist in production. The full future RPC-only migration 20261220240000 cannot safely be applied until the missing durable schema and functions are installed.
+
+A narrow interim candidate migration is supabase/migrations/20261220121500_revoke_direct_custody_signer_table_writes.sql. It:
+- Requires the exact pre-RPC schema, postgres ownership, RLS + FORCE RLS, expected service-only policy, terminal-only status constraint and SIGNED default.
+- Requires the operations table to remain empty, service-role SELECT to be present, and durable audit/RPC schema to remain absent.
+- Rejects independently granted column-level writes before mutating privileges.
+- Revokes direct INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER on the operations table from PUBLIC, anon, authenticated and service_role; preserves service_role SELECT for diagnostics.
+- Does not modify status default, status constraint, rows, RLS policy, audit/approval state, feature flags or worker schedules.
+- Runs transactional preflight and postflight checks; the postflight ensures service_role is read-only and browser roles have no table access.
+
+The TypeScript durable signer store already uses only reserve_custody_signer_operation_v2, record_custody_signer_outcome, and retire_interrupted_custody_signer_operations; it does not directly write the table. These RPCs are absent in live production and the signer release flag remains false, so the interim lock is a deliberate temporary read-only state until the complete database-owned state machine is installed.
+
+Static contracts pass 3/3. The disposable PG17 test is registered in npm run test:pg17; the static test is registered in npm run test:production-hardening. The local PG17 test was skipped because the current Windows identity is an administrator; no safety guard was bypassed. **The interim migration has not been applied in production. Do not treat the direct-write grant as removed until exact hosted PG17 validation and live postflight are complete.**
