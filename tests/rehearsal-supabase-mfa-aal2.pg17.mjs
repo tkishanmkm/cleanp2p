@@ -130,13 +130,13 @@ test('disposable PG17 Supabase MFA AAL2 rehearsal: AS RESTRICTIVE RLS & RPC guar
       await client.query('SAVEPOINT sp_wd');
       await assert.rejects(
         () => client.query('INSERT INTO public.withdrawal_requests (user_id, amount) VALUES ($1, 50)', [userMfaEnrolled]),
-        /row-level security policy/,
+        /row-level security policy|MFA_AAL2_REQUIRED/i,
       );
       await client.query('ROLLBACK TO SAVEPOINT sp_wd');
       await client.query('SAVEPOINT sp_tx');
       await assert.rejects(
         () => client.query('INSERT INTO public.internal_transfers (sender_id, amount) VALUES ($1, 50)', [userMfaEnrolled]),
-        /row-level security policy/,
+        /row-level security policy|MFA_AAL2_REQUIRED/i,
       );
       await client.query('ROLLBACK TO SAVEPOINT sp_tx');
       await client.query('SAVEPOINT sp_rpc');

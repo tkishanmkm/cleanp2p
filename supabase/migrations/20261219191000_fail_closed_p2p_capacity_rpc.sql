@@ -76,33 +76,63 @@ GRANT EXECUTE ON FUNCTION public.get_user_p2p_trade_capacity(uuid) TO service_ro
 DO $migration$
 DECLARE
   v_signature regprocedure := 'public.compute_user_p2p_30d_reputation(uuid)'::regprocedure;
-  v_definition text := pg_catalog.pg_get_functiondef(v_signature);
-  v_old text := $old$
-  IF v_role NOT IN ('service_role', 'postgres')
-     AND (v_caller_id IS NULL OR v_caller_id IS DISTINCT FROM p_user_id) THEN
-    RAISE EXCEPTION 'Cannot inspect another user P2P reputation.'
-      USING ERRCODE = '42501';
+  v_definition text;
+  v_declare_anchor text := $anchor$DECLARE
+  v_now timestamptz := pg_catalog.clock_timestamp();$anchor$;
+  v_declare_patch text := $patch$DECLARE
+  v_caller_id uuid := auth.uid();
+  v_role text := COALESCE(
+    NULLIF(auth.role(), ''),
+    NULLIF(NULLIF(pg_catalog.current_setting('role', true), 'none'), ''),
+    current_user
+  );
+  v_now timestamptz := pg_catalog.clock_timestamp();$patch$;
+  v_identity_anchor text := $anchor$  IF p_user_id IS NULL THEN
+    RAISE EXCEPTION 'User ID required' USING ERRCODE = '22023';
+  END IF;$anchor$;
+  v_identity_patch text := $patch$  IF p_user_id IS NULL THEN
+    RAISE EXCEPTION 'User ID required' USING ERRCODE = '22023';
   END IF;
-$old$;
-  v_new text := $new$
-  IF v_role NOT IN ('service_role', 'postgres')
-     AND (
-       v_caller_id IS NULL
+
+  -- WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1
+  IF v_role = 'authenticated' THEN
+    IF v_caller_id IS NULL
        OR (
          v_caller_id IS DISTINCT FROM p_user_id
          AND pg_catalog.pg_trigger_depth() = 0
-       )
-     ) THEN
-    RAISE EXCEPTION 'Cannot inspect another user P2P reputation.'
+       ) THEN
+      RAISE EXCEPTION 'Cannot inspect another user P2P reputation.'
+        USING ERRCODE = '42501';
+    END IF;
+  ELSIF v_role NOT IN ('service_role', 'postgres') THEN
+    RAISE EXCEPTION 'Authenticated or trusted database role required.'
       USING ERRCODE = '42501';
-  END IF;
-$new$;
+  END IF;$patch$;
+  v_declare_count integer;
+  v_identity_count integer;
 BEGIN
-  IF pg_catalog.strpos(v_definition, v_old) > 0 THEN
-    v_definition := pg_catalog.replace(v_definition, v_old, v_new);
+  SELECT pg_catalog.pg_get_functiondef(v_signature)
+    INTO v_definition;
+
+  IF pg_catalog.strpos(v_definition, 'WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1') > 0 THEN
+    NULL;
+  ELSE
+    v_declare_count := (
+      pg_catalog.length(v_definition)
+      - pg_catalog.length(pg_catalog.replace(v_definition, v_declare_anchor, ''))
+    ) / pg_catalog.length(v_declare_anchor);
+    v_identity_count := (
+      pg_catalog.length(v_definition)
+      - pg_catalog.length(pg_catalog.replace(v_definition, v_identity_anchor, ''))
+    ) / pg_catalog.length(v_identity_anchor);
+
+    IF v_declare_count <> 1 OR v_identity_count <> 1 THEN
+      RAISE EXCEPTION 'P2P_REPUTATION_CALLER_BOUNDARY_PREFLIGHT_FAILED: expected exact reviewed declaration and identity anchors';
+    END IF;
+
+    v_definition := pg_catalog.replace(v_definition, v_declare_anchor, v_declare_patch);
+    v_definition := pg_catalog.replace(v_definition, v_identity_anchor, v_identity_patch);
     EXECUTE v_definition;
-  ELSIF pg_catalog.strpos(v_definition, 'pg_catalog.pg_trigger_depth() = 0') = 0 THEN
-    RAISE EXCEPTION 'Unexpected compute_user_p2p_30d_reputation definition; refusing unsafe patch.';
   END IF;
 END;
 $migration$;

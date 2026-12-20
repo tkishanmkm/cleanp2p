@@ -76,10 +76,10 @@ test('disposable PostgreSQL 17 rehearsal: withdrawal approval full-admin identit
     assert.equal(row.service_execute, true);
     assert.equal(row.anon_execute, false);
     assert.equal(row.authenticated_execute, false);
-    assert.match(row.definition, /is_active_full_admin_actor\\(p_admin_id\\)/);
+    assert.match(row.definition, /is_active_full_admin_actor\(p_admin_id\)/);
     assert.match(row.definition, /support_admin_grants/);
-    assert.match(row.definition, /acquire_support_admin_actor_lock\\(p_admin_id\\)/);
-    assert.doesNotMatch(row.definition, /IF NOT public\\.is_active_admin_identity\\(p_admin_id\\) THEN/);
+    assert.match(row.definition, /acquire_support_admin_actor_lock\(p_admin_id\)/);
+    assert.doesNotMatch(row.definition, /IF NOT public\.is_active_admin_identity\(p_admin_id\) THEN/);
   } finally {
     await pool.end().catch(() => {});
     if (proc && !proc.killed) { proc.kill('SIGTERM'); await new Promise(resolve => setTimeout(resolve, 500)); }

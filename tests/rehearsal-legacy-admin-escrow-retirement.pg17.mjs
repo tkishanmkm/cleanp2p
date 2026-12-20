@@ -55,7 +55,7 @@ test('disposable PostgreSQL 17: revoke legacy escrow APIs, preserve canonical se
       'GRANT EXECUTE ON FUNCTION public.admin_release_escrow(varchar,uuid,text) TO PUBLIC, anon, authenticated, service_role',
       'GRANT EXECUTE ON FUNCTION public.admin_resolve_dispute(uuid,uuid,text,text) TO PUBLIC, anon, authenticated, service_role',
       'GRANT EXECUTE ON FUNCTION public.release_trade_escrow(uuid,uuid) TO service_role',
-    ].join('\n'));
+    ].join(';\n') + ';');
 
     await pool.query(readFileSync(MIGRATION, 'utf8'));
 

@@ -77,7 +77,7 @@ test(
       );
       pgProc = spawn(
         pg17Binary("postgres"),
-        ["-D", clusterDir, "-p", String(port), "-h", host],
+        ["-D", clusterDir, "-p", String(port), "-h", host, ...(process.platform === "win32" ? [] : ["-k", clusterDir])],
         { stdio: ["ignore", "ignore", "pipe"] },
       );
       pgProc.stderr?.setEncoding("utf8");

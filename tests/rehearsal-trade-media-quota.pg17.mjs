@@ -119,7 +119,7 @@ test('disposable PostgreSQL 17 rehearsal: mirrored third uploads, direct message
     await assertQuotaRejected(insertFile(mirroredTrade, 'trades/t1/four.png'), 'fourth mirrored-route image');
 
     const mirroredCount = await pool.query(
-      'SELECT count(DISTINCT attachment_key)::integer AS count FROM (SELECT object_key AS attachment_key FROM public.trade_files WHERE trade_id=$1 AND uploaded_by=$2 AND NOT is_external_link UNION ALL SELECT regexp_replace(split_part(split_part(media_url, \'key=\', 2), \'&\', 1), \'%2F\', \'/\', \'gi\') FROM public.trade_messages WHERE trade_id=$1 AND sender_id=$2) q',
+      'SELECT count(DISTINCT attachment_key)::integer AS count FROM (SELECT object_key AS attachment_key FROM public.trade_files WHERE trade_id::text=$1 AND uploaded_by::text=$2 AND NOT is_external_link UNION ALL SELECT regexp_replace(split_part(split_part(media_url, \'key=\', 2), \'&\', 1), \'%2F\', \'/\', \'gi\') FROM public.trade_messages WHERE trade_id::text=$1 AND sender_id::text=$2) q',
       [mirroredTrade, USER_ID],
     );
     assert.equal(mirroredCount.rows[0].count, 3);

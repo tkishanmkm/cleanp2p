@@ -111,7 +111,8 @@ test('P2P capacity SECURITY DEFINER RPCs reject missing subjects and cross-user 
 
   assert.ok(capacityRpcMigration.includes('public.compute_user_p2p_30d_reputation(uuid)'));
   assert.ok(capacityRpcMigration.includes('pg_catalog.pg_trigger_depth() = 0'));
-  assert.ok(capacityRpcMigration.includes('Unexpected compute_user_p2p_30d_reputation definition'));
+  assert.ok(capacityRpcMigration.includes('WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1'));
+  assert.ok(capacityRpcMigration.includes('P2P_REPUTATION_CALLER_BOUNDARY_PREFLIGHT_FAILED'));
 });
 
 test('P2P appeals permit only one pending appeal per restriction, event, or trade', () => {

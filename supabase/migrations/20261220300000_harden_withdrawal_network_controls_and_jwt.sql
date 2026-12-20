@@ -164,7 +164,7 @@ BEGIN
 END;
 $preflight$;
 
-DO $patch$
+DO $apply_network_patch$
 DECLARE
   v_target record;
   v_oid regprocedure;
@@ -344,7 +344,7 @@ BEGIN
     EXECUTE v_updated;
   END IF;
 END;
-$patch$;
+$apply_network_patch$;
 
 DO $postflight$
 DECLARE

@@ -75,7 +75,7 @@ test('disposable PostgreSQL 17 rehearsal: single open dispute index preflight an
     assert.equal(absentAfterPreflightFailure.rows[0].missing, true, 'failed preflight must not leave an index or modify dispute cases');
 
     await pool.query(
-      "DELETE FROM public.disputes WHERE id = (SELECT max(id) FROM public.disputes WHERE trade_id=$1 AND status='open')",
+      "DELETE FROM public.disputes WHERE id = (SELECT id FROM public.disputes WHERE trade_id=$1 AND status='open' ORDER BY id DESC LIMIT 1)",
       [tradeId],
     );
     await pool.query(readFileSync(MIGRATION, 'utf8'));

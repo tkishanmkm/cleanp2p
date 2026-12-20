@@ -111,7 +111,7 @@ test('disposable PostgreSQL 17: 30 worker guards are atomically converted from s
     await client.query(readFileSync(MIGRATION, 'utf8'));
 
     const verification = await client.query(
-      "SELECT count(*)::integer AS total, count(*) FILTER (WHERE position('IF auth.role() IS DISTINCT FROM ''service_role'' THEN' in pg_get_functiondef(to_regprocedure(signature))) > 0) AS hardened, count(*) FILTER (WHERE position('current_setting(''role'', true)' in pg_get_functiondef(to_regprocedure(signature))) > 0) AS legacy FROM unnest($1::text[]) signature",
+      "SELECT count(*)::integer AS total, (count(*) FILTER (WHERE position('IF auth.role() IS DISTINCT FROM ''service_role'' THEN' in pg_get_functiondef(to_regprocedure(signature))) > 0))::integer AS hardened, (count(*) FILTER (WHERE position('current_setting(''role'', true)' in pg_get_functiondef(to_regprocedure(signature))) > 0))::integer AS legacy FROM unnest($1::text[]) signature",
       [SIGNATURES],
     );
     assert.deepEqual(verification.rows[0], { total: 30, hardened: 30, legacy: 0 });
