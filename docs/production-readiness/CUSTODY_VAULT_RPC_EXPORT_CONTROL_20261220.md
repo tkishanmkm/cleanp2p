@@ -76,3 +76,10 @@ Production now has **371** applied migration entries. The new record is `2026122
 ## Remaining custody blockers
 
 Even after this RPC guard is applied, production still needs independently operated non-exportable signer peers, production mTLS identities, HSM/KMS key wrapping and attestation, operator DKG/refresh ceremony, public-key/address reconciliation, independent rotation/recovery drill and funded end-to-end evidence. `nonExportableSigner` and `onchainScreening` remain false. Commercial mainnet custody is NOT READY.
+## Render runtime and legacy environment-variable path review
+
+Read-only Render inspection found the `wayones` service still deploys production `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539` on the Free plan. The environment-name inventory includes `SUPABASE_SERVICE_ROLE_KEY` plus legacy lowercase names for the mnemonic and four private keys; values were not retrieved.
+
+Exact source review of deployed `main`'s `src/lib/security/custody-vault.ts` found no direct `process.env` read matching any lowercase `wayones_*_private_key` or `wayones_deposit_hd_mnemonic` variable name anywhere in `src/`. The helper selects Supabase Vault whenever service-role config exists. If the custody RPC returns an error for a private key or mnemonic, the function throws `CUSTODY_VAULT_RPC_ERROR` and does not fall back to environment variables. Its canonical uppercase env fallback (`DEPOSIT_HD_MNEMONIC`, `EVM_HOT_WALLET_PRIVATE_KEY`, etc.) is only reached when no Supabase service config exists and is explicitly rejected when `NODE_ENV=production`.
+
+Therefore, with the currently named Render `SUPABASE_SERVICE_ROLE_KEY` configuration, the active deployed custody access path goes through the newly guarded Supabase RPC; the lowercase Render secret names are not read by this main-code path. Their values were not inspected, changed, rotated or deleted. Treat them as dormant legacy secret copies pending a complete worker/consumer inventory and coordinated removal/rotation rather than removing them during the database hotfix.
