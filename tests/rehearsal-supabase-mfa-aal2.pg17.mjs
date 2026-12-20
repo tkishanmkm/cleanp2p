@@ -98,7 +98,7 @@ test('disposable PG17 Supabase MFA AAL2 rehearsal: AS RESTRICTIVE RLS & RPC guar
       assert.doesNotMatch(policy.expression, /user_has_verified_supabase_totp/, policy.tablename + '/' + policy.policyname);
     }
 
-    const searchPathHardeningSql = readFileSync('supabase/migrations/20261219180000_harden_mfa_security_definer_search_path.sql', 'utf8');
+    const searchPathHardeningSql = readFileSync('supabase/migrations/20261220074816_harden_mfa_security_definer_search_path.sql', 'utf8');
     await pool.query(searchPathHardeningSql);
     await pool.query(searchPathHardeningSql);
     const hardenedSearchPaths = await pool.query(

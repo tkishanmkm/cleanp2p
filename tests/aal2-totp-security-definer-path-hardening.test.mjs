@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const earlierMigration = readFileSync('supabase/migrations/20261219180000_harden_mfa_security_definer_search_path.sql', 'utf8');
+const earlierMigration = readFileSync('supabase/migrations/20261220074816_harden_mfa_security_definer_search_path.sql', 'utf8');
 const migration = readFileSync('supabase/migrations/20261219210000_harden_aal2_totp_security_definer_paths.sql', 'utf8');
 
 test('AAL2 and TOTP SECURITY DEFINER functions are moved to an empty search_path without widening or dropping grants', () => {
