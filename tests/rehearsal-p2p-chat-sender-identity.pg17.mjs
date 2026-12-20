@@ -148,7 +148,7 @@ test('disposable PostgreSQL 17: legacy P2P chat prevents sender spoofing and ano
     `);
 
     const migration = readFileSync(
-      join(process.cwd(), 'supabase', 'migrations', '20261220174930_harden_legacy_p2p_chat_sender_identity.sql'),
+      join(process.cwd(), 'supabase', 'migrations', '20261220180746_harden_legacy_p2p_chat_sender_identity.sql'),
       'utf8',
     );
     await pool.query(migration);

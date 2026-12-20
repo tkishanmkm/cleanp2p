@@ -7,7 +7,7 @@ const migrationPath = join(
   process.cwd(),
   'supabase',
   'migrations',
-  '20261220174930_harden_legacy_p2p_chat_sender_identity.sql',
+  '20261220180746_harden_legacy_p2p_chat_sender_identity.sql',
 );
 const sql = readFileSync(migrationPath, 'utf8');
 
