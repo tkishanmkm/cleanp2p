@@ -997,9 +997,7 @@ test(
           'supabase/migrations/20261219160000_custody_durable_attestor_replay.sql',
           'supabase/migrations/20261220240000_lock_custody_signer_state_writes_to_rpcs.sql',
           'supabase/migrations/20261220330000_enforce_monotonic_custody_signer_transitions.sql',
-          'supabase/migrations/20261220340000_serialize_custody_approval_consumption.sql',
-
-[executed on device: Kishan (6253a27c-a3da-4afa-a420-0080f922c86d)]          'supabase/migrations/20261220350000_two_phase_custody_approval_reservations.sql',
+          'supabase/migrations/20261220340000_serialize_custody_approval_consumption.sql',          'supabase/migrations/20261220350000_two_phase_custody_approval_reservations.sql',
         ]) {
           await client.query(readFileSync(join(process.cwd(), relPath), 'utf8'));
         }
@@ -1023,5 +1021,3 @@ test(
     }
   },
 );
-
-[executed on device: Kishan (6253a27c-a3da-4afa-a420-0080f922c86d)]
