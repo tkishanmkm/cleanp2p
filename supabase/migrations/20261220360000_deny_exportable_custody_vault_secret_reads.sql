@@ -176,6 +176,7 @@ DECLARE
   v_owner text;
   v_security_definer boolean;
   v_config text[];
+  v_acl_snapshot jsonb;
 BEGIN
   v_signature := pg_catalog.to_regprocedure('public.get_wallet_custody_vault_secret(text)');
   SELECT pg_catalog.pg_get_userbyid(p.proowner), p.prosecdef, p.proconfig,
@@ -183,6 +184,20 @@ BEGIN
     INTO v_owner, v_security_definer, v_config, v_definition
   FROM pg_catalog.pg_proc AS p
   WHERE p.oid = v_signature;
+
+  v_acl_snapshot := pg_catalog.jsonb_build_object(
+    'owner', v_owner,
+    'security_definer', v_security_definer,
+    'search_path_empty', COALESCE(v_config @> ARRAY['search_path=""'], FALSE),
+    'vault_usage', pg_catalog.has_schema_privilege('service_role', 'vault', 'USAGE'),
+    'secrets_select', pg_catalog.has_table_privilege('service_role', 'vault.secrets', 'SELECT'),
+    'secrets_delete', pg_catalog.has_table_privilege('service_role', 'vault.secrets', 'DELETE'),
+    'decrypted_select', pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'SELECT'),
+    'decrypted_delete', pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'DELETE'),
+    'decrypt_exec', pg_catalog.has_function_privilege('service_role', 'vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea)', 'EXECUTE'),
+    'create_exec', pg_catalog.has_function_privilege('service_role', 'vault.create_secret(text,text,text,uuid)', 'EXECUTE'),
+    'update_exec', pg_catalog.has_function_privilege('service_role', 'vault.update_secret(uuid,text,text,text,uuid)', 'EXECUTE')
+  );
 
   IF v_owner IS DISTINCT FROM 'postgres'
      OR v_security_definer IS DISTINCT FROM TRUE
@@ -207,7 +222,7 @@ BEGIN
      OR pg_catalog.has_function_privilege('authenticated', 'vault.create_secret(text,text,text,uuid)', 'EXECUTE')
      OR pg_catalog.has_function_privilege('anon', 'vault.update_secret(uuid,text,text,text,uuid)', 'EXECUTE')
      OR pg_catalog.has_function_privilege('authenticated', 'vault.update_secret(uuid,text,text,text,uuid)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'CUSTODY_VAULT_SECRET_RPC_POSTCONDITION_FAILED';
+    RAISE EXCEPTION 'CUSTODY_VAULT_SECRET_RPC_POSTCONDITION_FAILED: %', v_acl_snapshot;
   END IF;
 
   IF NOT pg_catalog.has_function_privilege('service_role', v_signature, 'EXECUTE')
