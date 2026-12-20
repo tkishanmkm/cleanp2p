@@ -151,7 +151,7 @@ test('Stage 6 KYT [1-12]: Clean 4-chain coverage, LTC disabled, sanctions/freeze
               wallet_address: CLEAN_ADDR,
               chain: 'ETH',
               risk: { score: 10, level: 'LOW', scored: true },
-              axes: { legal_status: { category: 'sanctions' } },
+              axes: { legal_status: { category: 'sanctions' }, asset_control: null },
             },
           ],
           not_found: [],
@@ -174,7 +174,7 @@ test('Stage 6 KYT [1-12]: Clean 4-chain coverage, LTC disabled, sanctions/freeze
               wallet_address: 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE',
               chain: 'TRON',
               risk: { score: 5, level: 'LOW', scored: true },
-              axes: { asset_control: { category: 'issuer-freeze', issuers: ['tether'], assets: ['USDT'] } },
+              axes: { legal_status: null, asset_control: { category: 'issuer-freeze', issuers: ['tether'], assets: ['USDT'] } },
             },
           ],
           not_found: [],
@@ -192,7 +192,7 @@ test('Stage 6 KYT [1-12]: Clean 4-chain coverage, LTC disabled, sanctions/freeze
       new Response(
         JSON.stringify({
           request_id: 'req-high',
-          entities: [{ wallet_address: CLEAN_ADDR, chain: 'ETH', risk: { score: 65, level: 'HIGH', scored: true } }],
+          entities: [{ wallet_address: CLEAN_ADDR, chain: 'ETH', risk: { score: 65, level: 'HIGH', scored: true }, axes: { legal_status: null, asset_control: null } }],
           not_found: [],
         }),
         { status: 200 },
@@ -234,7 +234,7 @@ test('Stage 6 KYT [13-28]: Rebuilding propagation, broken/truncated risk-path, s
         JSON.stringify({
           request_id: 'req-rebuild',
           propagation: { status: 'rebuilding', since: '2026-12-17T00:00:00Z', complete: false, detail: 'rebuilding graph' },
-          entities: [{ wallet_address: CLEAN_ADDR, chain: 'ETH', risk: { score: 0, level: 'LOW', scored: true } }],
+          entities: [{ wallet_address: CLEAN_ADDR, chain: 'ETH', risk: { score: 0, level: 'LOW', scored: true }, axes: { legal_status: null, asset_control: null } }],
           not_found: [],
         }),
         { status: 200 },

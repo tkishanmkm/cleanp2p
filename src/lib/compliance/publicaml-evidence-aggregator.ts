@@ -229,6 +229,52 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
+function getKnownKytBlockReasons(entity: Record<string, unknown>, asset: PublicAmlAsset): string[] {
+  const reasons = new Set<string>();
+  const risk = isRecord(entity.risk) ? entity.risk : null;
+  const axes = isRecord(entity.axes) ? entity.axes : {};
+  const legalStatusCandidate = isRecord(axes.legal_status) ? axes.legal_status : null;
+  const assetControlCandidate = isRecord(axes.asset_control) ? axes.asset_control : null;
+  const legalStatus = legalStatusCandidate?.basis === 'community_claim' ? null : legalStatusCandidate;
+  const assetControl = assetControlCandidate?.basis === 'community_claim' ? null : assetControlCandidate;
+
+  const legalCategory = typeof legalStatus?.category === 'string' ? legalStatus.category.toLowerCase() : '';
+  const riskLevel = typeof risk?.level === 'string' ? risk.level.trim().toLowerCase() : '';
+  const riskScore = typeof risk?.score === 'number' && Number.isFinite(risk.score) && risk.score >= 0 && risk.score <= 100 ? risk.score : null;
+  const frozenDirect = isRecord(risk?.breakdown) && isRecord(risk.breakdown.frozen_direct) ? risk.breakdown.frozen_direct : null;
+  const issuers = [
+    ...(Array.isArray(assetControl?.issuers) ? assetControl.issuers : []),
+    ...(Array.isArray(frozenDirect?.issuers) ? frozenDirect.issuers : []),
+  ].filter((value): value is string => typeof value === 'string').map((value) => value.toLowerCase());
+  const frozenAssetTokens = [
+    ...(Array.isArray(assetControl?.assets) ? assetControl.assets : []),
+    ...(Array.isArray(frozenDirect?.tokens) ? frozenDirect.tokens : []),
+  ].flatMap((value) => {
+    if (typeof value === 'string') return [value.toUpperCase()];
+    if (isRecord(value) && typeof value.token === 'string') return [value.token.toUpperCase()];
+    return [];
+  });
+  const issuerFrozenForAsset = asset === 'USDT' && (issuers.includes('tether') || frozenAssetTokens.includes('USDT'));
+  const propagatedCategories = isRecord(risk?.breakdown) && Array.isArray(risk.breakdown.propagated_sources)
+    ? risk.breakdown.propagated_sources
+        .map((source) => isRecord(source) && typeof source.category === 'string' ? source.category.toLowerCase() : null)
+        .filter((value): value is string => Boolean(value))
+    : [];
+  if (SANCTIONS_CATEGORIES.has(legalCategory)) reasons.add('SANCTIONS_MATCH');
+  if (issuerFrozenForAsset) reasons.add('TOKEN_ISSUER_FREEZE_MATCH');
+  if (riskLevel === 'severe' || riskLevel === 'critical' || (riskScore !== null && riskScore >= 90) || propagatedCategories.some((category) => SANCTIONS_CATEGORIES.has(category))) {
+    if (!SANCTIONS_CATEGORIES.has(legalCategory) && !issuerFrozenForAsset) reasons.add('SEVERE_ILLICIT_EXPOSURE');
+  }
+  return [...reasons];
+}
+
+function hasUnconfirmedCommunityComplianceClaim(entity: Record<string, unknown>): boolean {
+  const axes = isRecord(entity.axes) ? entity.axes : {};
+  return ['legal_status', 'asset_control'].some((key) =>
+    isRecord(axes[key]) && axes[key].basis === 'community_claim',
+  );
+}
+
 function normalizeTxHash(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const normalized = value.trim().toLowerCase().replace(/^0x/, '');
@@ -710,8 +756,66 @@ export async function screenTransactionWithEvidenceAggregator(
         item.chain.toUpperCase() === addressChain,
     );
 
-    if (!entity || !isRecord(entity.risk)) {
+    if (!entity || !isRecord(entity)) {
       reasonCodes.add('KYT_ADDRESS_NOT_FOUND_IN_PROVIDER_GRAPH');
+      outcome = escalateOutcome(outcome, 'UNAVAILABLE');
+      continue;
+    }
+
+    // Preserve confirmed sanctions/freeze facts before incomplete-data exits.
+    const knownBlockReasons = getKnownKytBlockReasons(entity, input.asset);
+    for (const reason of knownBlockReasons) reasonCodes.add(reason);
+    if (knownBlockReasons.length > 0) outcome = escalateOutcome(outcome, 'BLOCKED');
+    if (hasUnconfirmedCommunityComplianceClaim(entity)) {
+      reasonCodes.add('KYT_UNCONFIRMED_COMMUNITY_CLAIM_REQUIRES_REVIEW');
+      warnings.add('KYT_UNCONFIRMED_COMMUNITY_CLAIM_REQUIRES_REVIEW');
+      outcome = escalateOutcome(outcome, 'REVIEW');
+    }
+
+    if (!isRecord(entity.risk)) {
+      reasonCodes.add('KYT_ADDRESS_NOT_FOUND_IN_PROVIDER_GRAPH');
+      outcome = escalateOutcome(outcome, 'UNAVAILABLE');
+      continue;
+    }
+
+    // label_store_partial affects display-only reads; requested risk/axes remain valid.
+    // Score-affecting label/graph degradation is unavailable, never a clean result.
+    if (entity.degraded !== undefined && entity.degraded !== null) {
+      const degradationReason = isRecord(entity.degraded) && typeof entity.degraded.reason === 'string'
+        ? entity.degraded.reason.trim().toLowerCase()
+        : '';
+      if (degradationReason === 'label_store_partial') {
+        warnings.add('KYT_PROVIDER_DISPLAY_DATA_DEGRADED');
+      } else {
+        reasonCodes.add('KYT_ENTITY_EVIDENCE_DEGRADED');
+        warnings.add('KYT_ENTITY_EVIDENCE_DEGRADED');
+        partialEvidence = true;
+        outcome = escalateOutcome(outcome, 'UNAVAILABLE');
+        continue;
+      }
+    }
+
+    // Graph-chain addresses not represented in the indexed graph can carry a
+    // low direct-only incident score. That is not a clean graph assessment.
+    if (entity.in_graph === false) {
+      reasonCodes.add('KYT_ADDRESS_NOT_IN_PROVIDER_GRAPH');
+      warnings.add('KYT_ADDRESS_NOT_IN_PROVIDER_GRAPH');
+      partialEvidence = true;
+      outcome = escalateOutcome(outcome, 'UNAVAILABLE');
+      continue;
+    }
+
+    // /v2/enrich promises all seven axes when axes are requested. We rely on
+    // legal_status and asset_control for sanctions and issuer-freeze decisions;
+    // missing axes are incomplete evidence, not null/clean attribution.
+    if (
+      !isRecord(entity.axes) ||
+      !Object.prototype.hasOwnProperty.call(entity.axes, 'legal_status') ||
+      !Object.prototype.hasOwnProperty.call(entity.axes, 'asset_control')
+    ) {
+      reasonCodes.add('KYT_ADDRESS_ATTRIBUTION_AXES_INCOMPLETE');
+      warnings.add('KYT_ADDRESS_ATTRIBUTION_AXES_INCOMPLETE');
+      partialEvidence = true;
       outcome = escalateOutcome(outcome, 'UNAVAILABLE');
       continue;
     }
@@ -740,8 +844,10 @@ export async function screenTransactionWithEvidenceAggregator(
     highestRiskScore = highestRiskScore === null ? risk.score : Math.max(highestRiskScore, risk.score);
     const riskLevel = typeof risk.level === 'string' ? risk.level.trim().toLowerCase() : '';
     const axes = isRecord(entity.axes) ? entity.axes : {};
-    const legalStatus = isRecord(axes.legal_status) ? axes.legal_status : null;
-    const assetControl = isRecord(axes.asset_control) ? axes.asset_control : null;
+    const legalStatusCandidate = isRecord(axes.legal_status) ? axes.legal_status : null;
+    const assetControlCandidate = isRecord(axes.asset_control) ? axes.asset_control : null;
+    const legalStatus = legalStatusCandidate?.basis === 'community_claim' ? null : legalStatusCandidate;
+    const assetControl = assetControlCandidate?.basis === 'community_claim' ? null : assetControlCandidate;
     const legalCategory =
       typeof legalStatus?.category === 'string' ? legalStatus.category.toLowerCase() : '';
     const controlCategory =
@@ -798,6 +904,20 @@ export async function screenTransactionWithEvidenceAggregator(
       reasonCodes.add('KYT_ADDRESS_CLEAR');
     } else {
       reasonCodes.add('KYT_UNRECOGNIZED_RISK_LEVEL');
+      outcome = escalateOutcome(outcome, 'UNAVAILABLE');
+    }
+
+    // The current PublicAML schema allows numeric scores with a partial scope:
+    // direct_only (no graph assessment) or graph_partial. On graph chains a
+    // direct_only result can be an incident bonus for an address outside the
+    // graph. Never let either scope approve a deposit, withdrawal, or sweep.
+    if (
+      Object.prototype.hasOwnProperty.call(risk, 'scope') ||
+      Object.prototype.hasOwnProperty.call(risk, 'indirect_assessed')
+    ) {
+      reasonCodes.add('KYT_RISK_GRAPH_ASSESSMENT_INCOMPLETE');
+      warnings.add('KYT_RISK_GRAPH_ASSESSMENT_INCOMPLETE');
+      partialEvidence = true;
       outcome = escalateOutcome(outcome, 'UNAVAILABLE');
     }
   }

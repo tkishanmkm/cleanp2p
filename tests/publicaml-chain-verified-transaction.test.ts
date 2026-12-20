@@ -125,6 +125,99 @@ test('chain-verified deposit uses only v2 participant enrichment and returns a t
   );
 });
 
+test('partial or degraded PublicAML graph evidence never approves a verified transaction', async () => {
+  const cases: Array<{ name: string; sourceOverrides: Record<string, unknown>; reason: string }> = [
+    {
+      name: 'numeric direct-only score',
+      sourceOverrides: {
+        risk: { score: 2, level: 'LOW', scored: true, scope: 'direct_only', breakdown: { indirect_exposure: null } },
+      },
+      reason: 'KYT_RISK_GRAPH_ASSESSMENT_INCOMPLETE',
+    },
+    {
+      name: 'numeric graph-partial score',
+      sourceOverrides: {
+        risk: { score: 2, level: 'LOW', scored: true, scope: 'graph_partial', breakdown: { indirect_exposure: 0 } },
+      },
+      reason: 'KYT_RISK_GRAPH_ASSESSMENT_INCOMPLETE',
+    },
+    {
+      name: 'address outside the indexed graph',
+      sourceOverrides: { in_graph: false },
+      reason: 'KYT_ADDRESS_NOT_IN_PROVIDER_GRAPH',
+    },
+    {
+      name: 'per-entity score-affecting backing-store degradation',
+      sourceOverrides: { degraded: { reason: 'label_store_unavailable', calls: ['pg:axes'] }, risk: { score: null, level: null, scored: false, unscorable_reason: 'label_store_unavailable', breakdown: null } },
+      reason: 'KYT_ENTITY_EVIDENCE_DEGRADED',
+    },
+    {
+      name: 'missing required sanctions and issuer-control axes',
+      sourceOverrides: { axes: { legal_status: null } },
+      reason: 'KYT_ADDRESS_ATTRIBUTION_AXES_INCOMPLETE',
+    },
+  ];
+
+  for (const item of cases) {
+    resetPublicAmlAggregatorRuntimeForTests();
+    const result = await screenTransactionWithEvidenceAggregator(
+      request(),
+      { NODE_ENV: 'test' },
+      mockFetch(enrichResponse(item.sourceOverrides)) as typeof fetch,
+      { maxRetries: 0, bypassCircuitBreaker: true },
+    );
+    assert.equal(result.outcome, 'UNAVAILABLE', item.name);
+    assert.equal(result.transactionDecision, null, item.name);
+    assert.ok(result.reasonCodes.includes(item.reason), JSON.stringify({ item, result }));
+  }
+
+  // Preserve a definitive sanctions block even when the propagation scope is partial.
+  resetPublicAmlAggregatorRuntimeForTests();
+  const sanctionedDirectOnly = await screenTransactionWithEvidenceAggregator(
+    request(),
+    { NODE_ENV: 'test' },
+    mockFetch(enrichResponse({
+      risk: { score: 5, level: 'LOW', scored: true, scope: 'direct_only', breakdown: { indirect_exposure: null } },
+      axes: { legal_status: { category: 'sanction', source: 'ofac:test' }, asset_control: null },
+    })) as typeof fetch,
+    { maxRetries: 0, bypassCircuitBreaker: true },
+  );
+  assert.equal(sanctionedDirectOnly.outcome, 'BLOCKED');
+  assert.equal(sanctionedDirectOnly.transactionDecision, 'block');
+
+  // Known sanctions remain BLOCKED when graph coverage or a backing store is incomplete.
+  for (const sourceOverrides of [
+    { in_graph: false, risk: { score: null, level: null, scored: false, unscorable_reason: 'not_in_graph', scope: 'direct_only', indirect_assessed: 'not_in_graph' }, axes: { legal_status: { category: 'sanction', source: 'ofac:test' }, asset_control: null } },
+    { degraded: { reason: 'label_store_unavailable', calls: ['pg:legal_status'] }, risk: { score: null, level: null, scored: false, unscorable_reason: 'label_store_unavailable', breakdown: null }, axes: { legal_status: { category: 'sanction', source: 'ofac:test' }, asset_control: null } },
+  ]) {
+    resetPublicAmlAggregatorRuntimeForTests();
+    const blocked = await screenTransactionWithEvidenceAggregator(request(), { NODE_ENV: 'test' }, mockFetch(enrichResponse(sourceOverrides)) as typeof fetch, { maxRetries: 0, bypassCircuitBreaker: true });
+    assert.equal(blocked.outcome, 'BLOCKED');
+    assert.equal(blocked.transactionDecision, 'block');
+  }
+
+  // label_store_partial affects display fields only; risk and axes remain usable.
+  resetPublicAmlAggregatorRuntimeForTests();
+  const displayOnlyDegraded = await screenTransactionWithEvidenceAggregator(request(), { NODE_ENV: 'test' }, mockFetch(enrichResponse({ degraded: { reason: 'label_store_partial', calls: ['pg:display_label'] } })) as typeof fetch, { maxRetries: 0, bypassCircuitBreaker: true });
+  assert.equal(displayOnlyDegraded.outcome, 'APPROVED');
+  assert.equal(displayOnlyDegraded.partialEvidence, false);
+  assert.ok(displayOnlyDegraded.warnings.includes('KYT_PROVIDER_DISPLAY_DATA_DEGRADED'));
+
+  // Unconfirmed community claims require review, not a verified sanctions/freeze block.
+  for (const sourceOverrides of [
+    { axes: { legal_status: { category: 'sanction', basis: 'community_claim', confirmed: false, affects_score: false }, asset_control: null } },
+    { axes: { legal_status: null, asset_control: { category: 'issuer-freeze', basis: 'community_claim', confirmed: false, affects_score: false, issuers: ['tether'], assets: [{ token: 'USDT', issuer: 'tether', state: 'frozen' }] } } },
+  ]) {
+    resetPublicAmlAggregatorRuntimeForTests();
+    const communityClaim = await screenTransactionWithEvidenceAggregator(request(), { NODE_ENV: 'test' }, mockFetch(enrichResponse(sourceOverrides)) as typeof fetch, { maxRetries: 0, bypassCircuitBreaker: true });
+    assert.equal(communityClaim.outcome, 'REVIEW');
+    assert.equal(communityClaim.transactionDecision, 'review');
+    assert.ok(communityClaim.reasonCodes.includes('KYT_UNCONFIRMED_COMMUNITY_CLAIM_REQUIRES_REVIEW'));
+    assert.ok(!communityClaim.reasonCodes.includes('SANCTIONS_MATCH'));
+    assert.ok(!communityClaim.reasonCodes.includes('TOKEN_ISSUER_FREEZE_MATCH'));
+  }
+});
+
 test('sanctions and issuer-freeze checks apply to every verified transaction participant', async () => {
   resetPublicAmlAggregatorRuntimeForTests();
   const sanctioned = await screenTransactionWithEvidenceAggregator(

@@ -67,3 +67,17 @@ Hosted PG17 passing the disposable matrix does not validate a commercial KYT acc
 The production aggregator uses PublicAML v2 enrichment combined with independently chain-verified transaction/participant evidence. The legacy direct `/v1/tx-enrich` helper refuses production calls. Render has `KYT_PROVIDER_NAME` and `KYT_SCREENING_API_URL`, but no `KYT_SCREENING_API_KEY`; no provider credential values were read. Litecoin coverage remains unsupported/fail-closed. No commercial SLA or verified PEP/sanctions source coverage is claimed.
 
 Do not release the gate until supported endpoint/API contract, account/SLA, authenticated credentials, chain-specific coverage, transaction evidence, block reorg behavior, LTC treatment and sanctions/freeze screening have external evidence and production tests.
+## Stage LXXXVIII — PublicAML evidence quality and sanctions precedence (2026-12-20)
+
+Recent KYT hardening is based on the repository's pinned PublicAML v2 OpenAPI reference (`specs/publicaml-openapi-2026-12-18.json`):
+
+- `not_found`, `risk.scored=false`, `in_graph=false`, `scope=direct_only`, and `scope=graph_partial` are not clean/complete risk evidence. They cannot automatically approve a deposit, withdrawal or sweep.
+- `label_store_unavailable` and graph-store degradation (`rocksdb_*`) fail closed as UNAVAILABLE. Unknown per-entity degradation also fails closed.
+- `label_store_partial` is documented as display-only (labels/counterparty names); it does not invalidate a complete scored risk result or requested attribution axes. It now produces a warning only, with no `partialEvidence` flag.
+- A confirmed legal sanctions axis, matching USDT/Tether issuer freeze, severe/critical risk, or score >=90 is checked before incomplete-data exits. A definitive block therefore remains BLOCKED even if graph metadata or another backing store is incomplete.
+- An axis with `basis=community_claim` is explicitly unconfirmed and `affects_score=false`. It is not a definitive sanctions/freeze match; it forces human REVIEW. This prevents an unsupported community allegation becoming a false-positive sanctions block while still preventing silent approval.
+- `legal_status` and `asset_control` keys must both be present in the response when axes are requested; explicit null means no attributed claim, missing key means incomplete evidence.
+
+Verification: PublicAML-specific chain-verified/Stage6/history tests 17/17 pass; full `npm run test:production-hardening` pass, exit 0 (54.98 seconds); TypeScript typecheck pass; source diff check pass.
+
+This code-level hardening does not release the production KYT gate. `onchainScreening` remains false; Render lacks the direct `KYT_SCREENING_API_KEY`; commercial endpoint/SLA and independent PEP/sanctions coverage remain to be verified; Litecoin remains unsupported/fail-closed.
