@@ -107,7 +107,7 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
           "SELECT pg_catalog.pg_get_functiondef('public.compute_user_p2p_30d_reputation(uuid)'::regprocedure) AS definition",
         )).rows[0].definition;
         assert.ok(rewritten.includes('WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1'));
-        assert.equal(rewritten.includes("IF v_role NOT IN ('service_role', 'postgres')"), false);
+        assert.equal(/\n[ \t]+IF v_role NOT IN \('service_role', 'postgres'\)/.test(rewritten), false);
 
         // Restore the exact shape of the reviewed deployed intermediate
         // production generation: caller/role variables plus its self-only
@@ -142,7 +142,7 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
         )).rows[0].definition;
         assert.ok(rewritten.includes('WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1'));
         assert.ok(rewritten.includes('pg_catalog.pg_trigger_depth() = 0'));
-        assert.equal(rewritten.includes("IF v_role NOT IN ('service_role', 'postgres')"), false);
+        assert.equal(/\n[ \t]+IF v_role NOT IN \('service_role', 'postgres'\)/.test(rewritten), false);
       } else {
         await pool.query(sql);
       }

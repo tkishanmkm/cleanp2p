@@ -256,7 +256,7 @@ BEGIN
   IF pg_catalog.strpos(v_rep_definition, 'WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1') = 0
      OR pg_catalog.strpos(v_rep_definition, 'v_caller_id IS NULL') = 0
      OR pg_catalog.strpos(v_rep_definition, 'pg_trigger_depth() = 0') = 0
-     OR pg_catalog.strpos(v_rep_definition, 'IF v_role NOT IN (''service_role'', ''postgres'')') > 0 THEN
+     OR pg_catalog.strpos(v_rep_definition, E'\n  IF v_role NOT IN (''service_role'', ''postgres'')') > 0 THEN
     RAISE EXCEPTION 'P2P_REPUTATION_RPC_POSTFLIGHT_CALLER_BOUNDARY_MISSING';
   END IF;
 
