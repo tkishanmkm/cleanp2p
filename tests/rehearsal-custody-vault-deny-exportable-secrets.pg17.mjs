@@ -66,6 +66,10 @@ test('disposable PostgreSQL 17 denies application access to exportable mnemonic/
       'CREATE TABLE vault.secrets (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text, secret text);',
       'CREATE TABLE vault.decrypted_secrets (name text PRIMARY KEY, decrypted_secret text);',
       'GRANT SELECT, DELETE ON vault.secrets, vault.decrypted_secrets TO service_role;',
+      "CREATE FUNCTION vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea) RETURNS bytea LANGUAGE sql AS $$ SELECT NULL::bytea $$;",
+      "CREATE FUNCTION vault.create_secret(text,text,text,uuid) RETURNS uuid LANGUAGE sql AS $$ SELECT '00000000-0000-0000-0000-000000000001'::uuid $$;",
+      "CREATE FUNCTION vault.update_secret(uuid,text,text,text,uuid) RETURNS void LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$;",
+      'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA vault TO service_role;',
       "INSERT INTO vault.decrypted_secrets(name,decrypted_secret) VALUES ('wayones_deposit_hd_mnemonic','TEST_ONLY_MOCK_MNEMONIC_NOT_A_REAL_SECRET'),('wayones_evm_hot_wallet_private_key','TEST_ONLY_MOCK_EVM_KEY'),('wayones_tron_hot_wallet_private_key','TEST_ONLY_MOCK_TRON_KEY'),('wayones_btc_hot_wallet_private_key','TEST_ONLY_MOCK_BTC_KEY'),('wayones_ltc_hot_wallet_private_key','TEST_ONLY_MOCK_LTC_KEY'),('wayones_evm_hot_wallet_address','0x1111111111111111111111111111111111111111'),('wayones_tron_hot_wallet_address','TTestOnlyPublicAddress1234567890'),('wayones_btc_hot_wallet_address','bc1qtestonlypublicaddress'),('wayones_ltc_hot_wallet_address','ltc1qtestonlypublicaddress'),('wayones_tron_api_key','TEST_ONLY_PUBLIC_API_CREDENTIAL');",
       'CREATE OR REPLACE FUNCTION public.get_wallet_custody_vault_secret(p_secret_name text) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path TO \'\' AS $function$ DECLARE v_secret_name text; v_match_count bigint; v_secret_value text; BEGIN IF auth.role() IS DISTINCT FROM \'service_role\' AND current_setting(\'role\', true) IS DISTINCT FROM \'service_role\' THEN RAISE EXCEPTION \'Service role required\' USING ERRCODE = \'42501\'; END IF; v_secret_name := NULLIF(pg_catalog.btrim(p_secret_name), \'\'); IF v_secret_name IS NULL OR v_secret_name NOT IN (\'wayones_deposit_hd_mnemonic\',\'wayones_evm_hot_wallet_private_key\',\'wayones_tron_hot_wallet_private_key\',\'wayones_btc_hot_wallet_private_key\',\'wayones_ltc_hot_wallet_private_key\',\'wayones_evm_hot_wallet_address\',\'wayones_tron_hot_wallet_address\',\'wayones_btc_hot_wallet_address\',\'wayones_ltc_hot_wallet_address\',\'wayones_tron_api_key\') THEN RAISE EXCEPTION \'Secret name is not on the wallet custody allowlist\' USING ERRCODE = \'42501\'; END IF; SELECT count(*) INTO v_match_count FROM vault.decrypted_secrets AS ds WHERE ds.name=v_secret_name; IF v_match_count>1 THEN RAISE EXCEPTION \'Ambiguous duplicate custody secret record detected\' USING ERRCODE = \'42501\'; END IF; SELECT NULLIF(pg_catalog.btrim(ds.decrypted_secret), \'\') INTO v_secret_value FROM vault.decrypted_secrets AS ds WHERE ds.name=v_secret_name LIMIT 1; RETURN v_secret_value; END; $function$;',
       'REVOKE ALL ON FUNCTION public.get_wallet_custody_vault_secret(text) FROM PUBLIC, anon, authenticated, service_role;',
@@ -96,6 +100,10 @@ test('disposable PostgreSQL 17 denies application access to exportable mnemonic/
         () => baselineClient.query('DELETE FROM vault.secrets WHERE false'),
       );
       assert.equal(directDelete.rowCount, 0);
+      const baselineFunctionPrivileges = await baselineClient.query(
+        "SELECT has_function_privilege('service_role','vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea)','EXECUTE') AS decrypt_exec, has_function_privilege('service_role','vault.create_secret(text,text,text,uuid)','EXECUTE') AS create_exec, has_function_privilege('service_role','vault.update_secret(uuid,text,text,text,uuid)','EXECUTE') AS update_exec"
+      );
+      assert.deepEqual(baselineFunctionPrivileges.rows[0], { decrypt_exec: true, create_exec: true, update_exec: true });
     } finally {
       baselineClient.release();
     }
@@ -146,7 +154,7 @@ test('disposable PostgreSQL 17 denies application access to exportable mnemonic/
     } finally { client.release(); }
 
     const after = await pool.query(
-      "SELECT p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) AS owner, pg_get_functiondef(p.oid) AS definition, has_function_privilege('service_role', p.oid, 'EXECUTE') AS service_exec, has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_exec, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated_exec, has_schema_privilege('service_role','vault','USAGE') AS vault_usage, has_table_privilege('service_role','vault.secrets','SELECT') AS secrets_select, has_table_privilege('service_role','vault.secrets','DELETE') AS secrets_delete, has_table_privilege('service_role','vault.decrypted_secrets','SELECT') AS decrypted_select, has_table_privilege('service_role','vault.decrypted_secrets','DELETE') AS decrypted_delete FROM pg_proc p WHERE p.oid='public.get_wallet_custody_vault_secret(text)'::regprocedure"
+      "SELECT p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) AS owner, pg_get_functiondef(p.oid) AS definition, has_function_privilege('service_role', p.oid, 'EXECUTE') AS service_exec, has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_exec, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated_exec, has_schema_privilege('service_role','vault','USAGE') AS vault_usage, has_table_privilege('service_role','vault.secrets','SELECT') AS secrets_select, has_table_privilege('service_role','vault.secrets','DELETE') AS secrets_delete, has_table_privilege('service_role','vault.decrypted_secrets','SELECT') AS decrypted_select, has_table_privilege('service_role','vault.decrypted_secrets','DELETE') AS decrypted_delete, has_function_privilege('service_role','vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea)','EXECUTE') AS decrypt_exec, has_function_privilege('service_role','vault.create_secret(text,text,text,uuid)','EXECUTE') AS create_exec, has_function_privilege('service_role','vault.update_secret(uuid,text,text,text,uuid)','EXECUTE') AS update_exec FROM pg_proc p WHERE p.oid='public.get_wallet_custody_vault_secret(text)'::regprocedure"
     );
     assert.equal(after.rows[0].owner, 'postgres');
     assert.equal(after.rows[0].prosecdef, true);
@@ -159,6 +167,9 @@ test('disposable PostgreSQL 17 denies application access to exportable mnemonic/
     assert.equal(after.rows[0].secrets_delete, false);
     assert.equal(after.rows[0].decrypted_select, false);
     assert.equal(after.rows[0].decrypted_delete, false);
+    assert.equal(after.rows[0].decrypt_exec, false);
+    assert.equal(after.rows[0].create_exec, false);
+    assert.equal(after.rows[0].update_exec, false);
     assert.match(after.rows[0].definition, /CUSTODY_EXPORTABLE_SIGNING_DISABLED/);
     assert.match(after.rows[0].definition, /wayones_tron_api_key/);
   } finally {

@@ -47,6 +47,20 @@ BEGIN
        OR NOT pg_catalog.has_table_privilege('service_role', 'vault.secrets', 'DELETE')
        OR NOT pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'SELECT')
        OR NOT pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'DELETE')
+       OR pg_catalog.has_schema_privilege('service_role', 'vault', 'CREATE')
+       OR pg_catalog.has_table_privilege('service_role', 'vault.secrets', 'INSERT')
+       OR pg_catalog.has_table_privilege('service_role', 'vault.secrets', 'UPDATE')
+       OR pg_catalog.has_table_privilege('service_role', 'vault.secrets', 'TRUNCATE')
+       OR pg_catalog.has_table_privilege('service_role', 'vault.secrets', 'REFERENCES')
+       OR pg_catalog.has_table_privilege('service_role', 'vault.secrets', 'TRIGGER')
+       OR pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'INSERT')
+       OR pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'UPDATE')
+       OR pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'TRUNCATE')
+       OR pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'REFERENCES')
+       OR pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'TRIGGER')
+       OR NOT pg_catalog.has_function_privilege('service_role', 'vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea)', 'EXECUTE')
+       OR NOT pg_catalog.has_function_privilege('service_role', 'vault.create_secret(text,text,text,uuid)', 'EXECUTE')
+       OR NOT pg_catalog.has_function_privilege('service_role', 'vault.update_secret(uuid,text,text,text,uuid)', 'EXECUTE')
        OR pg_catalog.has_schema_privilege('anon', 'vault', 'USAGE')
        OR pg_catalog.has_schema_privilege('authenticated', 'vault', 'USAGE')
        OR pg_catalog.has_table_privilege('anon', 'vault.secrets', 'SELECT')
@@ -143,8 +157,11 @@ $function$;
 -- Do not permit the app's service_role to read, mutate, or invoke objects in
 -- Vault directly. Public SECURITY DEFINER wrappers below/above continue to
 -- run with their postgres owner and are the only application access path.
-REVOKE ALL ON SCHEMA vault FROM service_role;
-REVOKE ALL ON TABLE vault.secrets, vault.decrypted_secrets FROM service_role;
+REVOKE USAGE ON SCHEMA vault FROM service_role;
+REVOKE SELECT, DELETE ON TABLE vault.secrets, vault.decrypted_secrets FROM service_role;
+REVOKE EXECUTE ON FUNCTION vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea) FROM service_role;
+REVOKE EXECUTE ON FUNCTION vault.create_secret(text,text,text,uuid) FROM service_role;
+REVOKE EXECUTE ON FUNCTION vault.update_secret(uuid,text,text,text,uuid) FROM service_role;
 
 DO $postflight$
 DECLARE
@@ -174,7 +191,10 @@ BEGIN
      OR pg_catalog.has_table_privilege('service_role', 'vault.secrets', 'SELECT')
      OR pg_catalog.has_table_privilege('service_role', 'vault.secrets', 'DELETE')
      OR pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'SELECT')
-     OR pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'DELETE') THEN
+     OR pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'DELETE')
+     OR pg_catalog.has_function_privilege('service_role', 'vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea)', 'EXECUTE')
+     OR pg_catalog.has_function_privilege('service_role', 'vault.create_secret(text,text,text,uuid)', 'EXECUTE')
+     OR pg_catalog.has_function_privilege('service_role', 'vault.update_secret(uuid,text,text,text,uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'CUSTODY_VAULT_SECRET_RPC_POSTCONDITION_FAILED';
   END IF;
 

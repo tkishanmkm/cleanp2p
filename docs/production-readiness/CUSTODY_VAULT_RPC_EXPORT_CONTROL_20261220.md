@@ -70,3 +70,12 @@ A second read-only catalog pass confirmed the `vault` schema is owned by `supaba
 The live source/ACL inventory found the following `public` SECURITY DEFINER wrappers also read Vault internally: `get_wallet_custody_runtime_readiness`, `get_wallet_provider_probe_configuration`, `get_wallet_tron_provider_api_key`, `verify_deposit_confirmation_worker_signature`, `finalize_due_account_deletions`, `invoke_account_deletion_media_cleanup`, and `schedule_account_deletion_media_cleanup`. Their owners are `postgres`; they continue to access Vault as their definer owner, not as `service_role`. App source code contains no direct `vault.*` SQL or Vault function RPC calls. The service role must use the public approved wrappers.
 
 This validates the scope of the candidate direct-access revoke: remove `service_role` from the `vault` namespace but retain existing `public` SECURITY DEFINER functions and their reviewed ACLs. The production migration remains unapplied pending a new hosted PostgreSQL 17 run on this stronger revision.
+## Managed-object ownership and explicit revoke semantics
+
+The production Vault schema and both secret objects are owned by `supabase_admin`, not by `postgres`. Production `postgres` is not marked `rolsuper`, but the live ACL explicitly grants it grant-option (`*`) for schema `USAGE`, table `SELECT`/`DELETE`, and Vault helper-function `EXECUTE`. The candidate now revokes only those exact extant privileges, rather than issuing a broad `REVOKE ALL` against managed objects:
+
+- `REVOKE USAGE ON SCHEMA vault FROM service_role`.
+- `REVOKE SELECT, DELETE ON TABLE vault.secrets, vault.decrypted_secrets FROM service_role`.
+- `REVOKE EXECUTE` on the three reviewed helper signatures `_crypto_aead_det_decrypt`, `create_secret`, and `update_secret` from service_role.
+
+Preflight requires the exact observed grants and rejects unexpected schema CREATE or table INSERT/UPDATE/TRUNCATE/REFERENCES/TRIGGER privileges. Postflight asserts all targeted table/schema/function privileges are false. The PG17 synthetic fixture now creates these three helper functions, grants them to service_role, proves they are executable in the baseline, and checks that all three grants are gone after applying the migration twice. This reduces the risk of requiring ownership transfer or relying on broad privileges the migration role does not hold.
