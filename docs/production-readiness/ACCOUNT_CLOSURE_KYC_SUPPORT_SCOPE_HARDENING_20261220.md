@@ -54,7 +54,9 @@ The candidate support-admin surface is narrowed to:
 
 Support accounts no longer receive the broader admin dashboard counters, global admin search, platform settings, withdrawal controls, KYC retry grants, trade/chat/dispute recommendations, wallet/ledger or settlement routes. Superadmin remains responsible for support grants, global controls, dispute decisions and any settlement. Middleware, \`verifyServerAdmin\`, server layouts, route handlers and static source contracts all enforce the narrowed scope; hidden UI controls alone are not relied upon.
 
-A support-account reauthentication edge case remains open: a support operator whose signed two-factor session expires after enrollment may be sent to the full-admin challenge path, which does not accept a support grant. A dedicated support reauthentication path is still required before claiming the entire support login lifecycle is complete.
+A separate support reauthentication path is now implemented at `/support-admin/reauth`. It verifies the authenticated user's enabled support grant and active account, rejects canonical full-admin identities, requires enrolled TOTP, applies the persistent 2FA rate limit, audits failed/rate-limited/successful attempts, and issues only the ordinary signed 2FA session. It does not create or extend an emergency session or consume an emergency use. The middleware permits only the exact reauthentication page/API through its scoped route gate; the page is no-indexed. Support restriction UI redirects an expired 2FA session to reauthentication and an expired/revoked emergency grant back to read-only support mode.
+
+The reauthentication code is covered by five focused contract tests and included in the latest full production-hardening run (exit 0, 67.04 seconds), and the Next.js production build has compiled successfully. A real support-account browser test (TOTP enrollment → expiry → reauthentication → emergency restriction) has not been executed, so that operational end-to-end check remains pending.
 
 ## Verification and migration reconciliation
 

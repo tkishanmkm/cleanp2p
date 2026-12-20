@@ -431,7 +431,7 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(url);
     }
 
-    const isAdminRoute = (url.pathname.startsWith('/adminnarayan') && !url.pathname.startsWith('/adminnarayan/login')) || url.pathname.startsWith('/api/admin');
+    const isAdminRoute = (url.pathname.startsWith('/adminnarayan') && !url.pathname.startsWith('/adminnarayan/login')) || url.pathname.startsWith('/api/admin') || url.pathname === '/support-admin/reauth';
 
     if (isAdminRoute) {
       // 1. Unauthenticated users -> redirect to admin login or return 401 for API
@@ -477,6 +477,8 @@ export async function middleware(request: NextRequest) {
         '/api/admin/security/2fa/enroll',
         '/api/admin/security/2fa/verify-enable',
         '/adminnarayan/support-security',
+        '/support-admin/reauth',
+        '/api/admin/support-admins/reauth',
       ].includes(url.pathname);
 
       // 3. Reject users whose canonical admin verification fails unless this
@@ -495,7 +497,9 @@ export async function middleware(request: NextRequest) {
         url.pathname === '/adminnarayan/login/challenge' ||
         url.pathname === '/api/admin/auth/2fa-challenge' ||
         url.pathname === '/api/admin/auth/verify-captcha' ||
-        url.pathname === '/api/admin/security/status';
+        url.pathname === '/api/admin/security/status' ||
+        url.pathname === '/support-admin/reauth' ||
+        url.pathname === '/api/admin/support-admins/reauth';
 
       if (!is2FAExemptRoute) {
         const { data: adminProf, error: adminSecurityStateError } = await supabase
@@ -533,6 +537,14 @@ export async function middleware(request: NextRequest) {
               );
             }
 
+            if (!isVerifiedAdmin && isSupportAdminScopedRoute) {
+              // Support users have a separate, server-verified TOTP reauthentication
+              // flow outside the full-admin layout. It restores only the signed
+              // 2FA session and does not create an emergency grant.
+              url.pathname = '/support-admin/reauth';
+              url.search = '';
+              return NextResponse.redirect(url);
+            }
             url.pathname = '/adminnarayan/login/challenge';
             url.searchParams.set('redirectTo', request.nextUrl.pathname);
             return NextResponse.redirect(url);

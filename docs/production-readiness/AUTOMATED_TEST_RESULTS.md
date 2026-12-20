@@ -161,3 +161,15 @@ This section is the latest production snapshot and supersedes older migration co
 - Do not apply the later 20261220290000 maintenance-scheduling migration yet. It would add maintenance schedules and could begin processing due account closures once Vault prerequisites are present. The finalizer remains unscheduled until the owner has reviewed Vault secrets, the retention decision and the B2 cleanup operating procedure.
 
 **Overall release remains NOT MAINNET OR COMMERCIAL READY.** External custody HSM/KMS peer provisioning and ceremony, production mTLS/address reconciliation/recovery, commercial KYT coverage/SLA, Didit compliance profile/webhook/data minimisation, support-admin reauthentication after TOTP expiry, complete migration classification, backup/restore and legal/AML operating gates remain outstanding. Keep PR #113 draft, do not deploy the candidate and do not unlock financial capabilities.
+## Stage XCVII — Support Admin signed-session reauthentication (2026-12-20)
+
+- Added a dedicated /support-admin/reauth page outside the full-admin layout, plus a strictly scoped POST endpoint. It requires an authenticated identity, enabled support grant, unrestricted active profile, canonical exclusion of full-admin identities, enrolled TOTP and the persistent 2FA rate limit.
+- Failed, rate-limited and successful attempts are written to support_admin_activity; no cookie is issued unless the TOTP is valid, rate-limit reset succeeds and the audit insert succeeds.
+- Success issues only the ordinary signed administrator 2FA session cookie. It does not activate/extend a support emergency session and does not consume an emergency use. Emergency-session activation remains a separate, fresh-TOTP action after reauthentication.
+- Middleware permits only the exact support reauthentication page and endpoint within the scoped support route gate. An expired signed TOTP session routes to the support reauthentication page; an expired/revoked emergency grant routes back to the read-only support dashboard. The route is no-indexed and excluded in robots.
+- Focused support reauthentication contract tests: **5/5 pass**. Complete support-admin hardening contract group in the latest full suite: **11/11 pass**. Existing support scope and Superadmin-only route checks remain in force.
+- Latest full npm run test:production-hardening after implementation and UX redirects: **PASS, exit 0, 67.04s**.
+- Next.js build compiled and reached final lint/type validation; a final explicit build exit marker is being captured before commit.
+- Limitation: no real support account/browser was used for a live TOTP reauthentication session. The browser E2E lifecycle remains an operational validation item; static contracts and compile/build evidence do not substitute for it.
+
+**Release status remains NOT READY.** This change does not enable support financial controls, create emergency sessions automatically, change global financial gates or address the independent custody HSM/KMS, KYT, Didit compliance, migration-classification and legal/operational blockers.

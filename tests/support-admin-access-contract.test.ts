@@ -11,6 +11,8 @@ const rootLayout = read("src/app/adminnarayan/layout.tsx");
 const dashboard = read("src/app/adminnarayan/dashboard/page.tsx");
 const shell = read("src/app/adminnarayan/admin-shell.tsx");
 const status = read("src/app/api/admin/support-admins/status/route.ts");
+const reauth = read("src/app/api/admin/support-admins/reauth/route.ts");
+const reauthPage = read("src/app/support-admin/reauth/page.tsx");
 const securityPage = read("src/app/adminnarayan/support-security/page.tsx");
 const securityClient = read("src/app/adminnarayan/support-security/support-security-client.tsx");
 const enroll = read("src/app/api/admin/security/2fa/enroll/route.ts");
@@ -46,6 +48,8 @@ for (const allowed of [
   "'/api/admin/security/2fa/enroll'",
   "'/api/admin/security/2fa/verify-enable'",
   "'/adminnarayan/support-security'",
+  "'/support-admin/reauth'",
+  "'/api/admin/support-admins/reauth'",
 ]) assert.ok(middleware.includes(allowed), "missing support route: " + allowed);
 assert.doesNotMatch(middleware, /'\/api\/admin\/support-admins\/grant-kyc-retries'/);
 assert.doesNotMatch(middleware, /'\/api\/admin\/support-admins\/global-withdrawals'/);
@@ -69,6 +73,12 @@ assert.doesNotMatch(shell, /handleSupportGlobalWithdrawals|supportKycTargetUserI
 
 assert.match(status, /allowSupportReadOnly: true,[\s\S]*allowUnenrolled2FA: true/);
 assert.match(status, /twoFactorEnabled/);
+assert.match(reauth, /verifyAdminTOTPToken\(encryptedSecret, code\)/);
+assert.match(reauth, /SUPPORT_ADMIN_2FA_REAUTH_SUCCEEDED/);
+assert.match(reauth, /createAdmin2FASessionToken\(adminId, securityVersion\)/);
+assert.doesNotMatch(reauth, /activate_support_admin_emergency/);
+assert.match(reauthPage, /support_admin_grants/);
+assert.match(reauthPage, /profileActive/);
 assert.match(securityPage, /allowSupportReadOnly: true,[\s\S]*allowUnenrolled2FA: true/);
 assert.match(securityPage, /auth\.supportAdmin !== true/);
 assert.match(securityClient, /QRCodeSVG/);

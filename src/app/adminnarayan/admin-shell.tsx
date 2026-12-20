@@ -206,6 +206,17 @@ export function AdminShell({
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || result?.success !== true) {
+        if (response.status === 403 && result?.code === "2FA_REQUIRED") {
+          window.location.href = "/support-admin/reauth";
+          return;
+        }
+        if (response.status === 403 && result?.code === "SUPPORT_EMERGENCY_SESSION_REQUIRED") {
+          // The signed 2FA session remains valid, but the separate emergency
+          // grant expired or was revoked. Return to read-only mode to reactivate
+          // a fresh, audited emergency session.
+          window.location.href = "/adminnarayan/dashboard";
+          return;
+        }
         setSupportRestrictionMessage(result?.error || "The account restriction could not be applied.");
         return;
       }
