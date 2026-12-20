@@ -35,6 +35,58 @@ test('fully approved live Didit envelope with all required features qualifies fo
   assert.equal(result.eligible, true);
   assert.equal(result.reason, 'approved');
   assert.deepEqual(result.missingFeatures, []);
+  assert.deepEqual(result.riskWarnings, []);
+});
+
+test('material AML warnings block automatic Tier 2 approval even when Didit reports the AML step Approved', () => {
+  for (const code of [
+    'POSSIBLE_MATCH_FOUND',
+    'MATCH_FOUND',
+    'HIGH_RISK_COUNTRY',
+    'ADVERSE_MEDIA_HIT',
+    'SANCTIONED_ENTITY',
+    'PEP_MATCH',
+  ]) {
+    const payload = makeApprovedPayload();
+    (payload.decision.aml_screenings[0] as Record<string, unknown>).warnings = [
+      { feature: 'AML', risk: code, log_type: 'warning' },
+    ];
+
+    const result = assessDiditApproval(payload, context);
+    assert.equal(result.eligible, false, code);
+    assert.equal(result.reason, 'aml_warning_requires_review', code);
+    assert.deepEqual(result.riskWarnings, [code], code);
+  }
+});
+
+test('ongoing-monitoring informational warning does not block an otherwise clean AML approval', () => {
+  const payload = makeApprovedPayload();
+  (payload.decision.aml_screenings[0] as Record<string, unknown>).warnings = [
+    { feature: 'AML', risk: 'ONGOING_MONITORING_ENABLED', log_type: 'information' },
+  ];
+
+  const result = assessDiditApproval(payload, context);
+  assert.equal(result.eligible, true);
+  assert.equal(result.reason, 'approved');
+  assert.deepEqual(result.riskWarnings, []);
+});
+
+test('decision-level AML warnings and malformed AML warning arrays fail closed', () => {
+  const decisionWarning = makeApprovedPayload();
+  (decisionWarning.decision as unknown as Record<string, unknown>).warnings = [
+    { feature: 'AML', risk: 'SANCTIONED_ENTITY', log_type: 'warning' },
+  ];
+  const blocked = assessDiditApproval(decisionWarning, context);
+  assert.equal(blocked.eligible, false);
+  assert.equal(blocked.reason, 'aml_warning_requires_review');
+  assert.deepEqual(blocked.riskWarnings, ['SANCTIONED_ENTITY']);
+
+  const malformed = makeApprovedPayload();
+  (malformed.decision.aml_screenings[0] as Record<string, unknown>).warnings = 'not-an-array';
+  const failClosed = assessDiditApproval(malformed, context);
+  assert.equal(failClosed.eligible, false);
+  assert.equal(failClosed.reason, 'aml_warning_requires_review');
+  assert.deepEqual(failClosed.riskWarnings, ['MALFORMED_AML_WARNINGS']);
 });
 
 test('sandbox event cannot approve a live production session', () => {

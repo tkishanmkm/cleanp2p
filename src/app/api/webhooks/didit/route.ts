@@ -582,6 +582,9 @@ export async function POST(req: NextRequest) {
             ...safeDecisionSummary,
             automatic_approval_blocked: assessment.reason,
             missing_features: assessment.missingFeatures,
+            ...(assessment.riskWarnings.length > 0
+              ? { risk_warnings: assessment.riskWarnings }
+              : {}),
           },
           buildVendorData(),
         );

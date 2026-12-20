@@ -27,8 +27,10 @@ export type DiditApprovalAssessment = {
     | 'wrong_session_kind'
     | 'outer_status_not_approved'
     | 'decision_status_not_approved'
-    | 'feature_results_incomplete';
+    | 'feature_results_incomplete'
+    | 'aml_warning_requires_review';
   missingFeatures: string[];
+  riskWarnings: string[];
 };
 
 function asObject(value: unknown): Record<string, unknown> | null {
@@ -43,6 +45,84 @@ function hasApprovedResults(value: unknown): boolean {
     const record = asObject(item);
     return typeof record?.status === 'string' && record.status.toLowerCase() === 'approved';
   });
+}
+
+const AML_WARNING_CODES_REQUIRING_REVIEW = new Set([
+  'POSSIBLE_MATCH_FOUND',
+  'MATCH_FOUND',
+  'HIGH_RISK_COUNTRY',
+  'ADVERSE_MEDIA_HIT',
+  'SANCTIONED_ENTITY',
+  'PEP_MATCH',
+]);
+
+function collectAmlRiskWarnings(
+  amlResults: unknown,
+  decisionWarnings: unknown,
+): string[] {
+  const warnings = new Set<string>();
+
+  const addWarnings = (
+    value: unknown,
+    requireAmlFeature: boolean,
+  ): void => {
+    if (value === undefined || value === null) return;
+    if (!Array.isArray(value)) {
+      warnings.add('MALFORMED_AML_WARNINGS');
+      return;
+    }
+
+    for (const item of value) {
+      const record = asObject(item);
+      const rawCode = typeof item === 'string'
+        ? item
+        : typeof record?.risk === 'string'
+          ? record.risk
+          : typeof record?.code === 'string'
+            ? record.code
+            : '';
+      const code = rawCode.trim().toUpperCase();
+      const feature = typeof record?.feature === 'string'
+        ? record.feature.trim().toUpperCase()
+        : '';
+
+      if (requireAmlFeature && feature && feature !== 'AML') continue;
+      if (!requireAmlFeature && feature !== 'AML' && !AML_WARNING_CODES_REQUIRING_REVIEW.has(code) && code !== 'ONGOING_MONITORING_ENABLED') continue;
+
+      if (!code) {
+        warnings.add('UNKNOWN_AML_WARNING');
+        continue;
+      }
+
+      // Ongoing monitoring being enabled is informational: it confirms future
+      // surveillance, not a current adverse finding. Every other AML warning
+      // is routed to human review even if Didit's threshold status says Approved.
+      const logType = typeof record?.log_type === 'string'
+        ? record.log_type.trim().toLowerCase()
+        : '';
+      if (code === 'ONGOING_MONITORING_ENABLED' && (logType === '' || logType === 'information')) {
+        continue;
+      }
+
+      warnings.add(AML_WARNING_CODES_REQUIRING_REVIEW.has(code) ? code : 'UNKNOWN_AML_WARNING');
+    }
+  };
+
+  if (!Array.isArray(amlResults) || amlResults.length === 0) {
+    warnings.add('AML_RESULTS_UNAVAILABLE');
+  } else {
+    for (const item of amlResults) {
+      const record = asObject(item);
+      if (!record) {
+        warnings.add('MALFORMED_AML_RESULT');
+        continue;
+      }
+      addWarnings(record.warnings, true);
+    }
+  }
+
+  addWarnings(decisionWarnings, false);
+  return [...warnings].sort();
 }
 
 /**
@@ -63,10 +143,12 @@ export function assessDiditApproval(
   const result = (
     reason: DiditApprovalAssessment['reason'],
     missingFeatures: string[] = [],
+    riskWarnings: string[] = [],
   ): DiditApprovalAssessment => ({
     eligible: reason === 'approved',
     reason,
     missingFeatures,
+    riskWarnings,
   });
 
   if (!envelope || !decision) return result('invalid_envelope');
@@ -99,5 +181,18 @@ export function assessDiditApproval(
     .map(([feature]) => feature);
 
   if (incomplete.length > 0) return result('feature_results_incomplete', incomplete);
+
+  // Didit can return an Approved AML screening together with a warning when a
+  // risk score is exactly on the approve threshold. Keep material sanctions,
+  // PEP, adverse-media and possible-match warnings out of automatic Tier 2
+  // approval; a human reviewer must resolve them first.
+  const amlRiskWarnings = collectAmlRiskWarnings(
+    decision.aml_screenings,
+    decision.warnings,
+  );
+  if (amlRiskWarnings.length > 0) {
+    return result('aml_warning_requires_review', [], amlRiskWarnings);
+  }
+
   return result('approved');
 }
