@@ -40,7 +40,7 @@ test('disposable PostgreSQL 17 denies exportable signer values through the expos
   let pgProc = null;
   let startupError = '';
   let pool = new pg.Pool({ host, port, user: 'bootstrap', database: 'postgres' });
-  const migrationPath = join(process.cwd(), 'supabase/migrations/20261218122211_deny_exportable_custody_vault_secret_reads.sql');
+  const migrationPath = join(process.cwd(), 'supabase/migrations/20261220053225_deny_exportable_custody_vault_secret_reads.sql');
   try {
     execFileSync(INITDB_BIN, ['-D', clusterDir, '-U', 'bootstrap', '-A', 'trust', '--encoding=UTF8', '--locale=C'], { stdio: 'ignore' });
     pgProc = spawn(POSTGRES_BIN, ['-D', clusterDir, '-p', String(port), '-h', host, ...(process.platform === 'win32' ? [] : ['-k', clusterDir])], { stdio: ['ignore', 'ignore', 'pipe'] });

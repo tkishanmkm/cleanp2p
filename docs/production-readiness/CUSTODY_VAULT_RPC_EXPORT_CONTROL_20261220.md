@@ -31,9 +31,9 @@ Do not add ineffective `REVOKE` statements for the Supabase-managed Vault object
 
 ## Effective candidate hotfix: close the exposed public RPC
 
-Candidate migration: `supabase/migrations/20261218122211_deny_exportable_custody_vault_secret_reads.sql`.
+Applied production migration file: `supabase/migrations/20261220053225_deny_exportable_custody_vault_secret_reads.sql`.
 
-The migration is placed immediately after the production ledger's latest applied version `20261218122210` and before the first later local migration `20261218130000`. It is intentionally a single narrow hotfix, not a batch deployment of the remaining migration backlog.
+Supabase's migration-apply service recorded the applied production version as `20261220053225`; this is the service-generated timestamp, not the originally prepared `20261218122211`. It is a single hotfix, not a batch deployment of the remaining migration backlog. Do not run `db push` until the other pending migrations have been semantically reconciled and ordered.
 
 Preflight verifies the exact public RPC signature, `postgres` ownership, `SECURITY DEFINER`, empty `search_path`, service-role-only execution ACL and the expected old deployed function-body fragments. It refuses unexpected function drift. It then replaces only `public.get_wallet_custody_vault_secret(text)` with an explicit allowlist:
 
@@ -65,13 +65,13 @@ These are read-only source/catalog findings; the function inventory should be re
 - Supabase-managed Vault grants remain present as expected and are **not** represented as revoked.
 - The function retains `postgres` ownership, `SECURITY DEFINER`, empty `search_path` and service-role-only execution.
 
-Local execution is skipped on this Windows session because the logged-in identity belongs to the local Administrators group; this is not a local PG17 pass. The corrected hosted PG17 test must pass before any production migration is applied.
+Local execution is skipped on this Windows session because the logged-in identity belongs to the local Administrators group; this is not a local PG17 pass. Hosted run 47 (`50586061401`) and run 48 (`50586093644`) on candidate `308f8384` both passed the dedicated Vault export-control rehearsal 1/1 and the full PG17 matrix 35/35 (zero failures/skips).
 
 ## Migration-ledger and rollout safety
 
-Production currently has 370 applied migration entries, latest `20261218122210`. The candidate has many later migrations not yet applied. The Vault hotfix prefix `20261218122211` is the next version after the production head, so it can be considered independently without applying the later backlog.
+Production now has **371** applied migration entries. The new record is `20261220053225 / deny_exportable_custody_vault_secret_reads`; the preceding applied head was `20261218122210`. Supabase's apply service assigned the new version using its current timestamp. Many local migrations remain pending between the preceding head and this hotfix timestamp; the migration ledger must be semantically reconciled before any future `db push`.
 
-Production has **not** received this migration. No production DDL, RPC body, ACL, Vault value, secret, Render environment, deployment, Didit setting, wallet balance or release switch was changed while preparing it. After hosted PG17 passes, apply only this one migration through the Supabase migration mechanism, verify its recorded version, and independently test the resulting RPC definition and ACL. Do not deploy or unlock funds-moving functionality as part of this hotfix.
+**This single hotfix has been applied to production.** Independent postflight confirmed the RPC remains postgres-owned, `SECURITY DEFINER`, empty `search_path`, and service-role-only (`anon` and `authenticated` execution false). The stored function definition contains the denial marker and explicit guards for all five mnemonic/private-key names plus the public address allowlist. No Vault value or managed Vault ACL was changed. No Render deployment, Didit activation, wallet balance, or financial release switch was changed.
 
 ## Remaining custody blockers
 
