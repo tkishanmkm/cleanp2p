@@ -334,6 +334,37 @@ test('Didit runtime webhook & KYC data minimisation suite', async (t) => {
     assert.equal(applyCall.args.p_vendor_data.document_fingerprint_hash, expectedHash);
   });
 
+  await t.test('Approved envelope with material AML warning is atomically persisted as In Review', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const payload = buildApprovedPayload(now);
+    const decision = payload.decision as Record<string, any>;
+    decision.aml_screenings[0].warnings = [
+      { feature: 'AML', risk: 'POSSIBLE_MATCH_FOUND', log_type: 'warning' },
+    ];
+
+    const res = await POST(buildSignedRequest(payload, { tsHeader: now }));
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), {
+      received: true,
+      status: 'in_review',
+      review_required: true,
+    });
+
+    const applyCall = dbCalls.find((c) => c.op === 'rpc' && c.target === 'apply_didit_webhook_state');
+    assert.ok(applyCall, 'must persist the risk warning through the atomic KYC state RPC');
+    assert.equal(applyCall.args.p_profile_patch.kyc_status, 'in_review');
+    assert.equal(applyCall.args.p_profile_patch.is_verified, false);
+    assert.equal(applyCall.args.p_profile_patch.id_verified, false);
+    assert.equal(applyCall.args.p_verification_status, 'PENDING_REVIEW');
+    assert.equal(applyCall.args.p_decision.automatic_approval_blocked, 'aml_warning_requires_review');
+    assert.deepEqual(applyCall.args.p_decision.risk_warnings, ['POSSIBLE_MATCH_FOUND']);
+    assert.equal(
+      JSON.stringify(applyCall.args.p_decision).includes('Asha Sharma'),
+      false,
+      'AML review audit metadata must not duplicate identity data',
+    );
+  });
+
   await t.test('duplicate HMAC fingerprint in kyc_identity_fingerprints bans duplicate account cleanly', async () => {
     const existingHash = computeKycDocumentFingerprint('IND-9988-7766', FINGERPRINT_SECRET)!;
     mockState.fingerprintRows = [{ user_id: '99999999-9999-4999-8999-999999999999', id_document_number_hash: existingHash }];

@@ -3609,3 +3609,9 @@ Next: continue the read-only production dependency crosswalk and provider contra
 - No production migration, ACL, RLS, Auth setting, cron, secret, Render deploy, Didit published workflow, Didit webhook destination, KYC session, signing, broadcast, balance movement or financial release setting changed. Mainnet remains NOT READY.
 
 Next: commit the Didit warning hardening and Didit audit record on the isolated candidate branch, update existing draft PR #113 using a fast-forward-only ref update, verify hosted CI for the new head, then continue with the independent production migration semantic crosswalk and signer/KYT external blockers.
+## Stage XC — Didit webhook AML warning persistence verified (2026-12-20)
+
+- Added a mocked signed-webhook runtime regression in `tests/didit-webhook-runtime.test.ts`: a valid outer `Approved` event with AML `POSSIBLE_MATCH_FOUND` is acknowledged but persisted atomically as `in_review` / `PENDING_REVIEW`, with `is_verified=false`, `id_verified=false` and only the stable warning code written to the decision audit. Test also verifies the warning audit does not copy identity fields.
+- Re-ran `npx tsx --test tests/didit-decision-contract.test.ts tests/didit-webhook-runtime.test.ts`: 21/21 pass, zero fail/skip. Static KYC/webhook/persistence/security contracts: 24/24 pass, zero fail/skip. `npm run typecheck` PASS and `git diff --check` PASS.
+- The additional runtime evidence is documented in `docs/production-readiness/DIDIT_PRODUCTION_AUDIT_20261220.md`. These are mocked code-level tests, not a real Didit delivery or production KYC approval.
+- The test and documentation are staged for the next isolated-branch commit; PR #113 remains draft. No production config, Didit published workflow, webhook, KYC session, production DB, or money movement changed.

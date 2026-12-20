@@ -66,3 +66,8 @@
 - This is source/test evidence only. It is not a live KYC provider end-to-end proof or a commercial compliance opinion.
 - The published Didit workflow remains version 5 and unchanged. Only an unpublished draft has monitoring disabled. No Didit verification was initiated; no document, face image, liveness video, PII, raw credential, webhook secret or API key was retrieved or transmitted.
 - Mainnet remains NOT READY. Keep KYC session creation, deposits, withdrawals, sweeps, signing and broadcast disabled until all external and operational release gates are independently passed.
+## Runtime persistence regression added after initial audit
+
+- Added `tests/didit-webhook-runtime.test.ts` coverage that submits a correctly HMAC-signed mock Didit `status.updated` payload whose outer and AML feature statuses are `Approved` but whose AML warning is `POSSIBLE_MATCH_FOUND`.
+- The mocked route test verifies HTTP 200 acknowledgment with `status: in_review`, then inspects the atomic `apply_didit_webhook_state` RPC arguments and proves `kyc_status=in_review`, `is_verified=false`, `id_verified=false`, verification status `PENDING_REVIEW`, `automatic_approval_blocked=aml_warning_requires_review`, and only `risk_warnings=['POSSIBLE_MATCH_FOUND']` is persisted. It also asserts the safe AML audit object does not duplicate the person's full name.
+- Re-run after adding the persistence test: Didit decision + runtime tests 21/21 pass; Didit route/static persistence/security tests 24/24 pass; TypeScript PASS; `git diff --check` PASS. This is mocked runtime evidence, not a provider-generated production webhook delivery.
