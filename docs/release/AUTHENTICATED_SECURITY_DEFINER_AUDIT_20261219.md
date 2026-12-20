@@ -1,4 +1,4 @@
-﻿# WAYONES — Authenticated SECURITY DEFINER Authorization Audi
+# WAYONES � Authenticated SECURITY DEFINER Authorization Audi
 
 **Audit date:** 2026-12-19
 **Source branch:** wayones/full-app-production-closure-20261219
@@ -15,7 +15,7 @@ The most material application-level bypass was in POST /api/p2p/appeals: the rou
 
 ## 1. Function-by-function classification
 
-### Backend-only helpers — browser execution removed in candidate migrations
+### Backend-only helpers � browser execution removed in candidate migrations
 
 | Function | Production caller evidence | Branch disposition |
 |---|---|---|
@@ -25,7 +25,7 @@ The most material application-level bypass was in POST /api/p2p/appeals: the rou
 
 The caller review did not find a browser-side direct RPC call for these three functions. The service-role route is the supported interface; direct browser execution is not needed.
 
-### Authenticated user-facing functions — grants retained with identity checks
+### Authenticated user-facing functions � grants retained with identity checks
 
 | Function | Authorization boundary reviewed |
 |---|---|
@@ -50,7 +50,7 @@ These functions legitimately support authenticated application actions or RLS/po
 ## 2. Branch remediations
 
 1. Hardened POST /api/p2p/appeals to use the authenticated Supabase client and call submit_p2p_appeal with p_restriction_id, p_event_id, p_trade_id, p_reason, and p_evidence_refs. Removed privileged direct insertion and the weaker restriction-only pre-check. Malformed supplied IDs are rejected, at least one reference is required, and evidence refs are bounded to at most 20 non-empty strings of at most 2,048 characters.
-2. Updated 20261219190000_fail_closed_active_trade_count_rpc.sql to revoke direct authenticated execution from count_user_active_trades while preserving service_role and postgres trigger-owner execution.
+2. Updated 20261220070217_fail_closed_active_trade_count_rpc.sql to revoke direct authenticated execution from count_user_active_trades while preserving service_role and postgres trigger-owner execution.
 3. Updated 20261219191000_fail_closed_p2p_capacity_rpc.sql to revoke direct authenticated execution from get_user_p2p_trade_capacity and compute_user_p2p_30d_reputation while preserving service_role execution.
 4. Added 20261219210000_harden_aal2_totp_security_definer_paths.sql. It checks exact function signatures, postgres ownership, SECURITY DEFINER mode, current expected search_path and existing grants before moving assert_current_session_aal2(boolean) and user_has_verified_supabase_totp(uuid) to an empty search_path. Postconditions verify that authenticated/service_role grants remain and anon remains denied.
 5. Added static regression tests for appeal-RPC routing, backend-only P2P helper grants, and MFA/TOTP search_path preservation. Added these tests to test:production-hardening. Updated the disposable PG17 P2P rehearsal to verify backend-only ACLs and retained service-role access.
@@ -76,3 +76,15 @@ The candidate ACL changes are safe only with their documented application call p
 
 **Release verdict: NOT MAINNET READY.** Signer provisioning, commercial KYT, migration reconciliation/application, current hardening deployment, worker proof, backup/restore proof, and live compliance configuration remain separate blockers.
 \n
+## Current production delta — 2026-12-20 (supersedes the original read-only rollout statement)
+
+The original 19 December audit above described a read-only state. Two of its targeted fixes have since been applied separately to production:
+
+- `20261220054417 / harden_p2p_appeal_reference_ownership`: live `submit_p2p_appeal` now validates authenticated ownership and all supplied restriction/event/trade cross-links, limits evidence references, and grants EXECUTE only to `authenticated` (not `anon` or `service_role`). The application route already uses the caller's authenticated Supabase client.
+- `20261220070217 / fail_closed_active_trade_count_rpc`: live `count_user_active_trades(uuid)` now rejects missing-UID authenticated calls, denies direct authenticated/anon RPC execution, and preserves `service_role` plus the postgres-owned trusted trigger path. The live ad-enforcement trigger remains installed and retains its internal call path.
+
+Supabase's current Auth/Database Security Advisor after the count ACL hotfix reports **17** authenticated-executable SECURITY DEFINER warnings (down from 18), not 18. The remaining P2P warnings are `get_user_p2p_trade_capacity` and `compute_user_p2p_30d_reputation`; they still require the pending capacity/reputation migration. That candidate now recognizes exactly two reviewed function-source generations and replaces the complete identity block for each. In the deployed production generation, it replaces both the null-ID test and the later self-only role/UID predicate, and postflight rejects any surviving old predicate. The disposable P2P rehearsal tests both source generations and reapplies the production-style generation for idempotency. The pending ACL-only migration additionally validates the full live helper call graph; catalog inspection across all schemas found only the three reviewed postgres-owned trigger helpers calling count/reputation, and no function directly calling capacity.
+
+The two MFA helper search paths (`assert_current_session_aal2(boolean)` and `user_has_verified_supabase_totp(uuid)`) are still non-empty and their empty-path migration remains pending. Leaked-password protection and insufficient MFA options also remain Auth configuration warnings.
+
+Production Render remains on `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539`; no application deployment or P2P/financial release switch was changed. Mainnet remains NOT READY.

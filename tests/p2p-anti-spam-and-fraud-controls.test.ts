@@ -83,11 +83,15 @@ function makeMockAdminClient(options: {
 
 test('P2P capacity SECURITY DEFINER RPCs reject missing subjects and cross-user reads while preserving trigger-only participant evaluation', () => {
   const countRpcMigration = fs.readFileSync(
-    path.join(process.cwd(), 'supabase/migrations/20261219190000_fail_closed_active_trade_count_rpc.sql'),
+    path.join(process.cwd(), 'supabase/migrations/20261220070217_fail_closed_active_trade_count_rpc.sql'),
     'utf8',
   );
   const capacityRpcMigration = fs.readFileSync(
     path.join(process.cwd(), 'supabase/migrations/20261219191000_fail_closed_p2p_capacity_rpc.sql'),
+    'utf8',
+  );
+  const helperAclMigration = fs.readFileSync(
+    path.join(process.cwd(), 'supabase/migrations/20261220232000_restrict_p2p_helper_rpc_acl.sql'),
     'utf8',
   );
 
@@ -113,6 +117,20 @@ test('P2P capacity SECURITY DEFINER RPCs reject missing subjects and cross-user 
   assert.ok(capacityRpcMigration.includes('pg_catalog.pg_trigger_depth() = 0'));
   assert.ok(capacityRpcMigration.includes('WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1'));
   assert.ok(capacityRpcMigration.includes('P2P_REPUTATION_CALLER_BOUNDARY_PREFLIGHT_FAILED'));
+  assert.ok(capacityRpcMigration.includes('P2P_CAPACITY_RPC_POSTFLIGHT_OWNER_PATH_OR_ACL_FAILED'));
+  assert.ok(capacityRpcMigration.includes('P2P_REPUTATION_RPC_POSTFLIGHT_CALLER_BOUNDARY_MISSING'));
+  assert.ok(capacityRpcMigration.includes('P2P_REPUTATION_TRIGGER_CALLER_POSTFLIGHT_FAILED'));
+  assert.ok(capacityRpcMigration.includes('v_legacy_declare_anchor'));
+  assert.ok(capacityRpcMigration.includes('v_production_declare_anchor'));
+  assert.ok(capacityRpcMigration.includes('v_legacy_identity_anchor'));
+  assert.ok(capacityRpcMigration.includes('v_production_identity_anchor'));
+  assert.ok(capacityRpcMigration.includes('v_production_identity_patch'));
+  assert.ok(capacityRpcMigration.includes('complete identity-guard anchors must match one reviewed source generation exactly'));
+  assert.ok(capacityRpcMigration.includes("pg_catalog.strpos(v_rep_definition, 'IF v_role NOT IN (''service_role'', ''postgres'')') > 0"));
+  assert.ok(helperAclMigration.includes('P2P trigger-side helper call graph differs'));
+  assert.ok(helperAclMigration.includes('Earlier isolated hardening migrations may already have removed the'));
+  assert.ok(helperAclMigration.includes('REVOKE EXECUTE ON FUNCTION public.count_user_active_trades(uuid) FROM authenticated'));
+  assert.ok(helperAclMigration.includes('P2P helper % least-privilege ACL postcondition failed.'));
 });
 
 test('P2P appeals permit only one pending appeal per restriction, event, or trade', () => {
@@ -406,7 +424,7 @@ test('appeal submission API delegates persistence to the authenticated ownership
 });
 
 test('P2P capacity and reputation SECURITY DEFINER RPCs are backend-only while triggers retain owner execution', () => {
-  const countRpcMigration = fs.readFileSync(path.join(process.cwd(), 'supabase/migrations/20261219190000_fail_closed_active_trade_count_rpc.sql'), 'utf8');
+  const countRpcMigration = fs.readFileSync(path.join(process.cwd(), 'supabase/migrations/20261220070217_fail_closed_active_trade_count_rpc.sql'), 'utf8');
   const capacityRpcMigration = fs.readFileSync(path.join(process.cwd(), 'supabase/migrations/20261219191000_fail_closed_p2p_capacity_rpc.sql'), 'utf8');
   assert.match(countRpcMigration, /REVOKE ALL ON FUNCTION public\.count_user_active_trades\(uuid\) FROM PUBLIC, anon, authenticated/);
   assert.match(countRpcMigration, /GRANT EXECUTE ON FUNCTION public\.count_user_active_trades\(uuid\) TO service_role/);

@@ -5,23 +5,23 @@
 - **Branch:** `wayones/full-app-production-closure-20261219`
 - **Production Supabase project:** `eaiwgfxoiwxepinvcykg`
 - **Non-production rehearsal project:** `tazvjyrdondcrdrkggqe`
-- **Original scope:** read-only production preflight, bounded PostgreSQL 17.11 transactional rehearsal, rollback verification. At the time, no production changes and no persistent staging changes were made. On 2026-12-20 the appeal-ownership migration was subsequently applied as a separate targeted hotfix.
+- **Original scope:** read-only production preflight, bounded PostgreSQL 17.11 transactional rehearsal, rollback verification. At the time, no production changes and no persistent staging changes were made. On 2026-12-20 the appeal-ownership and active-trade count migrations were subsequently applied as separate targeted hotfixes.
 
 ## Executive decision
 
-This document records the original 19 December preflight. Since that rehearsal, the appeal-ownership migration has been applied separately to production as version `20261220054417`; the remaining four migrations below are still pending. The original five migrations were source-inspected and passed a bounded transactional rehearsal on the connected PostgreSQL 17.11 non-production project:
+This document records the original 19 December preflight and subsequent isolated production hotfixes. The appeal-ownership migration is applied as `20261220054417`, and the active-trade count migration is applied as `20261220070217`; three of the original five migrations remain pending: MFA search-path hardening, P2P capacity/reputation trigger-context hardening, and pending-appeal deduplication. The original five migrations were source-inspected and passed a bounded transactional rehearsal on the connected PostgreSQL 17.11 non-production project:
 
 1. `20261220054417_harden_p2p_appeal_reference_ownership.sql`
 2. `20261219180000_harden_mfa_security_definer_search_path.sql`
-3. `20261219190000_fail_closed_active_trade_count_rpc.sql`
+3. `20261220070217_fail_closed_active_trade_count_rpc.sql`
 4. `20261219191000_fail_closed_p2p_capacity_rpc.sql`
 5. `20261219192000_prevent_duplicate_pending_p2p_appeals.sql`
 
-**This is not authorization to deploy these migrations to production.** The connected staging project has only nine migration-ledger entries and does not have the production P2P/MFA schema. The rehearsal therefore used temporary compatibility objects inside a single transaction. A production-equivalent staging restore, complete migration-history reconciliation, reviewed deployment path, and post-deploy regression remain mandatory. All production trade, ad, transfer, deposit-credit, and withdrawal controls must stay closed.
+**This is not authorization to deploy the three remaining pending migrations to production.** The connected staging project has only nine migration-ledger entries and does not have the production P2P/MFA schema. The rehearsal therefore used temporary compatibility objects inside a single transaction. A production-equivalent staging restore, complete migration-history reconciliation, reviewed deployment path, and post-deploy regression remain mandatory. All production trade, ad, transfer, deposit-credit, and withdrawal controls must stay closed.
 
 ## Production preflight findings (read-only)
 
-At the time of this original preflight, production PostgreSQL was 17.6 and the latest recorded migration was `20261218122210 use_aal2_session_helper_in_rls`. As of the 20 December reconciliation, `20261220054417 harden_p2p_appeal_reference_ownership` is applied; the other four original migrations remain unapplied.
+At the time of this original preflight, production PostgreSQL was 17.6 and the latest recorded migration was `20261218122210 use_aal2_session_helper_in_rls`. As of the 20 December reconciliation, `20261220054417 harden_p2p_appeal_reference_ownership` and `20261220070217 fail_closed_active_trade_count_rpc` are applied; the remaining three original migrations are pending.
 
 The exact live function and data checks returned:
 
@@ -31,7 +31,7 @@ The exact live function and data checks returned:
 | `user_has_verified_supabase_totp(uuid)` search path | `public, auth, pg_temp` (not empty) |
 | Reputation RPC's expected rewrite anchor | Present |
 | Reputation RPC already trigger-aware | No |
-| Active-trade count missing-subject guard | Missing |
+| Active-trade count missing-subject guard | Missing at original preflight; fixed by production migration `20261220070217` |
 | P2P capacity missing-subject guard | Missing |
 | Pending duplicate appeal groups by restriction | 0 |
 | Pending duplicate appeal groups by event | 0 |
@@ -57,15 +57,17 @@ Sets `search_path = ''` for the two existing SECURITY DEFINER helpers:
 
 **Preconditions:** both exact function signatures must exist. Their bodies must continue to use schema-qualified object references and catalog-qualified built-ins.
 
-### 3. `20261219190000_fail_closed_active_trade_count_rpc.sql`
+### 3. `20261220070217_fail_closed_active_trade_count_rpc.sql`
 
-Replaces `count_user_active_trades(uuid)`. Authenticated calls require a non-null JWT subject. A user may request their own count directly; counterparty evaluation is permitted only while a database trigger is on-stack. Other callers must be the trusted service/database roles. The function has an empty search path and tightly scoped grants.
+Replaces `count_user_active_trades(uuid)`. Authenticated calls require a non-null JWT subject. A user may request their own count directly inside trusted trigger evaluation; counterparty evaluation is permitted only while a database trigger is on-stack. Other callers must be the trusted service/database roles. The function has an empty search path and tightly scoped grants.
+
+**Applied 2026-12-20:** Supabase recorded version `20261220070217`. Postflight confirms postgres ownership, SECURITY DEFINER, empty search_path, authenticated/anon EXECUTE false, service_role/postgres EXECUTE true, and the existing postgres-owned ad-enforcement trigger can still call the helper. Hosted runs 51/52 passed the P2P rehearsal with the SQL body before final migration-filename reconciliation; the current branch is being rerun with the renamed file and expanded assertions.
 
 ### 4. `20261219191000_fail_closed_p2p_capacity_rpc.sql`
 
-Replaces `get_user_p2p_trade_capacity(uuid)` with strict self-only/missing-subject checks, and patches `compute_user_p2p_30d_reputation(uuid)` to permit counterparty evaluation only while a database trigger is on-stack. The migration contains a fail-closed text-anchor guard: if the expected existing reputation function body is not found and the trigger-depth guard is not already present, the migration aborts rather than applying an uncertain rewrite.
+Replaces `get_user_p2p_trade_capacity(uuid)` with non-null subject/self-scope checks, revokes direct authenticated/anon execution and retains the service-role server route. It also patches `compute_user_p2p_30d_reputation(uuid)` to permit counterparty evaluation only while a database trigger is on-stack, and revokes direct authenticated/anon execution while preserving service-role and postgres-owned trigger access. The dynamic preflight recognizes either of two reviewed declaration generations and pairs each only with its complete matching identity block. The production-generation anchor includes both its null-ID check and its later self-only role/UID predicate; both are replaced together. Unknown or mixed generations abort. Postflight checks postgres ownership, SECURITY DEFINER, empty search_path, final ACLs, the caller-boundary marker, the trigger-depth rule, removal of the old `IF v_role NOT IN ('service_role','postgres')` predicate, and the postgres-owned trigger call path. The disposable P2P rehearsal now applies the migration on both generations and repeats the production-generation rewrite to verify idempotency.
 
-**Production preflight specifically verified that the expected old anchor is present and that the trigger-depth condition is not already present.** Recheck this immediately before application because any intervening function replacement can change the patch input.
+**Production preflight:** both exact function signatures exist, expected old identity guards occur once, and the ad-enforcement/reputation callers are postgres-owned SECURITY DEFINER functions. **This migration is still pending production application.** Hosted PG17 must pass the final corrected source-generation and postflight logic before it is applied.
 
 ### 5. `20261219192000_prevent_duplicate_pending_p2p_appeals.sql`
 
@@ -103,9 +105,9 @@ The staging rehearsal is deliberately classified as a **bounded SQL-body and aut
 
 ## Production application blockers
 
-Do not run `supabase db push`, `supabase migration repair`, raw production SQL, or manual migration-ledger edits as a shortcut.
+Do not run `supabase db push`, `supabase migration repair`, raw production SQL, or manual migration-ledger edits as a shortcut. The two applied hotfixes were sent individually through the Supabase migration-apply service after exact preflight and hosted PostgreSQL rehearsal; each service-generated version was then reconciled to its local filename and test references.
 
-The broader reconciliation remains unresolved: production has 370 migration-ledger rows, while the repository inventory includes 181 local-only unmatched migrations and 26 alternate-timestamp/name matches, alongside recovered production-only migration statements. These files require semantic reconciliation before selecting any production deployment route. A normal bulk push could apply unrelated historical schema changes before reaching these five new versions.
+The broader reconciliation remains unresolved: production currently has 373 migration-ledger rows, while the historical repository inventory includes 181 local-only unmatched migrations and 26 alternate-timestamp/name matches, alongside recovered production-only migration statements. The exact current inventory must be regenerated after the three remaining pending migrations have been reconciled. These files require semantic reconciliation before selecting any production deployment route. A normal bulk push could apply unrelated historical schema changes before reaching these five new versions.
 
 Before deployment:
 1. Finish statement/object-level reconciliation of the remaining migration-history differences.
@@ -115,10 +117,10 @@ Before deployment:
 5. Apply only through a reviewed forward-only migration release process after the history is reconciled.
 6. Verify the production migration ledger and all function definitions, grants, search paths, trigger behavior, unique indexes, and application tests after deployment.
 
-No production SQL, migration state, secrets, environment variables, feature flags, or service deployments were changed during this work.
+No production changes were made during the original 19 December preflight. On 20 December, the two P2P hotfixes documented here were applied separately; the custody Vault RPC hotfix was also applied as `20261220053225` in the companion custody audit. No secret values, environment variables, feature flags, or service deployments were changed.
 
 ## Current release status
 
-**P2P migration source and bounded rehearsal: PASS. Production deployment: BLOCKED. Mainnet release: NOT READY.**
+**P2P appeal ownership and active-trade count hotfixes: applied and postflight verified. Capacity/reputation, MFA search-path and pending-appeal deduplication migrations: pending fresh hosted PG17 verification and isolated application. Mainnet release: NOT READY.**
 
 Keep trading, advertising, transfers, deposit credit, withdrawals, signer dispatch, and other financial release gates closed until the complete database, signer, KYT, backup/restore, worker, and application release gates have passed.

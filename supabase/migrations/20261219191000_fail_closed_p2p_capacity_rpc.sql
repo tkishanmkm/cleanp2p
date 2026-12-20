@@ -77,9 +77,12 @@ DO $migration$
 DECLARE
   v_signature regprocedure := 'public.compute_user_p2p_30d_reputation(uuid)'::regprocedure;
   v_definition text;
-  v_declare_anchor text := $anchor$DECLARE
+  -- Support the two reviewed definitions: the original local P2P function
+  -- and the production self-scoped version introduced after that migration.
+  -- Exactly one declaration anchor and the exact old identity guard must match.
+  v_legacy_declare_anchor text := $anchor$DECLARE
   v_now timestamptz := pg_catalog.clock_timestamp();$anchor$;
-  v_declare_patch text := $patch$DECLARE
+  v_legacy_declare_patch text := $patch$DECLARE
   v_caller_id uuid := auth.uid();
   v_role text := COALESCE(
     NULLIF(auth.role(), ''),
@@ -87,10 +90,29 @@ DECLARE
     current_user
   );
   v_now timestamptz := pg_catalog.clock_timestamp();$patch$;
-  v_identity_anchor text := $anchor$  IF p_user_id IS NULL THEN
+  v_production_declare_anchor text := $anchor$DECLARE
+  v_caller_id uuid := (SELECT auth.uid());
+  v_role text := COALESCE(
+    NULLIF((SELECT auth.role()), ''),
+    NULLIF(pg_catalog.current_setting('role', true), ''),
+    current_user
+  );
+  v_now timestamptz := pg_catalog.clock_timestamp();$anchor$;
+  v_production_declare_patch text := $patch$DECLARE
+  v_caller_id uuid := (SELECT auth.uid());
+  v_role text := COALESCE(
+    NULLIF((SELECT auth.role()), ''),
+    NULLIF(NULLIF(pg_catalog.current_setting('role', true), 'none'), ''),
+    current_user
+  );
+  v_now timestamptz := pg_catalog.clock_timestamp();$patch$;
+  -- The legacy function has only the null-ID guard. The deployed
+  -- self-scoped generation also has a second role/UID guard; replace both
+  -- blocks together so its old self-only predicate cannot survive.
+  v_legacy_identity_anchor text := $anchor$  IF p_user_id IS NULL THEN
     RAISE EXCEPTION 'User ID required' USING ERRCODE = '22023';
   END IF;$anchor$;
-  v_identity_patch text := $patch$  IF p_user_id IS NULL THEN
+  v_legacy_identity_patch text := $patch$  IF p_user_id IS NULL THEN
     RAISE EXCEPTION 'User ID required' USING ERRCODE = '22023';
   END IF;
 
@@ -108,8 +130,37 @@ DECLARE
     RAISE EXCEPTION 'Authenticated or trusted database role required.'
       USING ERRCODE = '42501';
   END IF;$patch$;
-  v_declare_count integer;
-  v_identity_count integer;
+  v_production_identity_anchor text := $anchor$  IF p_user_id IS NULL THEN
+    RAISE EXCEPTION 'User ID required' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_role NOT IN ('service_role', 'postgres')
+     AND (v_caller_id IS NULL OR v_caller_id IS DISTINCT FROM p_user_id) THEN
+    RAISE EXCEPTION 'Cannot inspect another user P2P reputation.'
+      USING ERRCODE = '42501';
+  END IF;$anchor$;
+  v_production_identity_patch text := $patch$  IF p_user_id IS NULL THEN
+    RAISE EXCEPTION 'User ID required' USING ERRCODE = '22023';
+  END IF;
+
+  -- WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1
+  IF v_role = 'authenticated' THEN
+    IF v_caller_id IS NULL
+       OR (
+         v_caller_id IS DISTINCT FROM p_user_id
+         AND pg_catalog.pg_trigger_depth() = 0
+       ) THEN
+      RAISE EXCEPTION 'Cannot inspect another user P2P reputation.'
+        USING ERRCODE = '42501';
+    END IF;
+  ELSIF v_role NOT IN ('service_role', 'postgres') THEN
+    RAISE EXCEPTION 'Authenticated or trusted database role required.'
+      USING ERRCODE = '42501';
+  END IF;$patch$;
+  v_legacy_declare_count integer;
+  v_production_declare_count integer;
+  v_legacy_identity_count integer;
+  v_production_identity_count integer;
 BEGIN
   SELECT pg_catalog.pg_get_functiondef(v_signature)
     INTO v_definition;
@@ -117,21 +168,42 @@ BEGIN
   IF pg_catalog.strpos(v_definition, 'WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1') > 0 THEN
     NULL;
   ELSE
-    v_declare_count := (
+    v_legacy_declare_count := (
       pg_catalog.length(v_definition)
-      - pg_catalog.length(pg_catalog.replace(v_definition, v_declare_anchor, ''))
-    ) / pg_catalog.length(v_declare_anchor);
-    v_identity_count := (
+      - pg_catalog.length(pg_catalog.replace(v_definition, v_legacy_declare_anchor, ''))
+    ) / pg_catalog.length(v_legacy_declare_anchor);
+    v_production_declare_count := (
       pg_catalog.length(v_definition)
-      - pg_catalog.length(pg_catalog.replace(v_definition, v_identity_anchor, ''))
-    ) / pg_catalog.length(v_identity_anchor);
+      - pg_catalog.length(pg_catalog.replace(v_definition, v_production_declare_anchor, ''))
+    ) / pg_catalog.length(v_production_declare_anchor);
+    v_legacy_identity_count := (
+      pg_catalog.length(v_definition)
+      - pg_catalog.length(pg_catalog.replace(v_definition, v_legacy_identity_anchor, ''))
+    ) / pg_catalog.length(v_legacy_identity_anchor);
+    v_production_identity_count := (
+      pg_catalog.length(v_definition)
+      - pg_catalog.length(pg_catalog.replace(v_definition, v_production_identity_anchor, ''))
+    ) / pg_catalog.length(v_production_identity_anchor);
 
-    IF v_declare_count <> 1 OR v_identity_count <> 1 THEN
-      RAISE EXCEPTION 'P2P_REPUTATION_CALLER_BOUNDARY_PREFLIGHT_FAILED: expected exact reviewed declaration and identity anchors';
+    IF v_legacy_declare_count + v_production_declare_count <> 1
+       OR (
+         v_legacy_declare_count = 1
+         AND (v_legacy_identity_count <> 1 OR v_production_identity_count <> 0)
+       )
+       OR (
+         v_production_declare_count = 1
+         AND (v_production_identity_count <> 1 OR v_legacy_identity_count <> 0)
+       ) THEN
+      RAISE EXCEPTION 'P2P_REPUTATION_CALLER_BOUNDARY_PREFLIGHT_FAILED: declaration and complete identity-guard anchors must match one reviewed source generation exactly';
     END IF;
 
-    v_definition := pg_catalog.replace(v_definition, v_declare_anchor, v_declare_patch);
-    v_definition := pg_catalog.replace(v_definition, v_identity_anchor, v_identity_patch);
+    IF v_legacy_declare_count = 1 THEN
+      v_definition := pg_catalog.replace(v_definition, v_legacy_declare_anchor, v_legacy_declare_patch);
+      v_definition := pg_catalog.replace(v_definition, v_legacy_identity_anchor, v_legacy_identity_patch);
+    ELSE
+      v_definition := pg_catalog.replace(v_definition, v_production_declare_anchor, v_production_declare_patch);
+      v_definition := pg_catalog.replace(v_definition, v_production_identity_anchor, v_production_identity_patch);
+    END IF;
     EXECUTE v_definition;
   END IF;
 END;
@@ -142,5 +214,63 @@ $migration$;
 -- a separately callable SECURITY DEFINER reputation oracle to browser roles.
 REVOKE ALL ON FUNCTION public.compute_user_p2p_30d_reputation(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.compute_user_p2p_30d_reputation(uuid) TO service_role;
+
+-- Verify the browser-facing RPC boundary and preserved trusted trigger helpers.
+DO $postflight$
+DECLARE
+  v_rep_definition text;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_proc p
+    WHERE p.oid = pg_catalog.to_regprocedure('public.get_user_p2p_trade_capacity(uuid)')
+      AND pg_catalog.pg_get_userbyid(p.proowner) = 'postgres'
+      AND p.prosecdef IS TRUE
+      AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=""']
+      AND pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'P2P_CAPACITY_RPC_POSTFLIGHT_OWNER_PATH_OR_ACL_FAILED';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_proc p
+    WHERE p.oid = pg_catalog.to_regprocedure('public.compute_user_p2p_30d_reputation(uuid)')
+      AND pg_catalog.pg_get_userbyid(p.proowner) = 'postgres'
+      AND p.prosecdef IS TRUE
+      AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=""']
+      AND pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'P2P_REPUTATION_RPC_POSTFLIGHT_OWNER_PATH_OR_ACL_FAILED';
+  END IF;
+
+  SELECT pg_catalog.pg_get_functiondef(p.oid)
+    INTO v_rep_definition
+  FROM pg_catalog.pg_proc p
+  WHERE p.oid = pg_catalog.to_regprocedure('public.compute_user_p2p_30d_reputation(uuid)');
+
+  IF pg_catalog.strpos(v_rep_definition, 'WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1') = 0
+     OR pg_catalog.strpos(v_rep_definition, 'v_caller_id IS NULL') = 0
+     OR pg_catalog.strpos(v_rep_definition, 'pg_trigger_depth() = 0') = 0
+     OR pg_catalog.strpos(v_rep_definition, 'IF v_role NOT IN (''service_role'', ''postgres'')') > 0 THEN
+    RAISE EXCEPTION 'P2P_REPUTATION_RPC_POSTFLIGHT_CALLER_BOUNDARY_MISSING';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_proc p
+    WHERE p.oid = pg_catalog.to_regprocedure('public.enforce_p2p_ad_spam_and_pair_limits()')
+      AND pg_catalog.pg_get_userbyid(p.proowner) = 'postgres'
+      AND p.prosecdef IS TRUE
+      AND pg_catalog.has_function_privilege('postgres', 'public.compute_user_p2p_30d_reputation(uuid)', 'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'P2P_REPUTATION_TRIGGER_CALLER_POSTFLIGHT_FAILED';
+  END IF;
+END;
+$postflight$;
 
 COMMIT;

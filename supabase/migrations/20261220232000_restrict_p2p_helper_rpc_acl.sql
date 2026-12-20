@@ -24,10 +24,12 @@ BEGIN
       RAISE EXCEPTION 'P2P helper % is not the exact reviewed postgres-owned SECURITY DEFINER routine with an empty search_path.', v_function;
     END IF;
 
-    IF NOT pg_catalog.has_function_privilege('authenticated', v_function, 'EXECUTE')
-       OR pg_catalog.has_function_privilege('anon', v_function, 'EXECUTE')
+    -- Earlier isolated hardening migrations may already have removed the
+    -- authenticated grant. Accept either starting state; this migration's
+    -- postflight below requires the final least-privilege state.
+    IF pg_catalog.has_function_privilege('anon', v_function, 'EXECUTE')
        OR NOT pg_catalog.has_function_privilege('service_role', v_function, 'EXECUTE') THEN
-      RAISE EXCEPTION 'P2P helper % has unexpected authenticated/anon/service_role ACLs.', v_function;
+      RAISE EXCEPTION 'P2P helper % has unexpected anon/service_role ACLs.', v_function;
     END IF;
   END LOOP;
 

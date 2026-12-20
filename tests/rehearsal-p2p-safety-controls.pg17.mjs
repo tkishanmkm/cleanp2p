@@ -83,12 +83,69 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
       'supabase/migrations/20261217091000_p2p_reliability_strikes_cancellations_reputation_appeals.sql',
       'supabase/migrations/20261217092000_p2p_ad_spam_guard_and_fraud_evidence_registry.sql',
       'supabase/migrations/20261220054417_harden_p2p_appeal_reference_ownership.sql',
-      'supabase/migrations/20261219190000_fail_closed_active_trade_count_rpc.sql',
+      'supabase/migrations/20261220070217_fail_closed_active_trade_count_rpc.sql',
       'supabase/migrations/20261219191000_fail_closed_p2p_capacity_rpc.sql',
       'supabase/migrations/20261219192000_prevent_duplicate_pending_p2p_appeals.sql',
+      'supabase/migrations/20261220232000_restrict_p2p_helper_rpc_acl.sql',
     ]) {
       const sql = readFileSync(migFile, 'utf8');
-      await pool.query(sql);
+      if (migFile === 'supabase/migrations/20261219191000_fail_closed_p2p_capacity_rpc.sql') {
+        // Exercise the legacy declaration/identity generation first.
+        const legacyDefinition = (await pool.query(
+          "SELECT pg_catalog.pg_get_functiondef('public.compute_user_p2p_30d_reputation(uuid)'::regprocedure) AS definition",
+        )).rows[0].definition;
+        const legacyDeclaration = `DECLARE
+  v_now timestamptz := pg_catalog.clock_timestamp();`;
+        const legacyNullGuard = `  IF p_user_id IS NULL THEN
+    RAISE EXCEPTION 'User ID required' USING ERRCODE = '22023';
+  END IF;`;
+        assert.ok(legacyDefinition.includes(legacyDeclaration), 'legacy declaration source anchor exists');
+        assert.ok(legacyDefinition.includes(legacyNullGuard), 'legacy null-ID identity anchor exists');
+
+        await pool.query(sql);
+        let rewritten = (await pool.query(
+          "SELECT pg_catalog.pg_get_functiondef('public.compute_user_p2p_30d_reputation(uuid)'::regprocedure) AS definition",
+        )).rows[0].definition;
+        assert.ok(rewritten.includes('WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1'));
+        assert.equal(rewritten.includes("IF v_role NOT IN ('service_role', 'postgres')"), false);
+
+        // Restore the exact shape of the reviewed deployed intermediate
+        // production generation: caller/role variables plus its self-only
+        // predicate after the null-ID check. The migration must replace both.
+        const productionDeclaration = `DECLARE
+  v_caller_id uuid := (SELECT auth.uid());
+  v_role text := COALESCE(
+    NULLIF((SELECT auth.role()), ''),
+    NULLIF(pg_catalog.current_setting('role', true), ''),
+    current_user
+  );
+  v_now timestamptz := pg_catalog.clock_timestamp();`;
+        const productionIdentity = `${legacyNullGuard}
+
+  IF v_role NOT IN ('service_role', 'postgres')
+     AND (v_caller_id IS NULL OR v_caller_id IS DISTINCT FROM p_user_id) THEN
+    RAISE EXCEPTION 'Cannot inspect another user P2P reputation.'
+      USING ERRCODE = '42501';
+  END IF;`;
+        const productionGenerationDefinition = legacyDefinition
+          .replace(legacyDeclaration, productionDeclaration)
+          .replace(legacyNullGuard, productionIdentity);
+        assert.notEqual(productionGenerationDefinition, legacyDefinition, 'production-generation source transformation applied');
+        await pool.query(productionGenerationDefinition);
+
+        // The second application exercises the production-specific complete
+        // identity anchor and proves idempotent replacement without leaving
+        // the old self-only predicate in place.
+        await pool.query(sql);
+        rewritten = (await pool.query(
+          "SELECT pg_catalog.pg_get_functiondef('public.compute_user_p2p_30d_reputation(uuid)'::regprocedure) AS definition",
+        )).rows[0].definition;
+        assert.ok(rewritten.includes('WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1'));
+        assert.ok(rewritten.includes('pg_catalog.pg_trigger_depth() = 0'));
+        assert.equal(rewritten.includes("IF v_role NOT IN ('service_role', 'postgres')"), false);
+      } else {
+        await pool.query(sql);
+      }
     }
 
     // Seed seller ads: 1 manual paused ad + 2 active ads across different pairs
@@ -378,6 +435,17 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
         "SELECT set_config('request.jwt.claim.role', 'authenticated', true), set_config('request.jwt.claim.sub', $1, true)",
         [buyer4],
       );
+      assert.equal(
+        (await triggerClient.query("SELECT has_function_privilege('authenticated', 'public.count_user_active_trades(uuid)', 'EXECUTE') AS allowed")).rows[0].allowed,
+        false,
+        'authenticated users cannot directly execute the internal active-trade count RPC',
+      );
+      await triggerClient.query('SAVEPOINT sp_direct_count_rpc');
+      await assert.rejects(
+        () => triggerClient.query('SELECT public.count_user_active_trades($1)', [buyer3]),
+        (err) => err.code === '42501' && /permission denied/i.test(err.message),
+      );
+      await triggerClient.query('ROLLBACK TO SAVEPOINT sp_direct_count_rpc');
       await triggerClient.query('SAVEPOINT sp_direct_cross_user_reputation');
       await assert.rejects(
         () => triggerClient.query('SELECT public.compute_user_p2p_30d_reputation($1)', [buyer3]),
