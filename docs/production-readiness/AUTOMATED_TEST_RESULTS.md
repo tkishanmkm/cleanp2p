@@ -95,3 +95,11 @@ No test enabled a live Didit session, deposit, withdrawal, signing operation, sw
 - scripts/rebuild-migration-crosswalk.mjs accepts the optional recovered-source crosswalk as a distinct input. It imports only rows marked production_only_unmapped_source_recovered, verifies the archive is present under the repository root, and preserves those rows without assigning a local migration version or filename.
 - Four production ledger sources are recovered in supabase/recovered-production-migrations/, but they remain semantically unmapped and prohibited from replay.
 - The expanded tests/migration-crosswalk-rebuild.test.mjs passes **5/5**. node scripts/check-migration-versions.mjs passes **686/686**.
+
+
+## PostgreSQL 17 financial-table MAINTAIN privilege remediation candidate
+
+- Live production catalog exposed effective MAINTAIN to anon/authenticated on ads, p2p_ads and transfers, and anon SELECT on transfers.
+- Added forward-only migration 20261220171000_revoke_browser_maintain_financial_table_privileges.sql with owner/RLS/policy/grant preflight, limited revokes, preserved ad/participant/service grants and explicit postflight checks.
+- Added static migration tests: 3/3 pass. Added disposable PG17 role-switched rehearsal to test:pg17 (idempotent reapply, anon ad reads, denied anon transfer reads, authenticated participant reads, service_role write/maintenance preservation). Local PG17 was skipped because the connected Windows identity is an administrator; no guard bypass was attempted. Await hosted PG17 validation before any production application.
+- Migration has not been applied to live Supabase; live privileges remain unchanged until the hosted integration gate passes.

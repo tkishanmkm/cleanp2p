@@ -579,3 +579,16 @@ The four recovered archive files are:
 This classification means only that exact source statements were recovered and integrity-preserved. The live production effects have not yet been fully semantically reconciled to a local migration. The recovered archive README explicitly forbids replaying them through Supabase CLI or direct SQL. The four records continue to count as production-only exceptions, not as part of the 346 exact, 25 filename/name-alias, or 2 verified semantic mapping groups.
 
 The updated crosswalk builder validates that each recovered archive path exists inside the repository and keeps it separate from local migration mappings. Regression coverage is now 5/5.
+
+
+## Financial-table PostgreSQL 17 MAINTAIN privilege finding — 2026-12-20
+
+A live read-only catalog check found that anon and authenticated both had effective PostgreSQL 17 MAINTAIN privileges on public.ads, public.p2p_ads, and public.transfers. anon also had table-level SELECT on public.transfers, even though the transfer RLS contract provides no anonymous read policy. The relevant policies currently exist: public-active-only SELECT on ads/p2p_ads and authenticated sender/recipient SELECT on transfers. Service-role SELECT/INSERT/UPDATE on transfers is present.
+
+A new forward-only candidate migration is 20261220171000_revoke_browser_maintain_financial_table_privileges.sql. Its preflight requires postgres ownership, RLS enabled, the expected ad and transfer policies, public ad SELECT, authenticated transfer SELECT, and service-role transfer read/write privileges. It revokes MAINTAIN from PUBLIC/anon/authenticated on the three tables and revokes only PUBLIC/anon SELECT on transfers. Postflight requires:
+- no effective browser-role MAINTAIN on these tables;
+- no anonymous transfer SELECT;
+- public ad SELECT and authenticated transfer SELECT unchanged;
+- service-role transfer SELECT/INSERT/UPDATE and direct service-role MAINTAIN unchanged.
+
+The migration does not change RLS policy definitions, customer records, indexes, ledger entries, balances, triggers, or cron schedules. The disposable PG17 rehearsal is registered in npm run test:pg17; a static contract is registered in npm run test:production-hardening. Static contracts pass 3/3. This Windows administrator session skipped the local PG17 rehearsal by design; the hosted Linux run is the required integration gate. The candidate migration has not yet been applied to production.

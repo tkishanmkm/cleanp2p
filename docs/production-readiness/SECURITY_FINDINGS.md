@@ -117,3 +117,8 @@
 ### SEC-S5-02 (CRITICAL CUSTODY): Local Threshold MPC Proof-of-Concept & PublicAML Contract Hardening
 - Added local decentralized `secp256k1` Feldman VSS + Paillier MtA threshold MPC proof-of-concept (`src/lib/custody/threshold-mpc-poc.ts`, `tests/custody-threshold-mpc-poc.test.ts`) with strict production hard-block (`NON-EXPORTABLE SIGNER NOT PRODUCTION ATTESTED`).
 - Hardened `src/lib/compliance/onchain-kyt-screening.ts` against live `intelapi.publicaml.org/openapi.json` (`not_found`, `txs_truncated`/`partial`/`degraded`, partial UTXO sender checks, `429 Retry-After`, single-flight + bounded TTL cache).
+
+
+## New security release blocker — PostgreSQL MAINTAIN permissions
+
+The live database grants MAINTAIN to anon and authenticated on ads, p2p_ads and transfers, and anon has table-level SELECT on transfers. A source-controlled forward-only remediation is prepared at 20261220171000_revoke_browser_maintain_financial_table_privileges.sql with exact preflight/postflight and a disposable PG17 rehearsal. It preserves public-active ad reads, authenticated participant transfer reads and service-role writes. Static contract 3/3 is green; the actual PG17 rehearsal must pass on hosted Linux before the migration is applied. Production remains unmodified at this checkpoint.

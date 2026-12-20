@@ -77,3 +77,8 @@ This section supersedes the older December 18 migration counts, PR #112 referenc
 ## Recovered production-only migration sources — current classification
 
 Four production-only migration statements have exact archived SQL sources in supabase/recovered-production-migrations/. The current crosswalk calls them production_only_unmapped_source_recovered. This is source recovery only, not semantic equivalence with any local migration. The recovered SQL remains outside supabase/migrations/ and must never be replayed. The other 202 local-only migrations remain individually unclassified. The crosswalk builder's 5 regression tests pass.
+
+
+## New security release blocker — PostgreSQL MAINTAIN permissions
+
+The live database grants MAINTAIN to anon and authenticated on ads, p2p_ads and transfers, and anon has table-level SELECT on transfers. A source-controlled forward-only remediation is prepared at 20261220171000_revoke_browser_maintain_financial_table_privileges.sql with exact preflight/postflight and a disposable PG17 rehearsal. It preserves public-active ad reads, authenticated participant transfer reads and service-role writes. Static contract 3/3 is green; the actual PG17 rehearsal must pass on hosted Linux before the migration is applied. Production remains unmodified at this checkpoint.
