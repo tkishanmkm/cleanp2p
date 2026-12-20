@@ -421,3 +421,36 @@ Custody catalog confirmation: `custody_signer_operations` still grants service_r
 Hosted run 28 (`50573367523`) passed 34/34 PostgreSQL 17.12 matrix cases, zero failures/skips. This is disposable test evidence only. Run 29 is separately validating the immutable Node 24-compatible GitHub Actions pins.
 
 No production/staging migration, grant, policy, Auth setting, cron, secret, deploy, signer action, balance movement or financial release control was changed by this read-only refresh.
+## Stage LXXXVIII — clean hosted PG17 and Node 24 actions (2026-12-20)
+
+Hosted GitHub Actions run 29 (`50573685304`), commit `6aab9ca4903683c7c2caf4db87041b9a885de68c`, completed successfully with all 9 steps successful.
+
+- Actions pinned by immutable commit SHA: checkout v7.0.1 `3d3c42e5aac5ba805825da76410c181273ba90b1`; setup-node v7.1.0 `949feb2413d6458794dcd2491c4babbbce0c15c1`.
+- Node.js 24.20.0, PostgreSQL 17.12 on ubuntu-24.04.
+- Migration preflight: 685 scanned, 685 unique valid prefixes.
+- Custody approval/lock-order contracts: 14/14 pass; standalone custody rehearsal: 1/1 pass.
+- Full PG17 matrix: 34 tests, 34 pass, 0 fail, 0 skipped; duration 51.00s.
+- No Node 20 deprecation or forced Node 24 runtime warning appeared in the completed logs.
+
+This remains disposable CI evidence, not production migration application. Live Supabase remains at the last independently read-only snapshot of 370 migrations through `20261218122210`. All financial gates remain closed.
+## Stage LXXXVII — 41-migration newer-than-ledger dependency preflight (2026-12-20)
+
+Fresh read-only ledger query: 370 entries, latest production version `20261218122210`. Local tree contains 41 versioned SQL migration files newer than that latest version. Crosswalk status among those 41 is 2 verified semantic matches and 39 local-only files requiring further classification. This is distinct from the four production-only entries already recorded in the CSV.
+
+Verified aliases (no migration-ledger update or replay):
+
+- `20261218130000_kyt_evidence_audit_and_signer_intent_binding.sql` → production `20261218121716`. The exact MD5 of both guard-function bodies matches live `pg_proc.prosrc`; required Stage 6 deposit and signer triggers are enabled; four named indexes, KYT/block hash columns, canonical outcome check, RLS/FORCE RLS and signer service-only policy/grants match. Production `custody_signer_operations` service_role may SELECT/INSERT/UPDATE but not DELETE, as declared by this Stage 6 migration.
+- `20261219211000_use_aal2_session_helper_in_rls.sql` → production `20261218122210`. All six expected AAL2 RESTRICTIVE policies across `internal_transfers` and `trades` match the local SQL exactly. `withdrawal_requests` is absent; its branch is conditional and therefore skipped.
+
+Important sequence note: `20261219110000_custody_signer_strict_recovery.sql` checks for `custody_operation_approvals` as one component of its returned durable-readiness JSON. Its code sets `ready=false` when that later-created table is absent; it does not raise or abort migration application merely because that table is absent. The approval table is created in `20261219120000`. This is a staged readiness dependency, not an unconditional ordering error.
+
+Live prerequisite inventory:
+
+- Present: `custody_signer_operations`, `onchain_kyt_screenings`, `onchain_deposits`, `deposits`, `asset_networks`, `platform_settings`, `system_settings`, `onchain_withdrawals`, `account_deletion_cleanup_queue`, `trade_files`, `trade_messages`, `disputes`, `support_admin_grants`, `feedbacks`, `utxo_reservations`, `internal.wallet_cron_auth`, `cron.job`, `vault.decrypted_secrets`.
+- Absent: `custody_signer_audit_events`, `custody_operation_approvals`, `custody_policy_attestor_requests`, `custody_policy_attestations`, `internal.wallet_cron_requests`.
+- Absent RPCs: `claim_account_deletion_cleanup_batch(integer,integer)`, `load_authoritative_custody_withdrawal_limits(uuid)`, `record_custody_signer_outcome(uuid,text,text,text,smallint[],text)`, `consume_authoritative_custody_approvals(...)`.
+- Account deletion queue has only base columns; no `lease_token`, `lease_expires_at`, `next_attempt_at`, `attempt_count`. RLS is enabled, FORCE RLS false; service_role has DML; browser roles have no direct access.
+- Custody signer operations has RLS+FORCE RLS, service-role SELECT/INSERT/UPDATE, no DELETE, and service-only policy. However `status` default is `SIGNED` and current check only allows `SIGNED`, `BROADCASTED`, `CONFIRMED`, `REJECTED`, `FAILED`; later local chain adds RESERVED/SIGNING/EXPIRED/RETIRED and immutable audit/replay state.
+- Extensions present: pg_cron, pg_net, pgcrypto, supabase_vault. Presence does not mean cron jobs are active or secrets configured.
+
+Four production-only migration records remain unmapped. The remaining 39 local migrations require individual exact-definition, grants, dependency, and precondition review. No production schema or migration ledger changes were made.
