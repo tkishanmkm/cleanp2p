@@ -377,6 +377,7 @@ test('deposit KYT combines address and transaction screening; a transaction with
       userId: 'user-transaction-kyt',
       transactionFocusAddress: address,
       blockNumber: transactionBlock,
+      strictNonDeprecatedTxApproval: false,
     },
     { NODE_ENV: 'test' },
     async (_input, init) => {

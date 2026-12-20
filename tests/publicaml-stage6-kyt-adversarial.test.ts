@@ -9,6 +9,7 @@ import {
 import {
   PUBLICAML_CONTRACT_VERSION,
   resetPublicAmlAggregatorRuntimeForTests,
+  requiresNonDeprecatedTransactionProviderApproval,
   screenTransactionWithEvidenceAggregator,
 } from '@/lib/compliance/publicaml-evidence-aggregator';
 import { CANONICAL_CHAIN_CONTRACTS } from '@/lib/custody/non-exportable-signer';
@@ -110,6 +111,9 @@ test('Stage 6 KYT [1-12]: Clean 4-chain coverage, LTC disabled, sanctions/freeze
         tokenContract: spec.contract,
         focusAddress: spec.dest,
         counterpartyAddresses: [spec.from],
+        // Isolated synthetic clean fixtures may test the legacy parser only.
+        // Production always forces the strict deprecation gate.
+        strictNonDeprecatedTxApproval: false,
       },
       ENABLED_ENV,
       async (url) => {
@@ -569,4 +573,46 @@ test('Stage 6 KYT [29-38]: Rate limit 429 Retry-After, HTTP 500 retry & circuit 
   assert.match(withdrawalSrc, /buildUnsignedBitcoinPsbtForIntent/);
   assert.doesNotMatch(withdrawalSrc, /script_hex:\s*''/);
   assert.match(withdrawalSrc, /fresh fail-closed worker re-screening/i);
+});
+
+test('deprecated PublicAML transaction contract always escalates strict approvals even without the response header', async () => {
+  assert.equal(requiresNonDeprecatedTransactionProviderApproval(ENABLED_ENV, false), false);
+  assert.equal(requiresNonDeprecatedTransactionProviderApproval(ENABLED_ENV, true), true);
+  assert.equal(
+    requiresNonDeprecatedTransactionProviderApproval({ NODE_ENV: 'production' }, false),
+    true,
+    'production must never accept the non-production strict-gate opt-out',
+  );
+
+  const result = await screenTransactionWithEvidenceAggregator(
+    {
+      direction: 'deposit',
+      asset: 'USDT',
+      networkCode: 'ERC20',
+      addresses: [CLEAN_ADDR],
+      txHash: CLEAN_HASH,
+      blockNumber: 500,
+      focusAddress: CLEAN_DEST,
+      counterpartyAddresses: [CLEAN_ADDR],
+      strictNonDeprecatedTxApproval: true,
+    },
+    ENABLED_ENV,
+    async (url) => {
+      if (String(url).endsWith('/v2/enrich')) {
+        return makeCleanEnrichResponse([CLEAN_ADDR], 'ETH');
+      }
+      // A clean-looking legacy response deliberately omits Deprecation: true.
+      return makeCleanTxResponse({
+        chain: 'ethereum',
+        blockNumber: 500,
+        focusAddress: CLEAN_DEST,
+        fromAddress: CLEAN_ADDR,
+      });
+    },
+  );
+
+  assert.equal(result.deprecatedEndpointDetected, true);
+  assert.equal(result.outcome, 'REVIEW');
+  assert.ok(result.reasonCodes.includes('KYT_TX_ENDPOINT_DEPRECATED_STRICT_GATE'));
+  assert.ok(result.warnings.includes('PUBLICAML_TX_ENRICH_DEPRECATED_CONTRACT'));
 });

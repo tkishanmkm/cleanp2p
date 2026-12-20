@@ -22,7 +22,16 @@ import { createHash } from 'node:crypto';
 import { isProductionCapabilityReleased } from '@/lib/security/production-funds-readiness';
 
 export const PUBLICAML_CONTRACT_VERSION = 'openapi-3.1.0-live-2026-12-18' as const;
-export const PUBLICAML_AGGREGATOR_POLICY_VERSION = 'publicaml-kyt-2026-12-18' as const;
+export const PUBLICAML_AGGREGATOR_POLICY_VERSION = 'publicaml-kyt-2026-12-20' as const;
+export const PUBLICAML_TX_ENRICH_DEPRECATED_BY_CONTRACT = true as const;
+
+/** Production can never opt out of the deprecated transaction-enrichment release gate. */
+export function requiresNonDeprecatedTransactionProviderApproval(
+  env: Readonly<Record<string, string | undefined>>,
+  explicitStrict?: boolean,
+): boolean {
+  return env.NODE_ENV === 'production' || explicitStrict !== false;
+}
 export const PUBLICAML_HOST = 'intelapi.publicaml.org' as const;
 
 export const PUBLICAML_ENDPOINTS = Object.freeze({
@@ -1003,16 +1012,18 @@ export async function screenTransactionWithEvidenceAggregator(
     }
 
     rawPayloadsForHash.push(txCall.rawText);
-    if (txCall.deprecatedHeader) {
+    if (PUBLICAML_TX_ENRICH_DEPRECATED_BY_CONTRACT) {
+      // The contract and latest live responses both mark /v1/tx-enrich deprecated.
+      // Do not rely on an optional response header being repeated on every request.
+      // This gate remains active when the provider omits Deprecation: true.
       deprecatedEndpointDetected = true;
       sunsetHeader = txCall.sunsetHeader;
-      warnings.add('PUBLICAML_TX_ENRICH_DEPRECATED_HEADER');
-      // The explicit opt-out exists only for isolated test/development fixtures.
-      // It must never weaken the production release posture if a future caller
-      // accidentally passes false after the provider integration is enabled.
-      const requireNonDeprecatedTxApproval =
-        env.NODE_ENV === 'production' || input.strictNonDeprecatedTxApproval !== false;
-      if (requireNonDeprecatedTxApproval) {
+      warnings.add(
+        txCall.deprecatedHeader
+          ? 'PUBLICAML_TX_ENRICH_DEPRECATED_HEADER'
+          : 'PUBLICAML_TX_ENRICH_DEPRECATED_CONTRACT',
+      );
+      if (requiresNonDeprecatedTransactionProviderApproval(env, input.strictNonDeprecatedTxApproval)) {
         reasonCodes.add('KYT_TX_ENDPOINT_DEPRECATED_STRICT_GATE');
         outcome = escalateOutcome(outcome, 'REVIEW');
       }

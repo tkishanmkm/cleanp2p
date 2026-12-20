@@ -378,13 +378,20 @@ export async function screenPublicAmlTransaction(
     // PublicAML marks /v1/tx-enrich deprecated. A syntactically complete
     // response from this endpoint is not sufficient for a commercial clear.
     // Keep this direct helper aligned with the main evidence aggregator.
-    if (response.headers.get('deprecation')?.trim().toLowerCase() === 'true') {
+    if (
+      response.headers.get('deprecation')?.trim().toLowerCase() === 'true' ||
+      env.NODE_ENV === 'production'
+    ) {
       return {
         ...fail('KYT_TX_ENDPOINT_DEPRECATED_STRICT_GATE'),
         decision: 'MANUAL_REVIEW',
         outcome: 'REVIEW',
         deprecatedEndpointDetected: true,
-        warnings: ['PUBLICAML_TX_ENRICH_DEPRECATED_HEADER'],
+        warnings: [
+          response.headers.get('deprecation')?.trim().toLowerCase() === 'true'
+            ? 'PUBLICAML_TX_ENRICH_DEPRECATED_HEADER'
+            : 'PUBLICAML_TX_ENRICH_DEPRECATED_CONTRACT',
+        ],
       };
     }
 
