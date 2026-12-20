@@ -122,3 +122,8 @@
 ## New security release blocker — PostgreSQL MAINTAIN permissions
 
 The live database grants MAINTAIN to anon and authenticated on ads, p2p_ads and transfers, and anon has table-level SELECT on transfers. A source-controlled forward-only remediation is prepared at 20261220171000_revoke_browser_maintain_financial_table_privileges.sql with exact preflight/postflight and a disposable PG17 rehearsal. It preserves public-active ad reads, authenticated participant transfer reads and service-role writes. Static contract 3/3 is green; the actual PG17 rehearsal must pass on hosted Linux before the migration is applied. Production remains unmodified at this checkpoint.
+
+
+## Resolved: unintended PostgreSQL 17 MAINTAIN and anonymous transfer-read privileges
+
+Production migration 20261220120556 / revoke_browser_maintain_financial_table_privileges has been applied after hosted PG17 verification. Independent postflight confirms browser-role MAINTAIN is removed from ads, p2p_ads and transfers, and anon transfer SELECT is removed. Public active-ad discovery, authenticated participant transfer reads, service_role financial reads/writes, and service_role MAINTAIN remain effective. Existing RLS policy definitions were verified unchanged. This targeted database privilege finding is **resolved**; the broader mainnet/commercial release remains blocked by the separate custody, KYT, KYC and operations gates.

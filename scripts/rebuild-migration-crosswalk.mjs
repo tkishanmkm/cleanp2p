@@ -244,8 +244,9 @@ function main() {
   mkdirSync(dirname(outputPath), { recursive: true });
   writeFileSync(outputPath, csv, "utf8");
 
+  const { rows: _rows, ...summary } = result;
   console.log(JSON.stringify({
-    ...result,
+    ...summary,
     output: outputPath,
     snapshot_retrieved_at: manifest.retrieved_at ?? null,
     note: "Version/name crosswalk only. A filename or normalized-name match is not semantic proof. Local-only records remain unclassified."

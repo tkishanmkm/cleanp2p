@@ -132,3 +132,8 @@ This section supersedes the older December 18 migration counts, PR #112 referenc
 ## Recovered production-only migration sources — current classification
 
 Four production-only migration statements have exact archived SQL sources in supabase/recovered-production-migrations/. The current crosswalk calls them production_only_unmapped_source_recovered. This is source recovery only, not semantic equivalence with any local migration. The recovered SQL remains outside supabase/migrations/ and must never be replayed. The other 202 local-only migrations remain individually unclassified. The crosswalk builder's 5 regression tests pass.
+
+
+## Resolved production database permission finding — 2026-12-20
+
+The PostgreSQL 17 MAINTAIN and anonymous transfer SELECT issue has been corrected in live Supabase by migration 20261220120556 and independently verified. Public active-ad reads, authenticated participant transfer reads and service-role writes remain preserved. The migration crosswalk is refreshed to 687 local / 378 production entries, with 202 local-only records still requiring individual review. This targeted security remediation does not change the overall verdict: **NOT MAINNET OR COMMERCIAL READY**. Keep PR #113 draft and keep signer, on-chain screening, deposits, transfers, withdrawals, sweeps and broadcasts locked.

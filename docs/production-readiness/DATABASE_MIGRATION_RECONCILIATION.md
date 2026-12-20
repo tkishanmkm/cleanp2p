@@ -592,3 +592,31 @@ A new forward-only candidate migration is 20261220171000_revoke_browser_maintain
 - service-role transfer SELECT/INSERT/UPDATE and direct service-role MAINTAIN unchanged.
 
 The migration does not change RLS policy definitions, customer records, indexes, ledger entries, balances, triggers, or cron schedules. The disposable PG17 rehearsal is registered in npm run test:pg17; a static contract is registered in npm run test:production-hardening. Static contracts pass 3/3. This Windows administrator session skipped the local PG17 rehearsal by design; the hosted Linux run is the required integration gate. The candidate migration has not yet been applied to production.
+
+
+## Live financial-table MAINTAIN privilege remediation — APPLIED and independently verified (2026-12-20)
+
+The narrow forward-only migration 20261220120556 / revoke_browser_maintain_financial_table_privileges was applied to production Supabase project eaiwgfxoiwxepinvcykg after hosted disposable PostgreSQL 17 rehearsal passed on the candidate SQL.
+
+**Live postflight:**
+- public.ads, public.p2p_ads and public.transfers remain postgres-owned with RLS enabled.
+- has_table_privilege now confirms anon and authenticated MAINTAIN = false on all three tables.
+- anon SELECT on transfers = false.
+- anon/authenticated SELECT on public ads and P2P ads remains true (the original active-ad RLS policies are unchanged).
+- authenticated SELECT on transfers remains true (the original sender/recipient RLS policy is unchanged).
+- service_role SELECT/INSERT/UPDATE and MAINTAIN remain true on the three tables.
+- Read-back of pg_policies confirms all six existing ad/transfer policies remain present with the same role and predicate expressions.
+- The migration preflight and postflight both succeeded inside the transactional application. A subsequent independent read-only catalog check confirms the effective role privileges above.
+
+The new migration is now locally named supabase/migrations/20261220120556_revoke_browser_maintain_financial_table_privileges.sql, matching the exact version and name recorded in Supabase's migration ledger. No application deployment, data change, RLS policy change, financial balance change, cron change or release setting change occurred.
+
+**Fresh migration crosswalk:** 687 local SQL files / 378 production ledger records:
+- 347 exact version/name matches (including this applied remediation);
+- 25 MCP timestamp/name aliases (not semantic proof);
+- 2 independently verified semantic-effect matches;
+- 107 pre-bootstrap baseline files;
+- 4 zero-byte placeholders;
+- 202 local-only files requiring individual classification;
+- 4 production-only recovered SQL archives, still semantically unmapped and prohibited from replay.
+
+The new security finding is closed in production. This does not close the remaining custody, KYT, KYC, recovery, operational, legal or commercial release blockers.

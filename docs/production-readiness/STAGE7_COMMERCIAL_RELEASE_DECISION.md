@@ -82,3 +82,8 @@ Four production-only migration statements have exact archived SQL sources in sup
 ## New security release blocker — PostgreSQL MAINTAIN permissions
 
 The live database grants MAINTAIN to anon and authenticated on ads, p2p_ads and transfers, and anon has table-level SELECT on transfers. A source-controlled forward-only remediation is prepared at 20261220171000_revoke_browser_maintain_financial_table_privileges.sql with exact preflight/postflight and a disposable PG17 rehearsal. It preserves public-active ad reads, authenticated participant transfer reads and service-role writes. Static contract 3/3 is green; the actual PG17 rehearsal must pass on hosted Linux before the migration is applied. Production remains unmodified at this checkpoint.
+
+
+## Resolved production database permission finding — 2026-12-20
+
+The PostgreSQL 17 MAINTAIN and anonymous transfer SELECT issue has been corrected in live Supabase by migration 20261220120556 and independently verified. Public active-ad reads, authenticated participant transfer reads and service-role writes remain preserved. The migration crosswalk is refreshed to 687 local / 378 production entries, with 202 local-only records still requiring individual review. This targeted security remediation does not change the overall verdict: **NOT MAINNET OR COMMERCIAL READY**. Keep PR #113 draft and keep signer, on-chain screening, deposits, transfers, withdrawals, sweeps and broadcasts locked.

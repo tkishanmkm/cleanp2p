@@ -23,7 +23,7 @@ const SKIP_REASON = !HAS_PG17
   : IS_ADMINISTRATOR
     ? "Run under a standard non-admin Windows identity."
     : false;
-const MIGRATION = "supabase/migrations/20261220171000_revoke_browser_maintain_financial_table_privileges.sql";
+const MIGRATION = "supabase/migrations/20261220120556_revoke_browser_maintain_financial_table_privileges.sql";
 
 test("disposable PostgreSQL 17: remove browser MAINTAIN and anonymous transfer reads while retaining customer/service access", {
   skip: SKIP_REASON

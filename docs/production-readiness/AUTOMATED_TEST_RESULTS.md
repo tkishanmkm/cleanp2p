@@ -103,3 +103,14 @@ No test enabled a live Didit session, deposit, withdrawal, signing operation, sw
 - Added forward-only migration 20261220171000_revoke_browser_maintain_financial_table_privileges.sql with owner/RLS/policy/grant preflight, limited revokes, preserved ad/participant/service grants and explicit postflight checks.
 - Added static migration tests: 3/3 pass. Added disposable PG17 role-switched rehearsal to test:pg17 (idempotent reapply, anon ad reads, denied anon transfer reads, authenticated participant reads, service_role write/maintenance preservation). Local PG17 was skipped because the connected Windows identity is an administrator; no guard bypass was attempted. Await hosted PG17 validation before any production application.
 - Migration has not been applied to live Supabase; live privileges remain unchanged until the hosted integration gate passes.
+
+
+## Live financial-table privilege remediation — final evidence (2026-12-20)
+
+- Hosted PG17 push run #70 on candidate 6f138565 completed successfully. Dedicated custody signer migration rehearsal 1/1; custody Vault export-control rehearsal 1/1; full PostgreSQL 17 release matrix **36/36, 0 failures, 0 skips**. The newly added financial-table MAINTAIN rehearsal passed: it seeded inherited/direct browser MAINTAIN and PUBLIC/anon transfer SELECT, applied the new migration twice, then proved browser MAINTAIN/anon transfer read were denied while public ad SELECT, authenticated participant transfer SELECT, service-role SELECT/INSERT/UPDATE and service-role MAINTAIN remained intact.
+- Hosted PR signer run #157 on candidate 6f138565 completed successfully: 17 Rust tests, cargo fmt and Clippy with warnings denied all passed.
+- Production security migration 20261220120556 was then applied and independently postflighted as described in DATABASE_MIGRATION_RECONCILIATION.md.
+- Local static security + crosswalk contracts: 8/8. TypeScript, node syntax check, git diff --check and migration version preflight 687/687 passed. The local PG17 runner is intentionally skipped under this Windows administrator identity; the hosted Linux PG17 test is the integration proof.
+- Current production migration count 378; crosswalk 687/378 with 347 exact, 25 timestamp/name aliases, 2 semantic matches, 107 baseline, 4 empty placeholders, 202 local-only unclassified and 4 recovered production-only unclassified statements.
+
+No funds-moving flag was enabled, no Render deployment was performed, and no Didit session, signer operation, sweep or broadcast was executed.
