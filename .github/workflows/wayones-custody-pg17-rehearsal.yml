@@ -1,4 +1,4 @@
-name: WayOnes disposable PostgreSQL 17 custody rehearsal
+name: WayOnes disposable PostgreSQL 17 custody and production migration rehearsal
 
 on:
   push:
@@ -9,7 +9,9 @@ on:
       - ".github/workflows/wayones-custody-pg17-rehearsal.yml"
       - "supabase/migrations/**"
       - "supabase/rollbacks/**"
-      - "tests/rehearsal-mainnet-custody-signer.pg17.mjs"
+      - "tests/rehearsal-*.pg17.mjs"
+      - "tests/custody-approval-*.test.mjs"
+      - "tests/custody-schema-migration-preflight.test.mjs"
   workflow_dispatch:
 
 permissions:
@@ -21,9 +23,9 @@ concurrency:
 
 jobs:
   custody-pg17:
-    name: Disposable PostgreSQL 17 custody migrations and rehearsal
+    name: Disposable PostgreSQL 17 custody and migration rehearsals
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       PG17_BIN: /usr/lib/postgresql/17/bin
     steps:
@@ -55,3 +57,6 @@ jobs:
 
       - name: Run disposable PostgreSQL 17 custody migration rehearsal
         run: node --test tests/rehearsal-mainnet-custody-signer.pg17.mjs
+
+      - name: Run complete PostgreSQL 17 migration and release rehearsal matrix
+        run: npm run test:pg17
