@@ -414,3 +414,40 @@ test('P2P capacity and reputation SECURITY DEFINER RPCs are backend-only while t
   assert.match(capacityRpcMigration, /REVOKE ALL ON FUNCTION public\.compute_user_p2p_30d_reputation\(uuid\) FROM PUBLIC, anon, authenticated/);
   assert.match(capacityRpcMigration, /GRANT EXECUTE ON FUNCTION public\.compute_user_p2p_30d_reputation\(uuid\) TO service_role/);
 });
+
+
+test('P2P appeal RPC validates ownership and cross-links for every supplied reference', () => {
+  const appealMigration = fs.readFileSync(
+    path.join(process.cwd(), 'supabase/migrations/20261219170000_harden_p2p_appeal_reference_ownership.sql'),
+    'utf8',
+  );
+
+  assert.ok(appealMigration.includes('P2P_APPEAL_REFERENCE_PREFLIGHT_FUNCTION_MISSING'));
+  assert.ok(appealMigration.includes("pg_get_userbyid(p.proowner) = 'postgres'"));
+  assert.ok(appealMigration.includes("ARRAY['search_path=\"\"']"));
+  assert.ok(appealMigration.includes("('p2p_user_restrictions','evidence_event_ids','_uuid')"));
+  assert.ok(appealMigration.includes('P2P_APPEAL_REFERENCE_PREFLIGHT_SCHEMA_MISMATCH'));
+  assert.ok(appealMigration.includes('P2P_APPEAL_REFERENCE_PREFLIGHT_UNREVIEWED_FUNCTION_DEFINITION'));
+  assert.ok(appealMigration.includes('WAYONES_P2P_APPEAL_REFERENCE_OWNERSHIP_V1'));
+  assert.ok(appealMigration.includes('P2P_APPEAL_REFERENCE_POSTFLIGHT_OWNERSHIP_CHECKS_MISSING'));
+  assert.ok(appealMigration.includes("SET search_path = ''"));
+  assert.ok(appealMigration.includes("v_role IS DISTINCT FROM 'authenticated' OR v_uid IS NULL"));
+  assert.ok(appealMigration.includes('FROM public.p2p_user_restrictions AS r'));
+  assert.ok(appealMigration.includes('r.evidence_event_ids'));
+  assert.ok(appealMigration.includes('FOR KEY SHARE'));
+  assert.ok(appealMigration.includes('FROM public.p2p_responsibility_events AS e'));
+  assert.ok(appealMigration.includes('e.subject_user_id'));
+  assert.ok(appealMigration.includes('FROM public.trades AS t'));
+  assert.ok(appealMigration.includes('v_trade_buyer_id IS DISTINCT FROM v_uid::text'));
+  assert.ok(appealMigration.includes('v_trade_seller_id IS DISTINCT FROM v_uid::text'));
+  assert.ok(appealMigration.includes('p_event_id = ANY(COALESCE(v_restriction_event_ids'));
+  assert.ok(appealMigration.includes('v_event_trade_id IS DISTINCT FROM p_trade_id'));
+  assert.ok(appealMigration.includes('v_trade_linked_to_restriction'));
+  assert.ok(appealMigration.includes('pg_catalog.jsonb_typeof(v_evidence_refs) IS DISTINCT FROM \'array\''));
+  assert.ok(appealMigration.includes('pg_catalog.jsonb_array_length(v_evidence_refs) > 20'));
+  assert.ok(appealMigration.includes('pg_catalog.pg_column_size(v_evidence_refs) > 32768'));
+  assert.ok(appealMigration.includes('REVOKE ALL ON FUNCTION public.submit_p2p_appeal(uuid, uuid, uuid, text, jsonb) FROM PUBLIC, anon'));
+  assert.ok(appealMigration.includes('REVOKE ALL ON FUNCTION public.submit_p2p_appeal(uuid, uuid, uuid, text, jsonb) FROM PUBLIC, anon, service_role'));
+  assert.ok(appealMigration.includes('GRANT EXECUTE ON FUNCTION public.submit_p2p_appeal(uuid, uuid, uuid, text, jsonb) TO authenticated'));
+  assert.ok(appealMigration.includes("NOT pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE')"));
+});

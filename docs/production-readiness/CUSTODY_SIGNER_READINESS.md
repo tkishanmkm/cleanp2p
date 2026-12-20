@@ -87,3 +87,41 @@ Read-only inspection of the connected Render workspace confirmed the service cur
 5. Verify Render's actual runtime switches and linked environment groups in the Dashboard before the cutover. Their values were not exposed or changed during this audit.
 
 No Render branch, service configuration, environment variable, secret, deployment, worker schedule, or production database setting was changed in this review.
+
+
+## Stage LXVIII - custody rollback evidence preservation - 2026-12-20
+
+The custody rollback helper was found to violate append-only evidence guarantees: it disabled the signer audit mutation trigger, rewrote old audit event types, dropped the approval and replay-claim tables, and removed attestation metadata. It has been revised to remove later executable authorization/attestation RPCs while preserving operation, audit, approval, replay and attestation evidence. The audit trigger and widened event/status domains remain intact. The approval table is retained as a service-role read-only archive with direct DML revoked. The custody rehearsal now checks audit UPDATE/DELETE rejection, evidence row-count preservation across rollback, approval ACLs, audit-trigger continuity and forward reapplication. A static contract test protects these properties. Static verification passed: 7/7 custody migration preflight tests, production-hardening suite, typecheck, node syntax check and diff check. Full PG17 execution remains pending a non-admin token; no production/staging mutation or deployment occurred. See local-audit-logs/STAGELXVIII-CUSTODY-ROLLBACK-IMMUTABILITY-HARDENING-20261220.md.
+
+
+## Stage LXXII - database signer lifecycle hardening (local-only) - 2026-12-20
+
+Source review found that the earlier signer outcome RPC enforced a quorum count but not a monotonic state graph, and did not require complete signed-envelope evidence or distinct peers for quorum. Local migration 20261220330000_enforce_monotonic_custody_signer_transitions.sql now restricts state changes to RESERVED -> SIGNING/SIGNED/REJECTED/FAILED, SIGNING -> SIGNED/REJECTED/FAILED, SIGNED -> BROADCASTED and BROADCASTED -> CONFIRMED. It rejects backward/repeated transitions, late signing after expiry, incomplete tx/envelope/session evidence, duplicate/non-positive peers, changed persisted tx/envelope/session identifiers and failure outcomes without a reason. Audit insertion is atomic with state mutation. Migration pre/postflight checks preserve postgres ownership, SECURITY DEFINER and service_role-only execution.
+
+Custody contract tests 8/8 pass; TypeScript typecheck and rehearsal syntax pass; production-hardening suite passed before final transaction/postflight wrapper edits, and the focused contract passed again after those edits. The full PG17 runtime rehearsal remains skipped because the connected Windows identity has an enabled Administrators token. This is not runtime verification.
+
+Production is unchanged. The last read-only state still shows direct service_role signer-table INSERT/UPDATE and the SIGNED default; the durable signer evidence schema is not deployed. Do not apply this migration independently or enable signer/mainnet funds movement. Mainnet remains NOT READY. Detailed evidence: local-audit-logs/STAGELXXII-MONOTONIC-CUSTODY-SIGNER-LIFECYCLE-20261220.md.
+
+
+## Stage LXXIII addendum - authoritative approval concurrency (2026-12-20)
+
+Local migration `20261220340000_serialize_custody_approval_consumption.sql` now serializes candidate approver actors in sorted UUID order before locking approval rows, aligning approval consumption with the Support Admin actor-mutex convention and closing the role-change time-of-check/time-of-use race found in source review. Quorum insufficiency remains an exception inside the same database invocation, so partial row consumption is rolled back by PostgreSQL.
+
+A separate cross-RPC failure window remains: the attestor commits approval consumption before validating the returned policy snapshot and signing the attestation. A later TypeScript exception can leave approvals consumed without a signed attestation/reservation. This is not safely reversible under the current immutable approval trigger; implement a two-phase reservation/finalization or bounded audited release protocol before enabling funds movement.
+
+Static verification: approval contract 2/2, custody migration preflight 8/8, TypeScript typecheck and rehearsal syntax pass. PG17 runtime rehearsal remains skipped by the enabled Windows Administrators-token guard; no bypass or shared PostgreSQL service was used. Production is unchanged. Mainnet remains NOT READY.
+
+
+## Stage LXXIV addendum - two-phase approvals and durable signed attestation (2026-12-20)
+
+Local migration `20261220350000_two_phase_custody_approval_reservations.sql` changes authoritative approvals from immediate consumption to a five-minute reservation. The attestor validates the full policy, constructs and signs the payload, self-verifies the Ed25519 signature, and only then calls the finalizer. The finalizer rechecks approver eligibility under sorted actor locks, verifies the exact approval claims, writes the signed artifact to a forced-RLS table with no direct grants, and consumes the reserved quorum in one transaction. A lost finalizer acknowledgement can be recovered through a service-role-only RPC that returns the durable artifact; TypeScript verifies exact canonical payload bytes and signature before returning it. Failed pre-commit issuance leaves an expiring reservation rather than permanently consuming approvals.
+
+Static verification: attestor adversarial tests 6/6; focused migration/lock-order tests 14/14; full `npm run test:production-hardening` passed; typecheck and rehearsal syntax passed. The disposable PostgreSQL 17 runtime rehearsal remains skipped by the enabled Windows Administrators-token guard; no bypass or shared service was used. Consequently, this migration is local-only and has not been applied to production/staging. Mainnet remains NOT READY.
+
+
+Stage LXXIV final verification update: the durable signed-attestation table now has an append-only trigger rejecting UPDATE and DELETE, including direct owner-level attempts. Two-phase reservation and actor-lock-order contract tests are included in `npm run test:production-hardening`; final full hardening run passed (54.78 seconds), TypeScript typecheck passed, and the rehearsal syntax check passed. PostgreSQL 17 runtime remains skipped by the unchanged Windows non-admin guard. Migration remains local-only.
+
+## 2026-12-20 Stage LXXV verification update
+- The monotonic signer lifecycle migration 20261220330000 was corrected after real PostgreSQL 17 exposed truncated SIGNED evidence regexes and appended partial SQL fragments. SIGNED now requires a valid 64-hex transaction hash (optional 0x prefix), 64-hex envelope digest, signing-session ID, and a distinct positive peer quorum.
+- Disposable PostgreSQL 17.12 hosted rehearsal passed on GitHub Actions run 50565993189: 1/1 test, 0 skipped, 0 failed. The rehearsal applies the custody migration sequence twice and exercises expiry/reclaim, concurrent reservation attempts, revocation/finalization locking, atomic rollback, durable artifact recovery, and forward reapplication.
+- This is local disposable runtime evidence only; no hosted Supabase migration was applied. Production signer remains blocked by missing Render signer endpoint/HMAC/key ID/KMS KEK, nonExportableSigner still false, and outstanding HSM ceremony/address reconciliation. KYT provider key and commercial coverage remain unverified. Mainnet is NOT READY; do not enable financial release controls.

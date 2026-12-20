@@ -70,8 +70,12 @@ function buildMockAttestorSupabase(opts: {
   }>;
   withdrawalPolicy?: Record<string, unknown>;
   atomicPolicy?: Record<string, unknown> | null;
+  finalizeError?: string;
 }) {
   const consumedIds = new Set<string>();
+  const reservedIds = new Set<string>();
+  const reservedById = new Map<string, string>();
+  const durableAttestations = new Map<string, unknown>();
   const client = {
     from(table: string) {
       let row: Record<string, unknown> | null = null;
@@ -128,6 +132,34 @@ function buildMockAttestorSupabase(opts: {
           error: null,
         };
       }
+      if (fn === 'get_authoritative_custody_policy_attestation') {
+        return { data: durableAttestations.get(String(args.p_attestation_id)) ?? null, error: null };
+      }
+      if (fn === 'finalize_authoritative_custody_approval_reservation') {
+        const attestationId = String(args.p_attestation_id);
+        if (opts.finalizeError && opts.finalizeError !== 'COMMIT_ACK_LOST') {
+          return { data: null, error: { message: opts.finalizeError } };
+        }
+        const selectedIds = [...reservedIds].filter((id) => reservedById.get(id) === attestationId);
+        if (selectedIds.length !== Number(args.p_required_approvals)) {
+          return { data: false, error: null };
+        }
+        const durable = {
+          payload: args.p_payload,
+          attestorKeyId: args.p_attestor_key_id,
+          signatureHex: args.p_signature_hex,
+        };
+        durableAttestations.set(attestationId, durable);
+        for (const id of selectedIds) {
+          reservedIds.delete(id);
+          reservedById.delete(id);
+          consumedIds.add(id);
+        }
+        if (opts.finalizeError === 'COMMIT_ACK_LOST') {
+          return { data: null, error: { message: 'simulated-commit-ack-lost' } };
+        }
+        return { data: true, error: null };
+      }
       assert.equal(fn, 'consume_authoritative_custody_approvals');
       const threshold = opts.dualThresholdUsd ?? 2000;
       const usd = typeof args.p_usd_amount === 'number' ? args.p_usd_amount : 0;
@@ -135,7 +167,7 @@ function buildMockAttestorSupabase(opts: {
 
       const eligible = [];
       for (const a of opts.approvals ?? []) {
-        if (a.isSupport || a.active === false || a.revoked || a.consumed || consumedIds.has(a.id)) {
+        if (a.isSupport || a.active === false || a.revoked || a.consumed || consumedIds.has(a.id) || reservedIds.has(a.id)) {
           continue;
         }
         if (args.p_initiator_user_id && a.approverId === args.p_initiator_user_id) {
@@ -154,7 +186,10 @@ function buildMockAttestorSupabase(opts: {
       }
 
       const selected = eligible.slice(0, required);
-      for (const a of selected) consumedIds.add(a.id);
+      for (const a of selected) {
+        reservedIds.add(a.id);
+        reservedById.set(a.id, String(args.p_attestation_id));
+      }
       return {
         data: {
           approvalsRequired: required,
@@ -179,8 +214,11 @@ function buildMockAttestorSupabase(opts: {
         error: null,
       };
     },
+    getApprovalState() {
+      return { reserved: reservedIds.size, consumed: consumedIds.size };
+    },
   };
-  return client as unknown as SupabaseClient;
+  return client as unknown as SupabaseClient & { getApprovalState(): { reserved: number; consumed: number } };
 }
 
 function buildIntent(overrides: Partial<SigningIntentContract> = {}, ctxOverrides: Record<string, unknown> = {}): SigningIntentContract {
@@ -579,4 +617,91 @@ test('Priority 4: attestor rejects missing or altered atomic withdrawal policy s
       `Expected atomic policy snapshot to reject: ${tc.name}`,
     );
   }
+});
+
+
+test('two-phase approval lifecycle does not consume approvals on post-reservation validation or finalization failure', async () => {
+  const seedHex = randomBytes(32).toString('hex');
+  const now = Date.now();
+  const intent = buildIntent();
+  const approval = [{
+    id: 'abababab-abab-4bab-8bab-000000000001',
+    approverId: '88888888-8888-4888-8888-000000000001',
+    role: 'super_admin',
+    aal2VerifiedAtIso: new Date(now - 5_000).toISOString(),
+    approvalDigest: '99'.repeat(32),
+  }];
+
+  const validationFailureDb = buildMockAttestorSupabase({
+    kytRow: createCleanKytRow(),
+    approvals: approval,
+    atomicPolicy: null,
+  });
+  await assert.rejects(
+    () => issueServerVerifiedPolicyAuthorization({
+      supabaseClient: validationFailureDb,
+      intent,
+      intentDigest: computeCanonicalSigningIntentDigest(intent),
+      keyId: 'k1',
+      attestorKeyId: 'att-k1',
+      attestorPrivateKeyHex: seedHex,
+    }),
+    /POLICY_ATTESTOR_ATOMIC_WITHDRAWAL_POLICY_SNAPSHOT_MISSING/,
+  );
+  assert.deepEqual(validationFailureDb.getApprovalState(), { reserved: 1, consumed: 0 });
+
+  const finalizeFailureDb = buildMockAttestorSupabase({
+    kytRow: createCleanKytRow(),
+    approvals: approval,
+    finalizeError: 'simulated-finalizer-unavailable',
+  });
+  await assert.rejects(
+    () => issueServerVerifiedPolicyAuthorization({
+      supabaseClient: finalizeFailureDb,
+      intent,
+      intentDigest: computeCanonicalSigningIntentDigest(intent),
+      keyId: 'k1',
+      attestorKeyId: 'att-k1',
+      attestorPrivateKeyHex: seedHex,
+    }),
+    /POLICY_ATTESTOR_APPROVAL_FINALIZATION_FAILED/,
+  );
+  assert.deepEqual(finalizeFailureDb.getApprovalState(), { reserved: 1, consumed: 0 });
+});
+
+
+test('two-phase finalization recovers the exact durable signed attestation after a lost commit acknowledgement', async () => {
+  const seedHex = randomBytes(32).toString('hex');
+  const now = Date.now();
+  const intent = buildIntent();
+  const db = buildMockAttestorSupabase({
+    kytRow: createCleanKytRow(),
+    approvals: [{
+      id: 'acacacac-acac-4cac-8cac-000000000001',
+      approverId: '88888888-8888-4888-8888-000000000001',
+      role: 'super_admin',
+      aal2VerifiedAtIso: new Date(now - 5_000).toISOString(),
+      approvalDigest: 'ab'.repeat(32),
+    }],
+    finalizeError: 'COMMIT_ACK_LOST',
+  });
+
+  const issued = await issueServerVerifiedPolicyAuthorization({
+    supabaseClient: db,
+    intent,
+    intentDigest: computeCanonicalSigningIntentDigest(intent),
+    keyId: 'k1',
+    attestorKeyId: 'att-k1',
+    attestorPrivateKeyHex: seedHex,
+  });
+
+  assert.equal(issued.payload.attestationId.length, 36);
+  assert.equal(verifySignedPolicyAuthorization({
+    authorization: issued,
+    intent,
+    expectedIntentDigest: computeCanonicalSigningIntentDigest(intent),
+    expectedKeyId: 'k1',
+    trustedAttestorPubkeys: { 'att-k1': deriveEd25519PublicKeyHex(seedHex) },
+  }).valid, true);
+  assert.deepEqual(db.getApprovalState(), { reserved: 0, consumed: 1 });
 });

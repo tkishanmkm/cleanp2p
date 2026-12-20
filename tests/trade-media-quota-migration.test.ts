@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
-const sql = readFileSync('supabase/migrations/20261019190000_enforce_trade_media_quota.sql', 'utf8');
+const sql = readFileSync('supabase/migrations/20261219212000_atomic_trade_media_quotas.sql', 'utf8');
 
 assert.match(sql, /CREATE OR REPLACE FUNCTION public\.enforce_trade_media_quota/i);
 assert.match(sql, /paxones-trade-media:/i, 'all upload paths must share a per-trade/sender/type transaction lock');
@@ -15,6 +15,12 @@ assert.doesNotMatch(sql, /GREATEST\(v_file_count, v_message_count\)/i, 'taking t
 assert.match(sql, /v_count >= 3/i, 'the persisted quota must cap each media type at three');
 assert.match(sql, /TRADE_MEDIA_LIMIT_REACHED/i, 'quota rejection must have a stable error detail');
 assert.match(sql, /NOT COALESCE\(f\.is_external_link, false\)/i, 'cloud links must not consume binary file quota');
+assert.match(sql, /v_new_attachment_identity/i, 'the row being mirrored must be excluded from the opposite representation during the second insert');
+assert.match(sql, /TG_TABLE_NAME = 'trade_messages'[\s\S]*?= v_new_attachment_identity/i, 'message insert must not count its already-inserted trade_files mirror');
+assert.match(sql, /TG_TABLE_NAME = 'trade_files'[\s\S]*?= v_new_attachment_identity/i, 'file insert must not count its already-inserted chat-message mirror');
+assert.match(sql, /v_media_url ~\* '\^https\?:\/\/'[\s\S]*?strpos\(v_media_url, 'key='\) = 0/i, 'external cloud links must not consume the binary quota');
+assert.match(sql, /BEFORE INSERT OR UPDATE OF trade_id, uploaded_by, file_type, object_key, is_external_link/i, 'changing an object key must re-run the quota guard');
+assert.doesNotMatch(sql, /pg_catalog\.position/i, 'use PostgreSQL-supported strpos for URL parsing');
 assert.match(sql, /CREATE TRIGGER c_enforce_trade_media_quota[\s\S]*?ON public\.trade_files/i);
 assert.match(sql, /CREATE TRIGGER c_enforce_trade_media_quota[\s\S]*?ON public\.trade_messages/i);
 assert.match(sql, /BEGIN;[\s\S]*COMMIT;/i);
@@ -24,10 +30,11 @@ assert.match(sql, /BEGIN;[\s\S]*COMMIT;/i);
 // message-only upload must count as two, not max(1, 1) === 1.
 const fileIdentity = (id: string, objectKey: string | null) =>
   objectKey?.trim() ? `object:${objectKey}` : `file-row:${id}`;
-const messageIdentity = (id: string, mediaUrl: string) => {
+const messageIdentity = (id: string, mediaUrl: string): string | null => {
   const parsed = new URL(mediaUrl, 'https://paxones.test');
   const key = parsed.searchParams.get('key');
   if (key) return `object:${key}`;
+  if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return null;
   if (mediaUrl.startsWith('trades/')) return `object:${mediaUrl}`;
   return `message-row:${id}`;
 };
@@ -43,6 +50,26 @@ const mirroredKeys = new Set([
   messageIdentity('message-1', '/api/trade/media?key=trades%2Ftrade-1%2Fone.png'),
 ]);
 assert.equal(mirroredKeys.size, 1, 'the same physical B2 object mirrored across tables must count once');
+
+const thirdObject = 'object:trades/trade-1/three.png';
+const existingFilesBeforeMessageMirror = new Set([
+  'object:trades/trade-1/one.png',
+  'object:trades/trade-1/two.png',
+  thirdObject,
+]);
+existingFilesBeforeMessageMirror.delete(thirdObject);
+assert.equal(existingFilesBeforeMessageMirror.size, 2, 'the mirrored third message insert must not count its already-inserted file row twice');
+
+const existingMessagesBeforeFileMirror = new Set([
+  'object:trades/trade-1/one.png',
+  'object:trades/trade-1/two.png',
+  thirdObject,
+]);
+existingMessagesBeforeFileMirror.delete(thirdObject);
+assert.equal(existingMessagesBeforeFileMirror.size, 2, 'the mirrored third file insert must not count its already-inserted message row twice');
+
+const externalCloudLink = messageIdentity('message-link', 'https://drive.google.com/file/d/123/view');
+assert.equal(externalCloudLink, null, 'external cloud links must not consume binary attachment quota');
 
 const atLimit = new Set([
   fileIdentity('file-1', 'trades/trade-1/one.png'),

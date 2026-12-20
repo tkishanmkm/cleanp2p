@@ -29,3 +29,20 @@
 - **Required Console Minimal `response_attributes` Set:** Limit the published Didit workflow output to `decision.status`, `id_verifications.{status,first_name,last_name,full_name,date_of_birth,document_number,issuing_country}`, `liveness_checks.status`, `face_matches.status`, `aml_screenings.status`, `ip_analyses.status`, `decision.warnings`, and `nodes_to_resubmit`.
 - **Confirmed Portal Gaps:** Dedicated WAYONES branding (replacing `Gogoanim`), website/terms/privacy URLs, redirect callback allowlist, formal compliance interview profile (legal entity, jurisdictions, industry, individual vs business verification scope — not invented by engineering), webhook destination enablement, and billing funding (`$10` monthly credit currently noted at `$0.65/session`) remain external owner-only tasks.
 - **Stage 5 Owner Playbook:** See [DIDIT_GOGOANIM_OWNER_CONFIGURATION.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/DIDIT_GOGOANIM_OWNER_CONFIGURATION.md) for click-by-click `Gogoanim` Console actions, stable workflow ID pinning (`5558747f-8c69-4ade-8313-79de853de022` at `$0.65/session <= $0.70` cap with white-label disabled), verified minimal `response_attributes` allow-list, Sandbox signed webhook testing (`5d675ab7-e5b0-4023-bdf5-1ec27c98f399`), and blank compliance interview template. (Antigravity lacks a Didit MCP plugin, so live Didit account settings were not modified.)
+
+
+---
+
+## 4. Live Didit refresh — 2026-12-20 (read-only)
+
+This addendum supersedes the earlier portal observations above where they conflict.
+
+- The Gogoanim live application now has a published version 5 default KYC workflow, stable workflow ID `5558747f-8c69-4ade-8313-79de853de022`, fixed at **$0.65/session** (white-label disabled; within the $0.70 ceiling). The workflow includes OCR, liveness, face match, AML and IP analysis; AML, adverse media and ongoing monitoring are enabled. Automatic case creation on AML hit is disabled. Age assurance is enabled through document age verification. No sessions were recorded in the last 30 days.
+- The published workflow is non-editable and `response_attributes=null`, which Didit defines as returning all feature data to the relying party/webhook. Data minimization remains incomplete. The connected Didit tool surface has no response-attributes setter; configure the approved minimal allow-list in the Didit Console before any live user session.
+- The live app's website, initiate-login, terms, privacy and redirect allowlist fields remain blank. Identity, Transactions and Authentication products are enabled; Phone is disabled. A separate Sandbox application exists.
+- Transactions product is enabled but the transaction-monitoring rule list is empty (0). The current KYC workflow must not be treated as configured transaction monitoring. The available workflow configuration confirms an AML node and adverse-media setting, but does not independently prove the exact PEP/sanctions list coverage; obtain provider evidence before claiming those checks are complete.
+- The live v3 webhook destination remains disabled, subscribed to `status.updated` and `data.updated`, with zero deliveries. Its URL is `https://wayones.onrender.com/api/webhooks/didit`; do not enable it until the deployed endpoint is verified (prior production check returned 410), required migrations are applied, and the strong `DIDIT_WEBHOOK_SECRET` is configured.
+- Balance is $10.00, with $10 monthly free credit remaining and no auto-refill/payment method. At $0.65, this covers at most 15 full sessions in the month; it is not unlimited free usage. No verification session or billable test was created.
+- No compliance profile exists. The organization must complete Didit's compliance interview using accurate legal entity, jurisdiction, industry and KYC/KYB scope information; engineering must not invent those answers.
+
+No Didit application, workflow, webhook, compliance-profile or billing settings were changed.

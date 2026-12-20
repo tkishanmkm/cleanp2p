@@ -30,6 +30,12 @@ test('trade and admin RPC hardening migrations require the exact live definition
     'public.raise_trade_dispute(uuid,uuid,text)',
   ]) assert.ok(trade.includes(signature), `trade target missing: ${signature}`);
   assert.ok(admin.includes('public.verify_admin_login(uuid,uuid)'));
+  assert.ok(admin.includes("pg_get_userbyid(p.proowner) = 'postgres'"));
+  assert.ok(admin.includes('p.prosecdef IS TRUE'));
+  assert.ok(admin.includes("ARRAY['search_path=\"\"']"));
+  assert.ok(admin.includes("has_function_privilege('service_role'"));
+  assert.ok(admin.includes("has_function_privilege('authenticated'"));
+  assert.ok(admin.includes("has_function_privilege('anon'"));
   assert.ok(admin.includes('p_user_uuid'));
   assert.ok(admin.includes('public.is_active_admin_identity(v_uid)'));
 });

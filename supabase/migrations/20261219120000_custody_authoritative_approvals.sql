@@ -158,7 +158,6 @@ SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_profile public.profiles%ROWTYPE;
-  v_is_support boolean := false;
   v_role text;
   v_now timestamptz := pg_catalog.clock_timestamp();
   v_digest text := pg_catalog.lower(pg_catalog.btrim(COALESCE(p_intent_digest, '')));
@@ -178,19 +177,23 @@ BEGIN
     RAISE EXCEPTION 'CUSTODY_APPROVAL_SELF_APPROVAL_FORBIDDEN' USING ERRCODE = 'P0001';
   END IF;
 
-  IF NOT public.is_active_admin_identity(p_approver_user_id) THEN
+  -- Serialize with configure_support_admin so a grant cannot change concurrently
+  -- between the support-role check and durable approval insertion.
+  PERFORM public.acquire_support_admin_actor_lock(p_approver_user_id);
+
+  IF NOT public.is_active_full_admin_actor(p_approver_user_id) THEN
     RAISE EXCEPTION 'CUSTODY_APPROVAL_ADMIN_NOT_ACTIVE' USING ERRCODE = '42501';
   END IF;
 
   SELECT * INTO v_profile FROM public.profiles WHERE id = p_approver_user_id;
   v_role := pg_catalog.lower(pg_catalog.btrim(COALESCE(v_profile.role::text, '')));
-  v_is_support := (
-    COALESCE(v_profile.is_support_admin, false)
-    OR v_role LIKE '%support%'
-    OR v_role IN ('user', 'customer', 'readonly', 'read_only')
-  );
 
-  IF v_is_support THEN
+  IF EXISTS (
+    SELECT 1
+    FROM public.support_admin_grants AS g
+    WHERE g.user_id = p_approver_user_id
+      AND g.is_enabled IS TRUE
+  ) THEN
     RAISE EXCEPTION 'CUSTODY_APPROVAL_ROLE_UNAUTHORIZED' USING ERRCODE = '42501';
   END IF;
 
@@ -339,9 +342,8 @@ BEGIN
   END IF;
 
   FOR v_rec IN
-    SELECT a.*, p.is_support_admin
+    SELECT a.*
     FROM public.custody_operation_approvals a
-    JOIN public.profiles p ON p.id = a.approver_user_id
     WHERE a.operation_id = pg_catalog.btrim(p_operation_id)
       AND a.operation_type = p_operation_type
       AND pg_catalog.lower(a.intent_digest) = pg_catalog.lower(pg_catalog.btrim(p_intent_digest))
@@ -365,12 +367,29 @@ BEGIN
       AND a.expires_at > pg_catalog.clock_timestamp()
       AND a.aal2_verified_at >= pg_catalog.clock_timestamp() - interval '12 hours'
       AND a.aal2_verified_at <= pg_catalog.clock_timestamp() + interval '5 seconds'
-      AND COALESCE(p.is_support_admin, false) = false
-      AND public.is_active_admin_identity(a.approver_user_id)
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.support_admin_grants AS support_grant
+        WHERE support_grant.user_id = a.approver_user_id
+          AND support_grant.is_enabled IS TRUE
+      )
+      AND public.is_active_full_admin_actor(a.approver_user_id)
     ORDER BY a.approved_at ASC
     FOR UPDATE OF a
   LOOP
     EXIT WHEN v_matched >= v_required;
+
+    -- Serialize with configure_support_admin, then recheck the grant after
+    -- obtaining the same transaction-scoped actor lock.
+    PERFORM public.acquire_support_admin_actor_lock(v_rec.approver_user_id);
+    IF EXISTS (
+      SELECT 1
+      FROM public.support_admin_grants AS support_grant
+      WHERE support_grant.user_id = v_rec.approver_user_id
+        AND support_grant.is_enabled IS TRUE
+    ) OR NOT public.is_active_full_admin_actor(v_rec.approver_user_id) THEN
+      CONTINUE;
+    END IF;
 
     UPDATE public.custody_operation_approvals
     SET consumed_at = pg_catalog.clock_timestamp(),

@@ -218,9 +218,8 @@ BEGIN
   END IF;
 
   FOR v_rec IN
-    SELECT a.*, p.is_support_admin
+    SELECT a.*
     FROM public.custody_operation_approvals a
-    JOIN public.profiles p ON p.id = a.approver_user_id
     WHERE a.operation_id = pg_catalog.btrim(p_operation_id)
       AND a.operation_type = p_operation_type
       AND pg_catalog.lower(a.intent_digest) = pg_catalog.lower(pg_catalog.btrim(p_intent_digest))
@@ -244,8 +243,13 @@ BEGIN
       AND a.expires_at > pg_catalog.clock_timestamp()
       AND a.aal2_verified_at >= pg_catalog.clock_timestamp() - interval '12 hours'
       AND a.aal2_verified_at <= pg_catalog.clock_timestamp() + interval '5 seconds'
-      AND COALESCE(p.is_support_admin, false) = false
-      AND public.is_active_admin_identity(a.approver_user_id)
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.support_admin_grants AS support_grant
+        WHERE support_grant.user_id = a.approver_user_id
+          AND support_grant.is_enabled IS TRUE
+      )
+      AND public.is_active_full_admin_actor(a.approver_user_id)
     ORDER BY a.approved_at ASC
     FOR UPDATE OF a
   LOOP

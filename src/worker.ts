@@ -279,7 +279,7 @@ export async function startWorkerDaemon(): Promise<void> {
 
 // The standalone flag only selects the daemon entrypoint. Individual feature
 // flags (and separate financial approval flags) are still required for work.
-if (typeof require !== 'undefined' && require.main === module && process.env.RUN_STANDALONE_WORKER === 'true') {
+if (typeof require !== 'undefined' && process.env.RUN_STANDALONE_WORKER === 'true') {
   process.on('SIGINT', () => {
     void handleGracefulShutdown('SIGINT', 0);
   });

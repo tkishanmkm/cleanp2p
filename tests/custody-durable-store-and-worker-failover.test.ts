@@ -32,12 +32,14 @@ function createInMemorySupabaseSignerRpcMock(opts: { ready?: boolean } = {}) {
   const opsById = new Map<string, any>();
   const usedAttestations = new Map<string, string>();
   const auditEvents: any[] = [];
+  const rpcCalls: string[] = [];
   let retiredCalls = 0;
   let rowSeq = 1;
   const readyFlag = opts.ready ?? true;
 
   const client = {
     async rpc(fn: string, args: Record<string, any>) {
+      rpcCalls.push(fn);
       if (fn === 'retire_interrupted_custody_signer_operations') {
         retiredCalls += 1;
         let retired = 0;
@@ -140,7 +142,7 @@ function createInMemorySupabaseSignerRpcMock(opts: { ready?: boolean } = {}) {
     },
   };
 
-  return { client: client as unknown as SupabaseClient, auditEvents, opsById };
+  return { client: client as unknown as SupabaseClient, auditEvents, opsById, rpcCalls };
 }
 
 function buildTestAttestation(params: {
@@ -323,6 +325,8 @@ test('RemoteKmsSignerAdapter enforces durable reservation, verifyReady, cryptogr
   // 5. Valid cryptographic attestation succeeds and records RESERVED -> SIGNED
   const env1 = await adapter1.signCanonicalIntent(intent, digest);
   assert.ok(env1.txHash.startsWith('0x'));
+  assert.ok(mock.rpcCalls.includes('reserve_custody_signer_operation_v2'));
+  assert.equal(mock.rpcCalls.includes('reserve_custody_signer_operation'), false);
   assert.equal(mock.auditEvents.filter((e) => e.event_type === 'SIGNED').length, 1);
 
   // 6. Fresh adapter instance simulating worker restart reusing same idempotencyKey + gateway cache

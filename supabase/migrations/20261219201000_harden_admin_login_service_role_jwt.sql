@@ -16,6 +16,20 @@ BEGIN
     RAISE EXCEPTION 'Required admin-login RPC public.verify_admin_login(uuid,uuid) is missing.';
   END IF;
 
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_proc p
+    WHERE p.oid = v_signature
+      AND pg_catalog.pg_get_userbyid(p.proowner) = 'postgres'
+      AND p.prosecdef IS TRUE
+      AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=""']
+      AND pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE')
+      AND pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'Admin-login RPC owner, SECURITY DEFINER, empty search_path or ACL preflight failed.';
+  END IF;
+
   v_definition := pg_catalog.pg_get_functiondef(v_signature);
   v_legacy_count := pg_catalog.regexp_count(v_definition, v_legacy_pattern);
   v_hardened_count :=

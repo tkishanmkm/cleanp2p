@@ -34,3 +34,22 @@ test('chronological MFA search_path migrations are idempotent and cannot conflic
   assert.match(migration, /COALESCE\(v_assert_config, ARRAY\[\]::text\[\]\) @> ARRAY\['search_path=""'\]/);
   assert.match(migration, /COALESCE\(v_totp_config, ARRAY\[\]::text\[\]\) @> ARRAY\['search_path=""'\]/);
 });
+
+const aal2HelperRlsMigration = readFileSync(
+  'supabase/migrations/20261219211000_use_aal2_session_helper_in_rls.sql',
+  'utf8',
+);
+
+test('AAL2 restrictive RLS policies call the hardened session helper for all financial mutation tables', () => {
+  assert.match(aal2HelperRlsMigration, /BEGIN;[\s\S]*COMMIT;/);
+  assert.match(aal2HelperRlsMigration, /public\.withdrawal_requests/);
+  assert.match(aal2HelperRlsMigration, /public\.internal_transfers/);
+  assert.match(aal2HelperRlsMigration, /public\.trades/);
+  assert.match(aal2HelperRlsMigration, /pg_catalog\.to_regclass\(v_table\)/);
+  assert.equal((aal2HelperRlsMigration.match(/AS RESTRICTIVE FOR INSERT TO authenticated/g) || []).length, 1);
+  assert.equal((aal2HelperRlsMigration.match(/AS RESTRICTIVE FOR UPDATE TO authenticated/g) || []).length, 1);
+  assert.equal((aal2HelperRlsMigration.match(/AS RESTRICTIVE FOR DELETE TO authenticated/g) || []).length, 1);
+  assert.equal((aal2HelperRlsMigration.match(/public\.assert_current_session_aal2\(false\)/g) || []).length, 4);
+  assert.match(aal2HelperRlsMigration, /DROP POLICY IF EXISTS/);
+  assert.doesNotMatch(aal2HelperRlsMigration, /user_has_verified_supabase_totp|auth\.jwt\(\)/);
+});

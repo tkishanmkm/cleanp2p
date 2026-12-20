@@ -652,8 +652,11 @@ export async function loadAuthoritativeOperationDetails(
  *   `public.onchain_kyt_screenings` to the exact operation, user, direction, network, asset,
  *   token contract, chain-normalized destination/focus address, tx hash or pre-broadcast stage,
  *   non-partial/non-deprecated status, and persisted `raw_response_sha256` (no synthesis).
- * - Atomically validates and consumes authoritative server-side administrator approvals via
- *   `public.consume_authoritative_custody_approvals(...)`.
+ * - Reserves authoritative server-side administrator approvals via
+ *   `public.consume_authoritative_custody_approvals(...)`; after payload validation and
+ *   Ed25519 self-verification, finalizes them via
+ *   `public.finalize_authoritative_custody_approval_reservation(...)`. Failed issuance leaves
+ *   only a bounded five-minute reservation that can expire and be reused.
  * - Honestly sets `kytVerificationMode = 'SERVER_DB_VERIFIED'` (PublicAML provides no
  *   provider-signed cryptographic attestations).
  */
@@ -1007,5 +1010,77 @@ export async function issueServerVerifiedPolicyAuthorization(params: {
     expiresAtIso: new Date(nowMs + ttlMs).toISOString(),
   };
 
-  return signPolicyAuthorizationPayload(payload, attestorKeyId, attestorPrivateKeyHex);
+  const signedAuthorization = signPolicyAuthorizationPayload(payload, attestorKeyId, attestorPrivateKeyHex);
+  const selfVerification = verifySignedPolicyAuthorization({
+    authorization: signedAuthorization,
+    intent,
+    expectedIntentDigest: intentDigest,
+    expectedKeyId: keyId,
+    trustedAttestorPubkeys: {
+      [attestorKeyId.trim()]: deriveEd25519PublicKeyHex(attestorPrivateKeyHex),
+    },
+    nowMs,
+  });
+  if (!selfVerification.valid) {
+    throw new Error(`POLICY_ATTESTOR_SELF_VERIFICATION_FAILED:${selfVerification.reason}`);
+  }
+
+  // Finalize only after the complete payload has been validated and signed.
+  // If this RPC fails before commit, the approval reservation expires automatically.
+  const { data: finalized, error: finalizeError } = await params.supabaseClient.rpc(
+    'finalize_authoritative_custody_approval_reservation',
+    {
+      p_attestation_id: attestationId,
+      p_operation_id: intent.operationId.trim(),
+      p_operation_type: intent.operationType,
+      p_intent_digest: intentDigest.trim().toLowerCase(),
+      p_required_approvals: approvalsRequired,
+      p_payload: payload,
+      p_attestor_key_id: attestorKeyId.trim(),
+      p_signature_hex: signedAuthorization.signatureHex,
+    },
+  );
+  if (finalizeError || finalized !== true) {
+    // A response can be lost after the database commits. Recover the exact
+    // signed artifact persisted atomically with approval consumption.
+    const { data: recovered, error: recoveryError } = await params.supabaseClient.rpc(
+      'get_authoritative_custody_policy_attestation',
+      { p_attestation_id: attestationId },
+    );
+    const recoveredRecord = recovered && typeof recovered === 'object'
+      ? recovered as { payload?: unknown; attestorKeyId?: unknown; signatureHex?: unknown }
+      : null;
+    const recoveredPayload = recoveredRecord?.payload && typeof recoveredRecord.payload === 'object'
+      ? recoveredRecord.payload as PolicyAuthorizationPayload
+      : null;
+    if (
+      !recoveryError &&
+      recoveredPayload &&
+      recoveredRecord?.attestorKeyId === signedAuthorization.attestorKeyId &&
+      recoveredRecord?.signatureHex === signedAuthorization.signatureHex &&
+      canonicalPolicyAuthorizationBytes(recoveredPayload).equals(canonicalPolicyAuthorizationBytes(payload))
+    ) {
+      const recoveredAuthorization: SignedPolicyAuthorization = {
+        payload: recoveredPayload,
+        attestorKeyId: String(recoveredRecord.attestorKeyId),
+        signatureHex: String(recoveredRecord.signatureHex),
+      };
+      const recoveredVerification = verifySignedPolicyAuthorization({
+        authorization: recoveredAuthorization,
+        intent,
+        expectedIntentDigest: intentDigest,
+        expectedKeyId: keyId,
+        trustedAttestorPubkeys: {
+          [attestorKeyId.trim()]: deriveEd25519PublicKeyHex(attestorPrivateKeyHex),
+        },
+        nowMs: Date.now(),
+      });
+      if (recoveredVerification.valid) return recoveredAuthorization;
+    }
+    throw new Error(
+      `POLICY_ATTESTOR_APPROVAL_FINALIZATION_FAILED:${finalizeError?.message || (recoveryError?.message ?? 'NOT_CONFIRMED')}`,
+    );
+  }
+
+  return signedAuthorization;
 }

@@ -82,6 +82,21 @@ test('disposable PG17 Supabase MFA AAL2 rehearsal: AS RESTRICTIVE RLS & RPC guar
     await pool.query(sql);
     await pool.query(sql);
 
+    const helperRlsSql = readFileSync(
+      'supabase/migrations/20261219211000_use_aal2_session_helper_in_rls.sql',
+      'utf8',
+    );
+    await pool.query(helperRlsSql);
+    await pool.query(helperRlsSql);
+    const helperPolicies = await pool.query(
+      "SELECT tablename, policyname, COALESCE(qual, '') || ' ' || COALESCE(with_check, '') AS expression FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('withdrawal_requests', 'internal_transfers', 'trades') AND policyname LIKE 'Enforce AAL2 when TOTP enrolled (%)' ORDER BY tablename, policyname",
+    );
+    assert.equal(helperPolicies.rows.length, 9, 'three helper-backed mutation policies per financial table');
+    for (const policy of helperPolicies.rows) {
+      assert.match(policy.expression, /assert_current_session_aal2\(false\)/, policy.tablename + '/' + policy.policyname);
+      assert.doesNotMatch(policy.expression, /user_has_verified_supabase_totp/, policy.tablename + '/' + policy.policyname);
+    }
+
     const searchPathHardeningSql = readFileSync('supabase/migrations/20261219180000_harden_mfa_security_definer_search_path.sql', 'utf8');
     await pool.query(searchPathHardeningSql);
     await pool.query(searchPathHardeningSql);

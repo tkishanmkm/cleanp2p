@@ -239,6 +239,15 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
         const serviceRoleCapacity = await serviceRoleCheck.query('SELECT public.get_user_p2p_trade_capacity($1) AS capacity', [buyer1]);
         assert.equal(serviceRoleCapacity.rows[0].capacity.user_id, buyer1, 'service_role can query capacity');
         assert.equal((await serviceRoleCheck.query("SELECT has_function_privilege('service_role', 'public.compute_user_p2p_30d_reputation(uuid)', 'EXECUTE') AS allowed")).rows[0].allowed, true, 'service_role retains reputation RPC execution');
+        assert.equal(
+          (await serviceRoleCheck.query("SELECT has_function_privilege('service_role', 'public.submit_p2p_appeal(uuid,uuid,uuid,text,jsonb)', 'EXECUTE') AS allowed")).rows[0].allowed,
+          false,
+          'service_role cannot invoke a self-service authenticated appeal RPC',
+        );
+        await assert.rejects(
+          () => serviceRoleCheck.query("SELECT public.submit_p2p_appeal(NULL, NULL, NULL, 'server-role appeal attempt', '[]'::jsonb)"),
+          /permission denied/i,
+        );
       } finally {
         await serviceRoleCheck.query('RESET ROLE').catch(() => undefined);
         serviceRoleCheck.release();

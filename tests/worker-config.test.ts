@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { hasAnyWorkerFeatureEnabled, resolveWorkerFeatureFlags } from '../src/jobs/worker-config';
 
 const off = {
@@ -24,6 +25,15 @@ test('all daemon capabilities default to disabled when no environment flags are 
 test('the generic standalone-worker switch cannot enable financial workers', () => {
   const flags = resolveWorkerFeatureFlags({ RUN_STANDALONE_WORKER: 'true' });
   assert.deepEqual(flags, off);
+});
+
+test('standalone worker launch through the package node -e wrapper actually enters the daemon', () => {
+  const workerSource = readFileSync('src/worker.ts', 'utf8');
+  const packageJson = JSON.parse(readFileSync('package.json', 'utf8')) as { scripts?: Record<string, string> };
+  assert.match(workerSource, /process\.env\.RUN_STANDALONE_WORKER === 'true'/);
+  assert.doesNotMatch(workerSource, /require\.main === module/);
+  assert.match(packageJson.scripts?.['start:worker'] || '', /RUN_STANDALONE_WORKER='true'.*require\('\.\/dist\/worker\.js'\)/);
+  assert.match(packageJson.scripts?.['workers:start'] || '', /RUN_STANDALONE_WORKER='true'.*require\('\.\/dist\/worker\.js'\)/);
 });
 
 test('withdrawal requires explicit enable, broadcast approval and settlement approval', () => {

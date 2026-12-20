@@ -41,7 +41,7 @@ DECLARE
   v_session_id text;
   v_verified_at timestamptz;
 BEGIN
-  IF auth.role() <> 'authenticated' OR v_actor IS NULL THEN
+  IF auth.role() IS DISTINCT FROM 'authenticated' OR v_actor IS NULL THEN
     RAISE EXCEPTION 'CUSTODY_APPROVAL_AUTHENTICATED_IDENTITY_REQUIRED' USING ERRCODE = '42501';
   END IF;
   IF COALESCE(v_claims->>'aal', '') <> 'aal2' THEN
@@ -90,7 +90,7 @@ DECLARE
   v_exp bigint;
   v_updated integer := 0;
 BEGIN
-  IF auth.role() <> 'authenticated' OR v_actor IS NULL
+  IF auth.role() IS DISTINCT FROM 'authenticated' OR v_actor IS NULL
      OR COALESCE(v_claims->>'aal', '') <> 'aal2' THEN
     RAISE EXCEPTION 'CUSTODY_APPROVAL_AAL2_REQUIRED' USING ERRCODE = '42501';
   END IF;

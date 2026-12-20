@@ -411,11 +411,12 @@ export async function POST(
       }
       const newRole = role;
 
-      const { data: rpcData, error: rpcError } = await supabase.rpc("admin_update_user_role", {
-        p_admin_id: adminId,
-        p_target_user_id: userId,
-        p_new_role: newRole,
-      });
+      const { data: rpcData, error: rpcError } = await supabase.rpc("admin_update_user_role_authorized", {
+p_admin_id: adminId,
+p_admin_email: auth.adminEmail ?? null,
+p_target_user_id: userId,
+p_new_role: newRole,
+});
 
       if (rpcError || !rpcData || rpcData.success !== true) {
         console.error("[ADMIN_USER_ROLE] Atomic role RPC failed", { code: rpcError?.code || null });

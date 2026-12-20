@@ -34,7 +34,7 @@ export interface ReserveCustodySignerInput {
 
 export interface RecordCustodySignerOutcomeInput {
   operationRowId: string;
-  status: 'SIGNING' | 'SIGNED' | 'BROADCASTED' | 'CONFIRMED' | 'REJECTED' | 'FAILED' | 'EXPIRED' | 'RETIRED';
+  status: 'SIGNING' | 'SIGNED' | 'BROADCASTED' | 'CONFIRMED' | 'REJECTED' | 'FAILED';
   txHash?: string | null;
   signedEnvelopeSha256?: string | null;
   signingSessionId?: string | null;

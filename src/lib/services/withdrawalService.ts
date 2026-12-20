@@ -438,7 +438,7 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
 
   const { data: networkConfig, error: networkConfigError } = await supabaseAdmin
     .from('asset_networks')
-    .select('asset_code, network_code, is_enabled, min_withdrawal')
+    .select('asset_code, network_code, is_enabled, is_withdrawal_enabled, min_withdrawal')
     .eq('asset_code', assetSymbol)
     .eq('network_code', networkCode)
     .maybeSingle();
@@ -452,7 +452,7 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
       statusCode: 503,
     };
   }
-  if (!networkConfig || networkConfig.is_enabled !== true) {
+  if (!networkConfig || networkConfig.is_enabled !== true || networkConfig.is_withdrawal_enabled !== true) {
     return {
       success: false,
       status: 'UNSUPPORTED_NETWORK',

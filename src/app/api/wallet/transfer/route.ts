@@ -59,6 +59,29 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // The master platform kill switch is independent of per-feature transfer
+    // settings. Read it fail-closed before transfer work; the database RPC
+    // repeats this check under a row lock to close the race window.
+    const admin = getSupabaseAdminClient();
+    const { data: platformSettings, error: platformSettingsError } = await admin
+      .from('platform_settings')
+      .select('global_kill_switch_active')
+      .eq('id', 1)
+      .maybeSingle();
+
+    if (platformSettingsError || !platformSettings || typeof platformSettings.global_kill_switch_active !== 'boolean') {
+      return NextResponse.json(
+        { error: 'Platform transfer safety controls could not be verified.', code: 'PLATFORM_GLOBAL_KILL_SWITCH_UNAVAILABLE' },
+        { status: 503, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
+    }
+    if (platformSettings.global_kill_switch_active) {
+      return NextResponse.json(
+        { error: 'Internal transfers are disabled by the platform global kill switch.', code: 'PLATFORM_GLOBAL_KILL_SWITCH_ACTIVE' },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
+    }
+
     // Platform Guard Check
     try {
       await assertPlatformControlAllowed('transfer', { userId: user.id });
@@ -74,7 +97,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
     }
     const body = parsedBody.data;
-    const admin = getSupabaseAdminClient();
 
     const {
       recipientInput,

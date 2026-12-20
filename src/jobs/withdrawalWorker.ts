@@ -101,6 +101,72 @@ export async function checkCircuitBreakers(): Promise<{ allowed: boolean; reason
   }
 }
 
+function parseStrictControlBoolean(value: unknown): boolean | null {
+  if (value === true || value === 'true') return true;
+  if (value === false || value === 'false') return false;
+  return null;
+}
+
+/**
+ * Re-check dispatch controls immediately before signing/rebroadcasting.
+ * The database claim gate is authoritative too; this closes the worker's
+ * post-claim window when an administrator disables a specific network.
+ */
+async function isWithdrawalDispatchAllowed(assetSymbol: string, network: string): Promise<boolean> {
+  try {
+    const normalizedAsset = assetSymbol.trim().toUpperCase();
+    const normalizedNetwork = normalizeNetworkCode(network);
+    if (!normalizedAsset || !normalizedNetwork) return false;
+
+    const [platformResult, pauseResult, networkResult] = await Promise.all([
+      supabaseAdmin
+        .from('platform_settings')
+        .select('global_kill_switch_active, withdrawals_enabled, utxo_withdrawals_enabled')
+        .eq('id', 1)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('system_settings')
+        .select('key, value')
+        .in('key', ['prevent_withdrawals', 'emergency_mode']),
+      supabaseAdmin
+        .from('asset_networks')
+        .select('is_enabled, is_withdrawal_enabled')
+        .eq('asset_code', normalizedAsset)
+        .eq('network_code', normalizedNetwork)
+        .maybeSingle(),
+    ]);
+
+    if (
+      platformResult.error || !platformResult.data ||
+      pauseResult.error || !Array.isArray(pauseResult.data) ||
+      networkResult.error || !networkResult.data
+    ) return false;
+
+    const pauseRows = new Map<string, unknown>(
+      pauseResult.data.map((row: { key: string; value: unknown }) => [row.key, row.value]),
+    );
+    const preventWithdrawals = parseStrictControlBoolean(pauseRows.get('prevent_withdrawals'));
+    const emergencyMode = parseStrictControlBoolean(pauseRows.get('emergency_mode'));
+    if (preventWithdrawals !== false || emergencyMode !== false) return false;
+
+    const platform = platformResult.data;
+    if (
+      platform.global_kill_switch_active !== false ||
+      platform.withdrawals_enabled !== true
+    ) return false;
+
+    if (
+      (normalizedAsset === 'BTC' || normalizedAsset === 'LTC') &&
+      platform.utxo_withdrawals_enabled !== true
+    ) return false;
+
+    return networkResult.data.is_enabled === true &&
+      networkResult.data.is_withdrawal_enabled === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Allocates a sequential, collision-free transaction nonce for an EVM hot wallet
  */
@@ -530,6 +596,14 @@ export async function processWithdrawalQueueWithSigner(
   const assetSymbol = (withdrawal.asset_symbol || 'USDT').toUpperCase().trim();
   const amountStr = withdrawal.amount.toString();
   const destination = withdrawal.to_address.trim();
+
+  if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
+    return {
+      processed: false,
+      withdrawalId: withdrawal.id,
+      error: 'WITHDRAWAL_DISPATCH_CONTROLS_CLOSED',
+    };
+  }
   // Refund is allowed only after a successful durable-payload lookup proves
   // that no signed transaction exists for this withdrawal. Start fail-closed.
   let isLocalCheckStage = false;
@@ -578,6 +652,13 @@ export async function processWithdrawalQueueWithSigner(
         if (!payloadCheck.verified) {
           throw new Error(`Persisted TRON payload failed payout-identity verification: ${payloadCheck.reason}`);
         }
+        if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
+          return {
+            processed: false,
+            withdrawalId: withdrawal.id,
+            error: 'WITHDRAWAL_DISPATCH_CONTROLS_CLOSED',
+          };
+        }
         const rebroadcast = await broadcastSignedTrc20Transfer(signedTron);
         if (rebroadcast.txHash.toLowerCase() !== persistedHash.toLowerCase()) {
           throw new Error('Rebroadcast TRON transaction ID does not match the persisted payload');
@@ -589,6 +670,13 @@ export async function processWithdrawalQueueWithSigner(
         const payloadCheck = await verifyDurableUtxoWithdrawalPayload(withdrawal, existingBroadcast);
         if (!payloadCheck.verified) {
           throw new Error(`Persisted UTXO payload failed payout-identity verification: ${payloadCheck.reason}`);
+        }
+        if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
+          return {
+            processed: false,
+            withdrawalId: withdrawal.id,
+            error: 'WITHDRAWAL_DISPATCH_CONTROLS_CLOSED',
+          };
         }
         const rebroadcast = await broadcastSignedUtxoWithdrawal({
           network: expectedNetwork,
@@ -617,6 +705,13 @@ export async function processWithdrawalQueueWithSigner(
         });
         if (!payloadCheck.verified) {
           throw new Error(`Persisted EVM payload failed payout-identity verification: ${payloadCheck.reason}`);
+        }
+        if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
+          return {
+            processed: false,
+            withdrawalId: withdrawal.id,
+            error: 'WITHDRAWAL_DISPATCH_CONTROLS_CLOSED',
+          };
         }
         const rebroadcast = await provider.broadcastTransaction(persistedBytes);
         if (rebroadcast.hash.toLowerCase() !== persistedHash.toLowerCase()) {
@@ -898,8 +993,16 @@ export async function processWithdrawalQueueWithSigner(
       const payloadCheck = await verifyDurableTronWithdrawalPayload(withdrawal, undefined, prepared.signedTransaction);
       if (!payloadCheck.verified) {
         throw new Error(`Newly persisted TRON payload failed payout-intent verification: ${payloadCheck.reason}`);
+
       }
 
+      if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
+        return {
+          processed: false,
+          withdrawalId: withdrawal.id,
+          error: 'WITHDRAWAL_DISPATCH_CONTROLS_CLOSED',
+        };
+      }
       const sent = await broadcastSignedTrc20Transfer(prepared.signedTransaction);
       if (sent.txHash.toLowerCase() !== prepared.txHash.toLowerCase()) {
         throw new Error('TRON broadcast returned a different hash than the durable signed payload');
@@ -1139,6 +1242,13 @@ export async function processWithdrawalQueueWithSigner(
         throw new Error('Newly persisted UTXO payload failed independent verification: ' + payloadCheck.reason);
       }
 
+      if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
+        return {
+          processed: false,
+          withdrawalId: withdrawal.id,
+          error: 'WITHDRAWAL_DISPATCH_CONTROLS_CLOSED',
+        };
+      }
       const sent = await broadcastSignedUtxoWithdrawal({
         network: utxoNetwork,
         rawTransactionHex: String(durableUtxo.signed_tx).toLowerCase(),
@@ -1363,6 +1473,13 @@ export async function processWithdrawalQueueWithSigner(
       throw new Error(`Newly persisted EVM payload failed payout-intent verification: ${payloadCheck.reason}`);
     }
 
+    if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
+      return {
+        processed: false,
+        withdrawalId: withdrawal.id,
+        error: 'WITHDRAWAL_DISPATCH_CONTROLS_CLOSED',
+      };
+    }
     const sent = await provider.broadcastTransaction(String(durableEvmPayload.signed_tx));
     if (sent.hash.toLowerCase() !== txHash.toLowerCase()) {
       throw new Error('EVM broadcast returned a different hash than the durable signed payload');
@@ -2552,4 +2669,3 @@ export function stopWithdrawalWorker(): void {
   }
   console.log('[Withdrawal Worker] Service stopped');
 }
-

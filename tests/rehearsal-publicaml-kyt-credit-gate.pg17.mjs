@@ -88,6 +88,8 @@ test('disposable PostgreSQL 17: PublicAML KYT audit, UTXO multi-sender credit, d
       'CREATE SCHEMA auth;',
       'GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;',
       'CREATE TABLE auth.users (id uuid PRIMARY KEY);',
+      'CREATE TABLE public.platform_settings (id integer PRIMARY KEY, global_kill_switch_active boolean NOT NULL);',
+      'INSERT INTO public.platform_settings(id, global_kill_switch_active) VALUES (1, TRUE);',
       'CREATE TABLE public.assets (code text PRIMARY KEY, name text NOT NULL, decimals integer NOT NULL, is_enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());',
       'CREATE TABLE public.deposits (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), chain text NOT NULL, token_symbol text NOT NULL, tx_hash text NOT NULL, amount numeric NOT NULL, from_address text NOT NULL, to_address text, status text, output_index integer NOT NULL DEFAULT 0, block_number bigint, asset text NOT NULL DEFAULT \'USDT\', created_at timestamptz NOT NULL DEFAULT now());',
       'CREATE TABLE public.onchain_deposits (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), tx_hash text NOT NULL, network text NOT NULL, asset_symbol text NOT NULL, address text NOT NULL, amount numeric NOT NULL, status text NOT NULL DEFAULT \'PENDING\', output_index integer NOT NULL DEFAULT 0, to_address text, block_number bigint, asset text NOT NULL DEFAULT \'USDT\');',
@@ -107,6 +109,8 @@ test('disposable PostgreSQL 17: PublicAML KYT audit, UTXO multi-sender credit, d
     await pool.query(registryMigration);
     const migration = readFileSync('supabase/migrations/20261217130000_publicaml_kyt_audit_and_deposit_credit_gate.sql', 'utf8');
     await pool.query(migration);
+    const runtimeControlsMigration = readFileSync('supabase/migrations/20261220250000_enforce_deposit_credit_runtime_controls.sql', 'utf8');
+    await pool.query(runtimeControlsMigration);
 
     const ltc = await pool.query("SELECT a.is_enabled AS asset_enabled, n.is_enabled, n.is_deposit_enabled, n.is_withdrawal_enabled FROM public.assets a JOIN public.asset_networks n ON n.asset_code=a.code WHERE a.code='LTC' AND n.network_code='LTC'");
     assert.deepEqual(ltc.rows[0], {
@@ -212,6 +216,20 @@ test('disposable PostgreSQL 17: PublicAML KYT audit, UTXO multi-sender credit, d
         "INSERT INTO public.onchain_kyt_screenings(operation_type,operation_id,user_id,direction,network_code,asset_code,counterparty_addresses,tx_hash,provider_name,decision,reason_codes,screening_reference,transaction_screening_reference,transaction_risk_score,transaction_risk_level,transaction_decision,transaction_block_number,transaction_focus_address,evaluated_at) VALUES ('deposit',$1,$2,'deposit','TRC20','USDT',ARRAY[$3],$4,'publicaml','APPROVED',ARRAY['KYT_CLEAR'],'req-test-1','req-tx-1',0,'low','allow',82896095,'T-DEST-A',now())",
         [depositA,userA,sourceA,txA],
       ));
+      // A valid KYT audit must still be blocked by the global kill switch.
+      await assert.rejects(
+        client.query("UPDATE public.onchain_deposits SET status='CONFIRMED' WHERE id=$1", [depositA]),
+        /DEPOSIT_PROCESSING_DISABLED/,
+      );
+      // Opening the global switch is insufficient while the exact network's
+      // canonical deposit flag remains false.
+      await pool.query("UPDATE public.platform_settings SET global_kill_switch_active=FALSE WHERE id=1");
+      await assert.rejects(
+        client.query("UPDATE public.onchain_deposits SET status='CONFIRMED' WHERE id=$1", [depositA]),
+        /DEPOSIT_PROCESSING_DISABLED/,
+      );
+      // Only the exact enabled asset/network pair can complete the credit transition.
+      await pool.query("UPDATE public.asset_networks SET is_deposit_enabled=TRUE WHERE asset_code='USDT' AND network_code='TRC20'");
       await client.query("UPDATE public.onchain_deposits SET status='CONFIRMED' WHERE id=$1", [depositA]);
       const confirmed = await client.query('SELECT status FROM public.onchain_deposits WHERE id=$1', [depositA]);
       assert.equal(confirmed.rows[0].status, 'CONFIRMED');
@@ -230,6 +248,7 @@ test('disposable PostgreSQL 17: PublicAML KYT audit, UTXO multi-sender credit, d
         "INSERT INTO public.onchain_kyt_screenings(operation_type,operation_id,user_id,direction,network_code,asset_code,counterparty_addresses,tx_hash,provider_name,decision,transaction_screening_reference,transaction_risk_score,transaction_risk_level,transaction_decision,transaction_block_number,transaction_focus_address,evaluated_at) VALUES ('deposit',$1,$2,'deposit','BTC','BTC',ARRAY[$3,$4],$5,'publicaml','APPROVED','req-tx-btc',0,'low','allow',900000,'bc1qdestination000000000000000000000000000',now())",
         [depositF,userA,'bc1qsource1111111111111111111111111111111111',sourceB,txF],
       ));
+      await pool.query("UPDATE public.asset_networks SET is_deposit_enabled=TRUE WHERE asset_code='BTC' AND network_code='BTC'");
       await client.query("UPDATE public.onchain_deposits SET status='CONFIRMED' WHERE id=$1", [depositF]);
       const btcConfirmed = await client.query('SELECT status FROM public.onchain_deposits WHERE id=$1', [depositF]);
       assert.equal(btcConfirmed.rows[0].status, 'CONFIRMED');

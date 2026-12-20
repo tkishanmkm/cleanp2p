@@ -1,8 +1,8 @@
-# WAYONES — Database & Migration Reconciliation Report (Phase 11)
+# WAYONES - Database & Migration Reconciliation Report (Phase 11)
 
 **Review Date:** 2026-12-18
 **Production Supabase Project:** `eaiwgfxoiwxepinvcykg` (`paxonesflows`, PG `17.6.1.166`, `tier_free`)
-**Staging Supabase Project:** `tazvjyrdondcrdrkggqe` (`cleanp2p-staging`, PG `17.11.0.003`, `9` migrations — NOT schema-compatible)
+**Staging Supabase Project:** `tazvjyrdondcrdrkggqe` (`cleanp2p-staging`, PG `17.11.0.003`, `9` migrations - NOT schema-compatible)
 
 ---
 
@@ -14,7 +14,7 @@
 | Production `supabase_migrations.schema_migrations` rows | **339** | Live read-only `execute_sql` against `eaiwgfxoiwxepinvcykg` |
 | Production versions absent from local repo | **0** | Automated comparison |
 | Local versions absent from production `schema_migrations` | **302** | Automated comparison |
-| Breakdown of 302 local-only files by month | Aug: 4 · Sep: 67 · Oct: 107 · Nov: 112 · Dec: 12 | Local vs prod `schema_migrations` |
+| Breakdown of 302 local-only files by month | Aug: 4 ┬╖ Sep: 67 ┬╖ Oct: 107 ┬╖ Nov: 112 ┬╖ Dec: 12 | Local vs prod `schema_migrations` |
 
 ### Why 302 Local Migrations Are Not Recorded in Production `schema_migrations`
 
@@ -35,12 +35,18 @@
 Cross-checking every `.rpc()` and `.from()` call in `src/` against live `eaiwgfxoiwxepinvcykg` `pg_proc` and `pg_class` confirmed the following **genuinely missing** tables and RPCs in production:
 
 ### Missing Production Tables (Confirmed `null` / Absent in `eaiwgfxoiwxepinvcykg`)
-- `public.asset_networks` (`20261216100000`) — required by `withdrawalService.ts`
-- `public.onchain_kyt_screenings` (`20261217130000`) — required by `confirmationsWorker.ts`, `withdrawalWorker.ts`, `sweeperWorker.ts`
-- `public.api_rate_limit_buckets` (`20261216102000`) — required by `enforceApiRateLimit`
+- `public.asset_networks` (`20261216100000`) - required by `withdrawalService.ts`
+- `public.onchain_kyt_screenings` (`20261217130000`) - required by `confirmationsWorker.ts`, `withdrawalWorker.ts`, `sweeperWorker.ts`
+- `public.api_rate_limit_buckets` (`20261216102000`) - required by `enforceApiRateLimit`
 - `public.legacy_quarantined_deposit_addresses` & `public.legacy_quarantined_deposit_events` (`20261216101000`)
 - `public.p2p_policy_config`, `p2p_responsibility_events`, `p2p_user_restrictions`, `p2p_appeals`, `p2p_enforcement_audit_logs`, `p2p_payment_reference_claims` (`20261217091000`, `20261217092000`)
-- `public.account_deletion_cleanup_queue` (`20261108052000`), `public.crypto_deposit_addresses` (`20261108051000`), `public.trade_chat_limit_requests` (`20261108050000`), `public.wallet_provisioning` (`src/app/api/internal/provision/route.ts` queue branch — route degrades to HTTP `503` while direct provisioning remains available)
+- `public.account_deletion_cleanup_queue` (`20261108052000`), `public.crypto_deposit_addresses` (`20261108051000`), `public.trade_chat_limit_requests` (`20261108050000`), `public.wallet_provisioning` (`src/app/api/internal/provision/route.ts` queue branch - route degrades to HTTP `503` while direct provisioning remains available)
+- `public.asset_networks` (`20261216100000`) ΓÇö required by `withdrawalService.ts`
+- `public.onchain_kyt_screenings` (`20261217130000`) ΓÇö required by `confirmationsWorker.ts`, `withdrawalWorker.ts`, `sweeperWorker.ts`
+- `public.api_rate_limit_buckets` (`20261216102000`) ΓÇö required by `enforceApiRateLimit`
+- `public.legacy_quarantined_deposit_addresses` & `public.legacy_quarantined_deposit_events` (`20261216101000`)
+- `public.p2p_policy_config`, `p2p_responsibility_events`, `p2p_user_restrictions`, `p2p_appeals`, `p2p_enforcement_audit_logs`, `p2p_payment_reference_claims` (`20261217091000`, `20261217092000`)
+- `public.account_deletion_cleanup_queue` (`20261108052000`), `public.crypto_deposit_addresses` (`20261108051000`), `public.trade_chat_limit_requests` (`20261108050000`), `public.wallet_provisioning` (`src/app/api/internal/provision/route.ts` queue branch ΓÇö route degrades to HTTP `503` while direct provisioning remains available)
 
 ### Missing Production RPCs (Confirmed Absent in `eaiwgfxoiwxepinvcykg` `pg_proc`)
 - **December 2026 pending RPCs:** `consume_distributed_rate_limit`, `set_user_block_atomic`, `get_user_p2p_trade_capacity`, `compute_user_p2p_30d_reputation`, `record_p2p_responsibility_event`, `record_p2p_payment_proof_claim`, `guard_onchain_deposit_credit_requires_kyt`.
@@ -62,9 +68,9 @@ Cross-checking every `.rpc()` and `.from()` call in `src/` against live `eaiwgfx
 1. **Preconditions:**
    - Capture an external logical backup (`pg_dump --format=custom --schema=public --schema=private --schema=auth`) of `eaiwgfxoiwxepinvcykg` (since `tier_free` lacks Supabase PITR) and verify restore into a clean PG 17 instance.
    - Confirm `wallet_assets=0`, `wallets=0`, `ledger_entries=0`, `trades=0`, and all `system_settings`/`platform_settings` locks active (`prevent_withdrawals=true`, `global_kill_switch_active=true`).
-2. **Phase A — Pending Nov 2026 Missing Contracts (Individual Diff Review):**
+2. **Phase A - Pending Nov 2026 Missing Contracts (Individual Diff Review):**
    - Review `20261108041000`, `20261108050000`, `20261108051000`, `20261108052000`, `20261108080000`, `20261108081000`, `20261108082000`, `20261108121644`, `20261108135907`, `20261118135340`, `20261118135356`, `20261118154249` against existing production signatures (`verify_admin_login`, `is_active_admin_identity`) before applying via forward-only transaction scripts.
-3. **Phase B — Rehearsed 12 Pending Dec 16–17 Migrations (Strict Chronological Order):**
+3. **Phase B - Rehearsed 12 Pending Dec 16-17 Migrations (Strict Chronological Order):**
    - Verified sequentially on disposable PostgreSQL `17.12` in `tests/rehearsal-migration-reconciliation.pg17.mjs`:
      1. `20261216090000_trade_chat_server_side_security_guards.sql`
      2. `20261216091000_atomic_user_block_operation.sql`
@@ -99,12 +105,13 @@ Cross-checking every `.rpc()` and `.from()` call in `src/` against live `eaiwgfx
   - `107`: pre-bootstrap `< 20261011152650` (already materialized in baseline DB before migration history began).
   - `46`: post-bootstrap MCP-execution-timestamped name matches.
   - `4`: zero-byte placeholders (`20261118140009`, `20261118140125`, `20261118140154`, `20261118140221`).
-  - `133`: Oct–Nov hardening/bridge files requiring per-function verification against `eaiwgfxoiwxepinvcykg` (`admin_bulk_ads_action_atomic`, `set_ad_status_atomic_authorized`, `update_ad_content_atomic_authorized`, etc. previously flagged absent in `pg_proc`).
-  - `14`: pending Dec 16–18 forward sequence (`20261216090000` .. `20261217130000` + `20261218100000_gcra_distributed_rate_limiting.sql` + `20261218110000_consolidate_permissive_select_policies.sql`).
+  - `133`: Oct-Nov hardening/bridge files requiring per-function verification against `eaiwgfxoiwxepinvcykg` (`admin_bulk_ads_action_atomic`, `set_ad_status_atomic_authorized`, `update_ad_content_atomic_authorized`, etc. previously flagged absent in `pg_proc`).
+  - `14`: pending Dec 16-18 forward sequence (`20261216090000` .. `20261217130000` + `20261218100000_gcra_distributed_rate_limiting.sql` + `20261218110000_consolidate_permissive_select_policies.sql`).
 
 ### Pending December Sequence Safety & Dependency Classification
-1. `20261216090000`–`20261216103000` (7 files): Idempotent (`IF NOT EXISTS` / `CREATE OR REPLACE` / `DROP TRIGGER IF EXISTS`); requires external PG dump backup prior to execution; archives `4` orphaned `deposit_addresses` non-destructively into `legacy_quarantined_deposit_addresses`; required before candidate web deployment calling `consume_distributed_rate_limit`.
-2. `20261217090000`–`20261217130000` (5 files): Idempotent policy/KYT/KYC tables & triggers (`kyc_identity_fingerprints`, `onchain_kyt_screenings`); keeps LTC `is_enabled=false`; required prior to enabling Didit or any deposit/P2P gate.
+1. `20261216090000`-`20261216103000` (7 files): Idempotent (`IF NOT EXISTS` / `CREATE OR REPLACE` / `DROP TRIGGER IF EXISTS`); requires external PG dump backup prior to execution; archives `4` orphaned `deposit_addresses` non-destructively into `legacy_quarantined_deposit_addresses`; required before candidate web deployment calling `consume_distributed_rate_limit`.
+2. `20261217090000`-`20261217130000` (5 files): Idempotent policy/KYT/KYC tables & triggers (`kyc_identity_fingerprints`, `onchain_kyt_screenings`); keeps LTC `is_enabled=false`; required prior to enabling Didit or any deposit/P2P gate.
+
 3. `20261218100000_gcra_distributed_rate_limiting.sql`: Depends strictly on `20261216102000`; idempotent (`ADD COLUMN IF NOT EXISTS tat`, `CREATE OR REPLACE FUNCTION`); adds bounded `SKIP LOCKED` cleanup and `purge_expired_api_rate_limit_buckets`.
 4. `20261218110000_consolidate_permissive_select_policies.sql`: Consolidates all 14 live `multiple_permissive_policies` groups into single `TO authenticated` / `TO service_role` / `TO anon` policies; rehearsed **2x idempotently** in `tests/rehearsal-advisors-policy-consolidation.pg17.mjs`.
 
@@ -124,7 +131,6 @@ Cross-checking every `.rpc()` and `.from()` call in `src/` against live `eaiwgfx
 This addendum supersedes the 2026-12-18 live-state observations above where they conflict. No persistent SQL writes, production migration applications, privilege changes, storage changes, or cron changes were made; the isolated staging SQL rehearsal was explicitly rolled back and its absence of residual objects/rows was verified.
 
 - **Local migration inventory:** `node scripts/check-migration-versions.mjs` scanned `657` files; all `657` version prefixes are unique and valid. Preflight passed.
-- **Production migration ledger:** `370` rows in `supabase_migrations.schema_migrations`; latest version `20261218122210` on PostgreSQL `17.6`. **Staging:** `9` rows, latest `20261216072848`, PostgreSQL `17.11`; it remains schema-incompatible. A fresh version-and-name comparison against all `657` local files found `339` exact version matches, `26` production rows whose migration names match local files but use a different execution timestamp, and `5` production rows whose normalized names do not match any local filename. There are `318` local file versions not recorded verbatim in production; these comprise `107` pre-bootstrap files, `26` MCP-timestamped local migrations, `4` zero-byte placeholders, and `181` remaining local-only files requiring individual classification. The `5` unmatched production names are `restore_account_deletion_grace_period_no_cron` (`20261218120848`), `profile_wallet_identity_guard_current_schema` (`20261218121435`), `optimize_auth_rls_and_index_new_foreign_keys` (`20261218121925`), `enforce_self_scope_p2p_reputation_rpc` (`20261218122121`), and `use_aal2_session_helper_in_rls` (`20261218122210`). Their exact recorded SQL statement strings were recovered read-only from `schema_migrations.statements` (one statement and no rollback statement per row) and archived under `supabase/recovered-production-migrations/`, outside the default migration chain, with SHA-256 hashes. The complete row-level mapping is in `docs/release/migration-reconciliation-20261219.csv` (662 rows: 657 local files plus five unmapped production rows). The companion `docs/release/local-only-migration-impact-20261219.csv` classifies all 181 local-only migrations by functions, tables, indexes, triggers, and policies; `docs/release/local-only-function-live-crosscheck-20261219.csv` records 131 local-function/live-production signature and privilege comparisons. The narrative findings and custody deployment blockers are documented in `docs/release/LOCAL_ONLY_MIGRATION_IMPACT_AUDIT_20261219.md`. This closes the source-availability gap but does not prove semantic equivalence to differently named local migrations or authorize replay.
 - **Previously reported missing production tables now present:** `asset_networks`, `onchain_kyt_screenings`, `api_rate_limit_buckets`, both legacy quarantine tables, the P2P policy/responsibility/restriction/appeal/payment-reference tables, `account_deletion_cleanup_queue`, `crypto_deposit_addresses`, `trade_chat_limit_requests`, and `custody_signer_operations`. `wallet_provisioning` remains absent; the current direct provisioning path must not be confused with the optional queue branch.
 - **Previously reported missing production RPCs now present:** `consume_distributed_rate_limit`, `set_user_block_atomic`, `get_user_p2p_trade_capacity`, `compute_user_p2p_30d_reputation`, `record_p2p_responsibility_event`, `record_p2p_payment_proof_claim`, `guard_onchain_deposit_credit_requires_kyt`, the listed admin ad/KYC/withdrawal/dispute RPCs, `guard_profile_wallet_identity`, and `assign_missing_profile_wallet_indexes`. This verifies object presence and signatures only; it is not a substitute for function-body, ACL, or application-contract review.
 - **Production release locks:** `platform_settings.global_kill_switch_active=true`, `withdrawals_enabled=false`, `utxo_withdrawals_enabled=false`; `system_settings.prevent_new_ads`, `prevent_new_trades`, `prevent_transfers`, and `prevent_withdrawals` are all `true`. `wallets`, `wallet_assets`, `ledger_entries`, `onchain_deposits`, and `custody_signer_operations` each contain `0` rows.
@@ -144,7 +150,8 @@ This addendum supersedes the 2026-12-18 live-state observations above where they
 
 ---
 
-## 8. Final 19 December migration preflight refresh — production read-only
+## 8. Final 19 December migration preflight refresh - production read-only
+## 8. Final 19 December migration preflight refresh ΓÇö production read-only
 
 **Checked against live Supabase PostgreSQL 17.6 on 2026-12-19. No production DDL or data writes were made.**
 
@@ -199,7 +206,7 @@ The current live schema has `custody_signer_operations` and `onchain_kyt_screeni
 - `custody_operation_approvals`
 - `custody_policy_attestor_requests`
 
-The live `custody_signer_operations` table also does not yet expose the later durable recovery / attestation columns introduced by the current candidate set. This is a concrete schema blocker for signer activation, not an advisor-only warning. The custody schema migrations (19100000–19160000) must be rehearsed as one dependency-ordered set against a schema-matched PG17 clone before any production application.
+The live `custody_signer_operations` table also does not yet expose the later durable recovery / attestation columns introduced by the current candidate set. This is a concrete schema blocker for signer activation, not an advisor-only warning. The custody schema migrations (19100000-19160000) must be rehearsed as one dependency-ordered set against a schema-matched PG17 clone before any production application.
 
 ### Regression and release boundary
 
@@ -211,7 +218,64 @@ The live `custody_signer_operations` table also does not yet expose the later du
 
 **No production migration, SQL write, privilege change, secret read, Render update, worker schedule change, customer balance mutation, or release-flag change was made.** The full 20-migration candidate set still requires a newly generated whole-repository mapping, schema-matched PostgreSQL 17 rehearsal, and independently verified backup/restore evidence. Do not bulk-apply it or treat this live preflight as migration approval.
 
-### Custody migration static safety follow-up — verification pending
+
+---
+
+## 9. 20 December live migration and security refresh (read-only)
+
+This addendum supersedes the 19 December migration inventory counts above for the current branch snapshot.
+
+- Local migration files: 682; production migration records: 370 (latest `20261218122210`); staging records: 9 (latest `20261216072848`).
+- Corrected mapping by exact version plus normalized filename: 339 exact matches, 27 production executions mapped by name under different timestamps, 107 pre-bootstrap baseline files, 4 zero-byte placeholders, 205 local-only files requiring individual classification, and 4 production-only records without a local filename match. The 27 name matches are not semantic proof; verify recorded SQL or recovered source before treating them as equivalent.
+- Current mapping: `docs/release/migration-reconciliation-20261220.csv`. Captured ledger: `local-audit-logs/production-migrations-20261220.json`.
+- Live security advisors report 18 authenticated-executable SECURITY DEFINER functions, insufficient MFA options, and leaked-password protection disabled. All 18 functions are postgres-owned; anon EXECUTE is denied. Sixteen have empty search_path; `assert_current_session_aal2(boolean)` and `user_has_verified_supabase_totp(uuid)` still have `search_path=public, auth, pg_temp`. Do not blanket-revoke; the local branch includes per-function fixes that remain unapplied.
+- Live release controls: global kill switch ON; withdrawals and UTXO withdrawals OFF; prevent_new_ads/trades/transfers/withdrawals all true. Emergency mode and maintenance mode are false. Wallets, wallet_assets, ledger_entries, onchain_deposits and pending account-deletion cleanup queue counts are zero.
+- Financial cron jobs 17/18/19 remain inactive. Production account-deletion cleanup queue lacks the lease columns introduced by local migration `20261220320000`; do not deploy the updated cleanup worker until its schema dependency is safely rolled out.
+- No production or staging writes, DDL, migration applications, ACL/auth/secret/cron changes, deployment, B2 operations, or financial actions were performed. Mainnet remains NOT READY.
+
+
+---
+
+## Stage LXVI - 20 December production dependency and rollout-safety refresh
+
+The latest live read-only inventory is 370 production migration records through `20261218122210`, 9 staging records through `20261216072848`, and 682 local SQL files with valid unique 14-digit prefixes. The current reconciliation CSV reports 339 exact version matches, 27 timestamp/name matches, 107 pre-bootstrap baseline files, 4 zero-byte placeholders, 205 local-only files requiring classification, and 4 production-only records without a local filename match. One timestamp/name mapping (`20261219211000` to production `20261218122210`) was checked against live restrictive AAL2 policies on `internal_transfers` and `trades`; 26 remaining name matches still require semantic comparison. Do not reapply name matches solely because timestamps differ.
+
+The live `custody_signer_operations` table is postgres-owned with RLS and FORCE RLS, has zero rows, but still grants `service_role` direct INSERT/UPDATE and has a `SIGNED` status default. The custody audit, approval, and durable attestor request tables/columns are absent. Rehearse and apply the custody schema chain `20261219100000` through `20261219160000` in order before `20261220240000`, which moves mutations behind the postgres-owned RPC state machine and changes the default to `RESERVED`. Keep signer activation disabled.
+
+Read-only preflight for the 20 December migrations found the required deposit-credit, trade/transfer kill-switch, legacy escrow, feedback/UTXO, maintenance, withdrawal-network, and full-admin governance objects present. Account-deletion lease columns are still absent. Wallet Cron HMAC prerequisites are present and the existing two active wallet cron jobs still use the legacy reusable-token header; `net.http_request_queue` is empty. The account-deletion Vault secrets `paxones_app_url` and `paxones_cron_secret` are absent and there are no pending/due deletion records. Do not configure them until migration `20261220320000` and the compatible application route are deployed.
+
+Production remains fail-closed: global kill switch ON; withdrawals and UTXO withdrawals OFF; prevent-new-ads/trades/transfers/withdrawals true; zero active financial worker cron jobs. `npm run test:production-hardening` passed 306/306; full typecheck and `git diff --check` passed. The 34 disposable PG17 rehearsals all skipped because the connected Windows identity has enabled Administrators membership; do not bypass this safety guard. See `local-audit-logs/STAGELXVI-PRODUCTION-MIGRATION-DEPENDENCY-AND-SAFETY-RECONCILIATION-20261220.md` for the detailed dependency map and rollout conditions.
+
+
+## Stage LXVII - 20 December production migration crosswalk and object-state verification
+
+The production ledger remains at 370 migrations through `20261218122210`; the local inventory remains 682 SQL files. The reconciliation CSV still reports 339 exact matches, 27 timestamp/name matches, 107 pre-bootstrap baselines, 4 zero-byte placeholders, 205 local-only files and 4 production-only unmapped records. All 27 timestamp/name mappings have matching production ledger names, but only the AAL2 mapping has prior direct semantic validation. A title-token discovery pass over the 169 older Oct/Nov local-only files identified 62 possible production successors (46 exact normalized titles, 4 close and 12 weaker matches); 107 had no strong title candidate. This is not semantic equivalence and no migration was reclassified or marked applied.
+
+Read-only production catalog checks for the expected effects of the 27 mapped migrations found 37/37 expected public functions, 16/16 expected tables and 10/10 enforcement triggers present; all 10 triggers were enabled. Relevant RLS policies were present and inspected SECURITY DEFINER functions denied anon EXECUTE. This is current object/ACL evidence, not a complete source-level comparison or behavioral rehearsal of all 26 remaining timestamp/name mappings.
+
+The production custody write boundary remains a blocker: `custody_signer_operations` still grants service_role direct INSERT/UPDATE and defaults to `SIGNED`; the audit, approval and durable attestor schema chain remains unapplied. Keep signer disabled and rehearse `20261219100000` through `20261219160000`, then `20261220240000`, before any rollout. PG17 binaries are installed but the connected Windows identity has enabled local Administrators membership, so the disposable harness correctly skips; Docker/Podman are absent and WSL is not installed. Do not bypass the guard or repurpose the existing database service without proven isolation. See `local-audit-logs/STAGELXVII-PRODUCTION-MIGRATION-CROSSWALK-20261220.md`.
+
+
+## Stage LXX - maintenance migration dependency guard and live production cross-check (2026-12-20)
+
+A new dependency hazard was found in the ordered 20 December maintenance migrations: `20261220290000_schedule_wayones_maintenance_jobs.sql` precedes `20261220320000_account_deletion_cleanup_leases.sql`. The scheduler and finalizer previously could progress when Vault secrets existed before the later lease worker RPC/schema was installed. The local migration now refuses media-job activation and returns a blocked finalizer result until `claim_account_deletion_cleanup_batch(integer,integer)` is present, postgres-owned, SECURITY DEFINER, empty-search-path, service_role-executable and not browser-executable, and all four lease/retry columns exist. The PG17 rehearsal now asserts that a due profile remains pending before the lease migration and is queued before anonymization after it. This is a local-only fix and is not applied to production.
+
+Read-only production refresh confirms project `eaiwgfxoiwxepinvcykg` is ACTIVE_HEALTHY on PostgreSQL 17.6.1.166; the migration ledger remains 370 rows through `20261218122210`; cleanup lease columns and claim RPC remain absent; no active WayOnes maintenance jobs were found among the checked names. The live `custody_signer_operations` table still grants service_role SELECT/INSERT/UPDATE and has status default `SIGNED`; custody audit, approval and durable attestor replay tables are absent. Current Supabase security issues remain 18 authenticated-executable SECURITY DEFINER warnings, insufficient MFA options, leaked-password protection disabled, and four RLS-enabled/no-policy notices. The latter tables deny anon/authenticated direct SELECT; do not blanket-revoke the 18 reviewed functions.
+
+Validation: focused maintenance/cleanup tests 12/12; broader migration-contract tests 49/49; `npm run test:production-hardening` PASS; `npm run typecheck` PASS; rehearsal JS syntax PASS; `git diff --check` PASS. Full `npm run test:pg17` discovered 34 rehearsals, all 34 skipped because the current Windows identity has enabled local Administrators membership. This is not a runtime pass. No production/staging write, migration, cron, secret, deployment, commit or push was performed. Mainnet remains NOT READY.
+
+Detailed evidence: `local-audit-logs/STAGELXX-MAINTENANCE-MIGRATION-DEPENDENCY-GUARD-20261220.md`.
+
+
+## Stage LXXII - local custody signer state-machine migration (2026-12-20)
+
+Added local migration 20261220330000_enforce_monotonic_custody_signer_transitions.sql after the RPC-only ACL boundary. It replaces the signer outcome RPC with a forward-only transition graph, signed evidence and distinct-peer quorum requirements, expiry and immutable tx/envelope/session checks, mandatory failure reasons, and postgres-owner/SECURITY DEFINER/service_role-only postconditions. The custody PG17 rehearsal includes negative transition and evidence cases and applies this migration twice. The local migration has not been applied to staging or production and has not passed runtime PG17 rehearsal because the connected Windows identity has enabled Administrators membership. Production remains at the previously observed 370 migration records through 20261218122210; the production signer table still has service_role direct DML and the SIGNED default, and the durable signer evidence chain remains absent. Do not mark this migration applied or enable financial operations until isolated rehearsal and full ordered rollout are complete.
+
+
+## Stage LXXIV local-only custody approval migration note - 2026-12-20
+
+Added local migration `20261220350000_two_phase_custody_approval_reservations.sql` after the monotonic signer and approval lock-order hardening migrations. It adds expiring approval reservations, a private durable signed-attestation table, atomic finalization/consumption, and service-role-only artifact recovery. It has been added to the disposable custody PG17 rehearsal's initial and re-apply migration lists. The rehearsal is still skipped by the non-admin Windows token guard, so no PostgreSQL runtime execution proof exists. This migration is not applied in production or staging and must not be marked reconciled from filename/timestamp similarity alone.
+### Custody migration static safety follow-up ΓÇö verification pending
 
 A final static source review found two migration-safety issues in the custody schema set. Both were corrected in the branch before any production or persistent staging application:
 
@@ -224,16 +288,27 @@ Added `tests/custody-schema-migration-preflight.test.mjs` and registered it with
 
 No production or persistent staging SQL writes, DDL, grants, ACL changes, secrets, deploys, service settings, worker schedules, keys, balances, or release flags were changed.
 
-### Live custody constraint and trigger precondition verification — 2026-12-19
+### Live custody constraint and trigger precondition verification ΓÇö 2026-12-19
 
 Read-only PostgreSQL catalog query now confirms the existing production `custody_signer_operations_status_check` has exactly that constraint name, and is separate from `custody_signer_operations_asset_code_check`, `custody_signer_operations_network_code_check`, and `custody_signer_operations_operation_type_check`. The corrected 19100000 migration therefore targets the real live status constraint and does not drop unrelated checks. Its existing status set contains SIGNED/BROADCASTED/CONFIRMED/REJECTED/FAILED; the ordered 19100000/19110000 migrations intentionally extend that status contract for reservation/signing/recovery/expiry lifecycle.
 
 The same live read-only catalog query shows only the prior `trg_guard_custody_signer_ops_fresh_approved_kyt` trigger on the current production table. The durable attestation trigger and audit append-only trigger are indeed absent and are provided by the candidate schema set. No migration or write was made.
 
-### 2026-12-19 — Custody approval policy fail-closed corrections (execution pending)
+### 2026-12-19 ΓÇö Custody approval policy fail-closed corrections (execution pending)
 
 A further review of `consume_authoritative_custody_approvals` found it initialized the dual-approval threshold to USD 2,000 and used `COALESCE(..., 2000)` if the `platform_settings` lookup returned no row. This could turn missing governance configuration into a permissive lower approval threshold. Changed the recorder to initialize the threshold as NULL, lock the canonical `platform_settings.id=1` row `FOR SHARE`, and raise `CUSTODY_APPROVAL_THRESHOLD_UNAVAILABLE` unless the row exists with a non-null positive threshold. The live read-only check confirmed exactly one id=1 row and a non-null positive threshold is currently present; no threshold value was retrieved or changed.
 
 The admin approval recorder also accepted a caller-supplied future expiry without an upper bound. Its stored expiry is now `LEAST(requested expiry or now+15 minutes, now+15 minutes)`, preserving shorter expiry requests while preventing long-lived admin approvals. Added regression assertions to `tests/custody-schema-migration-preflight.test.mjs` for the locked singleton threshold and 15-minute expiry cap.
 
 **Verification boundary:** These two latest changes, together with the earlier exact CHECK constraint and revoked_by_user_id ordering corrections, are source-inspected only. The local Desktop Commander session is still unavailable; the custody-schema preflight test and full production-hardening suite have not been executed after these final edits. The previous captured 65.05-second hardening pass predates them. Do not mark them passed or apply them to production based on source inspection.
+
+## Stage LXXVI — source branch reconciliation (2026-12-20; no production writes)
+
+The local hardening worktree was reconciled in a separate worktree rooted at remote branch tip `abdc8863d98ff3442753f03b37de7fad4ad1b051`, on local branch `wayones/full-app-production-closure-reconciled-20261220`. The source worktree and its 87 dirty entries remain untouched.
+
+- 32 non-overlapping tracked changes applied from a preserved binary patch; six overlapping tracked files reconciled with three-way merging. Documentation union content was combined and duplicate merge lines removed.
+- 44 non-colliding untracked files copied. Five paths already existed remotely; remote content was retained (the workflow was identical after line-ending normalization, and four custody SQL files differed only by a terminal newline). All local source variants are preserved under `C:\Users\theki\wayones-local-preservation-20261220`.
+- Reconciled source validation: `npm run typecheck` PASS; `npm run test:production-hardening` PASS (59.99s); custody rehearsal/test syntax PASS; `git diff --check` PASS.
+- No production/staging migration or SQL change was made. The latest production read-only snapshot remains separate from the local disposable PG17 runtime proof. Production migration inventory and schema parity still require a fresh read-only hosted refresh before any application.
+
+Release boundary remains unchanged: mainnet NOT READY; signer, KYT, Didit, production migration reconciliation, external backup/restore proof, and owner-side release prerequisites remain outstanding. Keep deposits, credits, withdrawals, sweeps, custody signer activation and P2P financial release controls closed.
