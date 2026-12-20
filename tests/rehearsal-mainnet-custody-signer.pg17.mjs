@@ -167,6 +167,24 @@ test(
               AND (lower(coalesce(p.role, '')) = 'admin' OR coalesce(p.is_admin, false) = true OR EXISTS (SELECT 1 FROM public.app_admins a WHERE a.user_id = p_user_id))
           );
         $fn$;`,
+        `CREATE OR REPLACE FUNCTION public.acquire_support_admin_actor_lock(p_actor_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+VOLATILE
+SET search_path = pg_catalog
+AS $fn$
+BEGIN
+  IF p_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Support Admin actor is required.' USING ERRCODE = '22023';
+  END IF;
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_actor_id::text, 20261201)
+  );
+END;
+$fn$;`,
+        'ALTER FUNCTION public.acquire_support_admin_actor_lock(uuid) OWNER TO postgres;',
+        'REVOKE ALL ON FUNCTION public.acquire_support_admin_actor_lock(uuid) FROM PUBLIC, anon, authenticated;',
+        'GRANT EXECUTE ON FUNCTION public.acquire_support_admin_actor_lock(uuid) TO service_role, postgres;',
         "CREATE TABLE public.assets (code text PRIMARY KEY, name text NOT NULL, decimals integer NOT NULL, is_enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());",
         "CREATE TABLE public.deposits (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), chain text NOT NULL, token_symbol text NOT NULL, tx_hash text NOT NULL, amount numeric NOT NULL, from_address text NOT NULL, to_address text, status text, output_index integer NOT NULL DEFAULT 0, block_number bigint, asset text NOT NULL DEFAULT 'USDT', created_at timestamptz NOT NULL DEFAULT now());",
         "CREATE TABLE public.onchain_deposits (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), tx_hash text NOT NULL, network text NOT NULL, asset_symbol text NOT NULL, address text NOT NULL, amount numeric NOT NULL, status text NOT NULL DEFAULT 'PENDING', output_index integer NOT NULL DEFAULT 0, to_address text, block_number bigint, asset text NOT NULL DEFAULT 'USDT');",
