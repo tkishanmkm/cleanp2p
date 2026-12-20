@@ -164,7 +164,7 @@ The local code path includes new P2P appeal ownership and pending-appeal dedupli
 - Empty SECURITY DEFINER search-path settings for the two MFA helpers (using same-signature transactional test functions).
 
 The transactional rehearsals were rolled back. Follow-up catalog checks confirmed no temporary staging tables, functions, trigger, compatibility columns, or test rows remained. These changes remain local branch migrations; production was not modified.
-The latest P2P follow-on migration, `20261219192000_prevent_duplicate_pending_p2p_appeals.sql`, adds partial unique indexes for one pending appeal per user/restriction, user/event, and user/trade. Its PostgreSQL 17.11 staging rehearsal verified duplicate pending submissions fail and a new appeal is allowed after the earlier appeal is resolved; the transaction was rolled back. This migration also remains local only.
+The latest P2P follow-on migration, `20261220073702_prevent_duplicate_pending_p2p_appeals.sql`, adds partial unique indexes for one pending appeal per user/restriction, user/event, and user/trade. Its PostgreSQL 17.11 staging rehearsal verified duplicate pending submissions fail and a new appeal is allowed after the earlier appeal is resolved; the transaction was rolled back. This migration also remains local only.
 
 
 The Windows local disposable-cluster harness scripts pass `node --check`, but their runtime deliberately skips when executed from the current elevated Windows identity. Do not bypass that safety check. The separate transactional PG 17.11 staging SQL rehearsals above passed.
@@ -253,7 +253,7 @@ Read-only catalog inspection confirms this live trigger chain:
 
 The exact local forward fixes are:
 - `20261220070217_fail_closed_active_trade_count_rpc.sql` (applied as production version `20261220070217`): reject missing-subject authenticated requests, revoke direct browser execution, and allow cross-user evaluation only when a trusted database trigger is on-stack.
-- `20261219191000_fail_closed_p2p_capacity_rpc.sql`: make the capacity RPC fail closed when the authenticated subject is missing, retain direct self-only checks, and add the same narrow trigger-depth exception to reputation evaluation.
+- `20261220073514_fail_closed_p2p_capacity_rpc.sql`: make the capacity RPC fail closed when the authenticated subject is missing, retain direct self-only checks, and add the same narrow trigger-depth exception to reputation evaluation.
 - `tests/rehearsal-p2p-safety-controls.pg17.mjs`: explicitly checks own-user success, direct cross-user denial, missing-subject denial for the count/capacity/reputation RPCs, and an authenticated trade insert where the database trigger evaluates both participants successfully. The missing-subject reputation regression was added in commit `41664539e75aeb2b4cb6da66577c5f438c37409a`; `node --check tests/rehearsal-p2p-safety-controls.pg17.mjs` passed. The full disposable PostgreSQL harness was not run in this Administrator session because its guard intentionally skips elevated Windows identities.
 
 A transactional PostgreSQL 17.11 staging rehearsal of the active-trade count/capacity/reputation SQL previously passed these cases and was rolled back; a read-only residue check found no temporary function/table/trigger/column changes. The local disposable-PG17 test harness is also present, but its runner deliberately skips under an elevated Windows Administrator identity and should be run under a standard identity for independent full-cluster verification.
@@ -277,3 +277,22 @@ One narrowly scoped semantic match is confirmed: `20261019100000_add_financial_f
 7. Apply reviewed migrations one at a time via an approved forward-only deployment sequence. Use migration history repair only for a proven history discrepancy after verifying the actual schema; history repair does not apply or undo DDL.
 
 **Release status: NOT MAINNET READY.** The local signer code and security rehearsals are materially advanced, but the active custody/approval database dependencies are absent from production and the migration baseline is not reconciled. Keep all financial release locks active.
+
+## Current production status — 2026-12-20 (supersedes older read-only statements above)
+
+The original audit above is retained as a historical 19 December snapshot. Since then, six narrow security migrations have been applied separately to production project `eaiwgfxoiwxepinvcykg` and independently verified. The production `supabase_migrations.schema_migrations` ledger now has **376** records:
+
+- `20261220053225 / deny_exportable_custody_vault_secret_reads` — guards the exposed custody Vault accessor against returning the deposit mnemonic and four hot-wallet private keys.
+- `20261220054417 / harden_p2p_appeal_reference_ownership` — validates authenticated ownership and reference linkage for appeal submission.
+- `20261220070217 / fail_closed_active_trade_count_rpc` — rejects missing-UID authenticated access and removes browser EXECUTE while preserving trusted trigger use.
+- `20261220073514 / fail_closed_p2p_capacity_rpc` — adds the missing-subject guard, backend-only direct access, and trigger-depth-bound reputation counterparty checks.
+- `20261220073702 / prevent_duplicate_pending_p2p_appeals` — adds partial unique indexes for pending appeals per user/restriction, event, and trade.
+- `20261220073725 / restrict_p2p_helper_rpc_acl` — verifies the call graph and final backend-only ACL for count, capacity and reputation helpers.
+
+Hosted PostgreSQL 17 run 59 on candidate `17421616` passed the dedicated custody and Vault rehearsals and the full migration/release matrix **35/35**, zero failures/skips; migration prefix validation was 686/686. The P2P static security contract suite passed 16/16 locally. Local PG17 runtime remains deliberately skipped under the elevated Windows Administrators identity and is not represented as a local pass.
+
+Postflight confirms the three P2P helper RPCs are postgres-owned SECURITY DEFINER functions with empty search_path, authenticated/anon EXECUTE false, and service_role/postgres EXECUTE true. The only database function callers are the three reviewed postgres-owned trigger helpers; no database function directly calls the capacity RPC. All three pending-appeal unique indexes are present and the appeal table remains empty.
+
+Remaining database Auth hardening in this advisor set: `assert_current_session_aal2(boolean)` and `user_has_verified_supabase_totp(uuid)` still have `search_path=public, auth, pg_temp`; candidate migration `20261219180000_harden_mfa_security_definer_search_path.sql` is next. Auth Dashboard warnings for leaked-password protection disabled and insufficient MFA options also remain. The 15 authenticated-callable SECURITY DEFINER warnings remaining after P2P helper ACL changes are individually reviewed user-facing/self-service functions; do not blanket-revoke authenticated grants.
+
+Production Render remains on `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539`; PR #113 remains draft/unmerged; no application deployment occurred. The global kill switch remains active, withdrawals disabled, financial cron jobs inactive, and all P2P/financial release gates remain closed. Commercial mainnet is NOT READY.

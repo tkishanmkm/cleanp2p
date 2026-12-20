@@ -51,7 +51,7 @@ These functions legitimately support authenticated application actions or RLS/po
 
 1. Hardened POST /api/p2p/appeals to use the authenticated Supabase client and call submit_p2p_appeal with p_restriction_id, p_event_id, p_trade_id, p_reason, and p_evidence_refs. Removed privileged direct insertion and the weaker restriction-only pre-check. Malformed supplied IDs are rejected, at least one reference is required, and evidence refs are bounded to at most 20 non-empty strings of at most 2,048 characters.
 2. Updated 20261220070217_fail_closed_active_trade_count_rpc.sql to revoke direct authenticated execution from count_user_active_trades while preserving service_role and postgres trigger-owner execution.
-3. Updated 20261219191000_fail_closed_p2p_capacity_rpc.sql to revoke direct authenticated execution from get_user_p2p_trade_capacity and compute_user_p2p_30d_reputation while preserving service_role execution.
+3. Updated 20261220073514_fail_closed_p2p_capacity_rpc.sql to revoke direct authenticated execution from get_user_p2p_trade_capacity and compute_user_p2p_30d_reputation while preserving service_role execution.
 4. Added 20261219210000_harden_aal2_totp_security_definer_paths.sql. It checks exact function signatures, postgres ownership, SECURITY DEFINER mode, current expected search_path and existing grants before moving assert_current_session_aal2(boolean) and user_has_verified_supabase_totp(uuid) to an empty search_path. Postconditions verify that authenticated/service_role grants remain and anon remains denied.
 5. Added static regression tests for appeal-RPC routing, backend-only P2P helper grants, and MFA/TOTP search_path preservation. Added these tests to test:production-hardening. Updated the disposable PG17 P2P rehearsal to verify backend-only ACLs and retained service-role access.
 
@@ -88,3 +88,21 @@ Supabase's current Auth/Database Security Advisor after the count ACL hotfix rep
 The two MFA helper search paths (`assert_current_session_aal2(boolean)` and `user_has_verified_supabase_totp(uuid)`) are still non-empty and their empty-path migration remains pending. Leaked-password protection and insufficient MFA options also remain Auth configuration warnings.
 
 Production Render remains on `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539`; no application deployment or P2P/financial release switch was changed. Mainnet remains NOT READY.
+## Superseding live status — 2026-12-20
+
+The preceding current-production delta was written before the final P2P production changes. The production ledger now has 376 records and all six targeted migrations have been applied separately:
+
+- `20261220053225 / deny_exportable_custody_vault_secret_reads` — blocks exportable signing material through the exposed custody Vault RPC.
+- `20261220054417 / harden_p2p_appeal_reference_ownership` — appeal ownership/linkage validated, authenticated-only RPC.
+- `20261220070217 / fail_closed_active_trade_count_rpc` — missing UID rejected; direct authenticated/anon helper execution removed.
+- `20261220073514 / fail_closed_p2p_capacity_rpc` — capacity missing-subject guard and trigger-depth-only reputation counterparty evaluation; direct authenticated/anon helper execution removed.
+- `20261220073702 / prevent_duplicate_pending_p2p_appeals` — three partial unique indexes for pending appeal references.
+- `20261220073725 / restrict_p2p_helper_rpc_acl` — explicit backend-only helper ACL and reviewed trigger-side caller graph.
+
+Current Supabase advisor: **15** `authenticated_security_definer_function_executable` warnings (from 18 initially), 4 `rls_enabled_no_policy`, leaked-password protection disabled, insufficient MFA options. Thirteen of the 15 reported SECDEF functions have empty search_path; two MFA helpers retain `public, auth, pg_temp` and are the next isolated hardening candidate. The remaining 15 authenticated-callable functions have been individually reviewed as operation-specific user-facing/self-service functions; do not blanket-revoke.
+
+Live postflight: all three P2P helper RPCs remain postgres-owned SECURITY DEFINER functions with empty search_path, authenticated/anon EXECUTE false, service_role/postgres EXECUTE true. Three reviewed postgres-owned trigger callers remain installed. The new appeal unique indexes all exist; appeal table remains empty.
+
+Hosted PG17 run 59 on candidate `17421616` passed all 35 rehearsals with zero failures/skips, including the dual-source capacity/reputation rewrite and helper-ACL migration. The P2P static contract suite passed 16/16 locally. Local disposable PG17 execution remains skipped under the elevated Windows Administrators identity and is not claimed as a pass.
+
+Production Render remains on `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539`; PR #113 remains draft/unmerged. No application deployment, signer activation, P2P release, financial switch, or funds movement occurred. Mainnet remains NOT READY.

@@ -84,12 +84,12 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
       'supabase/migrations/20261217092000_p2p_ad_spam_guard_and_fraud_evidence_registry.sql',
       'supabase/migrations/20261220054417_harden_p2p_appeal_reference_ownership.sql',
       'supabase/migrations/20261220070217_fail_closed_active_trade_count_rpc.sql',
-      'supabase/migrations/20261219191000_fail_closed_p2p_capacity_rpc.sql',
-      'supabase/migrations/20261219192000_prevent_duplicate_pending_p2p_appeals.sql',
-      'supabase/migrations/20261220232000_restrict_p2p_helper_rpc_acl.sql',
+      'supabase/migrations/20261220073514_fail_closed_p2p_capacity_rpc.sql',
+      'supabase/migrations/20261220073702_prevent_duplicate_pending_p2p_appeals.sql',
+      'supabase/migrations/20261220073725_restrict_p2p_helper_rpc_acl.sql',
     ]) {
       const sql = readFileSync(migFile, 'utf8');
-      if (migFile === 'supabase/migrations/20261219191000_fail_closed_p2p_capacity_rpc.sql') {
+      if (migFile === 'supabase/migrations/20261220073514_fail_closed_p2p_capacity_rpc.sql') {
         // Exercise the legacy declaration/identity generation first.
         const legacyDefinition = (await pool.query(
           "SELECT pg_catalog.pg_get_functiondef('public.compute_user_p2p_30d_reputation(uuid)'::regprocedure) AS definition",

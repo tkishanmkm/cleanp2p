@@ -87,11 +87,11 @@ test('P2P capacity SECURITY DEFINER RPCs reject missing subjects and cross-user 
     'utf8',
   );
   const capacityRpcMigration = fs.readFileSync(
-    path.join(process.cwd(), 'supabase/migrations/20261219191000_fail_closed_p2p_capacity_rpc.sql'),
+    path.join(process.cwd(), 'supabase/migrations/20261220073514_fail_closed_p2p_capacity_rpc.sql'),
     'utf8',
   );
   const helperAclMigration = fs.readFileSync(
-    path.join(process.cwd(), 'supabase/migrations/20261220232000_restrict_p2p_helper_rpc_acl.sql'),
+    path.join(process.cwd(), 'supabase/migrations/20261220073725_restrict_p2p_helper_rpc_acl.sql'),
     'utf8',
   );
 
@@ -136,7 +136,7 @@ test('P2P capacity SECURITY DEFINER RPCs reject missing subjects and cross-user 
 
 test('P2P appeals permit only one pending appeal per restriction, event, or trade', () => {
   const duplicateAppealMigration = fs.readFileSync(
-    path.join(process.cwd(), 'supabase/migrations/20261219192000_prevent_duplicate_pending_p2p_appeals.sql'),
+    path.join(process.cwd(), 'supabase/migrations/20261220073702_prevent_duplicate_pending_p2p_appeals.sql'),
     'utf8',
   );
   assert.ok(duplicateAppealMigration.includes('p2p_appeals_one_pending_per_restriction_idx'));
@@ -426,7 +426,7 @@ test('appeal submission API delegates persistence to the authenticated ownership
 
 test('P2P capacity and reputation SECURITY DEFINER RPCs are backend-only while triggers retain owner execution', () => {
   const countRpcMigration = fs.readFileSync(path.join(process.cwd(), 'supabase/migrations/20261220070217_fail_closed_active_trade_count_rpc.sql'), 'utf8');
-  const capacityRpcMigration = fs.readFileSync(path.join(process.cwd(), 'supabase/migrations/20261219191000_fail_closed_p2p_capacity_rpc.sql'), 'utf8');
+  const capacityRpcMigration = fs.readFileSync(path.join(process.cwd(), 'supabase/migrations/20261220073514_fail_closed_p2p_capacity_rpc.sql'), 'utf8');
   assert.match(countRpcMigration, /REVOKE ALL ON FUNCTION public\.count_user_active_trades\(uuid\) FROM PUBLIC, anon, authenticated/);
   assert.match(countRpcMigration, /GRANT EXECUTE ON FUNCTION public\.count_user_active_trades\(uuid\) TO service_role/);
   assert.match(capacityRpcMigration, /REVOKE ALL ON FUNCTION public\.get_user_p2p_trade_capacity\(uuid\) FROM PUBLIC, anon, authenticated/);
