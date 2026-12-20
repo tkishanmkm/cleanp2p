@@ -20,6 +20,7 @@ test('supports scientific notation from Number#toString without floating arithme
   assert.equal(multiplyPositiveDecimalStringsCeil('1', '1e-7', 2), '0.01');
   assert.equal(multiplyPositiveDecimalStringsCeil('0.0000001', '1e7', 2), '1.00');
   assert.equal(multiplyPositiveDecimalStringsCeil('2', '1.25e2', 2), '250.00');
+  assert.equal(multiplyPositiveDecimalStringsCeil('2', '1E+2', 2), '200.00');
 });
 
 test('rejects malformed, non-positive, or unbounded operands and scales', () => {
@@ -32,11 +33,20 @@ test('rejects malformed, non-positive, or unbounded operands and scales', () => 
     ['1', '0'],
     ['1', '-1'],
     ['1', 'Infinity'],
+    ['1', '1e'],
+    ['1', '1e+'],
+    ['1', '1e-'],
+    ['1', '1e101'],
+    ['1', '1.2e3tail'],
+    ['1\n', '1'],
     ['1'.repeat(129), '1'],
   ] as const) {
     assert.throws(() => multiplyPositiveDecimalStringsCeil(left, right, 2));
   }
 
+  assert.throws(() =>
+    multiplyPositiveDecimalStringsCeil('1' + String.fromCharCode(10), '1', 2),
+  );
   assert.throws(() => multiplyPositiveDecimalStringsCeil('1', '1', -1));
   assert.throws(() => multiplyPositiveDecimalStringsCeil('1', '1', 19));
 });

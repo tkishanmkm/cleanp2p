@@ -13,6 +13,11 @@ on:
       - "tests/pg17-runtime.mjs"
       - "tests/custody-approval-*.test.mjs"
       - "tests/custody-schema-migration-preflight.test.mjs"
+      - "tests/p2p-helper-rpc-least-privilege.test.mjs"
+      - "tests/p2p-anti-spam-and-fraud-controls.test.ts"
+      - "tests/withdrawal-usd-equivalent.test.ts"
+      - "src/lib/p2p-safety/**"
+      - "src/lib/security/decimal-currency.ts"
       - "package.json"
       - "package-lock.json"
   workflow_dispatch:

@@ -23,18 +23,61 @@ export function multiplyPositiveDecimalStringsCeil(
       throw new TypeError('A bounded positive decimal string is required.');
     }
 
-    const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(value);
-    if (!match) {
+    // Parse the bounded decimal grammar in one linear pass. This avoids
+    // ambiguous regex backtracking on caller-controlled financial input.
+    let index = 0;
+    const readDigits = (): string | null => {
+      const start = index;
+      while (index < value.length) {
+        const code = value.charCodeAt(index);
+        if (code < 48 || code > 57) break;
+        index += 1;
+      }
+      return index > start ? value.slice(start, index) : null;
+    };
+
+    const integerPart = readDigits();
+    if (integerPart === null) {
       throw new TypeError('A positive decimal value is required.');
     }
 
-    if (!allowExponent && match[3] !== undefined) {
+    let fractionPart = '';
+    if (value.charCodeAt(index) === 46) {
+      index += 1;
+      const parsedFraction = readDigits();
+      if (parsedFraction === null) {
+        throw new TypeError('A positive decimal value is required.');
+      }
+      fractionPart = parsedFraction;
+    }
+
+    let exponentPart: string | null = null;
+    const exponentMarker = value.charCodeAt(index);
+    if (exponentMarker === 69 || exponentMarker === 101) {
+      index += 1;
+      let exponentSign = '';
+      const exponentSignCode = value.charCodeAt(index);
+      if (exponentSignCode === 43 || exponentSignCode === 45) {
+        exponentSign = exponentSignCode === 43 ? '+' : '-';
+        index += 1;
+      }
+
+      const exponentDigits = readDigits();
+      if (exponentDigits === null) {
+        throw new TypeError('A positive decimal value is required.');
+      }
+      exponentPart = exponentSign + exponentDigits;
+    }
+
+    if (index !== value.length) {
+      throw new TypeError('A positive decimal value is required.');
+    }
+
+    if (!allowExponent && exponentPart !== null) {
       throw new TypeError('The amount operand must use plain decimal notation.');
     }
 
-    const integerPart = match[1];
-    const fractionPart = match[2] ?? '';
-    const exponent = match[3] === undefined ? 0 : Number(match[3]);
+    const exponent = exponentPart === null ? 0 : Number(exponentPart);
     if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > 100) {
       throw new RangeError('Decimal exponent is outside the supported range.');
     }
