@@ -59,6 +59,7 @@ test('disposable PostgreSQL 17 denies application access to exportable mnemonic/
       'CREATE ROLE authenticated NOLOGIN;',
       'CREATE ROLE service_role NOLOGIN BYPASSRLS;',
       'CREATE ROLE supabase_admin NOLOGIN;',
+      'GRANT CREATE ON DATABASE postgres TO supabase_admin;',
       'CREATE ROLE postgres LOGIN CREATEDB CREATEROLE BYPASSRLS;',
       'GRANT CREATE ON SCHEMA public TO postgres;',
       'CREATE SCHEMA auth;',
