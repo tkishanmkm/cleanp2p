@@ -359,3 +359,14 @@ Three remaining issues were fixture defects:
 Local validation: PG17 source syntax PASS; P2P contracts 16/16; maintenance contracts 6/6; TypeScript PASS; full production-hardening PASS (86.04 seconds); diff check PASS. Hosted PG17 run 24 is the next acceptance gate; no full-matrix runtime pass is claimed yet.
 
 No production database write, migration, cron activation, secret change, deployment or release-flag change was performed.
+## Stage LXXXIII — hosted run-24 and production catalog/advisor review (2026-12-20)
+
+Run 24 (`50571904784`, commit `53f0a9a2`) executed 34 PG17 tests: 32 passed, 2 failed, zero skipped. It passed migration prefixes 685/685, custody contracts 14/14, isolated custody runtime 1/1, P2P safety, account-deletion maintenance, and the other rehearsals. Remaining failures were test-only: PostgreSQL `int8` filtered counts returned as strings in the withdrawal harness; a deterministic worker PG17 port collided with a parallel cluster.
+
+Current uncommitted corrections explicitly cast both filtered counts to integer and replace the worker test's process-derived port with an OS-assigned ephemeral loopback port. Production SQL is unchanged. Hosted run 25 is required; no pass is claimed yet. Windows local PG17 remains skipped by the existing standard-admin guard.
+
+Fresh production advisor findings: 18 authenticated-executable `SECURITY DEFINER` routines; 4 RLS-enabled tables with no policy; leaked-password protection disabled; insufficient MFA method options; 132 informational unused-index findings. The four no-policy tables include the private production P2P release-gate table and three service/worker tables; review grants and schemas individually before deciding whether no-policy is intentional. Do not create broad policies or blanket-revoke business RPCs.
+
+Semantic crosswalk evidence: account-deletion base profiles fields, queue table, trigger and due-deletion index exist, but the four lease/retry columns and `claim_account_deletion_cleanup_batch(integer,integer)` do not exist; selected WayOnes maintenance Cron jobs remain absent/inactive. The profile wallet identity trigger and wallet-index sequence/allocator/provisioning RPCs are present and allocator RPCs are service-role-only, but the live wallet/address immutable triggers are not named or wired identically to the local migration's four guards and unique indexes. P2P reputation function is self-scoped in its body but remains executable by authenticated and does not yet have the newer trigger-depth-only internal exception. These are partial matches only; the four production-only migration rows remain unresolved.
+
+No production schema, grants, policies, indexes, Auth setting, cron job, secret, Render deployment, or financial release control was changed.

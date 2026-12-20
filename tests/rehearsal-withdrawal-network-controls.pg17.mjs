@@ -80,7 +80,7 @@ test('disposable PostgreSQL 17: withdrawal request, approval and queue claim enf
     await client.query(readFileSync(MIGRATION, 'utf8'));
 
     const guardCheck = await client.query(
-      "SELECT count(*)::integer AS total, count(*) FILTER (WHERE position('IF auth.role() IS DISTINCT FROM ''service_role'' THEN' in pg_get_functiondef(to_regprocedure(signature)))>0) AS hardened, count(*) FILTER (WHERE position('current_setting(''role'', true)' in pg_get_functiondef(to_regprocedure(signature)))>0) AS legacy FROM unnest($1::text[]) signature",
+      "SELECT count(*)::integer AS total, (count(*) FILTER (WHERE position('IF auth.role() IS DISTINCT FROM ''service_role'' THEN' in pg_get_functiondef(to_regprocedure(signature)))>0))::integer AS hardened, (count(*) FILTER (WHERE position('current_setting(''role'', true)' in pg_get_functiondef(to_regprocedure(signature)))>0))::integer AS legacy FROM unnest($1::text[]) signature",
       [[
         'public.request_withdrawal(uuid,text,text,numeric,numeric,text,numeric)',
         'public.request_withdrawal_idempotent(uuid,text,text,numeric,numeric,text,numeric,text)',

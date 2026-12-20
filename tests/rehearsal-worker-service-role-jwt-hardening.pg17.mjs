@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
+import net from 'node:net';
 
 const PG_BIN = PG17_BIN_DIR;
 const HAS_PG17 = existsSync(pg17Binary("initdb")) && existsSync(pg17Binary("pg_isready"));
@@ -52,9 +53,26 @@ const SIGNATURES = [
 const LEGACY_BODY = "BEGIN\n  IF auth.role() IS DISTINCT FROM 'service_role' AND current_setting('role', true) IS DISTINCT FROM 'service_role' THEN\n    RAISE EXCEPTION 'trusted service role required';\n  END IF;\nEND;";
 const WRONG_BODY = "BEGIN\n  IF true THEN\n    RAISE EXCEPTION 'unexpected guard';\n  END IF;\nEND;";
 
+async function findAvailablePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        server.close(() => reject(new Error('Could not allocate a TCP port for disposable PostgreSQL.')));
+        return;
+      }
+      const port = address.port;
+      server.close((error) => error ? reject(error) : resolve(port));
+    });
+  });
+}
+
+
 test('disposable PostgreSQL 17: 30 worker guards are atomically converted from session-role fallback to JWT-only', { skip: SKIP_REASON }, async () => {
   const clusterDir = mkdtempSync(join(tmpdir(), 'wayones-worker-jwt-pg17-'));
-  const port = 59800 + (process.pid % 80);
+  const port = await findAvailablePort();
   const host = '127.0.0.1';
   let pgProc = null;
   let startupError = '';
