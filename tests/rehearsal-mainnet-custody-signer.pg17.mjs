@@ -200,6 +200,10 @@ test(
         'supabase/migrations/20261219140000_custody_authoritative_withdrawal_limits.sql',
         'supabase/migrations/20261219150000_custody_atomic_withdrawal_approval_policy.sql',
         'supabase/migrations/20261219160000_custody_durable_attestor_replay.sql',
+        'supabase/migrations/20261220240000_lock_custody_signer_state_writes_to_rpcs.sql',
+        'supabase/migrations/20261220330000_enforce_monotonic_custody_signer_transitions.sql',
+        'supabase/migrations/20261220340000_serialize_custody_approval_consumption.sql',
+        'supabase/migrations/20261220350000_two_phase_custody_approval_reservations.sql',
       ]) {
         const sql = readFileSync(join(process.cwd(), relPath), 'utf8');
         await pool.query(sql);
@@ -267,6 +271,41 @@ test(
         assert.equal(readyRes.rows[0].out.ops_force_rls, true);
         assert.equal(readyRes.rows[0].out.triggers_ok, true);
         assert.equal(readyRes.rows[0].out.funcs_and_grants_ok, true);
+
+        const signerTablePrivileges = await client.query(
+          `SELECT
+            has_table_privilege('service_role', 'public.custody_signer_operations', 'SELECT') AS service_can_read_ops,
+            has_table_privilege('service_role', 'public.custody_signer_operations', 'INSERT') AS service_can_insert_ops,
+            has_table_privilege('service_role', 'public.custody_signer_operations', 'UPDATE') AS service_can_update_ops,
+            has_table_privilege('service_role', 'public.custody_signer_audit_events', 'SELECT') AS service_can_read_audit,
+            has_table_privilege('service_role', 'public.custody_signer_audit_events', 'INSERT') AS service_can_insert_audit`,
+        );
+        assert.equal(signerTablePrivileges.rows[0].service_can_read_ops, true);
+        assert.equal(signerTablePrivileges.rows[0].service_can_insert_ops, false);
+        assert.equal(signerTablePrivileges.rows[0].service_can_update_ops, false);
+        assert.equal(signerTablePrivileges.rows[0].service_can_read_audit, true);
+        assert.equal(signerTablePrivileges.rows[0].service_can_insert_audit, false);
+
+        const signerStatusDefault = await client.query(
+          `SELECT column_default FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'custody_signer_operations'
+              AND column_name = 'status'`,
+        );
+        assert.equal(signerStatusDefault.rows[0].column_default, "'RESERVED'::text");
+
+        await assert.rejects(
+          () => withRole(client, 'service_role', '', () =>
+            client.query('INSERT INTO public.custody_signer_operations DEFAULT VALUES'),
+          ),
+          /permission denied/i,
+        );
+        await assert.rejects(
+          () => withRole(client, 'service_role', '', () =>
+            client.query('INSERT INTO public.custody_signer_audit_events DEFAULT VALUES'),
+          ),
+          /permission denied/i,
+        );
 
         for (const role of ['anon', 'authenticated']) {
           const sub = role === 'authenticated' ? userA : '';
@@ -402,7 +441,11 @@ test(
             has_table_privilege('service_role', 'public.custody_operation_approvals', 'UPDATE') AS can_update,
             has_function_privilege('service_role', 'public.record_authoritative_custody_approval(text,text,text,uuid,uuid,text,text,text,text,text,text,text,timestamptz,text,text,timestamptz)', 'EXECUTE') AS can_record,
             has_function_privilege('service_role', 'public.revoke_authoritative_custody_approval(uuid,text)', 'EXECUTE') AS can_revoke,
-            has_function_privilege('service_role', 'public.consume_authoritative_custody_approvals(text,text,text,text,uuid,text,text,text,text,text,text,text,numeric)', 'EXECUTE') AS can_consume
+            has_function_privilege('service_role', 'public.consume_authoritative_custody_approvals(text,text,text,text,uuid,text,text,text,text,text,text,text,numeric)', 'EXECUTE') AS can_consume,
+            has_function_privilege('service_role', 'public.finalize_authoritative_custody_approval_reservation(text,text,text,text,integer,jsonb,text,text)', 'EXECUTE') AS can_finalize,
+            has_function_privilege('service_role', 'public.get_authoritative_custody_policy_attestation(text)', 'EXECUTE') AS can_recover,
+            has_table_privilege('service_role', 'public.custody_policy_attestations', 'SELECT') AS can_read_attestation_table,
+            has_table_privilege('authenticated', 'public.custody_policy_attestations', 'SELECT') AS browser_can_read_attestation_table
         `);
         assert.equal(approvalPrivileges.rows[0].can_select, true);
         assert.equal(approvalPrivileges.rows[0].can_insert, false);
@@ -410,6 +453,10 @@ test(
         assert.equal(approvalPrivileges.rows[0].can_record, false);
         assert.equal(approvalPrivileges.rows[0].can_revoke, false);
         assert.equal(approvalPrivileges.rows[0].can_consume, true);
+        assert.equal(approvalPrivileges.rows[0].can_finalize, true);
+        assert.equal(approvalPrivileges.rows[0].can_recover, true);
+        assert.equal(approvalPrivileges.rows[0].can_read_attestation_table, false);
+        assert.equal(approvalPrivileges.rows[0].browser_can_read_attestation_table, false);
 
         const authAal1Claims = { aal: 'aal1', session_id: 'pg17-aal1-session-00000001', iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 };
         await assert.rejects(
@@ -424,6 +471,42 @@ test(
         );
 
         const validJwtClaims = (sessionId) => ({ aal: 'aal2', session_id: sessionId, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 });
+        const seedApprovalOperation = async (operationId, digest, screeningId, sessionId) => {
+          await client.query(
+            "INSERT INTO public.withdrawals(id, user_id, status, created_at, usd_equivalent) VALUES ($1, $2, 'processing', now(), 100)",
+            [operationId, userA],
+          );
+          await client.query(
+            "INSERT INTO public.onchain_kyt_screenings (id, operation_type, operation_id, user_id, direction, network_code, asset_code, counterparty_addresses, provider_name, decision, canonical_outcome, screening_reference, risk_score, reason_codes, raw_response_sha256, evaluated_at, expires_at) VALUES ($1, 'withdrawal', $2, $3, 'withdrawal', 'ERC20', 'USDT', ARRAY[$4], 'publicaml', 'APPROVED', 'APPROVED', $5, 5, ARRAY['CLEAN'], $6, now() - interval '1 minute', now() + interval '10 minutes')",
+            [screeningId, operationId, userA, destEth, 'pg17-' + screeningId, digest],
+          );
+          await withJwtClaims(client, admin1, validJwtClaims(sessionId), () => client.query(
+            "SELECT public.record_authoritative_custody_approval_authenticated($1, 'WITHDRAWAL', $2, $3, 'USDT', 'ERC20', '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111', $4, '1000000', '50000')",
+            [operationId, digest, userA, destEth],
+          ));
+        };
+        const consumeApprovalSet = (dbClient, attestationId, operationId, digest) =>
+          withRole(dbClient, 'service_role', '', () => dbClient.query(
+            "SELECT public.consume_authoritative_custody_approvals($1, $2, 'WITHDRAWAL', $3, $4, 'USDT', 'ERC20', '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111', $5, '1000000', '50000', 100) AS out",
+            [attestationId, operationId, digest, userA, destEth],
+          ));
+        const buildApprovalPayload = (attestationId, operationId, digest, approvedBy) => ({
+          version: 'wayones-policy-attestation-v1',
+          attestationId,
+          operationId,
+          operationType: 'WITHDRAWAL',
+          intentDigest: digest,
+          approvalsRequired: 1,
+          approvedBy,
+          expiresAtIso: new Date(Date.now() + 120_000).toISOString(),
+        });
+        const finalizeApprovalSet = (dbClient, attestationId, operationId, digest, approvedBy, payloadOverride = null) => {
+          const payload = payloadOverride || buildApprovalPayload(attestationId, operationId, digest, approvedBy);
+          return withRole(dbClient, 'service_role', '', () => dbClient.query(
+            "SELECT public.finalize_authoritative_custody_approval_reservation($1, $2, 'WITHDRAWAL', $3, 1, $4::jsonb, $5, $6) AS out",
+            [attestationId, operationId, digest, JSON.stringify(payload), 'attestor-k1', 'a'.repeat(128)],
+          ));
+        };
         await assert.rejects(
           () => withJwtClaims(client, userA, validJwtClaims('pg17-nonadmin-session-0001'), () => client.query(
             `SELECT public.record_authoritative_custody_approval_authenticated(
@@ -506,9 +589,10 @@ test(
           [digest1, userA, destEth],
         ));
 
+        const highAttestationId = 'eeeeeeee-eeee-4eee-8eee-000000000099';
         const consumed = await withRole(client, 'service_role', '', () => client.query(
           `SELECT public.consume_authoritative_custody_approvals(
-            'att-high-2', '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
+            '${highAttestationId}', '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
             '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
             $3, '1000000', '50000', 2500
           ) AS out`,
@@ -516,6 +600,219 @@ test(
         ));
         assert.equal(consumed.rows[0].out.approvalsRequired, 2);
         assert.equal(consumed.rows[0].out.approvedBy.length, 2);
+
+        const pendingReservation = await client.query(
+          "SELECT count(*)::int AS n FROM public.custody_operation_approvals WHERE operation_id = $1 AND reserved_by_attestation_id = $2 AND consumed_at IS NULL AND reservation_expires_at > now()",
+          [withdrawalOpId, highAttestationId],
+        );
+        assert.equal(pendingReservation.rows[0].n, 2, 'approvals must be reserved but not consumed before attestation signing');
+        const testSignedPayload = {
+          version: 'wayones-policy-attestation-v1',
+          attestationId: highAttestationId,
+          operationId: withdrawalOpId,
+          operationType: 'WITHDRAWAL',
+          intentDigest: digest1,
+          approvalsRequired: 2,
+          approvedBy: consumed.rows[0].out.approvedBy,
+          expiresAtIso: new Date(Date.now() + 120_000).toISOString(),
+        };
+        const finalizerParams = [
+          withdrawalOpId,
+          digest1,
+          JSON.stringify(testSignedPayload),
+          'attestor-k1',
+          'a'.repeat(128),
+        ];
+        const finalized = await withRole(client, 'service_role', '', () => client.query(
+          "SELECT public.finalize_authoritative_custody_approval_reservation($1, $2, 'WITHDRAWAL', $3, 2, $4::jsonb, $5, $6) AS out",
+          [highAttestationId, ...finalizerParams],
+        ));
+        assert.equal(finalized.rows[0].out, true);
+        const consumedAfterFinalize = await client.query(
+          "SELECT count(*)::int AS n FROM public.custody_operation_approvals WHERE operation_id = $1 AND consumed_by_attestation_id = $2 AND consumed_at IS NOT NULL",
+          [withdrawalOpId, highAttestationId],
+        );
+        assert.equal(consumedAfterFinalize.rows[0].n, 2, 'finalization must atomically consume the reserved quorum');
+        const durableAttestation = await withRole(client, 'service_role', '', () => client.query(
+          "SELECT public.get_authoritative_custody_policy_attestation($1) AS out",
+          [highAttestationId],
+        ));
+        assert.deepEqual(durableAttestation.rows[0].out.payload, testSignedPayload);
+        assert.equal(durableAttestation.rows[0].out.signatureHex, 'a'.repeat(128));
+        await assert.rejects(
+          () => client.query(
+            "UPDATE public.custody_policy_attestations SET signature_hex = repeat('b', 128) WHERE attestation_id = $1",
+            [highAttestationId],
+          ),
+          /CUSTODY_POLICY_ATTESTATION_IMMUTABLE/,
+        );
+        await assert.rejects(
+          () => client.query(
+            'DELETE FROM public.custody_policy_attestations WHERE attestation_id = $1',
+            [highAttestationId],
+          ),
+          /CUSTODY_POLICY_ATTESTATION_IMMUTABLE/,
+        );
+        const finalizeReplay = await withRole(client, 'service_role', '', () => client.query(
+          "SELECT public.finalize_authoritative_custody_approval_reservation($1, $2, 'WITHDRAWAL', $3, 2, $4::jsonb, $5, $6) AS out",
+          [highAttestationId, ...finalizerParams],
+        ));
+        assert.equal(finalizeReplay.rows[0].out, true, 'finalization retry must be idempotent');
+        // 3A. Expired reservations can be safely reclaimed by a new attestation.
+        const expiryOperationId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbba1';
+        const expiryDigest = '1'.repeat(64);
+        const expiryAttestationId = 'eeeeeeee-eeee-4eee-8eee-000000000101';
+        const reclaimedAttestationId = 'eeeeeeee-eeee-4eee-8eee-000000000102';
+        await seedApprovalOperation(expiryOperationId, expiryDigest, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbba2', 'pg17-expiry-session-0001');
+        const expiryReserved = await consumeApprovalSet(client, expiryAttestationId, expiryOperationId, expiryDigest);
+        assert.equal(expiryReserved.rows[0].out.approvedBy.length, 1);
+        await client.query('SET session_replication_role = replica');
+        try {
+          await client.query(
+            "UPDATE public.custody_operation_approvals SET reservation_expires_at = now() - interval '1 second' WHERE operation_id = $1 AND reserved_by_attestation_id = $2",
+            [expiryOperationId, expiryAttestationId],
+          );
+        } finally {
+          await client.query('SET session_replication_role = origin');
+        }
+        const reclaimed = await consumeApprovalSet(client, reclaimedAttestationId, expiryOperationId, expiryDigest);
+        assert.equal(reclaimed.rows[0].out.approvedBy.length, 1);
+        const reclaimedRows = await client.query(
+          "SELECT count(*)::int AS n FROM public.custody_operation_approvals WHERE operation_id = $1 AND reserved_by_attestation_id = $2 AND consumed_at IS NULL AND reservation_expires_at > now()",
+          [expiryOperationId, reclaimedAttestationId],
+        );
+        assert.equal(reclaimedRows.rows[0].n, 1, 'expired reservation must be reclaimed by the retry');
+
+        // 3B. Two concurrent attestation attempts cannot reserve the same approval.
+        const concurrentOperationId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbba3';
+        const concurrentDigest = '2'.repeat(64);
+        const concurrentAttestationA = 'eeeeeeee-eeee-4eee-8eee-000000000201';
+        const concurrentAttestationB = 'eeeeeeee-eeee-4eee-8eee-000000000202';
+        await seedApprovalOperation(concurrentOperationId, concurrentDigest, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbba4', 'pg17-concurrent-session-0001');
+        const concurrentClientA = await pool.connect();
+        const concurrentClientB = await pool.connect();
+        let concurrentResults;
+        try {
+          concurrentResults = await Promise.allSettled([
+            consumeApprovalSet(concurrentClientA, concurrentAttestationA, concurrentOperationId, concurrentDigest),
+            consumeApprovalSet(concurrentClientB, concurrentAttestationB, concurrentOperationId, concurrentDigest),
+          ]);
+        } finally {
+          concurrentClientA.release();
+          concurrentClientB.release();
+        }
+        assert.equal(concurrentResults.filter((result) => result.status === 'fulfilled').length, 1);
+        assert.equal(concurrentResults.filter((result) => result.status === 'rejected').length, 1);
+        const concurrentWinner = concurrentResults[0].status === 'fulfilled' ? concurrentAttestationA : concurrentAttestationB;
+        const concurrentReservation = await client.query(
+          'SELECT count(*)::int AS n FROM public.custody_operation_approvals WHERE operation_id = $1 AND reserved_by_attestation_id = $2 AND consumed_at IS NULL',
+          [concurrentOperationId, concurrentWinner],
+        );
+        assert.equal(concurrentReservation.rows[0].n, 1, 'exactly one concurrent attempt may own the approval reservation');
+
+        // 3C. Revocation wins a deliberately overlapped finalization race.
+        const revokeOperationId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbba5';
+        const revokeDigest = '3'.repeat(64);
+        const revokeAttestationId = 'eeeeeeee-eeee-4eee-8eee-000000000301';
+        await seedApprovalOperation(revokeOperationId, revokeDigest, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbba6', 'pg17-revoke-session-0001');
+        const revokeReserved = await consumeApprovalSet(client, revokeAttestationId, revokeOperationId, revokeDigest);
+        const revokeClaims = revokeReserved.rows[0].out.approvedBy;
+        const revokeRecordId = revokeClaims[0].approvalRecordId;
+        const revokerClient = await pool.connect();
+        const finalizerClient = await pool.connect();
+        try {
+          await revokerClient.query('BEGIN');
+          const revokerJwt = { ...validJwtClaims('pg17-revoker-session-00001'), sub: admin2, role: 'authenticated' };
+          await revokerClient.query("SELECT set_config('request.jwt.claim.role', 'authenticated', true)");
+          await revokerClient.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [admin2]);
+          await revokerClient.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify(revokerJwt)]);
+          await revokerClient.query('SET LOCAL ROLE authenticated');
+          const revokeResult = await revokerClient.query(
+            'SELECT public.revoke_authoritative_custody_approval_authenticated($1, $2) AS out',
+            [revokeRecordId, 'PG17 finalization race'],
+          );
+          assert.equal(revokeResult.rows[0].out, true);
+          await finalizerClient.query("SET application_name = 'wayones-pg17-finalizer-race'");
+          const finalizationRace = finalizeApprovalSet(finalizerClient, revokeAttestationId, revokeOperationId, revokeDigest, revokeClaims);
+          let observedLockWait = false;
+          for (let attempt = 0; attempt < 40; attempt += 1) {
+            const waitState = await client.query(
+              "SELECT count(*)::int AS n FROM pg_catalog.pg_stat_activity WHERE application_name = 'wayones-pg17-finalizer-race' AND wait_event_type = 'Lock'",
+            );
+            if (waitState.rows[0].n > 0) {
+              observedLockWait = true;
+              break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          assert.equal(observedLockWait, true, 'finalizer must overlap and wait on the in-flight revocation row lock');
+          await revokerClient.query('COMMIT');
+          await assert.rejects(() => finalizationRace, /CUSTODY_APPROVAL_FINALIZE_RESERVATION_INVALID/);
+        } finally {
+          await revokerClient.query('ROLLBACK').catch(() => {});
+          revokerClient.release();
+          finalizerClient.release();
+        }
+        const revokedRaceState = await client.query(
+          "SELECT revoked_at IS NOT NULL AS revoked, consumed_at IS NOT NULL AS consumed FROM public.custody_operation_approvals WHERE id = $1",
+          [revokeRecordId],
+        );
+        assert.equal(revokedRaceState.rows[0].revoked, true);
+        assert.equal(revokedRaceState.rows[0].consumed, false);
+        const revokedAttestation = await client.query(
+          'SELECT count(*)::int AS n FROM public.custody_policy_attestations WHERE attestation_id = $1',
+          [revokeAttestationId],
+        );
+        assert.equal(revokedAttestation.rows[0].n, 0, 'revoked quorum must not produce a durable attestation');
+
+        // 3D. A failure after artifact insertion rolls back both the artifact and approval consumption.
+        const rollbackOperationId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbba7';
+        const rollbackDigest = '4'.repeat(64);
+        const rollbackAttestationId = 'eeeeeeee-eeee-4eee-8eee-000000000401';
+        await seedApprovalOperation(rollbackOperationId, rollbackDigest, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbba8', 'pg17-rollback-session-0001');
+        const rollbackReserved = await consumeApprovalSet(client, rollbackAttestationId, rollbackOperationId, rollbackDigest);
+        const rollbackClaims = rollbackReserved.rows[0].out.approvedBy;
+        await client.query("CREATE OR REPLACE FUNCTION public.test_fail_custody_approval_consumption() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.consumed_at IS NOT NULL THEN RAISE EXCEPTION 'TEST_APPROVAL_FINALIZE_ABORT'; END IF; RETURN NEW; END; $$");
+        await client.query("CREATE TRIGGER trg_test_fail_custody_approval_consumption BEFORE UPDATE ON public.custody_operation_approvals FOR EACH ROW EXECUTE FUNCTION public.test_fail_custody_approval_consumption()");
+        await assert.rejects(
+          () => finalizeApprovalSet(client, rollbackAttestationId, rollbackOperationId, rollbackDigest, rollbackClaims),
+          /TEST_APPROVAL_FINALIZE_ABORT/,
+        );
+        await client.query('DROP TRIGGER trg_test_fail_custody_approval_consumption ON public.custody_operation_approvals');
+        await client.query('DROP FUNCTION public.test_fail_custody_approval_consumption()');
+        const rollbackState = await client.query(
+          "SELECT count(*) FILTER (WHERE consumed_at IS NOT NULL)::int AS consumed, count(*) FILTER (WHERE reserved_by_attestation_id = $2 AND reservation_expires_at > now())::int AS reserved FROM public.custody_operation_approvals WHERE operation_id = $1",
+          [rollbackOperationId, rollbackAttestationId],
+        );
+        assert.equal(rollbackState.rows[0].consumed, 0);
+        assert.equal(rollbackState.rows[0].reserved, 1);
+        const rolledBackArtifact = await client.query(
+          'SELECT count(*)::int AS n FROM public.custody_policy_attestations WHERE attestation_id = $1',
+          [rollbackAttestationId],
+        );
+        assert.equal(rolledBackArtifact.rows[0].n, 0, 'failed finalization must roll back the inserted signed artifact');
+
+        // 3E. Simulate a lost application acknowledgement: discard the committed RPC response and recover the exact artifact.
+        const recoveryOperationId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbba9';
+        const recoveryDigest = '5'.repeat(64);
+        const recoveryAttestationId = 'eeeeeeee-eeee-4eee-8eee-000000000501';
+        await seedApprovalOperation(recoveryOperationId, recoveryDigest, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbaa', 'pg17-recovery-session-0001');
+        const recoveryReserved = await consumeApprovalSet(client, recoveryAttestationId, recoveryOperationId, recoveryDigest);
+        const recoveryClaims = recoveryReserved.rows[0].out.approvedBy;
+        const recoveryPayload = buildApprovalPayload(recoveryAttestationId, recoveryOperationId, recoveryDigest, recoveryClaims);
+        await finalizeApprovalSet(client, recoveryAttestationId, recoveryOperationId, recoveryDigest, recoveryClaims, recoveryPayload);
+        // The caller intentionally ignores the finalizer response, as if its acknowledgement were lost.
+        const recoveredArtifact = await withRole(client, 'service_role', '', () => client.query(
+          'SELECT public.get_authoritative_custody_policy_attestation($1) AS out',
+          [recoveryAttestationId],
+        ));
+        assert.deepEqual(recoveredArtifact.rows[0].out.payload, recoveryPayload);
+        assert.equal(recoveredArtifact.rows[0].out.signatureHex, 'a'.repeat(128));
+        const recoveredConsumption = await client.query(
+          'SELECT count(*)::int AS n FROM public.custody_operation_approvals WHERE operation_id = $1 AND consumed_by_attestation_id = $2 AND consumed_at IS NOT NULL',
+          [recoveryOperationId, recoveryAttestationId],
+        );
+        assert.equal(recoveredConsumption.rows[0].n, 1);
 
         // Second consume on already-consumed approvals fails closed!
         await assert.rejects(
@@ -547,7 +844,7 @@ test(
         );
 
         // 5. Valid v2 reservation -> quorum check -> SIGNED -> exact-byte IDEMPOTENT_REPLAY
-        const v2Res = await client.query(
+        const v2Res = await withRole(client, 'service_role', '', () => client.query(
           `SELECT public.reserve_custody_signer_operation_v2(
             'req-pg-v2-1', '${withdrawalOpId}', 'idem-pg-v2-1', 'WITHDRAWAL', $1, 'ERC20', 'USDT',
             '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
@@ -556,9 +853,19 @@ test(
             'att-pg17-unique-0001', 'attestor-k1'
           ) AS out`,
           [userA, destEth, digest1],
-        );
+        ));
         const opRowId = v2Res.rows[0].out.id;
         assert.equal(v2Res.rows[0].out.outcome, 'RESERVED');
+
+        await assert.rejects(
+          () => withRole(client, 'service_role', '', () =>
+            client.query(
+              "UPDATE public.custody_signer_operations SET status = 'SIGNED' WHERE id = $1",
+              [opRowId],
+            ),
+          ),
+          /permission denied/i,
+        );
 
         await assert.rejects(
           () =>
@@ -570,12 +877,35 @@ test(
         );
 
         const txHash1 = '0x' + 'e'.repeat(64);
-        await client.query(
+        await withRole(client, 'service_role', '', () => client.query(
           "SELECT public.record_custody_signer_outcome($1::uuid, 'SIGNED', $2, $3, 'sess-v2-1', ARRAY[1, 3]::smallint[], NULL)",
           [opRowId, txHash1, 'f'.repeat(64)],
+        ));
+
+        await assert.rejects(() => withRole(client, 'service_role', '', () => client.query("SELECT public.record_custody_signer_outcome($1::uuid, 'SIGNED', $2, $3, 'sess-v2-1', ARRAY[1, 3]::smallint[], NULL)", [opRowId, txHash1, 'f'.repeat(64)])), /CUSTODY_SIGNER_TRANSITION_NOT_ALLOWED/);
+        await assert.rejects(() => withRole(client, 'service_role', '', () => client.query("SELECT public.record_custody_signer_outcome($1::uuid, 'CONFIRMED', NULL, NULL, NULL, NULL, NULL)", [opRowId])), /CUSTODY_SIGNER_TRANSITION_NOT_ALLOWED/);
+        await assert.rejects(() => withRole(client, 'service_role', '', () => client.query("SELECT public.record_custody_signer_outcome($1::uuid, 'BROADCASTED', $2, NULL, NULL, NULL, NULL)", [opRowId, '0x' + 'a'.repeat(64)])), /CUSTODY_SIGNER_TX_HASH_IMMUTABLE/);
+        await withRole(client, 'service_role', '', () => client.query("SELECT public.record_custody_signer_outcome($1::uuid, 'BROADCASTED', $2, NULL, NULL, NULL, NULL)", [opRowId, txHash1]));
+        await withRole(client, 'service_role', '', () => client.query("SELECT public.record_custody_signer_outcome($1::uuid, 'CONFIRMED', $2, NULL, NULL, NULL, NULL)", [opRowId, txHash1]));
+        await assert.rejects(() => withRole(client, 'service_role', '', () => client.query("SELECT public.record_custody_signer_outcome($1::uuid, 'BROADCASTED', NULL, NULL, NULL, NULL, NULL)", [opRowId])), /CUSTODY_SIGNER_TRANSITION_NOT_ALLOWED/);
+        // The append-only custody audit must reject direct UPDATE and DELETE,
+        // including when the caller is the database owner.
+        await assert.rejects(
+          () => client.query(
+            "UPDATE public.custody_signer_audit_events SET reason = 'tampered' WHERE operation_row_id = $1",
+            [opRowId],
+          ),
+          /CUSTODY_SIGNER_AUDIT_IMMUTABLE/,
+        );
+        await assert.rejects(
+          () => client.query(
+            "DELETE FROM public.custody_signer_audit_events WHERE operation_row_id = $1",
+            [opRowId],
+          ),
+          /CUSTODY_SIGNER_AUDIT_IMMUTABLE/,
         );
 
-        const replayRes = await client.query(
+        const replayRes = await withRole(client, 'service_role', '', () => client.query(
           `SELECT public.reserve_custody_signer_operation_v2(
             'req-pg-v2-retry', '${withdrawalOpId}', 'idem-pg-v2-1', 'WITHDRAWAL', $1, 'ERC20', 'USDT',
             '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
@@ -584,7 +914,7 @@ test(
             'att-pg17-unique-0001-unused', 'attestor-k1'
           ) AS out`,
           [userA, destEth, digest1],
-        );
+        ));
         assert.equal(replayRes.rows[0].out.outcome, 'IDEMPOTENT_REPLAY');
         assert.equal(replayRes.rows[0].out.tx_hash, txHash1);
 
@@ -600,6 +930,9 @@ test(
           [userA, destEth, '7'.repeat(64)],
         );
         const staleId = staleRes.rows[0].out.id;
+        await assert.rejects(() => withRole(client, 'service_role', '', () => client.query("SELECT public.record_custody_signer_outcome($1::uuid, 'SIGNED', $2, $3, 'sess-stale-1', ARRAY[1, 1]::smallint[], NULL)", [staleId, '0x' + 'a'.repeat(64), 'b'.repeat(64)])), /CUSTODY_SIGNER_PEER_SET_INVALID/);
+        await assert.rejects(() => withRole(client, 'service_role', '', () => client.query("SELECT public.record_custody_signer_outcome($1::uuid, 'SIGNED', $2, NULL, 'sess-stale-1', ARRAY[1, 3]::smallint[], NULL)", [staleId, '0x' + 'a'.repeat(64)])), /CUSTODY_SIGNER_SIGNED_EVIDENCE_INCOMPLETE/);
+
         await client.query(
           "UPDATE public.custody_signer_operations SET expires_at = now() - interval '1 minute' WHERE id = $1",
           [staleId],
@@ -622,17 +955,37 @@ test(
         );
         assert.equal(reauthRes.rows[0].out.outcome, 'RESERVED');
 
-        // 7. Verify safe rollback + re-apply of 20261219110000 & 20261219120000!
+        // 7. Roll back executable authorization features without deleting or rewriting evidence.
+        const evidenceBeforeRollback = await client.query(
+          "SELECT (SELECT count(*) FROM public.custody_signer_audit_events) AS audit_count, (SELECT count(*) FROM public.custody_operation_approvals) AS approval_count, (SELECT count(*) FROM public.custody_policy_attestor_requests) AS replay_count",
+        );
         const rollbackSql = readFileSync(
           join(process.cwd(), 'supabase/rollbacks/20261219110000_120000_custody_rollback.sql'),
           'utf8',
         );
         await client.query(rollbackSql);
         const regCheck = await client.query(
-          "SELECT pg_catalog.to_regclass('public.custody_operation_approvals') AS app_tbl, pg_catalog.to_regprocedure('public.check_custody_signer_durable_state_ready()') AS ready_fn",
+          "SELECT pg_catalog.to_regclass('public.custody_operation_approvals') AS app_tbl, pg_catalog.to_regclass('public.custody_policy_attestor_requests') AS replay_tbl, pg_catalog.to_regprocedure('public.check_custody_signer_durable_state_ready()') AS ready_fn",
         );
-        assert.equal(regCheck.rows[0].app_tbl, null);
+        assert.notEqual(regCheck.rows[0].app_tbl, null);
+        assert.notEqual(regCheck.rows[0].replay_tbl, null);
         assert.equal(regCheck.rows[0].ready_fn, null);
+
+        const evidenceAfterRollback = await client.query(
+          "SELECT (SELECT count(*) FROM public.custody_signer_audit_events) AS audit_count, (SELECT count(*) FROM public.custody_operation_approvals) AS approval_count, (SELECT count(*) FROM public.custody_policy_attestor_requests) AS replay_count",
+        );
+        assert.deepEqual(evidenceAfterRollback.rows[0], evidenceBeforeRollback.rows[0]);
+        const archivedApprovalPrivileges = await client.query(
+          "SELECT has_table_privilege('service_role', 'public.custody_operation_approvals', 'SELECT') AS can_read, has_table_privilege('service_role', 'public.custody_operation_approvals', 'INSERT') AS can_insert, has_table_privilege('service_role', 'public.custody_operation_approvals', 'UPDATE') AS can_update, has_table_privilege('service_role', 'public.custody_operation_approvals', 'DELETE') AS can_delete",
+        );
+        assert.equal(archivedApprovalPrivileges.rows[0].can_read, true);
+        assert.equal(archivedApprovalPrivileges.rows[0].can_insert, false);
+        assert.equal(archivedApprovalPrivileges.rows[0].can_update, false);
+        assert.equal(archivedApprovalPrivileges.rows[0].can_delete, false);
+        const auditTriggerAfterRollback = await client.query(
+          "SELECT t.tgenabled FROM pg_catalog.pg_trigger t WHERE t.tgrelid = 'public.custody_signer_audit_events'::regclass AND t.tgname = 'trg_prevent_custody_signer_audit_mutation' AND NOT t.tgisinternal",
+        );
+        assert.equal(auditTriggerAfterRollback.rows[0].tgenabled, 'O');
 
         // Re-apply forward migrations cleanly
         for (const relPath of [
@@ -641,7 +994,12 @@ test(
           'supabase/migrations/20261219130000_custody_approval_authenticated_boundary.sql',
           'supabase/migrations/20261219140000_custody_authoritative_withdrawal_limits.sql',
           'supabase/migrations/20261219150000_custody_atomic_withdrawal_approval_policy.sql',
-        'supabase/migrations/20261219160000_custody_durable_attestor_replay.sql',
+          'supabase/migrations/20261219160000_custody_durable_attestor_replay.sql',
+          'supabase/migrations/20261220240000_lock_custody_signer_state_writes_to_rpcs.sql',
+          'supabase/migrations/20261220330000_enforce_monotonic_custody_signer_transitions.sql',
+          'supabase/migrations/20261220340000_serialize_custody_approval_consumption.sql',
+
+[executed on device: Kishan (6253a27c-a3da-4afa-a420-0080f922c86d)]          'supabase/migrations/20261220350000_two_phase_custody_approval_reservations.sql',
         ]) {
           await client.query(readFileSync(join(process.cwd(), relPath), 'utf8'));
         }
@@ -665,3 +1023,5 @@ test(
     }
   },
 );
+
+[executed on device: Kishan (6253a27c-a3da-4afa-a420-0080f922c86d)]
