@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const migration = readFileSync("supabase/migrations/20261220232000_restrict_p2p_helper_rpc_acl.sql", "utf8");
+const migration = readFileSync("supabase/migrations/20261220073725_restrict_p2p_helper_rpc_acl.sql", "utf8");
 const p2pPolicy = readFileSync("src/lib/p2p-safety/p2p-policy.ts", "utf8");
 const safetyRoute = readFileSync("src/app/api/p2p/safety-status/route.ts", "utf8");
 
