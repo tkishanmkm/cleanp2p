@@ -379,3 +379,10 @@ Crosswalk evidence: all five exact index names introduced by local migration `20
 MD5 of live `pg_proc.prosrc` compared with local candidate function bodies differed for the profile wallet guard, account deletion finalizer, cleanup scheduler, cleanup invoker, deletion ad deactivation trigger, and P2P reputation RPC. Production-only records `restore_account_deletion_grace_period_no_cron`, `profile_wallet_identity_guard_current_schema`, `optimize_auth_rls_and_index_new_foreign_keys`, and `enforce_self_scope_p2p_reputation_rpc` therefore remain unmapped. No semantic reclassification has been made.
 
 Latest production ledger remains 370 entries through `20261218122210`. No production write or financial action occurred. Hosted run 26 is the next runtime acceptance gate.
+## Stage LXXXV — hosted PG17 run-26 follow-up (2026-12-20)
+
+Run 26 (`50572699755`) executed 34 PG17 rehearsals: 33 passed, one failed, zero skipped. Migration preflight 685/685; custody contracts 14/14; dedicated custody rehearsal 1/1 all passed.
+
+The remaining withdrawal-network test failure occurred on the second idempotent migration application. It ran while the session still had `SET ROLE service_role`; metadata visibility through `information_schema.columns` was therefore restricted, causing the migration's fail-closed preflight to report missing canonical asset/network columns. The fixture now `RESET ROLE`s before migration reapplication so DDL and schema preflight run as the postgres/database owner. Service-role RPC behavior remains tested under service_role, and registry toggling is still performed as the owner. No production SQL/grants changed.
+
+Changed test syntax and `git diff --check` pass. Hosted run 27 is the next acceptance gate.
