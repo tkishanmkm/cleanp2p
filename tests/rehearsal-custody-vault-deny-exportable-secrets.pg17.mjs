@@ -33,14 +33,14 @@ async function withRole(client, role, fn) {
   }
 }
 
-test('disposable PostgreSQL 17 denies application access to exportable mnemonic/private keys but preserves public address and TRON API reads', { skip: SKIP_REASON }, async () => {
+test('disposable PostgreSQL 17 denies exportable signer values through the exposed custody RPC while preserving Supabase-managed Vault grants', { skip: SKIP_REASON }, async () => {
   const clusterDir = mkdtempSync(join(tmpdir(), 'wayones-vault-deny-pg17-'));
   const port = 62500 + (process.pid % 500);
   const host = '127.0.0.1';
   let pgProc = null;
   let startupError = '';
   let pool = new pg.Pool({ host, port, user: 'bootstrap', database: 'postgres' });
-  const migrationPath = join(process.cwd(), 'supabase/migrations/20261220360000_deny_exportable_custody_vault_secret_reads.sql');
+  const migrationPath = join(process.cwd(), 'supabase/migrations/20261218122211_deny_exportable_custody_vault_secret_reads.sql');
   try {
     execFileSync(INITDB_BIN, ['-D', clusterDir, '-U', 'bootstrap', '-A', 'trust', '--encoding=UTF8', '--locale=C'], { stdio: 'ignore' });
     pgProc = spawn(POSTGRES_BIN, ['-D', clusterDir, '-p', String(port), '-h', host, ...(process.platform === 'win32' ? [] : ['-k', clusterDir])], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -164,16 +164,17 @@ test('disposable PostgreSQL 17 denies application access to exportable mnemonic/
         );
       }
 
-      await assert.rejects(
-        () => withRole(client, 'service_role', () => client.query('SELECT decrypted_secret FROM vault.decrypted_secrets')),
-        (error) => error?.code === '42501',
-        'service_role must not query vault.decrypted_secrets directly',
+      // Supabase-managed Vault grants are issued by supabase_admin and cannot
+      // be revoked by the project postgres role. Assert they remain as documented;
+      // the only Data API exposure to custody values is the guarded public RPC.
+      const managedGrantFlags = await client.query(
+        "SELECT has_schema_privilege('service_role','vault','USAGE') AS vault_usage, has_table_privilege('service_role','vault.decrypted_secrets','SELECT') AS decrypted_select, has_table_privilege('service_role','vault.secrets','DELETE') AS secrets_delete"
       );
-      await assert.rejects(
-        () => withRole(client, 'service_role', () => client.query('DELETE FROM vault.secrets WHERE false')),
-        (error) => error?.code === '42501',
-        'service_role must not delete from vault.secrets directly',
-      );
+      assert.deepEqual(managedGrantFlags.rows[0], {
+        vault_usage: true,
+        decrypted_select: true,
+        secrets_delete: true,
+      });
 
       const allowed = await withRole(client, 'service_role', async () => client.query(
         "SELECT public.get_wallet_custody_vault_secret('wayones_evm_hot_wallet_address') AS address, public.get_wallet_custody_vault_secret('wayones_tron_api_key') AS api_key"
@@ -193,14 +194,16 @@ test('disposable PostgreSQL 17 denies application access to exportable mnemonic/
     assert.equal(after.rows[0].service_exec, true);
     assert.equal(after.rows[0].anon_exec, false);
     assert.equal(after.rows[0].authenticated_exec, false);
-    assert.equal(after.rows[0].vault_usage, false);
-    assert.equal(after.rows[0].secrets_select, false);
-    assert.equal(after.rows[0].secrets_delete, false);
-    assert.equal(after.rows[0].decrypted_select, false);
-    assert.equal(after.rows[0].decrypted_delete, false);
-    assert.equal(after.rows[0].decrypt_exec, false);
-    assert.equal(after.rows[0].create_exec, false);
-    assert.equal(after.rows[0].update_exec, false);
+    // Supabase-managed grants are intentionally preserved; revoking them as
+    // postgres is a no-op because supabase_admin is their original grantor.
+    assert.equal(after.rows[0].vault_usage, true);
+    assert.equal(after.rows[0].secrets_select, true);
+    assert.equal(after.rows[0].secrets_delete, true);
+    assert.equal(after.rows[0].decrypted_select, true);
+    assert.equal(after.rows[0].decrypted_delete, true);
+    assert.equal(after.rows[0].decrypt_exec, true);
+    assert.equal(after.rows[0].create_exec, true);
+    assert.equal(after.rows[0].update_exec, true);
     assert.match(after.rows[0].definition, /CUSTODY_EXPORTABLE_SIGNING_DISABLED/);
     assert.match(after.rows[0].definition, /wayones_tron_api_key/);
   } finally {

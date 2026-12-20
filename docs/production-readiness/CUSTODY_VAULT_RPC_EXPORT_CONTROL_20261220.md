@@ -1,94 +1,78 @@
 # Production custody Vault RPC export-control audit — 2026-12-20
 
-## Finding
+## Finding and disposition
 
-**The deployed production `main` code can currently retrieve exportable custody secrets through the Supabase Vault RPC.** The live `public.get_wallet_custody_vault_secret(text)` is owned by `postgres`, SECURITY DEFINER, has an empty search path and is executable by `service_role` only. The production `main` commit `445458fd1e053df2b6eb1213ad93d636576ac539` does not yet contain the candidate's production guard inside `readSecretFromVaultOrTestEnv`; with its service-role configuration, the older code can request all Vault allowlist entries.
+**The deployed production `main` build contains an exposed service-role Vault accessor that can return the deposit mnemonic and hot-wallet private keys.** Production `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539` predates the candidate app-side guard. The live `public.get_wallet_custody_vault_secret(text)` is `postgres`-owned, `SECURITY DEFINER`, has an empty `search_path`, and is executable by `service_role` only. Its deployed allowlist includes the five exportable signer secrets as well as four public addresses and the read-only TRON API key.
 
-Read-only catalog inspection found these secret names present in `vault.secrets`: deposit HD mnemonic, EVM/TRON/BTC/LTC hot-wallet private keys, and the corresponding four public hot-wallet address records. **No private-key or mnemonic values were selected or read.**
+Read-only inspection confirmed the secret *names* exist in `vault.secrets`. No private-key, mnemonic or API-key value was selected, printed or copied.
 
-## Current financial containment
+## Production financial containment
 
-Read-only production checks at this audit time:
+Read-only production snapshot at audit time:
 
 - `platform_settings.withdrawals_enabled = false`.
 - `platform_settings.global_kill_switch_active = true`.
 - `system_settings.prevent_withdrawals = true`.
 - `wallets = 0`; `wallet_assets = 0`; non-zero balance rows = 0; sum available balance = 0; sum in-withdrawal = 0.
 - `ledger_entries = 0`; `onchain_deposits = 0`; `onchain_withdrawals = 0`; `withdrawals = 0`.
-- All four stored public hot-wallet addresses returned zero supported-asset balances from their public chain APIs: BTC, LTC, ETH, BNB, USDT (ERC20/BEP20) and TRX/USDT (TRC20). BTC/LTC mempool balance was also zero; TRON public account response showed no token entries.
-- No private key was used to sign, no transaction was broadcast, and no balances or controls were changed.
+- The four stored public wallet addresses showed zero supported native/token balances from public chain APIs for BTC, LTC, ETH, BNB, TRON and USDT at the observation time; BTC/LTC mempool balances were zero and the TRON public account response had no token entries.
 
-These zero-balance checks reduce the immediate migration risk but do not amount to a complete historical address reconciliation, chain archive review, or proof that every possible token/chain is empty. Keep the kill switch and all deposit/withdrawal/sweep/broadcast gates closed.
+These observations are not complete historical address reconciliation or proof about every possible token/chain. No key was used, no transaction signed/broadcast, no customer balance moved and no financial control changed. Keep all deposits, withdrawals, sweeps, signing and broadcast gates closed.
 
-## Candidate database-side guard
+## Supabase-managed Vault grants: important platform limitation
 
-Candidate migration: `supabase/migrations/20261220360000_deny_exportable_custody_vault_secret_reads.sql`.
+Production catalog inspection confirmed the `vault` schema, secret tables and helper functions are owned/granted by `supabase_admin`, not by project role `postgres`. The standard Vault setup grants `service_role` schema `USAGE`, table `SELECT`/`DELETE` and helper-function `EXECUTE`; `postgres` receives the same privileges with grant option. The direct ACL entries show `supabase_admin` as grantor.
 
-It preflights the live function signature, owner, SECURITY DEFINER status, empty `search_path`, existing service-role-only ACL and expected old body. It then replaces the function body with a stricter allowlist:
+Supabase's current knowledge-base guidance explicitly says these grants cannot be revoked by project `postgres`: the grantor is `supabase_admin`, not `postgres`; PostgreSQL records the original grantor and the role cannot revoke another role's grants. The knowledge base also says `vault` is not an exposed Data API schema and cannot be added through the Dashboard's Exposed Schemas setting. Normal API clients therefore cannot query Vault directly, even though the managed grants remain. Data API requests can reach Vault only if Vault is exposed or an exposed-schema function running as `service_role` reads from Vault.
 
-- Denied to the application service role: `wayones_deposit_hd_mnemonic`, `wayones_evm_hot_wallet_private_key`, `wayones_tron_hot_wallet_private_key`, `wayones_btc_hot_wallet_private_key`, `wayones_ltc_hot_wallet_private_key`.
-- Still available to the application service role: public EVM/TRON/BTC/LTC hot-wallet addresses and the read-only TRON provider API key.
+Reference: https://supabase.com/kb/troubleshooting/revoking-privileges-on-storage-pg_cron-vault-and-extension-objects-has-no-effect-916576 (updated 2026-11-04). PostgreSQL grant/revoke behavior: https://www.postgresql.org/docs/current/sql-revoke.html.
 
-The RPC remains owned by `postgres`, SECURITY DEFINER with empty search path, and service-role-only. It does not delete, alter or rotate any Vault entry. The candidate throws SQLSTATE `42501` with a non-secret error code for exportable signer material. It is idempotent and has strict pre/post checks; no ACL widening or new table/policy is introduced.
+Do not add ineffective `REVOKE` statements for the Supabase-managed Vault objects. Previous disposable PG17 versions attempted this and correctly failed their postconditions because the grants remain. The current candidate preserves and reports the managed Vault grants rather than claiming they were removed.
 
-Candidate disposable rehearsal: `tests/rehearsal-custody-vault-deny-exportable-secrets.pg17.mjs` creates synthetic test-only secrets, verifies that the old implementation can retrieve a mock key, applies the migration twice, verifies the five exportable secrets are denied, verifies public addresses and the TRON API key remain available, and checks role ACL/owner/SECDEF/search-path invariants.
+## Effective candidate hotfix: close the exposed public RPC
 
-## Verification status and production application
+Candidate migration: `supabase/migrations/20261218122211_deny_exportable_custody_vault_secret_reads.sql`.
 
-- The migration prefix validator now scans 686 local files with 686 unique valid prefixes.
-- Test file syntax check and `git diff --check` pass.
-- The local disposable PostgreSQL 17 test is skipped on this Windows session because the connected account is in the local Administrators group; this is **not** counted as a local rehearsal pass.
-- Hosted disposable PostgreSQL 17 execution is required before applying this migration to production. The workflow path filters include `supabase/migrations/**` and `tests/rehearsal-*.pg17.mjs`, so pushing the candidate migration/test will trigger the hosted matrix.
-- **Production has not yet received this migration.** The production migration ledger is already behind the candidate branch, and the broader semantic migration crosswalk is incomplete. Do not apply the rest of the candidate migration backlog or deploy the branch as a single batch.
-- Apply this targeted safety migration to production only after the new hosted PostgreSQL 17 rehearsal passes and the Supabase migration-record behavior is confirmed. After application, query the RPC definition and ACLs, and execute a service-role-context assertion that all five exportable secret names raise `42501` without selecting or returning the secret values. Verify addresses and read-only TRON API access remain intact.
+The migration is placed immediately after the production ledger's latest applied version `20261218122210` and before the first later local migration `20261218130000`. It is intentionally a single narrow hotfix, not a batch deployment of the remaining migration backlog.
+
+Preflight verifies the exact public RPC signature, `postgres` ownership, `SECURITY DEFINER`, empty `search_path`, service-role-only execution ACL and the expected old deployed function-body fragments. It refuses unexpected function drift. It then replaces only `public.get_wallet_custody_vault_secret(text)` with an explicit allowlist:
+
+- **Denied** with SQLSTATE `42501`, error code `CUSTODY_EXPORTABLE_SIGNING_DISABLED`: `wayones_deposit_hd_mnemonic`, `wayones_evm_hot_wallet_private_key`, `wayones_tron_hot_wallet_private_key`, `wayones_btc_hot_wallet_private_key`, `wayones_ltc_hot_wallet_private_key`.
+- **Still allowed** through this service-role RPC: the public EVM/TRON/BTC/LTC wallet addresses and read-only TRON provider API key.
+- Unknown names, blank names and ambiguous duplicate secret records fail closed.
+
+Postflight verifies `postgres` ownership, `SECURITY DEFINER`, empty `search_path`, the five-key deny marker, allowlist shape, and service-role-only execution. The migration does not alter Vault-managed ACLs or Vault secret values. It is idempotent.
+
+This is an **application boundary hotfix**, not a claim that Vault is non-exportable or that a real HSM-backed threshold signer exists. The trusted database owner and Supabase platform administrators remain privileged.
+
+## Public SECURITY DEFINER wrapper review
+
+Read-only inspection covered all production functions whose definitions reference `vault.secrets` or `vault.decrypted_secrets`. The only public, service-role-callable accessor returning an arbitrary Vault value was `public.get_wallet_custody_vault_secret(text)`; the candidate narrows that function.
+
+`public.get_wallet_custody_runtime_readiness()` checks secret presence and returns blocker/count metadata only. `public.get_wallet_provider_probe_configuration()` returns backend RPC endpoint configuration. `public.get_wallet_tron_provider_api_key()` returns the dedicated read-only provider credential. `public.verify_deposit_confirmation_worker_signature(...)` reads a separate HMAC secret internally and returns a boolean. Account-deletion Vault-backed wrappers inspected do not grant execution to `service_role`. No other exposed service-role function returning the mnemonic or private hot-wallet keys was found.
+
+These are read-only source/catalog findings; the function inventory should be repeated after a production deployment or schema change.
+
+## Disposable PG17 regression
+
+`tests/rehearsal-custody-vault-deny-exportable-secrets.pg17.mjs` creates synthetic test-only Vault values and a Supabase-like role layout (`supabase_admin` owns Vault objects; non-superuser `postgres` applies the migration; `service_role` has the same Supabase-managed Vault grants). It verifies:
+
+- Baseline public custody RPC would return a synthetic mock private key before the migration.
+- The migration is applied twice by the non-superuser `postgres` role (idempotency).
+- All five exportable signer secret names fail through the service-role public RPC with `42501` / `CUSTODY_EXPORTABLE_SIGNING_DISABLED`.
+- Public wallet address and the mock read-only TRON API credential remain available through the approved public RPC.
+- `anon` and `authenticated` cannot execute the custody RPC.
+- Supabase-managed Vault grants remain present as expected and are **not** represented as revoked.
+- The function retains `postgres` ownership, `SECURITY DEFINER`, empty `search_path` and service-role-only execution.
+
+Local execution is skipped on this Windows session because the logged-in identity belongs to the local Administrators group; this is not a local PG17 pass. The corrected hosted PG17 test must pass before any production migration is applied.
+
+## Migration-ledger and rollout safety
+
+Production currently has 370 applied migration entries, latest `20261218122210`. The candidate has many later migrations not yet applied. The Vault hotfix prefix `20261218122211` is the next version after the production head, so it can be considered independently without applying the later backlog.
+
+Production has **not** received this migration. No production DDL, RPC body, ACL, Vault value, secret, Render environment, deployment, Didit setting, wallet balance or release switch was changed while preparing it. After hosted PG17 passes, apply only this one migration through the Supabase migration mechanism, verify its recorded version, and independently test the resulting RPC definition and ACL. Do not deploy or unlock funds-moving functionality as part of this hotfix.
 
 ## Remaining custody blockers
 
-Blocking exportable secret retrieval does not complete custodial signing. Production still needs independently hosted non-exportable signer peers, production mTLS, HSM/KMS key wrapping/attestation, operator DKG/refresh ceremony, public-key/address reconciliation, rotation/recovery evidence and a funded end-to-end test before custody signing can be enabled. The source-controlled `nonExportableSigner` and `onchainScreening` capabilities remain false.
-
-No production SQL, migration, ACL, Vault value, secret, Render environment, deployment, Didit setting, key material, balance, or financial release control was changed while preparing this guard.
-## Hosted CI wiring and preflight correction
-
-- Initial hosted PG17 runs 31 (`50580900200`) and 32 (`50580920781`) completed successfully: migration prefix preflight 686/686; custody approval contracts 14/14; existing custody migration rehearsal 1/1; full existing PG17 matrix 34/34, zero failures/skips. Their logs showed the explicit `test:pg17` list did not include the new Vault-specific rehearsal, so these runs do NOT verify the new migration.
-- Corrected the old-body preflight to match the exact live source expression `v_secret_name := NULLIF(pg_catalog.btrim(p_secret_name), '')`; it also requires both the signed service-role JWT and current role guard strings before replacing the old function.
-- Added the Vault regression test to the explicit `package.json` `test:pg17` command, added a dedicated workflow step, and added `package.json`/`package-lock.json` to the PG17 workflow path filter so test script changes trigger this workflow.
-- Candidate package JSON parsing, rehearsal JavaScript syntax, migration prefix validation (686/686), and `git diff --check` all passed after this wiring correction. Local PostgreSQL remains skipped under the current Windows Administrator identity.
-- A new hosted PG17 run on the corrected commit is required. The new regression is not yet claimed passed.
-## Additional direct Vault schema privileges — strengthened candidate
-
-An ACL audit found `service_role` also has `USAGE` on schema `vault` and direct `SELECT`/`DELETE` on both `vault.secrets` and `vault.decrypted_secrets`. It also has EXECUTE on Vault helper functions such as `vault.create_secret` and `vault.update_secret`. The application source search found no direct Vault-schema client use; existing application access is through reviewed public SECURITY DEFINER wrappers. The deployed `main` source uses those public wrappers for its custody and provider secrets.
-
-The candidate migration is strengthened to revoke all `service_role` privileges on schema `vault` and all privileges on the two secret objects after replacing the custody read RPC. Public wrappers remain available because they are SECURITY DEFINER owned by `postgres` and execute against Vault as their owner. This closes direct SELECT/DELETE access independent of PostgREST's exposed-schema configuration, while keeping public address and TRON API-key retrieval through the approved public RPC.
-
-The PG17 regression now sets up the same baseline direct grants, proves the baseline service role can read/delete in the synthetic fixture, applies the migration twice, then proves direct read and delete are denied, service_role no longer has vault schema usage/table privileges, and the public SECURITY DEFINER wrapper still returns only the public address/TRON API key. The five private-key/mnemonic RPC requests remain denied.
-
-This stronger ACL version supersedes the earlier RPC-only draft. It has not yet been run in hosted PG17 or applied to production.
-## Vault schema/default-privilege confirmation
-
-A second read-only catalog pass confirmed the `vault` schema is owned by `supabase_admin`, grants `USAGE` only to `service_role` and `postgres` beyond the owner, and has **no `pg_default_acl` entries** for the Vault schema or global defaults. No role memberships were found that would re-inherit Vault access for `service_role` after revocation. The candidate now revokes schema usage and both direct table ACLs; no default-privilege adjustment is required based on the current live catalog.
-
-The live source/ACL inventory found the following `public` SECURITY DEFINER wrappers also read Vault internally: `get_wallet_custody_runtime_readiness`, `get_wallet_provider_probe_configuration`, `get_wallet_tron_provider_api_key`, `verify_deposit_confirmation_worker_signature`, `finalize_due_account_deletions`, `invoke_account_deletion_media_cleanup`, and `schedule_account_deletion_media_cleanup`. Their owners are `postgres`; they continue to access Vault as their definer owner, not as `service_role`. App source code contains no direct `vault.*` SQL or Vault function RPC calls. The service role must use the public approved wrappers.
-
-This validates the scope of the candidate direct-access revoke: remove `service_role` from the `vault` namespace but retain existing `public` SECURITY DEFINER functions and their reviewed ACLs. The production migration remains unapplied pending a new hosted PostgreSQL 17 run on this stronger revision.
-## Managed-object ownership and explicit revoke semantics
-
-The production Vault schema and both secret objects are owned by `supabase_admin`, not by `postgres`. Production `postgres` is not marked `rolsuper`, but the live ACL explicitly grants it grant-option (`*`) for schema `USAGE`, table `SELECT`/`DELETE`, and Vault helper-function `EXECUTE`. The candidate now revokes only those exact extant privileges, rather than issuing a broad `REVOKE ALL` against managed objects:
-
-- `REVOKE USAGE ON SCHEMA vault FROM service_role`.
-- `REVOKE SELECT, DELETE ON TABLE vault.secrets, vault.decrypted_secrets FROM service_role`.
-- `REVOKE EXECUTE` on the three reviewed helper signatures `_crypto_aead_det_decrypt`, `create_secret`, and `update_secret` from service_role.
-
-Preflight requires the exact observed grants and rejects unexpected schema CREATE or table INSERT/UPDATE/TRUNCATE/REFERENCES/TRIGGER privileges. Postflight asserts all targeted table/schema/function privileges are false. The PG17 synthetic fixture now creates these three helper functions, grants them to service_role, proves they are executable in the baseline, and checks that all three grants are gone after applying the migration twice. This reduces the risk of requiring ownership transfer or relying on broad privileges the migration role does not hold.
-## Hosted failure analysis and Supabase ownership-model fixture correction
-
-- Hosted run 37 on commit `515b59ce` failed in the new Vault test at the migration postcondition with `CUSTODY_VAULT_SECRET_RPC_POSTCONDITION_FAILED`. Its disposable fixture had made `postgres` the owner/superuser for Vault objects and did not reproduce the live managed-owner grant chain. It also initially granted `PUBLIC EXECUTE` on helper functions by PostgreSQL default, unlike production, where helper execution is explicitly granted to service_role and postgres only.
-- The fixture is now corrected: disposable cluster bootstrap role `bootstrap` creates `supabase_admin` (Vault object owner), non-superuser `postgres` (LOGIN/CREATEDB/CREATEROLE/BYPASSRLS), and `service_role`; `supabase_admin` owns Vault schema/tables/functions and grants `postgres` explicit grant options matching the live ACL. PUBLIC EXECUTE is explicitly revoked from all synthetic Vault helper functions. The public custody SECURITY DEFINER wrapper is created as `postgres`.
-- The test then closes the bootstrap connection and applies the migration through the non-superuser `postgres` connection, asserting it is not superuser and is BYPASSRLS/CREATEROLE; it reconnects as the disposable `bootstrap` only to emulate PostgREST switching request roles when asserting `service_role`, `anon` and `authenticated` behavior.
-- This fixture correction has passed JavaScript syntax, package/workflow inclusion and migration-prefix checks. The local execution is still intentionally skipped by the Windows Administrators safety guard. New hosted PG17 execution on the corrected fixture is pending; no new hosted pass is claimed yet.
-## Public SECURITY DEFINER wrapper review
-
-Read-only production function-body inspection covered every function referencing `vault.secrets` or `vault.decrypted_secrets`. The only public, service-role-callable wrapper whose return type is the direct secret `text` is `public.get_wallet_custody_vault_secret(text)`; the candidate replaces its allowlist so the five mnemonic/private-key names throw `42501` and only the four public addresses plus TRON provider API key are returned.
-
-`public.get_wallet_custody_runtime_readiness()` mentions the five signer secret names but checks presence in `vault.secrets` and returns blocker names, booleans/counts and presence metadata only; it does not return secret values. `public.get_wallet_provider_probe_configuration()` returns backend RPC endpoint configuration, `public.get_wallet_tron_provider_api_key()` returns the dedicated TRON API credential, and `public.verify_deposit_confirmation_worker_signature(...)` uses a separate Vault HMAC secret internally but returns only a boolean. Their owners are `postgres`, SECURITY DEFINER, empty search_path; direct Vault rights needed by those wrappers remain with `postgres` after the app-role revocation.
-
-`finalize_due_account_deletions`, `invoke_account_deletion_media_cleanup`, and `schedule_account_deletion_media_cleanup` also read Vault internally but currently have no EXECUTE permission for `service_role`. Source and function-body review found no other service-role callable SECURITY DEFINER function returning the deposit mnemonic or hot-wallet private keys.
+Even after this RPC guard is applied, production still needs independently operated non-exportable signer peers, production mTLS identities, HSM/KMS key wrapping and attestation, operator DKG/refresh ceremony, public-key/address reconciliation, independent rotation/recovery drill and funded end-to-end evidence. `nonExportableSigner` and `onchainScreening` remain false. Commercial mainnet custody is NOT READY.
