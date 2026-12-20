@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - wayones/full-app-production-closure-20261219
+      - wayones/full-app-production-closure-reconciled-20261220
     paths:
       - ".github/workflows/wayones-custody-pg17-rehearsal.yml"
       - "supabase/migrations/**"
