@@ -71,3 +71,18 @@
 - Added `tests/didit-webhook-runtime.test.ts` coverage that submits a correctly HMAC-signed mock Didit `status.updated` payload whose outer and AML feature statuses are `Approved` but whose AML warning is `POSSIBLE_MATCH_FOUND`.
 - The mocked route test verifies HTTP 200 acknowledgment with `status: in_review`, then inspects the atomic `apply_didit_webhook_state` RPC arguments and proves `kyc_status=in_review`, `is_verified=false`, `id_verified=false`, verification status `PENDING_REVIEW`, `automatic_approval_blocked=aml_warning_requires_review`, and only `risk_warnings=['POSSIBLE_MATCH_FOUND']` is persisted. It also asserts the safe AML audit object does not duplicate the person's full name.
 - Re-run after adding the persistence test: Didit decision + runtime tests 21/21 pass; Didit route/static persistence/security tests 24/24 pass; TypeScript PASS; `git diff --check` PASS. This is mocked runtime evidence, not a provider-generated production webhook delivery.
+
+## Live provider read-only refresh — 2026-12-20
+
+The current Didit connector read-only snapshot confirms:
+
+- Organization/application remain Gogoanim / Gogoanim, live mode, data location EU. Website URL, login URI, terms URL, privacy URL, and redirect URI list remain blank. Identity, transactions, and authentication products show enabled; phone product is disabled.
+- The live default KYC + AML workflow remains published version 5 at **$0.65 per session**, white-label disabled, with OCR + liveness + face match + AML + IP analysis. It had zero sessions in the last 30 days.
+- The workflow's authoritative returned_data.response_attributes remains null. Per Didit's returned-data contract, null means all feature data points are returned to the relying party/API and webhooks. This is not data-minimized. The workflow includes document OCR, selfie/liveness and face matching, so the relying party may receive document data, selfie image and liveness video. Exact field-level output must be configured and verified in Didit's Returned data settings before any live session.
+- The workflow's AML is_aml_ongoing_monitoring_enabled is currently true. The current catalog lists ongoing monitoring at **$0.07 per monitored entity/year**, separately from the $0.65 session price. The $0.65 base price is within the requested $0.70 cap, but does not by itself guarantee all feature/add-on/retry/monitoring costs remain below that cap.
+- Organization balance snapshot: $10.00 December free credit remains available; eligibility is eligible, no usage is recorded in the returned catalog, and the credit expires 2027-01-01 UTC. This is a limited credit allowance, not a free or unlimited verification service. Auto-refill is off; no top-up or live verification was made.
+- No stored compliance profile exists (no_profile). The transaction-monitoring product is enabled but the application has **zero transaction-monitoring rules**.
+- Existing V3 WAYONES KYC webhook (temporary Gogoanim app) destination is disabled; it has 0 deliveries and 0 failures. No signed test delivery or live session was performed.
+- No change was made to published workflow, webhook state, business profile, app metadata, API keys, credit balance or verification sessions. The available Didit connector exposes no operation to set response_attributes directly; graph editing does not substitute for this data-minimization setting.
+
+Keep live KYC disabled. Do not publish or activate this workflow until a truthful jurisdiction/business compliance profile exists, Returned data is least-privilege, the AML monitoring cost choice is explicitly reflected in an approved workflow, the webhook HMAC contract is provisioned and proven, and a safe test delivery has passed.

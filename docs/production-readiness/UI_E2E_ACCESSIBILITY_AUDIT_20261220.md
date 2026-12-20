@@ -41,3 +41,15 @@ This run verifies browser UI/layout/accessibility under the local test harness. 
 ## Production boundary
 
 No production deployments, database writes/migrations, secrets, Auth settings, cron jobs, Didit published workflow/webhook, signing, broadcasting, customer-fund operations or release-control changes were performed. Mainnet remains NOT READY. Keep deposits, withdrawals, sweeps, signing and broadcast disabled.
+
+## Candidate e98d3eeb verification addendum — 2026-12-20
+
+Exact candidate: e98d3eebff2bf6763dc5357cd9b448a53416bc93 (branch wayones/full-app-production-closure-reconciled-20261220; same SHA on PR #113 head).
+
+- npm run test:e2e: **23 passed, 0 failed**, exit code 0, 409.48 seconds (6.8 minutes). The run completed against the local Next.js development server using placeholder local Supabase configuration and mocked authenticated API/Supabase contracts.
+- Rechecked public routes, auth gates, signup validation, authenticated wallet/marketplace/settings/trade interfaces, admin boundary, P2P safety guides, legal content, locales, accessibility and responsive layouts. The 10 viewport matrix covers 320, 360, 375, 390, 430, 768, 1024, 1280, 1440 and 1920 px. The Axe WCAG 2.1 A/AA runs reported zero violations in the tested page groups.
+- Local fixture logs continue to show fail-closed service warnings for missing test-only SUPABASE_SERVICE_ROLE_KEY, unavailable emergency-control/rate-limit/balance/fee/P2P-safety reads, and disabled deposit-address provisioning. These are not production probes and the mocked browser tests do not establish live Auth or transaction correctness.
+- The financial decimal parser flagged by the earlier unsafe-regex heuristic has been replaced with a bounded linear parser; targeted ESLint on the parser and test now reports zero warnings/errors. The parser tests pass 4/4, including exponent and malformed-input cases.
+- The migration crosswalk refresh adds scripts/rebuild-migration-crosswalk.mjs plus 4/4 tests; this is an audit/report tool, not a migration executor.
+
+The E2E suite remains **local mocked UI evidence**, not verification of production customer balances, live KYC, deposits, withdrawal settlement, or on-chain transactions.

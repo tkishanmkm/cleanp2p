@@ -54,3 +54,21 @@
 - [STAGE7_SECURITY_REVIEW.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/STAGE7_SECURITY_REVIEW.md)
 - [STAGE7_EXTERNAL_OWNER_ACTIONS.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/STAGE7_EXTERNAL_OWNER_ACTIONS.md)
 - [STAGE7_TEST_EVIDENCE.md](file:///C:/Users/theki/wayones-release-audit-20261215/docs/production-readiness/STAGE7_TEST_EVIDENCE.md)
+
+
+## Current release-state correction — 2026-12-20, candidate e98d3eeb
+
+This section supersedes the older December 18 migration counts, PR #112 reference, and earlier local-only PostgreSQL test descriptions above.
+
+- Current source candidate: e98d3eebff2bf6763dc5357cd9b448a53416bc93 on wayones/full-app-production-closure-reconciled-20261220 and PR #113 head. PR #113 remains draft and unmerged. Live Render remains on main SHA 445458fd1e053df2b6eb1213ad93d636576ac539. No candidate deploy occurred.
+- Production Supabase currently records 377 migrations through 20261220074816. The latest seven December 20 migrations are present in the production ledger and have exact local filenames. The current 686/377 crosswalk is documented in DATABASE_MIGRATION_RECONCILIATION.md and docs/release/migration-reconciliation-20261220.csv. There remain 202 local-only files requiring individual classification and 4 production-only ledger rows; no bulk migration push is safe.
+- Production release controls remain locked: global kill switch true; new ads, new trades, transfers and withdrawals prevented; withdrawals and UTXO withdrawals disabled; financial cron jobs 17, 18, 19 inactive. No user wallet, wallet asset, ledger-entry or on-chain deposit rows were found in the latest read-only snapshot.
+- The three P2P helper RPCs are now postgres-owned, empty-search-path SECURITY DEFINER, and service-role-only; the MFA AAL2 helpers use empty search paths and retain only the application grants required for the restrictive RLS policy contract.
+- Hosted GitHub Actions runs #65 and #66 on candidate e98d3eeb both passed the disposable PostgreSQL 17 release matrix 35/35 with zero failures/skips, including custody migration and Vault export-control rehearsals, rollback isolation, P2P and KYT gates, backup/restore and ledger conservation. These are isolated rehearsal results and do not represent live production schema rollout or live database backup.
+- The candidate production build generates all 31 static pages; worker bundle 687.2 kB; TypeScript passes; runtime npm audit reports 0 vulnerabilities. Full lint exits 0 but still emits a warning backlog. Browser E2E 23/23 is local/mock evidence only.
+- Production custody is still not deployable: direct service_role mutation of custody_signer_operations remains granted, custody audit/approval/attestor tables are absent, signer status default remains SIGNED, and non-exportable external HSM/KMS signer peers, mTLS identities, operator key ceremony, address reconciliation and recovery drill are not proven.
+- Commercial KYT remains blocked: no commercial SLA/quota and complete chain/address graph coverage has been proven for actual runtime use; Litecoin remains unsupported and disabled. Source-control release capability onchainScreening remains false.
+- Didit remains live-but-unready: live KYC workflow costs $0.65/session, ongoing AML monitoring is enabled at an additional $0.07 per monitored entity/year, returned_data.response_attributes is null (all feature outputs returned), no compliance profile exists, no transaction-monitoring rules exist, and the V3 webhook is disabled with zero deliveries. No verification session was created.
+- Free-tier hosted backup/PITR/restore, independent always-on custody peer infrastructure, legal entity/jurisdiction, AML operating program, terms/privacy, external security review and commercial scale remain unverified.
+
+**Release verdict: NOT MAINNET OR COMMERCIAL READY.** Keep PR #113 draft. Do not merge/deploy or unlock ads, trading, deposits, transfers, withdrawals, sweeps or broadcast until external and operational gates are independently verified.

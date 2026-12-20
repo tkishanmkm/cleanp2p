@@ -518,3 +518,49 @@ The first attempt to apply SQL included a non-SQL Remote Desktop reader footer a
 Do not run `supabase db push` on the current repo: many unrelated local migrations remain pending/out-of-sync and the applied hotfix has a generated service timestamp. Reconcile the full migration graph before any batch rollout. The direct Supabase-managed Vault schema/table/helper ACLs remain as `supabase_admin` grants; they were not revoked. The security control is the guarded exposed public RPC, which is the Data API path reviewed in this audit.
 
 This database-only emergency control is not an app deployment or a non-exportable signer. Render production remains on `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539`; candidate PR #113 remains draft/unmerged. Deposits, withdrawals, sweeps, signing and broadcast remain disabled; `global_kill_switch_active=true`, `withdrawals_enabled=false`, `prevent_withdrawals=true`. Commercial mainnet custody remains NOT READY.
+
+## Stage XCIV — current production ledger, controls, and migration crosswalk refresh (2026-12-20)
+
+**Read-only Supabase refresh:** Project eaiwgfxoiwxepinvcykg is ACTIVE_HEALTHY on PostgreSQL 17.6.1.166. The live migration ledger contains **377 records**, latest version 20261220074816. The seven December 20 changes below are present in the live ledger and their local filenames now match the recorded versions:
+
+- 20261220053225 deny_exportable_custody_vault_secret_reads
+- 20261220054417 harden_p2p_appeal_reference_ownership
+- 20261220070217 fail_closed_active_trade_count_rpc
+- 20261220073514 fail_closed_p2p_capacity_rpc
+- 20261220073702 prevent_duplicate_pending_p2p_appeals
+- 20261220073725 restrict_p2p_helper_rpc_acl
+- 20261220074816 harden_mfa_security_definer_search_path
+
+All seven were individually rehearsed on hosted disposable PostgreSQL 17 before application. The updated reconciliation source is docs/release/migration-reconciliation-20261220.csv, rebuilt by scripts/rebuild-migration-crosswalk.mjs from a fresh read-only 377-row Supabase ledger export and the 686 current local SQL files. The new script tests pass 4/4; node scripts/check-migration-versions.mjs passes 686/686 unique prefixes.
+
+**Current crosswalk totals (not an execution queue):**
+
+| Classification | Count |
+|---|---:|
+| Exact version matches | 346 |
+| MCP timestamp/name variants (name match only; semantic review remains separate) | 25 |
+| Independently verified semantic-effect matches | 2 |
+| Pre-bootstrap baseline files | 107 |
+| Zero-byte placeholders | 4 |
+| Local-only files requiring individual classification | 202 |
+| Production-only records without a local match | 4 |
+| **Local SQL files / Production ledger records** | **686 / 377** |
+
+A timestamp/name alias is not proof that the SQL body or all of its effects match. The two semantic-effect matches retain their existing evidence in the CSV. The 202 local-only rows remain unclassified and must be reconciled individually by object, dependency, function body, RLS, ACL, trigger, and precondition checks. The four production-only rows remain explicit exceptions. Never interpret 686 minus 377 as a deployable migration batch; do not run supabase db push.
+
+**Current live release controls and ledger state:**
+
+- platform_settings.global_kill_switch_active=true; withdrawals_enabled=false; utxo_withdrawals_enabled=false.
+- system_settings.prevent_new_ads, prevent_new_trades, prevent_transfers, and prevent_withdrawals are all true.
+- Financial cron jobs 17 (sweeper), 18 (withdrawal worker), and 19 (deposit confirmation) are all inactive. Separate read-only reconciliation, market-price, and presence-expiry jobs 14–16 are active.
+- Production counts remain zero for wallets, wallet_assets, ledger_entries, and onchain_deposits in this read-only snapshot.
+- custody_signer_operations exists with RLS and FORCE RLS. anon and authenticated have no SELECT; service_role has SELECT/INSERT/UPDATE. Its status default remains SIGNED. The custody audit events, approvals, policy-attestor request, and durable attestation tables are absent. Local migration 20261220240000_lock_custody_signer_state_writes_to_rpcs.sql remains unapplied; direct service-role state mutation must be removed before signer release.
+- account_deletion_cleanup_queue exists with RLS but not FORCE RLS. Browser roles have no SELECT; service_role has SELECT/INSERT/UPDATE. Lease columns lease_token, lease_expires_at, next_attempt_at, attempt_count are absent, and the lease-backed claim RPC is not present. Do not deploy the new cleanup worker before migration 20261220320000 and the ordered maintenance dependencies are reconciled.
+- onchain_kyt_screenings and trade_chat_limit_requests have RLS enabled with no policies; private.production_p2p_release_gate also has no policies. Direct table SELECT for anon and authenticated is false on all four tables; preserve this deny-by-default posture rather than adding broad policies to silence the advisor.
+- The three P2P helper routines (count_user_active_trades, compute_user_p2p_30d_reputation, get_user_p2p_trade_capacity) are postgres-owned SECURITY DEFINER with empty search paths; anon/authenticated EXECUTE is false and service_role EXECUTE is true.
+- assert_current_session_aal2(boolean) and user_has_verified_supabase_totp(uuid) are postgres-owned SECURITY DEFINER routines with empty search paths. Their authenticated/service_role execution remains enabled for the MFA restrictive RLS contract; anon remains denied.
+- Current security advisor snapshot: 15 authenticated-callable SECURITY DEFINER findings, 4 RLS-without-policy findings, leaked-password protection disabled, and insufficient MFA options. Performance advisor: 132 informational unused-index findings. Do not blanket-revoke legitimate actor-bound functions or drop financial indexes based only on an unused-index advisory; continue one-function-at-a-time source/ACL/identity review.
+
+No migration was applied during this refresh. It was read-only except for local report/crosswalk regeneration. Production deploy, application settings, Auth configuration, cron state, secrets, signing, broadcast, and funds movement were not changed.
+
+Mainnet/commercial readiness remains **NOT READY**. Keep signer, on-chain screening release flag, deposits, withdrawals, sweeps, and broadcasts disabled.

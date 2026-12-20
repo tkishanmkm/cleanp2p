@@ -66,3 +66,25 @@
   - `node scripts/check-migration-versions.mjs`: exit `0` (`644` unique valid prefixes).
   - `npm audit --omit=dev`: exit `0` (`found 0 vulnerabilities`).
   - `powershell -ExecutionPolicy Bypass -File .\scripts\agentic-quality-gate.ps1`: re-run as final gate on candidate SHA (logged in `STAGE5_FINAL_LOCAL_REHEARSAL.md`).
+
+
+## Candidate e98d3eeb final continuation checkpoint — 2026-12-20
+
+Exact candidate SHA: e98d3eebff2bf6763dc5357cd9b448a53416bc93.
+
+- TypeScript npm run typecheck: PASS.
+- Next.js production build: PASS; 31/31 static pages generated.
+- Worker bundle: PASS; dist/worker.js 687.2 kB.
+- Runtime dependency audit: npm audit --omit=dev --audit-level=high PASS; 0 production vulnerabilities.
+- Full lint exits successfully without errors; a broad warning backlog remains (object-injection heuristics, React Hook dependencies, legacy img use, and next lint deprecation). Warning-free lint is not claimed.
+- npm run test:production-hardening: PASS, exit 0. Includes KYT, custody signer/attestor/mTLS, worker auth, funds-release controls, deposits, withdrawals, P2P, MFA and account cleanup contract checks.
+- Didit suites: decision/contracts 25/25; webhook contracts 15/15.
+- P2P safety suites: anti-spam/fraud 16/16; helper least-privilege 3/3.
+- Deposit confirmation safety 22/22; wallet migration candidates 10/10.
+- Internationalization/layout/presence groups: 34/34, 18/18, 8/8, and 2/2.
+- Financial decimal arithmetic/parser: 4/4.
+- Browser E2E: 23/23 passed in 409.48 seconds, as detailed in UI_E2E_ACCESSIBILITY_AUDIT_20261220.md.
+- Hosted GitHub Actions runs #65 and #66 on this exact SHA both completed successfully. Each run reports migration prefix preflight 686/686, custody approval/lock-order 14/14, dedicated custody signer migration rehearsal 1/1, custody Vault export-control rehearsal 1/1, and full disposable PostgreSQL 17 release matrix **35/35, zero failures, zero skipped tests**. The matrix contains rollback isolation, the 12-migration December sequence, deposit/KYT gates, P2P safety/interlocks, backup/restore and ledger conservation, controlled load/recovery, MFA/RLS and worker/withdrawal authorization rehearsals. This is disposable CI evidence, not production migration execution or a backup of the live Supabase project.
+- Hosted Supabase financial integration npm run test:financial-integration remains unexecuted because no separate schema-matched hosted test project/environment is provisioned; production and incompatible staging remain off-limits for mutation.
+
+No test enabled a live Didit session, deposit, withdrawal, signing operation, sweep, broadcast, or customer-fund movement.
