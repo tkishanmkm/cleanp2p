@@ -232,7 +232,7 @@ $fn$;`,
         [userA, admin1, admin2, supportAdmin, suspendedAdmin],
       );
 
-      await pool.query('INSERT INTO public.support_admin_grants(user_id, is_enabled) VALUES (, true)', [supportAdmin]);
+      await pool.query('INSERT INTO public.support_admin_grants(user_id, is_enabled) VALUES ($1, true)', [supportAdmin]);
 
       for (const relPath of [
         'supabase/migrations/20261216100000_create_asset_networks_canonical_registry.sql',
@@ -1033,7 +1033,7 @@ $fn$;`,
         assert.equal(auditTriggerAfterRollback.rows[0].tgenabled, 'O');
 
         // Re-apply forward migrations cleanly
-        await pool.query('INSERT INTO public.support_admin_grants(user_id, is_enabled) VALUES (, true)', [supportAdmin]);
+        await pool.query('INSERT INTO public.support_admin_grants(user_id, is_enabled) VALUES ($1, true)', [supportAdmin]);
 
       for (const relPath of [
           'supabase/migrations/20261219110000_custody_signer_strict_recovery.sql',
