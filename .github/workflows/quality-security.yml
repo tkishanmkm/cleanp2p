@@ -49,3 +49,34 @@ jobs:
         run: npm run build:worker && npm run build
       - name: Audit production runtime dependencies
         run: npm audit --omit=dev --audit-level=high
+
+  p2p-chat-pg17-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: wayones_chat_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wayones_chat_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PG17_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/wayones_chat_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Rehearse P2P chat sender identity and anon access
+        run: node --import tsx --test tests/rehearsal-p2p-chat-sender-identity.pg17.mjs
+      - name: Verify migration security contract
+        run: node --test tests/p2p-chat-sender-identity-migration.test.mjs
