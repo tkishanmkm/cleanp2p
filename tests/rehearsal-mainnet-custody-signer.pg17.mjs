@@ -615,7 +615,7 @@ $fn$;`,
         await assert.rejects(
           () => withRole(client, 'service_role', '', () => client.query(
             `SELECT public.consume_authoritative_custody_approvals(
-              'att-high-1', '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
+              'eeeeeeee-eeee-4eee-8eee-000000000001', '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
               '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
               $3, '1000000', '50000', 2500
             )`,
@@ -863,7 +863,7 @@ $fn$;`,
         await assert.rejects(
           () => withRole(client, 'service_role', '', () => client.query(
             `SELECT public.consume_authoritative_custody_approvals(
-              'att-high-3', '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
+              'eeeeeeee-eeee-4eee-8eee-000000000003', '${withdrawalOpId}', 'WITHDRAWAL', $1, $2, 'USDT', 'ERC20',
               '0xdAC17F958D2ee523a2206206994597C13D831ec7', '0x1111111111111111111111111111111111111111',
               $3, '1000000', '50000', 2500
             )`,
