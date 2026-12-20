@@ -454,3 +454,21 @@ Live prerequisite inventory:
 - Extensions present: pg_cron, pg_net, pgcrypto, supabase_vault. Presence does not mean cron jobs are active or secrets configured.
 
 Four production-only migration records remain unmapped. The remaining 39 local migrations require individual exact-definition, grants, dependency, and precondition review. No production schema or migration ledger changes were made.
+## Additional local PG17 rehearsal attempt — 2026-12-20
+
+`npm run test:pg17` was executed on the Windows RDC session at candidate `01d65a5673f1384d1cb2cd8d5ff916e93f25c4be`. The script returned exit code 0, but the TAP summary was 34 tests, 0 pass, 0 fail, 34 skipped. Every rehearsal was skipped because PostgreSQL cannot start with the current Windows identity in the local Administrators group; the test contracts require a standard non-admin Windows identity.
+
+This is not a local PG17 success. No rehearsal in that command actually executed. No OS account or group membership was altered to bypass the PostgreSQL safety restriction.
+
+Hosted run 30 (`50577850854`) remains the relevant executed PG17 evidence for unchanged migration/custody paths: 34/34 pass, zero failures/skips; 685/685 migration prefix validation; custody approval/lock-order 14/14; dedicated custody migration rehearsal 1/1. Candidate commits after `4be2cf9` through `01d65a56` modify Didit code/tests and documentation/UI tests only; no migration/custody source was changed. This hosted run still does not constitute production migration application or backup/restore of the live database.
+## Stage XCIII — custody Vault RPC export-control emergency candidate (2026-12-20)
+
+Production read-only evidence found `public.get_wallet_custody_vault_secret(text)` is postgres-owned SECURITY DEFINER with empty search_path and service_role-only EXECUTE, but its currently deployed function body permits the service role to retrieve exportable mnemonic/private-key entries from `vault.decrypted_secrets`. Current production `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539` does not yet contain the candidate's production private-key read guard. The corresponding Vault secret names exist. No private values were selected or read.
+
+Candidate migration `20261220360000_deny_exportable_custody_vault_secret_reads.sql` keeps the existing function signature/owner/SECDEF/search-path/ACL and rejects the five exportable signing secrets while retaining the four public hot-wallet addresses and read-only TRON provider API key. It has exact object/ACL/body preflight and postflight checks. It does not delete or rotate the underlying Vault values.
+
+Candidate PG17 regression `tests/rehearsal-custody-vault-deny-exportable-secrets.pg17.mjs` validates the original service-role Vault reader, applies the migration twice, asserts all five exportable key names raise 42501, confirms public addresses/TRON API key still resolve, and preserves postgres ownership, SECDEF, empty search_path and service-role-only EXECUTE. It uses only synthetic mock credentials.
+
+Fresh production financial snapshot: wallets 0, wallet_assets 0, nonzero balances 0, ledger_entries 0, deposits 0, withdrawals 0; `withdrawals_enabled=false`, `global_kill_switch_active=true`, and `prevent_withdrawals=true`. Four Vault-stored public addresses had zero supported native/USDT balances from public chain APIs at observation time, and zero BTC/LTC mempool balances. These observations are not a full proof of all possible token/chain exposure.
+
+Production DDL has **not** been applied. The local `npm run test:pg17` command on the current Windows Administrator identity skips all PG17 tests; the new targeted test also skips locally for the same reason. Wait for hosted PostgreSQL 17 run before considering the single targeted migration. Do not apply the entire 315-count local-vs-production migration ledger difference or treat it as an ordered pending list. The existing production migration ledger through 20261218122210 remains unchanged.

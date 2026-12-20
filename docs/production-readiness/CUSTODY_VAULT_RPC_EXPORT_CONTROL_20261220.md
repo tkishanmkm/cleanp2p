@@ -1,0 +1,49 @@
+# Production custody Vault RPC export-control audit — 2026-12-20
+
+## Finding
+
+**The deployed production `main` code can currently retrieve exportable custody secrets through the Supabase Vault RPC.** The live `public.get_wallet_custody_vault_secret(text)` is owned by `postgres`, SECURITY DEFINER, has an empty search path and is executable by `service_role` only. The production `main` commit `445458fd1e053df2b6eb1213ad93d636576ac539` does not yet contain the candidate's production guard inside `readSecretFromVaultOrTestEnv`; with its service-role configuration, the older code can request all Vault allowlist entries.
+
+Read-only catalog inspection found these secret names present in `vault.secrets`: deposit HD mnemonic, EVM/TRON/BTC/LTC hot-wallet private keys, and the corresponding four public hot-wallet address records. **No private-key or mnemonic values were selected or read.**
+
+## Current financial containment
+
+Read-only production checks at this audit time:
+
+- `platform_settings.withdrawals_enabled = false`.
+- `platform_settings.global_kill_switch_active = true`.
+- `system_settings.prevent_withdrawals = true`.
+- `wallets = 0`; `wallet_assets = 0`; non-zero balance rows = 0; sum available balance = 0; sum in-withdrawal = 0.
+- `ledger_entries = 0`; `onchain_deposits = 0`; `onchain_withdrawals = 0`; `withdrawals = 0`.
+- All four stored public hot-wallet addresses returned zero supported-asset balances from their public chain APIs: BTC, LTC, ETH, BNB, USDT (ERC20/BEP20) and TRX/USDT (TRC20). BTC/LTC mempool balance was also zero; TRON public account response showed no token entries.
+- No private key was used to sign, no transaction was broadcast, and no balances or controls were changed.
+
+These zero-balance checks reduce the immediate migration risk but do not amount to a complete historical address reconciliation, chain archive review, or proof that every possible token/chain is empty. Keep the kill switch and all deposit/withdrawal/sweep/broadcast gates closed.
+
+## Candidate database-side guard
+
+Candidate migration: `supabase/migrations/20261220360000_deny_exportable_custody_vault_secret_reads.sql`.
+
+It preflights the live function signature, owner, SECURITY DEFINER status, empty `search_path`, existing service-role-only ACL and expected old body. It then replaces the function body with a stricter allowlist:
+
+- Denied to the application service role: `wayones_deposit_hd_mnemonic`, `wayones_evm_hot_wallet_private_key`, `wayones_tron_hot_wallet_private_key`, `wayones_btc_hot_wallet_private_key`, `wayones_ltc_hot_wallet_private_key`.
+- Still available to the application service role: public EVM/TRON/BTC/LTC hot-wallet addresses and the read-only TRON provider API key.
+
+The RPC remains owned by `postgres`, SECURITY DEFINER with empty search path, and service-role-only. It does not delete, alter or rotate any Vault entry. The candidate throws SQLSTATE `42501` with a non-secret error code for exportable signer material. It is idempotent and has strict pre/post checks; no ACL widening or new table/policy is introduced.
+
+Candidate disposable rehearsal: `tests/rehearsal-custody-vault-deny-exportable-secrets.pg17.mjs` creates synthetic test-only secrets, verifies that the old implementation can retrieve a mock key, applies the migration twice, verifies the five exportable secrets are denied, verifies public addresses and the TRON API key remain available, and checks role ACL/owner/SECDEF/search-path invariants.
+
+## Verification status and production application
+
+- The migration prefix validator now scans 686 local files with 686 unique valid prefixes.
+- Test file syntax check and `git diff --check` pass.
+- The local disposable PostgreSQL 17 test is skipped on this Windows session because the connected account is in the local Administrators group; this is **not** counted as a local rehearsal pass.
+- Hosted disposable PostgreSQL 17 execution is required before applying this migration to production. The workflow path filters include `supabase/migrations/**` and `tests/rehearsal-*.pg17.mjs`, so pushing the candidate migration/test will trigger the hosted matrix.
+- **Production has not yet received this migration.** The production migration ledger is already behind the candidate branch, and the broader semantic migration crosswalk is incomplete. Do not apply the rest of the candidate migration backlog or deploy the branch as a single batch.
+- Apply this targeted safety migration to production only after the new hosted PostgreSQL 17 rehearsal passes and the Supabase migration-record behavior is confirmed. After application, query the RPC definition and ACLs, and execute a service-role-context assertion that all five exportable secret names raise `42501` without selecting or returning the secret values. Verify addresses and read-only TRON API access remain intact.
+
+## Remaining custody blockers
+
+Blocking exportable secret retrieval does not complete custodial signing. Production still needs independently hosted non-exportable signer peers, production mTLS, HSM/KMS key wrapping/attestation, operator DKG/refresh ceremony, public-key/address reconciliation, rotation/recovery evidence and a funded end-to-end test before custody signing can be enabled. The source-controlled `nonExportableSigner` and `onchainScreening` capabilities remain false.
+
+No production SQL, migration, ACL, Vault value, secret, Render environment, deployment, Didit setting, key material, balance, or financial release control was changed while preparing this guard.
