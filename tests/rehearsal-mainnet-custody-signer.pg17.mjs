@@ -146,6 +146,31 @@ test(
           password_changed_at timestamptz
         );`,
         'CREATE TABLE public.app_admins (user_id uuid PRIMARY KEY REFERENCES auth.users(id));',
+        'CREATE TABLE public.support_admin_grants (user_id uuid PRIMARY KEY REFERENCES auth.users(id), is_enabled boolean NOT NULL DEFAULT false);',
+        `CREATE OR REPLACE FUNCTION public.is_active_full_admin_actor(p_user_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $fn$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.profiles p
+     WHERE p.id = p_user_id
+       AND LOWER(COALESCE(p.role::text, '')) = 'admin'
+       AND COALESCE(p.is_admin, false) IS TRUE
+       AND LOWER(COALESCE(p.status::text, '')) = 'active'
+       AND (p.account_status IS NULL OR LOWER(p.account_status) = 'active')
+       AND COALESCE(p.is_banned, false) IS FALSE
+       AND COALESCE(p.is_suspended, false) IS FALSE
+       AND COALESCE(p.is_restricted, false) IS FALSE
+       AND COALESCE(p.is_on_hold, false) IS FALSE
+       AND COALESCE(p.is_emergency_frozen, false) IS FALSE
+       AND COALESCE(p.is_minor_restricted, false) IS FALSE
+  );
+$fn$;`,
+
         'CREATE TABLE public.platform_settings (id int PRIMARY KEY DEFAULT 1, withdrawal_approval_threshold_usd numeric NOT NULL DEFAULT 2000.00, max_single_withdrawal_usd numeric NOT NULL DEFAULT 4000.00, daily_withdrawal_limit_usd numeric NOT NULL DEFAULT 10000.00, withdrawals_enabled boolean NOT NULL DEFAULT true, global_kill_switch_active boolean NOT NULL DEFAULT false, password_change_withdrawal_hold_hours numeric NOT NULL DEFAULT 24);',
         'INSERT INTO public.platform_settings (id, withdrawal_approval_threshold_usd, max_single_withdrawal_usd, daily_withdrawal_limit_usd, withdrawals_enabled, global_kill_switch_active) VALUES (1, 2000.00, 4000.00, 10000.00, true, false);',
         'CREATE TABLE public.system_settings (key text PRIMARY KEY, value jsonb NOT NULL);',
@@ -206,6 +231,8 @@ $fn$;`,
           ($5, 'admin', true, false, 'suspended', true)`,
         [userA, admin1, admin2, supportAdmin, suspendedAdmin],
       );
+
+      await pool.query('INSERT INTO public.support_admin_grants(user_id, is_enabled) VALUES (, true)', [supportAdmin]);
 
       for (const relPath of [
         'supabase/migrations/20261216100000_create_asset_networks_canonical_registry.sql',
@@ -1006,7 +1033,9 @@ $fn$;`,
         assert.equal(auditTriggerAfterRollback.rows[0].tgenabled, 'O');
 
         // Re-apply forward migrations cleanly
-        for (const relPath of [
+        await pool.query('INSERT INTO public.support_admin_grants(user_id, is_enabled) VALUES (, true)', [supportAdmin]);
+
+      for (const relPath of [
           'supabase/migrations/20261219110000_custody_signer_strict_recovery.sql',
           'supabase/migrations/20261219120000_custody_authoritative_approvals.sql',
           'supabase/migrations/20261219130000_custody_approval_authenticated_boundary.sql',
