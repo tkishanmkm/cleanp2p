@@ -108,6 +108,7 @@ test(
           "CREATE ROLE anon NOLOGIN",
           "CREATE ROLE authenticated NOLOGIN",
           "CREATE ROLE service_role NOLOGIN",
+          "CREATE ROLE supabase_auth_admin NOLOGIN",
           "CREATE SCHEMA auth",
           "CREATE SCHEMA cron",
           "CREATE SCHEMA vault",

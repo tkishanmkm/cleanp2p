@@ -335,3 +335,14 @@ A fresh Supabase read-only query confirms 370 production migration records throu
 Run 21 on `c0727004` executed 34 PG17 tests: 29 passed, 5 failed, zero skipped. Follow-up corrections address the five diagnostics: exact canonical escrow fixture ACL; P2P ACL-denial assertion; exclusion of external cloud-link messages from persistent media quota counts; maintenance test statement delimiters; and removal of a trailing tool-output artifact from the withdrawal network migration. Local static/typecheck/full hardening verification is passing. A new hosted PG17 run is required before treating these changes as runtime verified.
 
 No production or staging database mutation, migration application, ACL change, cron activation, secret update, deployment, key ceremony, signing, broadcast, balance mutation, or release-flag change occurred. Keep the global kill switch and all deposit/withdrawal/sweep/P2P financial release gates closed.
+## Stage LXXX — hosted PG17 run-22 follow-up (2026-12-20)
+
+Run 22 on `e63f66f8c629395517d71211b1417ab1df0851ac` executed 34 PostgreSQL 17 rehearsals: 31 passed, 3 failed, 0 skipped. All three remaining issues were in isolated fixtures/tests:
+
+- Expected direct P2P permission denials aborted the test transaction; the two denial checks now use savepoints and rollback-to-savepoint before the later trigger test.
+- The maintenance fixture now creates `supabase_auth_admin`, which the production migration revokes from postgres-only account-deletion functions.
+- The withdrawal queue fixture now places `WITH candidates` on its own two-space-indented line after `RETURN QUERY`, matching the migration's exact anchor. The migration's fail-closed source anchor was not loosened.
+
+Local verification for the follow-up edits: P2P contracts 16/16, maintenance contracts 6/6, typecheck PASS, production-hardening PASS (87.68s), changed PG17 syntax PASS and diff check PASS. Hosted PG17 run 23 is pending; do not claim runtime verification until it reports 34/34 and zero skips.
+
+No production SQL or setting was changed.

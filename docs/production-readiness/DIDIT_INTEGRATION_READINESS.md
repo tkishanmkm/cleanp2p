@@ -46,3 +46,14 @@ This addendum supersedes the earlier portal observations above where they confli
 - No compliance profile exists. The organization must complete Didit's compliance interview using accurate legal entity, jurisdiction, industry and KYC/KYB scope information; engineering must not invent those answers.
 
 No Didit application, workflow, webhook, compliance-profile or billing settings were changed.
+
+## Stage LXXX — live Didit account refresh (2026-12-20, read-only)
+
+- Organization/application: Gogoanim; live application `fe1fdfcb-38fb-4e8b-8798-db32206225dc`; separate sandbox application `5d675ab7-e5b0-4023-bdf5-1ec27c98f399`. The live application has an API key set; its value was not retrieved.
+- The live stable workflow is published under `5558747f-8c69-4ade-8313-79de853de022` (live version UUID `8b367c38-5d67-4839-9f54-b724bb45ec64`). It has a fixed USD 0.65/session price with white-label disabled. The workflow features OCR, liveness, face match, AML and IP analysis. AML, adverse media and ongoing monitoring are enabled; automatic case creation on AML hit is disabled.
+- The published workflow is marked non-editable and has `response_attributes = null`. Didit defines null as returning all feature data to the relying party/webhook; minimisation is therefore not complete. A minimal returned-data allowlist must be configured in the Didit Console or through a supported new draft workflow before any real user session.
+- The live application has no website, terms, privacy or redirect metadata. The compliance profile read returned `no_profile`; no legal entity, jurisdictions, industry or person/business scope has been submitted.
+- The live v3 webhook points at `https://wayones.onrender.com/api/webhooks/didit`, subscribes to `status.updated` and `data.updated`, but is disabled and has zero deliveries. Do not enable it until the candidate endpoint is deployed and signed sandbox delivery is verified.
+- The Transactions product is enabled, but the transaction-rule list contains zero rules. The published KYC/AML workflow is not a substitute for transaction monitoring. The exact PEP/sanctions data-source coverage is not independently verified; obtain provider evidence before representing it as complete.
+- Balance snapshot: USD 10.00 monthly credit remaining, no auto-refill/payment method, zero live sessions in the last 30 days. At the configured USD 0.65 per session, this credit covers at most 15 full sessions. No live or sandbox verification session was created by this audit.
+- No Didit application, workflow, webhook, compliance profile, billing, or notification setting was changed. Preserve KYC disabled until the owner completes accurate compliance onboarding, configures minimal returned data and app legal metadata, enables a signed webhook only after deployment, and verifies transaction-monitoring/PEP/sanctions coverage.
