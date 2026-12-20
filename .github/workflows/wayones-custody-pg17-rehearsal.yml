@@ -13,6 +13,8 @@ on:
       - "tests/pg17-runtime.mjs"
       - "tests/custody-approval-*.test.mjs"
       - "tests/custody-schema-migration-preflight.test.mjs"
+      - "package.json"
+      - "package-lock.json"
   workflow_dispatch:
 
 permissions:
@@ -61,6 +63,9 @@ jobs:
 
       - name: Run disposable PostgreSQL 17 custody migration rehearsal
         run: node --test tests/rehearsal-mainnet-custody-signer.pg17.mjs
+
+      - name: Run custody Vault export-control rehearsal
+        run: node --test tests/rehearsal-custody-vault-deny-exportable-secrets.pg17.mjs
 
       - name: Run complete PostgreSQL 17 migration and release rehearsal matrix
         run: npm run test:pg17

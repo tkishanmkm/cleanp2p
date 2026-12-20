@@ -42,7 +42,7 @@ BEGIN
   IF pg_catalog.strpos(v_definition, 'CUSTODY_EXPORTABLE_SIGNING_DISABLED') = 0 THEN
     IF pg_catalog.strpos(v_definition, 'auth.role() IS DISTINCT FROM ''service_role''') = 0
        OR pg_catalog.strpos(v_definition, 'current_setting(''role'', true) IS DISTINCT FROM ''service_role''') = 0
-       OR pg_catalog.strpos(v_definition, 'v_secret_name := NULLIF(p_secret_name') = 0
+       OR pg_catalog.strpos(v_definition, 'v_secret_name := NULLIF(pg_catalog.btrim(p_secret_name)') = 0
        OR pg_catalog.strpos(v_definition, 'FROM vault.decrypted_secrets AS ds') = 0
        OR pg_catalog.strpos(v_definition, '''wayones_deposit_hd_mnemonic''') = 0
        OR pg_catalog.strpos(v_definition, '''wayones_evm_hot_wallet_private_key''') = 0

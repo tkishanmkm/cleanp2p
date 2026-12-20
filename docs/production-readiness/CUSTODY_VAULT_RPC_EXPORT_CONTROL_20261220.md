@@ -47,3 +47,10 @@ Candidate disposable rehearsal: `tests/rehearsal-custody-vault-deny-exportable-s
 Blocking exportable secret retrieval does not complete custodial signing. Production still needs independently hosted non-exportable signer peers, production mTLS, HSM/KMS key wrapping/attestation, operator DKG/refresh ceremony, public-key/address reconciliation, rotation/recovery evidence and a funded end-to-end test before custody signing can be enabled. The source-controlled `nonExportableSigner` and `onchainScreening` capabilities remain false.
 
 No production SQL, migration, ACL, Vault value, secret, Render environment, deployment, Didit setting, key material, balance, or financial release control was changed while preparing this guard.
+## Hosted CI wiring and preflight correction
+
+- Initial hosted PG17 runs 31 (`50580900200`) and 32 (`50580920781`) completed successfully: migration prefix preflight 686/686; custody approval contracts 14/14; existing custody migration rehearsal 1/1; full existing PG17 matrix 34/34, zero failures/skips. Their logs showed the explicit `test:pg17` list did not include the new Vault-specific rehearsal, so these runs do NOT verify the new migration.
+- Corrected the old-body preflight to match the exact live source expression `v_secret_name := NULLIF(pg_catalog.btrim(p_secret_name), '')`; it also requires both the signed service-role JWT and current role guard strings before replacing the old function.
+- Added the Vault regression test to the explicit `package.json` `test:pg17` command, added a dedicated workflow step, and added `package.json`/`package-lock.json` to the PG17 workflow path filter so test script changes trigger this workflow.
+- Candidate package JSON parsing, rehearsal JavaScript syntax, migration prefix validation (686/686), and `git diff --check` all passed after this wiring correction. Local PostgreSQL remains skipped under the current Windows Administrator identity.
+- A new hosted PG17 run on the corrected commit is required. The new regression is not yet claimed passed.
