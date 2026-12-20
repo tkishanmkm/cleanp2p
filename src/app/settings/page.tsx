@@ -66,6 +66,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { LocalizedText } from '@/components/i18n/localized-text';
 import { SupabaseMfaManager } from '@/components/auth/supabase-mfa-manager';
+import { assertPasswordNotCompromised } from '@/lib/security/password-breach-client';
 
 // =========================================================================
 // TYPES & LIST DEFINITIONS
@@ -943,6 +944,8 @@ export default function SettingsPage() {
 
     setSavingField('password');
     try {
+      await assertPasswordNotCompromised(newPassword);
+
       // Re-authenticate with the current password instead of treating a
       // non-empty text field as proof of account ownership.
       const { error: reauthError } = await supabase.auth.signInWithPassword({

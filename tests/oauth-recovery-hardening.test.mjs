@@ -69,6 +69,8 @@ test('password reset requires verified user and writes withdrawal hold before pa
   assert.match(reset, /password_changed_at: now/);
   assert.ok(reset.indexOf('password_changed_at: now') < reset.indexOf('admin.auth.admin.updateUserById'));
   assert.match(reset, /Recovery session missing or expired/);
+  assert.match(reset, /checkPasswordWithPwnedPasswords\(password\)/);
+  assert.ok(reset.indexOf('checkPasswordWithPwnedPasswords(password)') < reset.indexOf('password_changed_at: now'));
   assert.match(reset, /no-store/);
 });
 

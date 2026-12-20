@@ -46,6 +46,7 @@ test('shared distributed API rate limit helper enforces IP + user bucket identif
   const criticalRoutes = [
     'src/app/api/auth/forgot-password/route.ts',
     'src/app/api/auth/reset-password/route.ts',
+    'src/app/api/auth/check-password/route.ts',
     'src/app/api/auth/validate-registration/route.ts',
     'src/app/api/wallets/provision-address/route.ts',
     'src/app/api/wallets/deposit-address/route.ts',

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
 import { hashSecurityAnswer, verifySecurityAnswer } from '@/lib/security-answer';
 import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { checkPasswordWithPwnedPasswords, PasswordBreachLookupUnavailableError } from '@/lib/security/password-breach';
 
 export const dynamic = 'force-dynamic';
 
@@ -146,6 +147,27 @@ export async function POST(req: Request) {
         }, { status: 400 });
       }
       nextSecurityHash = await hashSecurityAnswer(securityAnswer);
+    }
+
+    // Check breached-password exposure before writing the withdrawal hold or updating Auth.
+    try {
+      const breachResult = await checkPasswordWithPwnedPasswords(password);
+      if (breachResult.compromised) {
+        return NextResponse.json(
+          { error: 'This password has appeared in known data breaches. Choose a different, unique password.', code: 'PASSWORD_COMPROMISED' },
+          { status: 422, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+        );
+      }
+    } catch (error) {
+      console.warn('[RESET PASSWORD] Breach screening unavailable.', {
+        errorType: error instanceof PasswordBreachLookupUnavailableError
+          ? 'ProviderUnavailable'
+          : error instanceof Error ? error.name : 'UnknownError',
+      });
+      return NextResponse.json(
+        { error: 'Password security screening is temporarily unavailable. Please try again shortly.', code: 'PASSWORD_SCREENING_UNAVAILABLE' },
+        { status: 503, headers: { 'Cache-Control': 'no-store, max-age=0', 'Retry-After': '30' } },
+      );
     }
 
     // Record the withdrawal security hold before changing the Auth password.
