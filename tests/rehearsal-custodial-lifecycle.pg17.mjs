@@ -1,3 +1,4 @@
+import { PG17_BIN_DIR, pg17Binary } from "./pg17-runtime.mjs";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -13,8 +14,8 @@ import {
   fingerprintDepositAccountXpubs,
 } from '../src/lib/crypto/hd-derivation.ts';
 
-const PG_BIN = 'C:\\Program Files\\PostgreSQL\\17\\bin';
-const HAS_PG17 = existsSync(join(PG_BIN, 'initdb.exe')) && existsSync(join(PG_BIN, 'pg_isready.exe'));
+const PG_BIN = PG17_BIN_DIR;
+const HAS_PG17 = existsSync(pg17Binary("initdb")) && existsSync(pg17Binary("pg_isready"));
 const IS_ADMINISTRATOR = process.platform === 'win32' && (() => {
   try {
     const groups = execFileSync('whoami.exe', ['/groups', '/fo', 'csv'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
@@ -59,8 +60,8 @@ test('disposable PG17 full custodial lifecycle: from-zero HD provisioning, 6-ass
   const fps = fingerprintDepositAccountXpubs(xpubs);
 
   try {
-    execFileSync(join(PG_BIN, 'initdb.exe'), ['-D', clusterDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8', '--locale=C'], { stdio: 'ignore' });
-    pgProc = spawn(join(PG_BIN, 'postgres.exe'), ['-D', clusterDir, '-p', String(port), '-h', host], { stdio: ['ignore', 'ignore', 'pipe'] });
+    execFileSync(pg17Binary("initdb"), ['-D', clusterDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8', '--locale=C'], { stdio: 'ignore' });
+    pgProc = spawn(pg17Binary("postgres"), ['-D', clusterDir, '-p', String(port), '-h', host, ...(process.platform === 'win32' ? [] : ['-k', clusterDir])], { stdio: ['ignore', 'ignore', 'pipe'] });
     pgProc.stderr?.setEncoding('utf8');
     pgProc.stderr?.on('data', chunk => { startupError += chunk; });
 
@@ -68,7 +69,7 @@ test('disposable PG17 full custodial lifecycle: from-zero HD provisioning, 6-ass
     for (let attempt = 0; attempt < 40; attempt += 1) {
       if (pgProc.exitCode !== null) break;
       try {
-        execFileSync(join(PG_BIN, 'pg_isready.exe'), ['-h', host, '-p', String(port), '-U', 'postgres'], { stdio: 'ignore' });
+        execFileSync(pg17Binary("pg_isready"), ['-h', host, '-p', String(port), '-U', 'postgres'], { stdio: 'ignore' });
         ready = true;
         break;
       } catch {
@@ -344,7 +345,7 @@ test('disposable PG17 full custodial lifecycle: from-zero HD provisioning, 6-ass
   } finally {
     await pool.end().catch(() => {});
     try {
-      execFileSync(join(PG_BIN, 'pg_ctl.exe'), ['-D', clusterDir, 'stop', '-m', 'immediate'], { stdio: 'ignore' });
+      execFileSync(pg17Binary("pg_ctl"), ['-D', clusterDir, 'stop', '-m', 'immediate'], { stdio: 'ignore' });
     } catch {
       if (pgProc && pgProc.exitCode === null) {
         pgProc.kill('SIGTERM');

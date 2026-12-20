@@ -1,3 +1,4 @@
+import { PG17_BIN_DIR, pg17Binary } from "./pg17-runtime.mjs";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -7,12 +8,11 @@ import { join } from 'node:path';
 import pg from 'pg';
 
 const IS_WIN = process.platform === 'win32';
-const PG_BIN = process.env.PG17_BIN ||
-  (IS_WIN ? 'C:\\Program Files\\PostgreSQL\\17\\bin' : '/usr/lib/postgresql/17/bin');
-const INITDB_BIN = join(PG_BIN, IS_WIN ? 'initdb.exe' : 'initdb');
-const POSTGRES_BIN = join(PG_BIN, IS_WIN ? 'postgres.exe' : 'postgres');
-const PG_ISREADY_BIN = join(PG_BIN, IS_WIN ? 'pg_isready.exe' : 'pg_isready');
-const PG_CTL_BIN = join(PG_BIN, IS_WIN ? 'pg_ctl.exe' : 'pg_ctl');
+const PG_BIN = PG17_BIN_DIR;
+const INITDB_BIN = pg17Binary("initdb");
+const POSTGRES_BIN = pg17Binary("postgres");
+const PG_ISREADY_BIN = pg17Binary("pg_isready");
+const PG_CTL_BIN = pg17Binary("pg_ctl");
 const HAS_PG17 = existsSync(INITDB_BIN) && existsSync(PG_ISREADY_BIN);
 const IS_PRIVILEGED = IS_WIN
   ? (() => {
@@ -81,7 +81,7 @@ test(
       ], { stdio: 'ignore' });
       pgProc = spawn(
         POSTGRES_BIN,
-        ['-D', clusterDir, '-p', String(port), '-h', host],
+        ['-D', clusterDir, '-p', String(port), '-h', host, ...(process.platform === 'win32' ? [] : ['-k', clusterDir])],
         { stdio: ['ignore', 'ignore', 'pipe'] },
       );
       pgProc.stderr?.setEncoding('utf8');

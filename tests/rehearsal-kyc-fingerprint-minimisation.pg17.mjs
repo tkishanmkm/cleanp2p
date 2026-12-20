@@ -1,3 +1,4 @@
+import { PG17_BIN_DIR, pg17Binary } from "./pg17-runtime.mjs";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -6,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 
-const PG_BIN = 'C:\\Program Files\\PostgreSQL\\17\\bin';
-const HAS_PG17 = existsSync(join(PG_BIN, 'initdb.exe')) && existsSync(join(PG_BIN, 'pg_isready.exe'));
+const PG_BIN = PG17_BIN_DIR;
+const HAS_PG17 = existsSync(pg17Binary("initdb")) && existsSync(pg17Binary("pg_isready"));
 const IS_ADMINISTRATOR = process.platform === 'win32' && (() => {
   try {
     const groups = execFileSync('whoami.exe', ['/groups', '/fo', 'csv'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
@@ -42,12 +43,12 @@ test('disposable PG17 KYC minimisation rehearsal: atomic fingerprint upsert, nul
   const lease3 = '55555555-5555-4555-8555-555555555555';
 
   try {
-    execFileSync(join(PG_BIN, 'initdb.exe'), ['-D', clusterDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8', '--locale=C'], { stdio: 'ignore' });
-    pgProc = spawn(join(PG_BIN, 'postgres.exe'), ['-D', clusterDir, '-p', String(port), '-h', host], { stdio: ['ignore', 'ignore', 'ignore'] });
+    execFileSync(pg17Binary("initdb"), ['-D', clusterDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8', '--locale=C'], { stdio: 'ignore' });
+    pgProc = spawn(pg17Binary("postgres"), ['-D', clusterDir, '-p', String(port), '-h', host, ...(process.platform === 'win32' ? [] : ['-k', clusterDir])], { stdio: ['ignore', 'ignore', 'ignore'] });
 
     for (let i = 0; i < 40; i++) {
       try {
-        execFileSync(join(PG_BIN, 'pg_isready.exe'), ['-h', host, '-p', String(port)], { stdio: 'ignore' });
+        execFileSync(pg17Binary("pg_isready"), ['-h', host, '-p', String(port)], { stdio: 'ignore' });
         break;
       } catch {
         await new Promise((r) => setTimeout(r, 150));
@@ -263,7 +264,7 @@ test('disposable PG17 KYC minimisation rehearsal: atomic fingerprint upsert, nul
   } finally {
     await pool.end().catch(() => {});
     try {
-      execFileSync(join(PG_BIN, 'pg_ctl.exe'), ['-D', clusterDir, 'stop', '-m', 'immediate'], { stdio: 'ignore' });
+      execFileSync(pg17Binary("pg_ctl"), ['-D', clusterDir, 'stop', '-m', 'immediate'], { stdio: 'ignore' });
     } catch {}
     try { pgProc?.kill('SIGTERM'); } catch {}
     try {

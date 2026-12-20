@@ -1,3 +1,4 @@
+import { PG17_BIN_DIR, pg17Binary } from "./pg17-runtime.mjs";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -10,17 +11,12 @@ import pg from 'pg';
 const { Pool } = pg;
 
 function getPg17BinDir() {
-  const candidates = [
-    process.env.PG17_BIN_DIR,
-    'C:\\Program Files\\PostgreSQL\\17\\bin',
-  ].filter(Boolean);
-  for (const dir of candidates) {
-    try {
-      const ver = execFileSync(path.join(dir, 'postgres.exe'), ['--version'], { encoding: 'utf8' });
-      if (/17\.\d+/.test(ver)) return dir;
-    } catch {}
+  try {
+    const ver = execFileSync(pg17Binary('postgres'), ['--version'], { encoding: 'utf8' });
+    return /17\.\d+/.test(ver) ? PG17_BIN_DIR : null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 function findFreePort() {
@@ -77,12 +73,12 @@ test('disposable PG17 advisor rehearsal: consolidates all 14 multiple_permissive
 
   try {
     execFileSync(
-      path.join(binDir, 'initdb.exe'),
+      pg17Binary('initdb'),
       ['-D', dataDir, '-U', 'postgres', '--auth=trust', '--encoding=UTF8', '--no-sync'],
       { stdio: 'pipe' },
     );
     proc = spawn(
-      path.join(binDir, 'postgres.exe'),
+      pg17Binary('postgres'),
       ['-D', dataDir, '-p', String(port), '-k', dataDir, '-h', '127.0.0.1'],
       { stdio: 'pipe' },
     );

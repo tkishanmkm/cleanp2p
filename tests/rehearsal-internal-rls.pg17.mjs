@@ -1,3 +1,4 @@
+import { PG17_BIN_DIR, pg17Binary } from "./pg17-runtime.mjs";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -7,11 +8,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 
-const PG_BIN = 'C:\\Program Files\\PostgreSQL\\17\\bin';
+const PG_BIN = PG17_BIN_DIR;
 const HAS_LOCAL_PG17 =
-  existsSync(join(PG_BIN, 'initdb.exe')) &&
-  existsSync(join(PG_BIN, 'pg_ctl.exe')) &&
-  existsSync(join(PG_BIN, 'psql.exe'));
+  existsSync(pg17Binary("initdb")) &&
+  existsSync(pg17Binary("pg_ctl")) &&
+  existsSync(pg17Binary("psql"));
 const WINDOWS_ADMINISTRATOR = process.platform === 'win32' && (() => {
   try {
     const groups = execFileSync('whoami.exe', ['/groups', '/fo', 'csv'], {
@@ -50,11 +51,11 @@ test('disposable PostgreSQL 17 rehearsal: 20261215064453_enable_rls_on_internal_
   const pool = new pg.Pool({ host, port, user: 'postgres', database: 'postgres' });
 
   try {
-    execFileSync(join(PG_BIN, 'initdb.exe'), ['-D', clusterDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8', '--locale=C'], {
+    execFileSync(pg17Binary("initdb"), ['-D', clusterDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8', '--locale=C'], {
       stdio: 'ignore',
     });
     let pgStartupError = '';
-    pgProc = spawn(join(PG_BIN, 'postgres.exe'), ['-D', clusterDir, '-p', String(port), '-h', host], {
+    pgProc = spawn(pg17Binary("postgres"), ['-D', clusterDir, '-p', String(port), '-h', host, ...(process.platform === 'win32' ? [] : ['-k', clusterDir])], {
       stdio: ['ignore', 'ignore', 'pipe'],
     });
     pgProc.stderr?.setEncoding('utf8');
@@ -66,7 +67,7 @@ test('disposable PostgreSQL 17 rehearsal: 20261215064453_enable_rls_on_internal_
     for (let i = 0; i < 30; i += 1) {
       if (pgProc.exitCode !== null) break;
       try {
-        execFileSync(join(PG_BIN, 'pg_isready.exe'), ['-h', host, '-p', String(port), '-U', 'postgres'], { stdio: 'ignore' });
+        execFileSync(pg17Binary("pg_isready"), ['-h', host, '-p', String(port), '-U', 'postgres'], { stdio: 'ignore' });
         postgresReady = true;
         break;
       } catch {

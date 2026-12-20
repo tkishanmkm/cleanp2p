@@ -1,3 +1,4 @@
+import { PG17_BIN_DIR, pg17Binary } from "./pg17-runtime.mjs";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -6,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 
-const PG_BIN = process.env.PG17_BIN || 'C:\\Program Files\\PostgreSQL\\17\\bin';
-const HAS_PG17 = existsSync(join(PG_BIN, 'initdb.exe')) && existsSync(join(PG_BIN, 'pg_isready.exe'));
+const PG_BIN = PG17_BIN_DIR;
+const HAS_PG17 = existsSync(pg17Binary("initdb")) && existsSync(pg17Binary("pg_isready"));
 const IS_ADMINISTRATOR = process.platform === 'win32' && (() => {
   try {
     const groups = execFileSync('whoami.exe', ['/groups', '/fo', 'csv'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
@@ -32,14 +33,14 @@ test('disposable PostgreSQL 17 proves raw RPC denial and idempotent-wrapper inte
   let startupError = '';
   const pool = new pg.Pool({ host, port, user: 'postgres', database: 'postgres', max: 4 });
   try {
-    execFileSync(join(PG_BIN, 'initdb.exe'), ['-D', clusterDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8', '--locale=C'], { stdio: 'ignore' });
-    pgProc = spawn(join(PG_BIN, 'postgres.exe'), ['-D', clusterDir, '-p', String(port), '-h', host], { stdio: ['ignore', 'ignore', 'pipe'] });
+    execFileSync(pg17Binary("initdb"), ['-D', clusterDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8', '--locale=C'], { stdio: 'ignore' });
+    pgProc = spawn(pg17Binary("postgres"), ['-D', clusterDir, '-p', String(port), '-h', host, ...(process.platform === 'win32' ? [] : ['-k', clusterDir])], { stdio: ['ignore', 'ignore', 'pipe'] });
     pgProc.stderr?.setEncoding('utf8');
     pgProc.stderr?.on('data', (chunk) => { startupError += chunk; });
     let ready = false;
     for (let attempt=0; attempt<40; attempt+=1) {
       if (pgProc.exitCode !== null) break;
-      try { execFileSync(join(PG_BIN, 'pg_isready.exe'), ['-h',host,'-p',String(port),'-U','postgres'], {stdio:'ignore'}); ready=true; break; }
+      try { execFileSync(pg17Binary("pg_isready"), ['-h',host,'-p',String(port),'-U','postgres'], {stdio:'ignore'}); ready=true; break; }
       catch { await new Promise(resolve=>setTimeout(resolve,250)); }
     }
     assert.ok(ready, 'Disposable PostgreSQL 17 failed to start: '+startupError);
@@ -101,7 +102,7 @@ test('disposable PostgreSQL 17 proves raw RPC denial and idempotent-wrapper inte
     console.log('[Withdrawal raw RPC ACL PG17] unreviewed-caller abort, idempotent ACL application, direct service-role denial, and wrapper internal call verified.');
   } finally {
     await pool.end().catch(()=>{});
-    try { execFileSync(join(PG_BIN,'pg_ctl.exe'),['-D',clusterDir,'-m','fast','-w','stop'],{stdio:'ignore'}); }
+    try { execFileSync(pg17Binary("pg_ctl"),['-D',clusterDir,'-m','fast','-w','stop'],{stdio:'ignore'}); }
     catch { pgProc?.kill(); }
     rmSync(clusterDir,{recursive:true,force:true});
   }

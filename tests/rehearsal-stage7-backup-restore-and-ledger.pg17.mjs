@@ -1,3 +1,4 @@
+import { PG17_BIN_DIR, pg17Binary } from "./pg17-runtime.mjs";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -6,12 +7,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 
-const PG_BIN = 'C:\\Program Files\\PostgreSQL\\17\\bin';
+const PG_BIN = PG17_BIN_DIR;
 const HAS_PG17 =
-  existsSync(join(PG_BIN, 'initdb.exe')) &&
-  existsSync(join(PG_BIN, 'pg_isready.exe')) &&
-  existsSync(join(PG_BIN, 'pg_dump.exe')) &&
-  existsSync(join(PG_BIN, 'pg_restore.exe'));
+  existsSync(pg17Binary("initdb")) &&
+  existsSync(pg17Binary("pg_isready")) &&
+  existsSync(pg17Binary("pg_dump")) &&
+  existsSync(pg17Binary("pg_restore"));
 
 const IS_ADMINISTRATOR =
   process.platform === 'win32' &&
@@ -104,13 +105,13 @@ test(
 
     try {
       execFileSync(
-        join(PG_BIN, 'initdb.exe'),
+        pg17Binary("initdb"),
         ['-D', clusterDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8', '--locale=C'],
         { stdio: 'ignore' },
       );
       pgProc = spawn(
-        join(PG_BIN, 'postgres.exe'),
-        ['-D', clusterDir, '-p', String(port), '-h', host],
+        pg17Binary("postgres"),
+        ['-D', clusterDir, '-p', String(port), '-h', host, ...(process.platform === 'win32' ? [] : ['-k', clusterDir])],
         { stdio: ['ignore', 'ignore', 'pipe'] },
       );
       pgProc.stderr?.setEncoding('utf8');
@@ -122,7 +123,7 @@ test(
       for (let attempt = 0; attempt < 40; attempt += 1) {
         if (pgProc.exitCode !== null) break;
         try {
-          execFileSync(join(PG_BIN, 'pg_isready.exe'), ['-h', host, '-p', String(port), '-U', 'postgres'], {
+          execFileSync(pg17Binary("pg_isready"), ['-h', host, '-p', String(port), '-U', 'postgres'], {
             stdio: 'ignore',
           });
           ready = true;
@@ -399,14 +400,14 @@ test(
 
       // Real custom-format pg_dump -> pg_restore into clean second database
       execFileSync(
-        join(PG_BIN, 'pg_dump.exe'),
+        pg17Binary("pg_dump"),
         ['-h', host, '-p', String(port), '-U', 'postgres', '-Fc', '-f', dumpFile, 'postgres'],
         { stdio: 'pipe' },
       );
 
       await sourcePool.query('CREATE DATABASE wayones_restored;');
       execFileSync(
-        join(PG_BIN, 'pg_restore.exe'),
+        pg17Binary("pg_restore"),
         ['-h', host, '-p', String(port), '-U', 'postgres', '-d', 'wayones_restored', '--exit-on-error', dumpFile],
         { stdio: 'pipe' },
       );
@@ -517,7 +518,7 @@ test(
       await restoredPool.end().catch(() => {});
       await sourcePool.end().catch(() => {});
       try {
-        execFileSync(join(PG_BIN, 'pg_ctl.exe'), ['-D', clusterDir, 'stop', '-m', 'immediate'], {
+        execFileSync(pg17Binary("pg_ctl"), ['-D', clusterDir, 'stop', '-m', 'immediate'], {
           stdio: 'ignore',
         });
       } catch {

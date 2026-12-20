@@ -1,3 +1,4 @@
+import { PG17_BIN_DIR, pg17Binary } from "./pg17-runtime.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -6,10 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
 
-const PG_BIN = "C:\\Program Files\\PostgreSQL\\17\\bin";
+const PG_BIN = PG17_BIN_DIR;
 const HAS_PG17 =
-  existsSync(join(PG_BIN, "initdb.exe")) &&
-  existsSync(join(PG_BIN, "pg_isready.exe"));
+  existsSync(pg17Binary("initdb")) &&
+  existsSync(pg17Binary("pg_isready"));
 const IS_ADMINISTRATOR =
   process.platform === "win32" &&
   (() => {
@@ -61,7 +62,7 @@ test(
 
     try {
       execFileSync(
-        join(PG_BIN, "initdb.exe"),
+        pg17Binary("initdb"),
         [
           "-D",
           clusterDir,
@@ -75,7 +76,7 @@ test(
         { stdio: "ignore" },
       );
       pgProc = spawn(
-        join(PG_BIN, "postgres.exe"),
+        pg17Binary("postgres"),
         ["-D", clusterDir, "-p", String(port), "-h", host],
         { stdio: ["ignore", "ignore", "pipe"] },
       );
@@ -89,7 +90,7 @@ test(
         if (pgProc.exitCode !== null) break;
         try {
           execFileSync(
-            join(PG_BIN, "pg_isready.exe"),
+            pg17Binary("pg_isready"),
             ["-h", host, "-p", String(port), "-U", "postgres"],
             { stdio: "ignore" },
           );

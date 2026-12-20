@@ -10,6 +10,7 @@ on:
       - "supabase/migrations/**"
       - "supabase/rollbacks/**"
       - "tests/rehearsal-*.pg17.mjs"
+      - "tests/pg17-runtime.mjs"
       - "tests/custody-approval-*.test.mjs"
       - "tests/custody-schema-migration-preflight.test.mjs"
   workflow_dispatch:
@@ -28,6 +29,7 @@ jobs:
     timeout-minutes: 40
     env:
       PG17_BIN: /usr/lib/postgresql/17/bin
+      PG17_BIN_DIR: /usr/lib/postgresql/17/bin
     steps:
       - name: Checkout source
         uses: actions/checkout@v4

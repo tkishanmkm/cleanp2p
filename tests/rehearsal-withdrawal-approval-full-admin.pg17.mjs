@@ -1,3 +1,4 @@
+import { PG17_BIN_DIR, pg17Binary } from "./pg17-runtime.mjs";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -6,9 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 
-const PG_BIN = 'C:\\Program Files\\PostgreSQL\\17\\bin';
+const PG_BIN = PG17_BIN_DIR;
 const MIGRATION = 'supabase/migrations/20261220220000_harden_withdrawal_approval_full_admin.sql';
-const HAS_PG17 = existsSync(join(PG_BIN, 'initdb.exe')) && existsSync(join(PG_BIN, 'pg_isready.exe'));
+const HAS_PG17 = existsSync(pg17Binary("initdb")) && existsSync(pg17Binary("pg_isready"));
 const IS_ADMINISTRATOR = process.platform === 'win32' && (() => {
   try {
     const groups = execFileSync('whoami.exe', ['/groups', '/fo', 'csv'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
@@ -25,14 +26,14 @@ test('disposable PostgreSQL 17 rehearsal: withdrawal approval full-admin identit
   let startupError = '';
   const pool = new pg.Pool({ host, port, user: 'postgres', database: 'postgres' });
   try {
-    execFileSync(join(PG_BIN, 'initdb.exe'), ['-D', clusterDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8', '--locale=C'], { stdio: 'ignore' });
-    proc = spawn(join(PG_BIN, 'postgres.exe'), ['-D', clusterDir, '-p', String(port), '-h', host], { stdio: ['ignore', 'ignore', 'pipe'] });
+    execFileSync(pg17Binary("initdb"), ['-D', clusterDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8', '--locale=C'], { stdio: 'ignore' });
+    proc = spawn(pg17Binary("postgres"), ['-D', clusterDir, '-p', String(port), '-h', host, ...(process.platform === 'win32' ? [] : ['-k', clusterDir])], { stdio: ['ignore', 'ignore', 'pipe'] });
     proc.stderr?.setEncoding('utf8');
     proc.stderr?.on('data', chunk => { startupError += chunk; });
     let ready = false;
     for (let i = 0; i < 40; i += 1) {
       if (proc.exitCode !== null) break;
-      try { execFileSync(join(PG_BIN, 'pg_isready.exe'), ['-h', host, '-p', String(port), '-U', 'postgres'], { stdio: 'ignore' }); ready = true; break; }
+      try { execFileSync(pg17Binary("pg_isready"), ['-h', host, '-p', String(port), '-U', 'postgres'], { stdio: 'ignore' }); ready = true; break; }
       catch { await new Promise(resolve => setTimeout(resolve, 250)); }
     }
     assert.ok(ready, 'Disposable PostgreSQL did not start: ' + startupError);
