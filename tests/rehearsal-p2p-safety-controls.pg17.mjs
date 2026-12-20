@@ -132,6 +132,17 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
           .replace(legacyNullGuard, productionIdentity);
         assert.notEqual(productionGenerationDefinition, legacyDefinition, 'production-generation source transformation applied');
         await pool.query(productionGenerationDefinition);
+        const restoredProductionDefinition = (await pool.query(
+          "SELECT pg_catalog.pg_get_functiondef('public.compute_user_p2p_30d_reputation(uuid)'::regprocedure) AS definition",
+        )).rows[0].definition;
+        assert.ok(
+          restoredProductionDefinition.includes(productionDeclaration),
+          'database round-trip preserves the complete production declaration anchor',
+        );
+        assert.ok(
+          restoredProductionDefinition.includes(productionIdentity),
+          'database round-trip preserves the complete production identity guard anchor',
+        );
 
         // The second application exercises the production-specific complete
         // identity anchor and proves idempotent replacement without leaving
