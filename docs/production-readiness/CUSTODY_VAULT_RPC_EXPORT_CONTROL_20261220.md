@@ -54,3 +54,19 @@ No production SQL, migration, ACL, Vault value, secret, Render environment, depl
 - Added the Vault regression test to the explicit `package.json` `test:pg17` command, added a dedicated workflow step, and added `package.json`/`package-lock.json` to the PG17 workflow path filter so test script changes trigger this workflow.
 - Candidate package JSON parsing, rehearsal JavaScript syntax, migration prefix validation (686/686), and `git diff --check` all passed after this wiring correction. Local PostgreSQL remains skipped under the current Windows Administrator identity.
 - A new hosted PG17 run on the corrected commit is required. The new regression is not yet claimed passed.
+## Additional direct Vault schema privileges — strengthened candidate
+
+An ACL audit found `service_role` also has `USAGE` on schema `vault` and direct `SELECT`/`DELETE` on both `vault.secrets` and `vault.decrypted_secrets`. It also has EXECUTE on Vault helper functions such as `vault.create_secret` and `vault.update_secret`. The application source search found no direct Vault-schema client use; existing application access is through reviewed public SECURITY DEFINER wrappers. The deployed `main` source uses those public wrappers for its custody and provider secrets.
+
+The candidate migration is strengthened to revoke all `service_role` privileges on schema `vault` and all privileges on the two secret objects after replacing the custody read RPC. Public wrappers remain available because they are SECURITY DEFINER owned by `postgres` and execute against Vault as their owner. This closes direct SELECT/DELETE access independent of PostgREST's exposed-schema configuration, while keeping public address and TRON API-key retrieval through the approved public RPC.
+
+The PG17 regression now sets up the same baseline direct grants, proves the baseline service role can read/delete in the synthetic fixture, applies the migration twice, then proves direct read and delete are denied, service_role no longer has vault schema usage/table privileges, and the public SECURITY DEFINER wrapper still returns only the public address/TRON API key. The five private-key/mnemonic RPC requests remain denied.
+
+This stronger ACL version supersedes the earlier RPC-only draft. It has not yet been run in hosted PG17 or applied to production.
+## Vault schema/default-privilege confirmation
+
+A second read-only catalog pass confirmed the `vault` schema is owned by `supabase_admin`, grants `USAGE` only to `service_role` and `postgres` beyond the owner, and has **no `pg_default_acl` entries** for the Vault schema or global defaults. No role memberships were found that would re-inherit Vault access for `service_role` after revocation. The candidate now revokes schema usage and both direct table ACLs; no default-privilege adjustment is required based on the current live catalog.
+
+The live source/ACL inventory found the following `public` SECURITY DEFINER wrappers also read Vault internally: `get_wallet_custody_runtime_readiness`, `get_wallet_provider_probe_configuration`, `get_wallet_tron_provider_api_key`, `verify_deposit_confirmation_worker_signature`, `finalize_due_account_deletions`, `invoke_account_deletion_media_cleanup`, and `schedule_account_deletion_media_cleanup`. Their owners are `postgres`; they continue to access Vault as their definer owner, not as `service_role`. App source code contains no direct `vault.*` SQL or Vault function RPC calls. The service role must use the public approved wrappers.
+
+This validates the scope of the candidate direct-access revoke: remove `service_role` from the `vault` namespace but retain existing `public` SECURITY DEFINER functions and their reviewed ACLs. The production migration remains unapplied pending a new hosted PostgreSQL 17 run on this stronger revision.

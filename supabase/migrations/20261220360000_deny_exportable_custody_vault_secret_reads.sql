@@ -40,6 +40,20 @@ BEGIN
 
   v_definition := pg_catalog.pg_get_functiondef(v_signature);
   IF pg_catalog.strpos(v_definition, 'CUSTODY_EXPORTABLE_SIGNING_DISABLED') = 0 THEN
+    -- The current Supabase Vault grants service_role direct schema/table access.
+    -- This hotfix assumes that exact baseline so the preflight fails closed on drift.
+    IF NOT pg_catalog.has_schema_privilege('service_role', 'vault', 'USAGE')
+       OR NOT pg_catalog.has_table_privilege('service_role', 'vault.secrets', 'SELECT')
+       OR NOT pg_catalog.has_table_privilege('service_role', 'vault.secrets', 'DELETE')
+       OR NOT pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'SELECT')
+       OR NOT pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'DELETE')
+       OR pg_catalog.has_schema_privilege('anon', 'vault', 'USAGE')
+       OR pg_catalog.has_schema_privilege('authenticated', 'vault', 'USAGE')
+       OR pg_catalog.has_table_privilege('anon', 'vault.secrets', 'SELECT')
+       OR pg_catalog.has_table_privilege('authenticated', 'vault.secrets', 'SELECT') THEN
+      RAISE EXCEPTION 'CUSTODY_VAULT_DIRECT_SERVICE_ROLE_ACL_PREFLIGHT_FAILED';
+    END IF;
+
     IF pg_catalog.strpos(v_definition, 'auth.role() IS DISTINCT FROM ''service_role''') = 0
        OR pg_catalog.strpos(v_definition, 'current_setting(''role'', true) IS DISTINCT FROM ''service_role''') = 0
        OR pg_catalog.strpos(v_definition, 'v_secret_name := NULLIF(pg_catalog.btrim(p_secret_name)') = 0
@@ -126,6 +140,12 @@ BEGIN
 END;
 $function$;
 
+-- Do not permit the app's service_role to read, mutate, or invoke objects in
+-- Vault directly. Public SECURITY DEFINER wrappers below/above continue to
+-- run with their postgres owner and are the only application access path.
+REVOKE ALL ON SCHEMA vault FROM service_role;
+REVOKE ALL ON TABLE vault.secrets, vault.decrypted_secrets FROM service_role;
+
 DO $postflight$
 DECLARE
   v_signature regprocedure;
@@ -149,7 +169,12 @@ BEGIN
      OR pg_catalog.strpos(v_definition, 'IF v_secret_name IN (') = 0
      OR pg_catalog.strpos(v_definition, 'v_secret_name NOT IN (') = 0
      OR pg_catalog.strpos(v_definition, '''wayones_evm_hot_wallet_private_key''') = 0
-     OR pg_catalog.strpos(v_definition, '''wayones_tron_api_key''') = 0 THEN
+     OR pg_catalog.strpos(v_definition, '''wayones_tron_api_key''') = 0
+     OR pg_catalog.has_schema_privilege('service_role', 'vault', 'USAGE')
+     OR pg_catalog.has_table_privilege('service_role', 'vault.secrets', 'SELECT')
+     OR pg_catalog.has_table_privilege('service_role', 'vault.secrets', 'DELETE')
+     OR pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'SELECT')
+     OR pg_catalog.has_table_privilege('service_role', 'vault.decrypted_secrets', 'DELETE') THEN
     RAISE EXCEPTION 'CUSTODY_VAULT_SECRET_RPC_POSTCONDITION_FAILED';
   END IF;
 
