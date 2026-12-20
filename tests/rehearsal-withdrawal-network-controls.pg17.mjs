@@ -120,7 +120,11 @@ test('disposable PostgreSQL 17: withdrawal request, approval and queue claim enf
       client.query("SELECT public.approve_withdrawal('00000000-0000-4000-8000-000000000003',gen_random_uuid())"),
       error => error.code === 'P0001',
     );
+    // Network-registry administration is not a service_role table grant.
+    // Simulate the trusted operator separately, then resume worker authority.
+    await client.query('RESET ROLE');
     await client.query("UPDATE public.asset_networks SET is_withdrawal_enabled=true WHERE asset_code='USDT' AND network_code='BEP20'");
+    await client.query('SET ROLE service_role');
     const approved = await client.query("SELECT public.approve_withdrawal('00000000-0000-4000-8000-000000000003',gen_random_uuid()) AS result");
     assert.equal(approved.rows[0].result.success, true);
 
