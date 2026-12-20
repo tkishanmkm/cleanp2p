@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/wayones-custody-pg17-rehearsal.yml"
       - "supabase/migrations/**"
+      - "supabase/rollbacks/**"
       - "tests/rehearsal-mainnet-custody-signer.pg17.mjs"
   workflow_dispatch:
 
