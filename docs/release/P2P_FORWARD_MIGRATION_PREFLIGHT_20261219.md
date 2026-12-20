@@ -5,13 +5,13 @@
 - **Branch:** `wayones/full-app-production-closure-20261219`
 - **Production Supabase project:** `eaiwgfxoiwxepinvcykg`
 - **Non-production rehearsal project:** `tazvjyrdondcrdrkggqe`
-- **Scope:** read-only production preflight, bounded PostgreSQL 17.11 transactional rehearsal, rollback verification. No production changes and no persistent staging changes.
+- **Original scope:** read-only production preflight, bounded PostgreSQL 17.11 transactional rehearsal, rollback verification. At the time, no production changes and no persistent staging changes were made. On 2026-12-20 the appeal-ownership migration was subsequently applied as a separate targeted hotfix.
 
 ## Executive decision
 
-The five forward migrations below are now source-inspected and have passed a bounded transactional rehearsal on the connected PostgreSQL 17.11 non-production project:
+This document records the original 19 December preflight. Since that rehearsal, the appeal-ownership migration has been applied separately to production as version `20261220054417`; the remaining four migrations below are still pending. The original five migrations were source-inspected and passed a bounded transactional rehearsal on the connected PostgreSQL 17.11 non-production project:
 
-1. `20261219170000_harden_p2p_appeal_reference_ownership.sql`
+1. `20261220054417_harden_p2p_appeal_reference_ownership.sql`
 2. `20261219180000_harden_mfa_security_definer_search_path.sql`
 3. `20261219190000_fail_closed_active_trade_count_rpc.sql`
 4. `20261219191000_fail_closed_p2p_capacity_rpc.sql`
@@ -21,7 +21,7 @@ The five forward migrations below are now source-inspected and have passed a bou
 
 ## Production preflight findings (read-only)
 
-Production PostgreSQL is 17.6. The latest recorded migration remains `20261218122210 use_aal2_session_helper_in_rls`. None of the five migration versions above is recorded as applied.
+At the time of this original preflight, production PostgreSQL was 17.6 and the latest recorded migration was `20261218122210 use_aal2_session_helper_in_rls`. As of the 20 December reconciliation, `20261220054417 harden_p2p_appeal_reference_ownership` is applied; the other four original migrations remain unapplied.
 
 The exact live function and data checks returned:
 
@@ -39,15 +39,15 @@ The exact live function and data checks returned:
 
 The live `p2p_appeals` table contains the expected `user_id`, `restriction_id`, `event_id`, `trade_id`, `reason`, `evidence_refs`, and `status` columns. Existing ordinary lookup indexes are present; the three new partial unique pending-appeal indexes are not present.
 
-The existing `submit_p2p_appeal(uuid,uuid,uuid,text,jsonb)` is still the earlier implementation in production. It checks authenticated identity and a restriction owner, but does not yet perform the full event/trade ownership and linkage checks in migration `20261219170000`.
+At the time of the original 19 December preflight, the existing `submit_p2p_appeal(uuid,uuid,uuid,text,jsonb)` was the earlier implementation and did not perform full event/trade ownership and linkage checks. This gap was closed by the separately applied production migration `20261220054417_harden_p2p_appeal_reference_ownership.sql`.
 
 ## Intended application order and migration contracts
 
-### 1. `20261219170000_harden_p2p_appeal_reference_ownership.sql`
+### 1. `20261220054417_harden_p2p_appeal_reference_ownership.sql`
 
-Replaces `submit_p2p_appeal` with a self-service ownership boundary. It requires an authenticated subject, validates the reason and evidence payload shape/size, checks restriction ownership, responsibility-event ownership, trade participation, and linkage between supplied restriction/event/trade references. It revokes public/anonymous execution and grants the intended authenticated/service roles.
+Replaces `submit_p2p_appeal` with a self-service ownership boundary. It requires an authenticated subject, validates the reason and evidence payload shape/size, checks restriction ownership, responsibility-event ownership, trade participation, and linkage between supplied restriction/event/trade references. It revokes execution from PUBLIC, anon and service_role, and grants EXECUTE only to authenticated users. The application route uses the caller's authenticated Supabase client; it does not use the service-role client for the insert.
 
-**Preconditions:** the current `p2p_appeals`, `p2p_user_restrictions`, and `p2p_responsibility_events` schema, including `evidence_event_ids`, and the current trade participant identifiers must be verified against the production baseline.
+**Applied 2026-12-20:** Supabase recorded this migration as `20261220054417`. The production baseline had 17/17 expected columns, zero existing appeals, and postflight confirmed postgres owner, SECURITY DEFINER, empty search_path, authenticated EXECUTE true, and service_role/anon EXECUTE false. Hosted PG17 run 49/50 passed the P2P safety rehearsal including valid self-owned and cross-user/reference-link rejection scenarios.
 
 ### 2. `20261219180000_harden_mfa_security_definer_search_path.sql`
 

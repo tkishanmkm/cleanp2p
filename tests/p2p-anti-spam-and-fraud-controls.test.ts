@@ -419,7 +419,7 @@ test('P2P capacity and reputation SECURITY DEFINER RPCs are backend-only while t
 
 test('P2P appeal RPC validates ownership and cross-links for every supplied reference', () => {
   const appealMigration = fs.readFileSync(
-    path.join(process.cwd(), 'supabase/migrations/20261219170000_harden_p2p_appeal_reference_ownership.sql'),
+    path.join(process.cwd(), 'supabase/migrations/20261220054417_harden_p2p_appeal_reference_ownership.sql'),
     'utf8',
   );
 
