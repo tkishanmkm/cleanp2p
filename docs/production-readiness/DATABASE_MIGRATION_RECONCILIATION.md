@@ -404,3 +404,20 @@ The passing fixture contained two consecutive `RESET ROLE` calls before the seco
 Current local verification after the cleanup: PG17 test syntax pass; withdrawal network contracts 17/17; TypeScript pass; full production-hardening suite pass (81.75 seconds, before removing the redundant second reset); diff check pass.
 
 Production status is unchanged: 370 migration records through `20261218122210`; custody durable audit/approval/attestor schema gaps; account-deletion lease/RPC gaps; no selected maintenance cron jobs; custody_signer_operations still has direct service_role DML grants and `SIGNED` default. Keep all financial release controls closed.
+## Stage LXXXVIII — fresh production security/catalog crosswalk refresh (2026-12-20)
+
+Live project `eaiwgfxoiwxepinvcykg` remains ACTIVE_HEALTHY on PostgreSQL 17.6.1.166. The production migration ledger remains 370 entries through `20261218122210`. The candidate branch has 685 migration files / unique prefixes; the numeric difference must not be treated as a simple unapplied queue because pre-bootstrap baselines, timestamp/name matches, zero-byte placeholders, and four production-only ledger rows require semantic crosswalk classification.
+
+Fresh Supabase advisor results: 18 public SECURITY DEFINER routines executable by authenticated; four RLS-enabled tables with no policies; leaked-password protection disabled; insufficient MFA options; 132 informational unused-index findings; no health lints. Direct privilege checks confirmed anon and authenticated have no SELECT/INSERT/UPDATE grants on the four no-policy tables (`private.production_p2p_release_gate`, `public.account_deletion_cleanup_queue`, `public.onchain_kyt_screenings`, `public.trade_chat_limit_requests`). Preserve this deny-by-default posture; do not add broad policies to silence the advisor.
+
+Three P2P helper SECURITY DEFINER RPCs (`count_user_active_trades`, `compute_user_p2p_30d_reputation`, `get_user_p2p_trade_capacity`) still have authenticated EXECUTE in production, with anon denied and service_role allowed. Candidate migrations `20261219190000`, `20261219191000`, and `20261220232000` add strict identity/trigger-call-graph preflights and remove direct authenticated execution. They are not applied in production.
+
+Two MFA SECURITY DEFINER helpers (`assert_current_session_aal2`, `user_has_verified_supabase_totp`) still have search_path `public, auth, pg_temp`. Candidate migrations `20261219180000` and `20261219210000` set empty search_path while preserving authenticated execution required by the MFA restrictive RLS policy contract. Do not revoke those grants as an advisor-suppression measure.
+
+The live `initiate_trade_with_escrow` function still accepts the legacy session-role GUC fallback when the auth UID is absent. Candidate migration `20261219200000` changes the caller fallback to signed JWT role only and fails closed on unrecognized function text. Related worker JWT hardening candidates are `20261219203000`, `20261219204000`, and `20261219205000`. They require the ordered disposable rehearsal and exact production preflight before any application.
+
+Custody catalog confirmation: `custody_signer_operations` still grants service_role SELECT/INSERT/UPDATE; the targeted audit, approvals, and policy-attestor request tables were not present in the live catalog. `onchain_kyt_screenings` exists with service_role SELECT/INSERT and no UPDATE. This remains an explicit mainnet custody blocker.
+
+Hosted run 28 (`50573367523`) passed 34/34 PostgreSQL 17.12 matrix cases, zero failures/skips. This is disposable test evidence only. Run 29 is separately validating the immutable Node 24-compatible GitHub Actions pins.
+
+No production/staging migration, grant, policy, Auth setting, cron, secret, deploy, signer action, balance movement or financial release control was changed by this read-only refresh.
