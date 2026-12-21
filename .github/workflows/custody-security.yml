@@ -78,3 +78,5 @@ jobs:
         run: node --test tests/rehearsal-mainnet-custody-signer.pg17.mjs
       - name: Run disposable PostgreSQL 17 Didit KYC reservation concurrency and privilege rehearsal
         run: node --test tests/rehearsal-kyc-didit-session-reservations.pg17.mjs
+      - name: Run disposable PostgreSQL 17 PublicAML KYT evidence and deposit-credit gate rehearsal
+        run: node --test tests/rehearsal-publicaml-kyt-credit-gate.pg17.mjs

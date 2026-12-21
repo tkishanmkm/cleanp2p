@@ -1447,6 +1447,30 @@ export async function fundTronGasForAddress(
     throw new Error('TRON gas-funding private key does not match the configured TRON hot-wallet address.');
   }
 
+  // Bind the validated public funding-wallet address to the leased gas
+  // operation before any remote-signing request. The database enforces that
+  // the sweep and gas rows belong to the same live worker lease.
+  const { data: walletBindingData, error: walletBindingError } = await supabaseAdmin.rpc(
+    'bind_tron_gas_funding_wallet_identity',
+    {
+      p_sweep_id: sweepId,
+      p_worker_id: workerId,
+      p_deposit_address: targetAddress,
+      p_funding_wallet_address: hotWalletAddress,
+    },
+  );
+  const walletBindingResult = typeof walletBindingData === 'string'
+    ? (() => { try { return JSON.parse(walletBindingData); } catch { return null; } })()
+    : walletBindingData;
+  if (
+    walletBindingError ||
+    !walletBindingResult ||
+    typeof walletBindingResult !== 'object' ||
+    (walletBindingResult as Record<string, unknown>).success !== true
+  ) {
+    throw new Error('TRON gas-funding wallet identity could not be bound to the active sweep lease.');
+  }
+
   // Solvency check for TRON hot wallet
   const tronMinReserveSun = BigInt(process.env.HOT_WALLET_TRX_MIN_RESERVE || '50000000'); // 50 TRX default
   const hotBalanceSun = await tronWeb.trx.getBalance(hotWalletAddress);

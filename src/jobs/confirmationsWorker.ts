@@ -449,8 +449,9 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
 
         const { data: previousKyt, error: previousKytError } = await supabaseAdmin
           .from('onchain_kyt_screenings')
-          .select('counterparty_addresses, tx_hash, network_code, asset_code, decision, canonical_outcome, block_hash, expires_at, evaluated_at, transaction_screening_reference, transaction_decision, transaction_block_number, transaction_focus_address')
+          .select('user_id, counterparty_addresses, tx_hash, network_code, asset_code, token_contract, provider_name, decision, canonical_outcome, screening_reference, raw_response_sha256, policy_version, provider_contract_version, warnings, partial_evidence, deprecated_endpoint_detected, block_hash, expires_at, evaluated_at, transaction_screening_reference, transaction_risk_score, transaction_risk_level, transaction_decision, transaction_block_number, transaction_focus_address')
           .eq('operation_type', 'deposit')
+          .eq('direction', 'deposit')
           .eq('operation_id', deposit.id)
           .order('evaluated_at', { ascending: false })
           .limit(1)
@@ -476,15 +477,27 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
         const previousSources = Array.isArray(previousKyt?.counterparty_addresses)
           ? previousKyt.counterparty_addresses.filter((value: unknown): value is string => typeof value === 'string').sort()
           : [];
-        const sameScreeningIdentity = previousKyt &&
+        const evmKytNetwork = normNet === 'ERC20' || normNet === 'BEP20';
+        const previousTokenContract = typeof previousKyt?.token_contract === 'string'
+          ? previousKyt.token_contract.trim()
+          : null;
+        const expectedTokenContract = typeof tokenContract === 'string' ? tokenContract.trim() : null;
+        const sameTokenContract = evmKytNetwork
+          ? (previousTokenContract || '').toLowerCase() === (expectedTokenContract || '').toLowerCase()
+          : previousTokenContract === expectedTokenContract;
+        const sameScreeningIdentity = Boolean(
+          previousKyt &&
+          String(previousKyt.user_id || '').toLowerCase() === String(deposit.user_id || '').toLowerCase() &&
           String(previousKyt.tx_hash || '').toLowerCase() === String(deposit.tx_hash || '').toLowerCase() &&
           String(previousKyt.network_code || '').toUpperCase() === normNet &&
           String(previousKyt.asset_code || '').toUpperCase() === assetSymbol &&
-          JSON.stringify(previousSources) === JSON.stringify(sortedSources);
+          sameTokenContract &&
+          JSON.stringify(previousSources) === JSON.stringify(sortedSources),
+        );
         const previousEvaluatedAt = previousKyt?.evaluated_at ? Date.parse(previousKyt.evaluated_at) : Number.NaN;
         const previousAgeMs = Number.isFinite(previousEvaluatedAt) ? Date.now() - previousEvaluatedAt : Number.POSITIVE_INFINITY;
 
-        if (sameScreeningIdentity && ['REJECTED', 'MANUAL_REVIEW'].includes(String(previousKyt.decision))) {
+        if (sameScreeningIdentity && ['REJECTED', 'MANUAL_REVIEW'].includes(String(previousKyt?.decision))) {
           result.pendingCount++;
           result.details.push({
             depositId: deposit.id,
@@ -500,23 +513,54 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
           continue;
         }
 
+        const normalizeVerifiedBlockHash = (value: unknown): string | null => {
+          if (typeof value !== 'string') return null;
+          const normalized = value.trim().toLowerCase().replace(/^0x/, '');
+          return /^[0-9a-f]{64}$/.test(normalized) ? normalized : null;
+        };
+        const previousBlockHash = normalizeVerifiedBlockHash(previousKyt?.block_hash);
+        const verifiedBlockHash = normalizeVerifiedBlockHash(blockHash);
+        // Reuse a KYT decision only when both independent chain-verification
+        // and persisted KYT evidence carry the exact same canonical block hash.
         const sameBlockHash = Boolean(
-          !previousKyt?.block_hash ||
-          !blockHash ||
-          String(previousKyt.block_hash).toLowerCase() === String(blockHash).toLowerCase(),
+          previousBlockHash &&
+          verifiedBlockHash &&
+          previousBlockHash === verifiedBlockHash,
         );
-        const notExpired = Boolean(
-          !previousKyt?.expires_at ||
-          Date.parse(String(previousKyt.expires_at)) > Date.now(),
+        const previousExpiryMs = previousKyt?.expires_at
+          ? Date.parse(String(previousKyt.expires_at))
+          : Number.NaN;
+        const notExpired = Number.isFinite(previousExpiryMs) && previousExpiryMs > Date.now();
+        const canonicalOk = previousKyt?.canonical_outcome === 'APPROVED';
+        const previousWarnings = Array.isArray(previousKyt?.warnings)
+          ? previousKyt.warnings
+          : null;
+        const completeEvidence = Boolean(
+          previousKyt?.provider_name === 'publicaml' &&
+          typeof previousKyt.screening_reference === 'string' &&
+          previousKyt.screening_reference.trim().length > 0 &&
+          typeof previousKyt.raw_response_sha256 === 'string' &&
+          /^[a-f0-9]{64}$/i.test(previousKyt.raw_response_sha256.trim()) &&
+          typeof previousKyt.policy_version === 'string' &&
+          previousKyt.policy_version.trim().length > 0 &&
+          typeof previousKyt.provider_contract_version === 'string' &&
+          previousKyt.provider_contract_version.trim().length > 0 &&
+          previousWarnings !== null &&
+          previousWarnings.length === 0 &&
+          previousKyt.partial_evidence === false &&
+          previousKyt.deprecated_endpoint_detected === false &&
+          Number.isFinite(previousEvaluatedAt) &&
+          previousEvaluatedAt <= Date.now() + 2 * 60 * 1000,
         );
-        const canonicalOk = Boolean(
-          !previousKyt?.canonical_outcome ||
-          previousKyt.canonical_outcome === 'APPROVED',
-        );
+        const evidenceFresh = previousAgeMs >= -2 * 60 * 1000 &&
+          previousAgeMs <= 15 * 60 * 1000;
         const sameTransactionScreening = Boolean(
           previousKyt &&
           typeof previousKyt.transaction_screening_reference === 'string' &&
-          previousKyt.transaction_screening_reference.length > 0 &&
+          previousKyt.transaction_screening_reference.trim().length > 0 &&
+          Number.isFinite(Number(previousKyt.transaction_risk_score)) &&
+          typeof previousKyt.transaction_risk_level === 'string' &&
+          previousKyt.transaction_risk_level.trim().length > 0 &&
           previousKyt.transaction_decision === 'allow' &&
           Number(previousKyt.transaction_block_number) === blockNumber &&
           String(previousKyt.transaction_focus_address || '') === destinationAddress,
@@ -525,17 +569,17 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
           sameScreeningIdentity &&
           sameTransactionScreening &&
           sameBlockHash &&
+          completeEvidence &&
           notExpired &&
           canonicalOk &&
-          previousKyt.decision === 'APPROVED' &&
-          previousAgeMs >= 0 &&
-          previousAgeMs <= 15 * 60 * 1000,
+          previousKyt?.decision === 'APPROVED' &&
+          evidenceFresh,
         );
 
         if (
           !kytApproved &&
           sameScreeningIdentity &&
-          previousKyt.decision === 'SCREENING_UNAVAILABLE' &&
+          previousKyt?.decision === 'SCREENING_UNAVAILABLE' &&
           previousAgeMs >= 0 &&
           previousAgeMs < 60 * 1000
         ) {
@@ -640,6 +684,62 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             await releaseDepositClaim(deposit.id);
             continue;
           }
+
+          const freshKytEvaluatedAtMs = Date.parse(String(kytResult.evaluatedAtIso || ''));
+          const freshKytExpiresAtMs = Date.parse(String(kytResult.expiresAtIso || ''));
+          const freshWarnings = Array.isArray(kytResult.warnings) ? kytResult.warnings : null;
+          const freshTransactionFocus = String(kytResult.transactionFocusAddress || '').trim();
+          const expectedTransactionFocus = normNet === 'ERC20' || normNet === 'BEP20'
+            ? String(destinationAddress || '').trim().toLowerCase()
+            : String(destinationAddress || '').trim();
+          const observedTransactionFocus = normNet === 'ERC20' || normNet === 'BEP20'
+            ? freshTransactionFocus.toLowerCase()
+            : freshTransactionFocus;
+          const freshKytEvidenceComplete = Boolean(
+            kytResult.outcome === 'APPROVED' &&
+            kytResult.providerName === 'publicaml' &&
+            kytResult.partialEvidence === false &&
+            kytResult.deprecatedEndpointDetected === false &&
+            freshWarnings !== null &&
+            freshWarnings.length === 0 &&
+            typeof kytResult.screeningId === 'string' &&
+            kytResult.screeningId.trim().length > 0 &&
+            typeof kytResult.rawResponseSha256 === 'string' &&
+            /^[a-f0-9]{64}$/i.test(kytResult.rawResponseSha256.trim()) &&
+            typeof kytResult.policyVersion === 'string' &&
+            kytResult.policyVersion.trim().length > 0 &&
+            typeof kytResult.providerContractVersion === 'string' &&
+            kytResult.providerContractVersion.trim().length > 0 &&
+            Number.isFinite(freshKytEvaluatedAtMs) &&
+            Date.now() - freshKytEvaluatedAtMs >= 0 &&
+            Date.now() - freshKytEvaluatedAtMs <= 15 * 60 * 1000 &&
+            Number.isFinite(freshKytExpiresAtMs) &&
+            freshKytExpiresAtMs > Date.now() &&
+            typeof kytResult.transactionScreeningReference === 'string' &&
+            kytResult.transactionScreeningReference.trim().length > 0 &&
+            Number.isFinite(Number(kytResult.transactionRiskScore)) &&
+            typeof kytResult.transactionRiskLevel === 'string' &&
+            kytResult.transactionRiskLevel.trim().length > 0 &&
+            kytResult.transactionDecision === 'allow' &&
+            Number(kytResult.transactionBlockNumber) === blockNumber &&
+            observedTransactionFocus === expectedTransactionFocus &&
+            normalizeVerifiedBlockHash(kytResult.blockHash) === verifiedBlockHash
+          );
+          if (!freshKytEvidenceComplete) {
+            result.pendingCount++;
+            result.details.push({
+              depositId: deposit.id,
+              txHash: deposit.tx_hash,
+              network: normNet,
+              previousConfirmations: prevConfs,
+              newConfirmations: currentConfirmations,
+              requiredConfirmations: requiredConfs,
+              status: 'KYT_EVIDENCE_INCOMPLETE',
+              error: 'Provider approval lacked complete fresh transaction evidence; no deposit credit attempted.',
+            });
+            await releaseDepositClaim(deposit.id);
+            continue;
+          }
           kytApproved = true;
         }
 
@@ -649,8 +749,48 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
           continue;
         }
 
-        // The leased wrapper checks ownership and the exact deposit identity under
-        // row lock, then calls the canonical financial RPC in the same transaction.
+        // Persist the independently verified block identity under the active
+        // confirmation lease before the status transition that can credit funds.
+        // The database KYT trigger then compares the screening's block hash to
+        // this immutable pending-deposit identity.
+        const { data: blockIdentityData, error: blockIdentityError } = await supabaseAdmin.rpc(
+          'bind_pending_deposit_block_identity',
+          {
+            p_deposit_id: deposit.id,
+            p_lease_token: workerLeaseToken,
+            p_tx_hash: deposit.tx_hash,
+            p_network_code: normNet,
+            p_output_index: outputIndex,
+            p_block_number: blockNumber,
+            p_block_hash: blockHash,
+          },
+        );
+        const blockIdentityResult = typeof blockIdentityData === 'string'
+          ? (() => { try { return JSON.parse(blockIdentityData); } catch { return null; } })()
+          : blockIdentityData;
+        if (
+          blockIdentityError ||
+          !blockIdentityResult ||
+          typeof blockIdentityResult !== 'object' ||
+          (blockIdentityResult as Record<string, unknown>).success !== true
+        ) {
+          result.failedCount++;
+          result.details.push({
+            depositId: deposit.id,
+            txHash: deposit.tx_hash,
+            network: normNet,
+            previousConfirmations: prevConfs,
+            newConfirmations: currentConfirmations,
+            requiredConfirmations: requiredConfs,
+            status: 'BLOCK_IDENTITY_BINDING_FAILED',
+            error: 'The verified block identity could not be bound to the active pending-deposit lease; no credit attempted.',
+          });
+          await releaseDepositClaim(deposit.id);
+          continue;
+        }
+
+        // The leased wrapper rechecks ownership and the exact deposit identity
+        // under row lock, then calls the canonical financial RPC atomically.
         const { data: rpcData, error: rpcErr } = await supabaseAdmin.rpc('process_deposit_atomic_with_lease', {
           p_deposit_id: deposit.id,
           p_lease_token: workerLeaseToken,

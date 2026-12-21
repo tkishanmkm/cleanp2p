@@ -136,3 +136,59 @@ These require account ownership, independent trust, key custody or infrastructur
 **Code integration and local TypeScript/Node hardening: completed for this stage.** The real Rust signer source, independent policy-attestor source, durable Supabase lifecycle adapter, strict withdrawal KYT contract, Litecoin review-only GraphSense adapter and adversarial regression coverage are now in the candidate branch.
 
 **Commercial/mainnet readiness: still blocked.** Independent production hosts, HSM/KMS KEK integrations, actual MPC key ceremony, production PKI, attestor private/public trust keys, live KYT provider coverage (especially Litecoin), migration reconciliation, external Rust CI and independent security/compliance review remain owner/provider prerequisites. Do not enable customer-fund movement until those are independently verified.
+
+
+## Addendum — Database KYT Evidence and Signer Operation Binding (2026-12-21)
+
+This addendum supersedes the earlier evidence-quality description above for the current uncommitted candidate. The additive migration `20261221140000_harden_kyt_sql_evidence_quality_gates.sql` and its supporting worker changes have been authored locally but have **not** been applied to hosted Supabase, deployed to Render, merged, or released.
+
+### Changes in the candidate
+
+- Deposit confirmation now reuses a cached PublicAML decision only when it matches the exact user, transaction, network, asset, token contract, source-address set and canonical block hash. The row must contain a complete raw-response SHA-256, policy and provider-contract versions, explicit non-partial/non-deprecated flags, an empty warning list, recent evaluation, future expiry and an exact transaction verdict/focus address.
+- A fresh PublicAML result must meet the same completeness standard before the worker proceeds. Incomplete or warning-bearing approval metadata is recorded as a hold; it cannot proceed to the block-binding or financial-credit step.
+- New service-role-only RPC `bind_pending_deposit_block_identity` binds the independently verified transaction/output/block identity to the active pending-deposit worker lease. Conflicting block hashes are rejected. The worker calls it after persisting the KYT audit and before the existing atomic credit RPC.
+- The database deposit-credit trigger now requires complete, fresh, warning-free and non-deprecated PublicAML evidence; a transaction-level allow result; exact tx, user, network, asset, destination, block number and canonical block hash; plus the corresponding legacy deposit identity.
+- The signer-operation trigger now requires the same evidence quality and a valid unexpired intent. A withdrawal must match its exact withdrawal operation ID, user, asset, token contract and destination. A sweep must match its leased sweep row and deposit source. Gas funding must match its pending gas-funding row, funding wallet, child deposit destination, amount and network. TRON resource delegation/undelegation must match the exact sweep, pool, receiver, base-unit amount and allowed resource-operation state. LTC signing remains explicitly rejected.
+- The Rust three-peer E2E test harness now opts into insecure loopback transport only under `CUSTODY_ENV=test`; production HTTPS and pinned peer SAN requirements remain unchanged.
+
+### Candidate verification
+
+| Check | Result |
+|---|---|
+| Project TypeScript typecheck | PASS |
+| KYT evidence/worker/SQL contract suite | 6/6 PASS |
+| PostgreSQL 17 PublicAML rehearsal syntax | PASS; execution pending Linux CI |
+| Worker bundle | PASS, 696.1 KB |
+| Next.js 15.5.31 production build | PASS, 31/31 static pages generated |
+| Production dependency audit | 0 vulnerabilities |
+| Local migration version preflight | 656/656 unique prefixes |
+| Git diff whitespace check | PASS |
+| Full `test:production-hardening` | Re-running after final SQL/test fixture update |
+| Rust Cargo compilation and live three-peer Node↔Rust E2E | Not run locally (Cargo absent); next GitHub Actions run required |
+| New PostgreSQL 17 signer/KYT rehearsal | Syntax checked locally; executable run required in CI under a non-admin Linux runner |
+
+### Release decision
+
+**NOT APPROVED for commercial customer funds.** This addendum strengthens source-level KYT and signer authorization, but the new SQL migration still requires a successful independent PostgreSQL 17 execution and review before it can be applied to hosted Supabase. The Rust multi-peer workflow must pass on the corrected harness. Production signer hosts, independently controlled 2-of-3 peer failure domains, HSM/KMS-backed non-exportable share protection, PKI/mTLS trust roots, actual DKG/recovery ceremony, live signer endpoint and secrets are not provisioned. A non-deprecated authoritative transaction-screening service with verified coverage is not configured; Litecoin remains disabled/manual-review only. Render still serves the older `main` deployment. Do not enable deposits, sweep, broadcast or withdrawals for customer funds until those prerequisites and independent security/compliance checks pass.
+
+
+### Provider compatibility review — PublicAML documentation check (2026-12-21)
+
+The current PublicAML API documentation describes `POST /v2/enrich` as the address-risk endpoint and lists `/v1/transactions` and `/v1/address-transactions` as transaction-history/graph endpoints. Its current published endpoint list does not include the older `/v1/tx-enrich` transaction-risk endpoint used by the candidate adapter. PublicAML's published coverage table lists BTC, ETH, BNB Chain and TRON, not Litecoin. The provider describes the service as free and says an API key is optional for higher rate limits; this does not supply a contractual service-level guarantee for a custodial mainnet workload. See the current provider docs: https://publicaml.org/api/ and https://publicaml.org/api/enrich/.
+
+Consequently the candidate deliberately continues to return REVIEW/UNAVAILABLE for transaction-level approvals when the deprecated/unlisted transaction-enrichment path is encountered. The raw `/v1/transactions` and `/v1/address-transactions` endpoints are useful graph evidence but are not, by themselves, a provider risk verdict. Do not convert their presence or an address-only low risk score into an approved transaction. Litecoin remains disabled/review-only; a supported Litecoin KYT provider or a documented internally governed risk model with independent transaction evidence is still required before Litecoin customer deposits or withdrawals can be enabled.
+
+### TRON resource and gas signer lifecycle correction
+
+The current additive candidate also includes a service-role-only `bind_tron_gas_funding_wallet_identity` RPC. The TRON sweeper validates the configured public hot-wallet address, then binds it to the exact pending gas-funding row under the live sweep lease before remote signing. Once bound, a different wallet address cannot replace it. The signer trigger separates pre-broadcast sweep/gas/delegation states from post-broadcast/recovery states for resource undelegation, and permits an undelegation signature only for an exact `DELEGATED` resource row, pool, receiver and amount. The PG17 rehearsal now covers accepted broadcasted undelegation, conflicting TRON funding-wallet rebind, and a stale-lease rejection.
+
+These additions remain an uncommitted, unmerged candidate until the full local test suite and independent Linux PostgreSQL 17/Rust CI succeed. Hosted Supabase and Render remain unchanged.
+
+
+### TRON gas-funding pre-sign crash recovery — final candidate update (2026-12-21)
+
+A final hosted-schema review found that binding the TRON funding wallet before signing introduced a distinct pre-sign recovery state: `RECOVERY_REQUIRED`, no EVM nonce, no signed bytes/hash, but an already bound funding-wallet address. The existing gas claim RPC treated that state as inconsistent. The candidate now replaces `claim_gas_funding_operation` with the canonical hosted implementation plus a narrowly scoped TRC20 recovery branch. It permits a new worker with a live sweep lease to resume only when the previously bound funding wallet remains present, no nonce/signed bytes/transaction hash exists, and the original amount is unchanged. It preserves the EVM nonce-based retry path, never overwrites a bound TRON wallet, and makes the amount immutable after the TRON wallet is bound.
+
+The PublicAML PG17 rehearsal now exercises this recovery path as a real SQL function call, checks the wallet and amount after reclaim, and verifies that a changed amount is rejected. The static KYT contract suite is now 8/8 locally. The full production-hardening suite passed on the workstation, the worker bundle built at 696.8 KB, TypeScript typecheck passed, migration preflight remains 656/656 unique prefixes, and production dependency audit found 0 vulnerabilities. The actual PostgreSQL 17 execution and Rust live-three-peer test still require the next Linux GitHub Actions run; they are not claimed as passed locally.
+
+No hosted Supabase migration has been applied and no Render release, signer endpoint, key, wallet or financial switch has been changed. The release verdict remains **NOT APPROVED for customer funds** pending independent Linux CI, real production 2-of-3 peer/gateway/attestor deployment and HSM/KMS-backed key-protection ceremony, supported non-deprecated transaction-level KYT, Didit production minimisation/webhook verification, hosted migration reconciliation, owner operating controls and independent security/compliance review.

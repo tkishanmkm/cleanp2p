@@ -8291,6 +8291,27 @@ export type Database = {
         }
         Returns: Json
       }
+      bind_pending_deposit_block_identity: {
+        Args: {
+          p_block_hash: string
+          p_block_number: number
+          p_deposit_id: string
+          p_lease_token: string
+          p_network_code: string
+          p_output_index: number
+          p_tx_hash: string
+        }
+        Returns: Json
+      }
+      bind_tron_gas_funding_wallet_identity: {
+        Args: {
+          p_deposit_address: string
+          p_funding_wallet_address: string
+          p_sweep_id: string
+          p_worker_id: string
+        }
+        Returns: Json
+      }
       process_deposit_atomic_with_lease: {
         Args: {
           p_amount: number
