@@ -423,6 +423,27 @@ export async function middleware(request: NextRequest) {
       url.pathname.startsWith('/adminanarayan/');
 
     if (isLegacyAdminRoute) {
+      // Never reveal the canonical administrator route to anonymous or
+      // ordinary signed-in users through a legacy URL redirect.
+      if (!user) {
+        url.pathname = '/login';
+        url.search = '';
+        return NextResponse.redirect(url);
+      }
+
+      const { data: legacyAdminVerification, error: legacyAdminError } = await supabase.rpc(
+        'verify_admin_login',
+        { user_uuid: user.id }
+      );
+      if (
+        legacyAdminError ||
+        legacyAdminVerification?.[0]?.is_valid !== true
+      ) {
+        url.pathname = '/login';
+        url.search = '';
+        return NextResponse.redirect(url);
+      }
+
       if (url.pathname.startsWith('/admin/disputes')) {
         url.pathname = '/adminnarayan/disputes';
       } else {
