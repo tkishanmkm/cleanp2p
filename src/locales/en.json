@@ -3088,7 +3088,7 @@
   "p2pGuides": {
     "hubBadge": "P2P Safety & Anti-Fraud Center",
     "backToHub": "Back to Guides & Safety Hub",
-    "lastReviewed": "Last reviewed: December 17, 2026",
+    "lastReviewed": "Last reviewed: December 21, 2026",
     "disclaimerTitle": "Independent Educational Policy & Sources",
     "disclaimerBody": "Original educational content authored for WAYONES users. Reference material from Binance, Bybit, Bitget, NPCI, and RBI is linked strictly for public fraud-awareness context; WAYONES has no affiliation or partnership with those organizations. Escrow controls reduce risk but no platform can guarantee zero risk or recover every off-platform fiat transfer.",
     "goldWarningsHeading": "Eight Non-Negotiable WAYONES P2P Warnings",
@@ -3124,6 +3124,10 @@
     "g_evid_title": "Safe Evidence Collection, Dispute Mediation & Appeals",
     "g_evid_desc": "How to submit unedited screen recordings, official bank PDFs, UTR hashes, and penalty-free responsibility appeals.",
     "g_rules_title": "Three-Active-Trade Cap, Advertiser Cooldowns & 80% Floor",
-    "g_rules_desc": "Exact rules for the 3-trade account limit, offline auto-pause vs verified 3-strike non-response cooldowns, and buyer cancel limits."
+    "g_rules_desc": "Exact rules for the 3-trade account limit, offline auto-pause vs verified 3-strike non-response cooldowns, and buyer cancel limits.",
+    "g_security_title": "Account Security, Sign-in Safety & Recovery",
+    "g_security_desc": "Protect your account, authentication methods and recovery options from impersonation, phishing and unauthorized access.",
+    "g_release_title": "Safe Payment Verification & Escrow Release Checklist",
+    "g_release_desc": "A practical buyer and seller checklist for confirming settled payments, checking payer details and resolving mismatches before release."
   }
 }
