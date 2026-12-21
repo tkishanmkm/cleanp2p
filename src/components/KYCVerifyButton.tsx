@@ -51,6 +51,10 @@ export function KYCVerifyButton({
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string>(initialStatus);
   const [attempts, setAttempts] = useState<number>(initialAttempts);
+  const [declarationRecorded, setDeclarationRecorded] = useState(false);
+  const [declarationStatusLoading, setDeclarationStatusLoading] = useState(true);
+  const [nonUsResident, setNonUsResident] = useState(false);
+  const [notPoliticallyExposedPerson, setNotPoliticallyExposedPerson] = useState(false);
 
   React.useEffect(() => {
     if (initialStatus) setStatus(initialStatus);
@@ -61,6 +65,30 @@ export function KYCVerifyButton({
       setAttempts(Math.max(0, Math.floor(initialAttempts)));
     }
   }, [initialAttempts]);
+
+  React.useEffect(() => {
+    let active = true;
+    const loadDeclaration = async () => {
+      setDeclarationStatusLoading(true);
+      try {
+        const response = await fetch('/api/kyc/regulatory-declaration', {
+          method: 'GET',
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+        });
+        const result = await response.json().catch(() => null);
+        if (active && response.ok && result?.recorded === true) {
+          setDeclarationRecorded(true);
+        }
+      } catch {
+        // The server will still enforce and persist the declarations on submit.
+      } finally {
+        if (active) setDeclarationStatusLoading(false);
+      }
+    };
+    void loadDeclaration();
+    return () => { active = false; };
+  }, [userId]);
 
   const startVerification = async () => {
     if (loading) return;
@@ -77,6 +105,30 @@ export function KYCVerifyButton({
       }
       if (!activeUserId) {
         throw new Error(t('kyc.startSessionFailed'));
+      }
+
+      if (!declarationRecorded) {
+        if (!nonUsResident || !notPoliticallyExposedPerson) {
+          throw new Error('Please confirm both regulatory declarations before continuing.');
+        }
+        const declarationResponse = await fetch('/api/kyc/regulatory-declaration', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          cache: 'no-store',
+          body: JSON.stringify({
+            nonUsResident: true,
+            notPoliticallyExposedPerson: true,
+          }),
+        });
+        const declarationResult = await declarationResponse.json().catch(() => null);
+        if (!declarationResponse.ok || declarationResult?.success !== true) {
+          throw new Error(
+            typeof declarationResult?.error === 'string'
+              ? declarationResult.error
+              : 'Unable to save your regulatory declarations. Please retry.',
+          );
+        }
+        setDeclarationRecorded(true);
       }
 
       const response = await fetch('/api/kyc/initiate', {
@@ -173,12 +225,55 @@ export function KYCVerifyButton({
   const buttonText = customButtonText || (retryRequired ? t('kyc.retryVerification') : t('kyc.startVerification'));
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
+      {!declarationRecorded && (
+        <fieldset className="space-y-3 rounded-xl border border-border bg-muted/20 p-3 sm:p-4">
+          <legend className="px-1 text-sm font-semibold text-foreground">
+            <LocalizedText value="Regulatory declarations" />
+          </legend>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            <LocalizedText value="Please confirm both statements truthfully before starting identity verification. These declarations are saved with a version and timestamp." />
+          </p>
+          <label className="flex min-w-0 cursor-pointer items-start gap-3 rounded-lg p-2 transition-colors hover:bg-muted/60">
+            <input
+              type="checkbox"
+              checked={nonUsResident}
+              onChange={(event) => setNonUsResident(event.target.checked)}
+              disabled={declarationStatusLoading || loading}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <span className="min-w-0 text-sm leading-relaxed text-foreground">
+              <LocalizedText value="I confirm that I am not a United States resident." />
+            </span>
+          </label>
+          <label className="flex min-w-0 cursor-pointer items-start gap-3 rounded-lg p-2 transition-colors hover:bg-muted/60">
+            <input
+              type="checkbox"
+              checked={notPoliticallyExposedPerson}
+              onChange={(event) => setNotPoliticallyExposedPerson(event.target.checked)}
+              disabled={declarationStatusLoading || loading}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <span className="min-w-0 text-sm leading-relaxed text-foreground">
+              <LocalizedText value="I confirm that I am not a politically exposed person (PEP)." />
+            </span>
+          </label>
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            <LocalizedText value="Do not make a declaration that is not accurate. Contact support if you are unsure how these statements apply to you." />
+          </p>
+        </fieldset>
+      )}
+      {declarationRecorded && (
+        <p className="flex items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300" role="status">
+          <span aria-hidden="true">✓</span>
+          <LocalizedText value="Regulatory declarations recorded." />
+        </p>
+      )}
       {error && <p className="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>}
       <button
         type="button"
         onClick={startVerification}
-        disabled={loading}
+        disabled={loading || declarationStatusLoading || (!declarationRecorded && (!nonUsResident || !notPoliticallyExposedPerson))}
         className={
           className ||
           "w-full px-4 py-2 bg-blue-600 text-white font-semibold rounded hover:bg-blue-700 disabled:opacity-50 transition cursor-pointer text-sm"
