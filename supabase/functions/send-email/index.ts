@@ -144,6 +144,14 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    if (smtpFrom.toLowerCase() !== "noreply@wayones.com") {
+      console.error("[send-email] SMTP_FROM must be the verified Wayones noreply sender.");
+      return new Response(
+        JSON.stringify({ success: false, error: "The configured sender address is not approved." }),
+        { status: 500, headers: jsonHeaders }
+      );
+    }
+
     const smtpPort = parseInt(smtpPortRaw, 10);
     if (isNaN(smtpPort) || smtpPort <= 0 || smtpPort > 65535) {
       console.error("[send-email] Server Configuration Error: Invalid SMTP_PORT value.");
