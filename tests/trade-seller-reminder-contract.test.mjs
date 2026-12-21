@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const root = process.cwd();
 const migration = readFileSync(
-  `${root}/supabase/migrations/20261221153500_trade_seller_reminder_after_ten_minutes.sql`,
+  `${root}/supabase/migrations/20261221154551_trade_seller_reminder_after_ten_minutes.sql`,
   'utf8',
 );
 const route = readFileSync(
