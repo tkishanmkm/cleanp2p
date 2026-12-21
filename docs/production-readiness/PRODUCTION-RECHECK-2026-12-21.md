@@ -190,3 +190,14 @@ A focused service-layer review found privileged PostgREST errors being logged as
 - Current verification: production-hardening exit 0, TypeScript exit 0, worker bundle 641.3 KB, production dependency audit 0 vulnerabilities, migration prefix preflight 647/647, diff check PASS, Next.js 15.5.31 production build exit 0 with 31/31 static pages.
 
 The change does not alter service-role authority, actor binding, platform kill switches, escrow settlement gates, or worker release capabilities.
+
+
+## 11. Internal transfer and P2P trade-action RPC error redaction — current
+
+The internal transfer route no longer returns database-controlled `error` or unrecognised `code` fields. It maps only exact reviewed SQL-domain codes to static messages; unknown codes receive a generic rejection. RPC/fee/notification/outer exception logs now use `safeErrorLabel`.
+
+The P2P trade action route no longer logs raw `mark_p2p_trade_paid`/legacy expiry messages or returns database-supplied success text for escrow release/cancel/expiry. System-message, notification and outer exception logs are sanitised. The legacy expiry call remains behind an unconditional 503 guard until atomic refund accounting is verified.
+
+Verification: financial error contract 2/2; isolated internal-transfer/escrow contract suite 25/25; production-hardening exit 0; typecheck exit 0; worker build 641.3 KB; prod dependency audit 0 vulnerabilities; local migration preflight 647/647; diff check pass; Next.js 15.5.31 build exit 0, 31/31 static pages.
+
+The full hosted financial integration suite was not run because no dedicated disposable Supabase project/mutation opt-in is configured. An attempted isolated flow correctly stopped at its explicit test-only environment guard before database activity. This remains a release validation gap, not a passing integration test.

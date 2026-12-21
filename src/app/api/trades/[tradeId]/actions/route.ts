@@ -6,6 +6,7 @@ import { isProductionFundsMovementReleased } from '@/lib/security/production-fun
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 import { enforceSupabaseMfaAal2 } from '@/lib/security/supabase-mfa';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { recordP2PCancellationAttribution } from '@/lib/p2p-safety/p2p-policy';
 
 export const dynamic = 'force-dynamic';
@@ -260,8 +261,11 @@ export async function POST(
       });
 
       if (rpcError || !rpcData || rpcData.success !== true) {
-        const errorMsg = rpcError?.message || rpcData?.message || 'Failed to mark trade as paid.';
-        console.error('mark_p2p_trade_paid RPC failed:', errorMsg);
+        console.error('mark_p2p_trade_paid RPC failed safely.', {
+          errorCode: rpcError
+            ? safeErrorLabel(rpcError)
+            : safeErrorLabel({ code: typeof rpcData?.code === 'string' ? rpcData.code : 'UNKNOWN' }),
+        });
         return NextResponse.json({ error: 'Failed to mark trade as paid.' }, { status: 400 });
       }
 
@@ -282,7 +286,7 @@ export async function POST(
           sellerUsername: sellerName
         });
       } catch (sysErr) {
-        console.warn('System message insert warning:', sysErr);
+        console.warn('System message insert failed safely.', { errorCode: safeErrorLabel(sysErr) });
       }
 
       // Notification for seller
@@ -299,7 +303,7 @@ export async function POST(
             created_at: now
           }, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true }).select().maybeSingle();
         } catch (notifErr) {
-          console.warn('Notification insert warning:', notifErr);
+          console.warn('Notification insert failed safely.', { errorCode: safeErrorLabel(notifErr) });
         }
       }
 
@@ -441,7 +445,7 @@ export async function POST(
           coinSymbol
         });
       } catch (msgErr) {
-        console.warn('System message insert warning:', msgErr);
+        console.warn('System message insert failed safely.', { errorCode: safeErrorLabel(msgErr) });
       }
 
       if (trade?.buyer_id) {
@@ -457,11 +461,11 @@ export async function POST(
             created_at: now
           }, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true }).select().maybeSingle();
         } catch (notifErr) {
-          console.warn('Notification insert warning:', notifErr);
+          console.warn('Notification insert failed safely.', { errorCode: safeErrorLabel(notifErr) });
         }
       }
 
-      return NextResponse.json({ success: true, message: rpcData?.message || 'Escrow released successfully.' });
+      return NextResponse.json({ success: true, message: 'Escrow released successfully.' });
     }
 
     if (action === 'CANCEL_TRADE') {
@@ -506,7 +510,7 @@ export async function POST(
           type: 'TRADE_CANCELLED'
         });
       } catch (msgErr) {
-        console.warn('System message insert warning:', msgErr);
+        console.warn('System message insert failed safely.', { errorCode: safeErrorLabel(msgErr) });
       }
 
       await recordP2PCancellationAttribution(adminClient, {
@@ -531,11 +535,11 @@ export async function POST(
             created_at: now
           }, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true }).select().maybeSingle();
         } catch (notifErr) {
-          console.warn('Notification insert warning:', notifErr);
+          console.warn('Notification insert failed safely.', { errorCode: safeErrorLabel(notifErr) });
         }
       }
 
-      return NextResponse.json({ success: true, message: rpcData?.message || 'Trade cancelled successfully.' });
+      return NextResponse.json({ success: true, message: 'Trade cancelled successfully.' });
     }
 
     if (action === 'EXPIRE_TRADE') {
@@ -614,9 +618,12 @@ export async function POST(
       });
 
       if (rpcError || !rpcData || rpcData.success !== true) {
-        const errorMsg = rpcError?.message || rpcData?.message || 'Failed to expire trade.';
-        console.error('expire_p2p_trade RPC failed:', errorMsg);
-        return NextResponse.json({ error: 'Failed to mark trade as paid.' }, { status: 400 });
+        console.error('expire_p2p_trade RPC failed safely.', {
+          errorCode: rpcError
+            ? safeErrorLabel(rpcError)
+            : safeErrorLabel({ code: typeof rpcData?.code === 'string' ? rpcData.code : 'UNKNOWN' }),
+        });
+        return NextResponse.json({ error: 'Failed to expire trade.' }, { status: 409 });
       }
 
       try {
@@ -625,7 +632,7 @@ export async function POST(
           type: 'TRADE_EXPIRED',
         });
       } catch (msgErr) {
-        console.warn('System message insert warning:', msgErr);
+        console.warn('System message insert failed safely.', { errorCode: safeErrorLabel(msgErr) });
       }
 
       const participantIds = [trade.buyer_id, trade.seller_id].filter(Boolean);
@@ -644,12 +651,12 @@ export async function POST(
         } catch (_) {}
       }
 
-      return NextResponse.json({ success: true, message: rpcData?.message || 'Trade expired successfully.' });
+      return NextResponse.json({ success: true, message: 'Trade expired successfully.' });
     }
 
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
-  } catch (err: any) {
-    console.error('Error in trade action handler:', err);
+  } catch (err: unknown) {
+    console.error('Trade action handler failed safely.', { errorCode: safeErrorLabel(err) });
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }

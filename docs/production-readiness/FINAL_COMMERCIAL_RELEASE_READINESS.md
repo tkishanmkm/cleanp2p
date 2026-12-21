@@ -162,3 +162,8 @@ A source audit across all customer deposit ingress providers removed full intern
 ## Privileged Error-Disclosure Hardening Addendum — 2026-12-21
 
 Platform-control, escrow reservation, bulk administrator operations and chain fee estimation now use safe error labels in server logs and static client-facing failure messages. Platform-control failures still invalidate cached controls and fail closed; escrow/bulk-admin operations do not leak Postgres error messages to clients. New regression contract 4/4 and existing platform/escrow identity suites 9/9 pass, included in the integrated hardening gate. TypeScript, worker build, zero-vulnerability production audit, 647/647 migration prefix check, diff check and Next.js 31/31 static-page production build all pass locally.
+
+
+## Internal Transfer and P2P Error-Disclosure Hardening — 2026-12-21
+
+The internal transfer API now maps only reviewed SQL-domain codes to static messages and no longer forwards database RPC text; unknown codes return a generic rejection. P2P trade paid/release/cancel/expiry handlers use fixed public messages and safe error labels rather than raw database exception or success strings. New financial RPC redaction contract passes 2/2; focused transfer/escrow checks pass 25/25; full production-hardening, TypeScript, worker build, production dependency audit, migration preflight, diff check and Next.js 31/31-page production build pass locally. Hosted financial integration remains unverified because no isolated disposable Supabase test project is configured; the suite's safety guard prevented any production DB use.

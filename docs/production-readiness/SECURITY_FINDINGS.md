@@ -204,3 +204,13 @@ Final verification on the working candidate: `test:production-hardening` exit 0;
 - **Integrated verification:** `bun run test:production-hardening` exit 0; `bun run typecheck` exit 0; worker build 641.3 KB; production dependency audit 0 vulnerabilities; migration preflight 647/647; diff check clean; Next.js 15.5.31 build exit 0, 31/31 static pages.
 
 No privileged operation semantics or production database/financial control state were changed by this hardening.
+
+
+### SEC-S7-11 (HIGH — Financial RPC information disclosure): Internal transfer and trade-action routes forwarded RPC error text — FIXED
+
+- **Internal wallet transfer:** `/api/wallet/transfer` previously returned the `error` string and raw `code` from the service-only `execute_internal_transfer` RPC. It also logged raw PostgREST/fee/notification exception objects. It now uses a strict, frozen allowlist of reviewed transfer-domain codes with static client messages; unknown codes map to `TRANSFER_REJECTED`. PostgREST errors use a fixed `TRANSFER_RPC_ERROR` response and `safeErrorLabel` in logs. Fee, notification and outer exceptions are also logged through safe labels.
+- **P2P trade actions:** `/api/trades/[tradeId]/actions` no longer logs raw messages from `mark_p2p_trade_paid` or `expire_p2p_trade`, no longer forwards database-provided `rpcData.message` success text for escrow release/cancel/expiry, and sanitises system-message, notification and outer exception logs. Legacy expiry remains unreachable behind its existing 503 accounting-verification guard.
+- **Regression tests:** `tests/financial-rpc-error-redaction-contract.test.mjs` asserts allowlisted transfer results and the absence of raw RPC errors/messages in wallet and P2P paths (2/2 PASS). Updated `tests/internal-transfer-participant-eligibility.test.mjs` to assert the new allowlist contract. Focused isolated transfer/escrow tests: **25/25 PASS**.
+- **Full gate:** `bun run test:production-hardening` exit 0, including the new contract; `bun run typecheck` exit 0; `bun run build:worker` 641.3 KB; `npm audit --omit=dev --audit-level=high` 0 vulnerabilities; migration preflight 647/647; `git diff --check` pass; Next.js 15.5.31 production build exit 0, 31/31 static pages.
+
+The separate hosted financial integration flow remains unverified because no dedicated disposable Supabase test project and test-only mutation credentials are configured. Its safety helper blocked execution before any database operation. No production customer balances, transfers, escrow or ledger data were used.

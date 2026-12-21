@@ -14,6 +14,32 @@ import { isProductionFundsMovementReleased } from '@/lib/security/production-fun
 import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 import { enforceSupabaseMfaAal2 } from '@/lib/security/supabase-mfa';
+import { safeErrorLabel } from '@/lib/security/safe-log';
+
+const SAFE_TRANSFER_REJECTION_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
+  TRANSFER_PARTICIPANT_REQUIRED: 'A sender and recipient are required.',
+  UNSUPPORTED_TRANSFER_ASSET: 'This asset is not supported for internal transfers.',
+  TRANSFER_ASSET_DISABLED: 'This asset is disabled or unavailable for internal transfers.',
+  RECIPIENT_NOT_FOUND: 'Recipient profile could not be resolved.',
+  SELF_TRANSFER_BLOCKED: 'You cannot transfer funds to yourself.',
+  SENDER_PROFILE_NOT_FOUND: 'Sender profile could not be verified.',
+  RECIPIENT_PROFILE_NOT_FOUND: 'Recipient profile could not be verified.',
+  USER_BLOCKED_TRANSFER: 'This transfer is unavailable because one account has blocked the other.',
+  SENDER_ACCOUNT_RESTRICTED: 'Sender account is not eligible to transfer funds.',
+  RECIPIENT_ACCOUNT_RESTRICTED: 'Recipient account is not eligible to receive transfers.',
+  SENDER_ID_REQUIRED: 'A valid sender account is required.',
+  UNAUTHORIZED: 'The transfer request could not be authorised.',
+  IDEMPOTENCY_KEY_REQUIRED: 'A transfer request identifier is required.',
+  IDEMPOTENCY_REQUEST_INCOMPLETE: 'The transfer request is incomplete. Submit the transfer details again.',
+  IDEMPOTENCY_KEY_REUSE_CONFLICT: 'This transfer request identifier was already used with different details.',
+  PLATFORM_CONTROL_STATE_UNAVAILABLE: 'Transfers are temporarily unavailable while platform controls are verified.',
+  PLATFORM_EMERGENCY_MODE: 'Transfers are temporarily suspended.',
+  TRANSFERS_DISABLED: 'Internal transfers are currently disabled.',
+  WITHDRAWAL_APPROVAL_PENDING: 'Transfers are unavailable while a previous withdrawal awaits review.',
+  USER_EMERGENCY_FROZEN: 'This account is not eligible for internal transfers.',
+  KYC_REQUIRED: 'Identity verification is required before transferring funds.',
+  INSUFFICIENT_BALANCE: 'There is not enough available balance to complete this transfer.',
+});
 
 function parseTransferAmount(value: unknown): { decimal: string; numeric: number } | null {
   const parsed = parseStrictDecimalAmount(value, {
@@ -337,7 +363,7 @@ export async function POST(req: NextRequest) {
       const feeSettings = await getPlatformFeeSettings();
       transferFeeRate = feeSettings.platformFeePercent / 100;
     } catch (feeError) {
-      console.error('[Internal Transfer] Fee settings could not be verified:', feeError);
+      console.error('[Internal Transfer] Fee settings could not be verified.', { errorCode: safeErrorLabel(feeError) });
       return NextResponse.json({
         error: 'Transfer fee settings are temporarily unavailable. Please retry.',
         code: 'TRANSFER_FEE_CONFIG_UNAVAILABLE',
@@ -354,11 +380,11 @@ export async function POST(req: NextRequest) {
     });
 
     if (rpcError) {
-      console.error('[Internal Transfer] RPC execute_internal_transfer error:', rpcError);
+      console.error('[Internal Transfer] RPC execute_internal_transfer failed.', { errorCode: safeErrorLabel(rpcError) });
       return NextResponse.json({
-        error: 'Failed to execute internal transfer.',
-        code: rpcError.code || 'TRANSFER_RPC_ERROR',
-      }, { status: 400 });
+        error: 'Failed to execute internal transfer. Verify the transfer status before retrying.',
+        code: 'TRANSFER_RPC_ERROR',
+      }, { status: 409 });
     }
 
     // Fail closed: Ensure RPC response is valid and explicitly reports success
@@ -386,10 +412,13 @@ export async function POST(req: NextRequest) {
     const transferData = rpcResult as TransferRpcResponse | null;
 
     if (!transferData || transferData.success !== true) {
-      const errorMsg = transferData?.error || 'Failed to execute internal transfer.';
+      const candidateCode = typeof transferData?.code === 'string' ? transferData.code : '';
+      const safeCode = Object.prototype.hasOwnProperty.call(SAFE_TRANSFER_REJECTION_MESSAGES, candidateCode)
+        ? candidateCode
+        : 'TRANSFER_REJECTED';
       return NextResponse.json({
-        error: errorMsg,
-        code: transferData?.code || 'TRANSFER_REJECTED',
+        error: SAFE_TRANSFER_REJECTION_MESSAGES[safeCode] || 'The internal transfer was rejected.',
+        code: safeCode,
       }, { status: 400 });
     }
 
@@ -437,7 +466,7 @@ export async function POST(req: NextRequest) {
           created_at: new Date().toISOString(),
         });
       } catch (notifErr) {
-        console.warn('Sender transfer notification insert notice:', notifErr);
+        console.warn('Sender transfer notification insert failed safely.', { errorCode: safeErrorLabel(notifErr) });
       }
     }
 
@@ -470,7 +499,7 @@ export async function POST(req: NextRequest) {
     }, { status: 200 });
 
   } catch (err: unknown) {
-    console.error('Transfer API route error:', err);
+    console.error('Transfer API route failed safely.', { errorCode: safeErrorLabel(err) });
     return NextResponse.json({ error: 'Internal server error during transfer.' }, { status: 500 });
   }
 }
