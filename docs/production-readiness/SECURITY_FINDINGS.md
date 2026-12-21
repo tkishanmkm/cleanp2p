@@ -225,3 +225,12 @@ The separate hosted financial integration flow remains unverified because no ded
 - **Final candidate verification:** bun run test:production-hardening exit 0; TypeScript exit 0; worker bundle 643.0 KB; production dependency audit 0 vulnerabilities; migration preflight 647/647; git diff --check pass; Next.js 15.5.31 build exit 0, 31/31 static pages.
 
 Hosted financial integration remains unverified without an isolated disposable Supabase project and explicit test-only mutation credentials. No production customer data or balances were used.
+
+
+### SEC-S7-13 (MEDIUM — Privileged admin diagnostics): Admin user-detail and action handlers logged raw exceptions — FIXED
+
+- GET and POST /api/admin/users/[userId] previously logged the full thrown exception object in their outer catch blocks.
+- Both handlers now log only safeErrorLabel(err) and continue returning a static HTTP 500 response.
+- The adjacent admin balance-adjustment route was reviewed: it returns only the explicit AdminBalanceAdjustmentError domain class; the adjustment service masks PostgREST failures with fixed messages/codes, so no further change to that typed response was necessary.
+- Added tests/admin-user-error-redaction-contract.test.mjs (2/2 PASS) and wired it into test:production-hardening.
+- Full integrated verification: production-hardening exit 0; typecheck exit 0; worker build 643.0 KB; production dependency audit 0 vulnerabilities; migration prefix preflight 647/647; diff check pass; Next.js 15.5.31 build exit 0, 31/31 static pages.

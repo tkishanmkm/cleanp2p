@@ -173,3 +173,8 @@ The internal transfer API now maps only reviewed SQL-domain codes to static mess
 The authenticated wallet deposit-registration route no longer returns the raw service-role RPC row; it returns a minimal no-store receipt and preserves the canonical parser's credited field separately from alreadyProcessed. Transfer/withdrawal history, wallet balance and deposit-address error logging now uses safe labels. Sweeper/gas-funding/recovery persistence and result objects no longer contain raw provider/database exception text; bounded context and strict custody/envelope machine codes are retained.
 
 Verification: 14/14 privileged/financial/wallet/sweeper redaction contracts; 7/7 deposit ingress/API checks; 5/5 worker custody boundary checks; full production-hardening exit 0; TypeScript exit 0; worker bundle 643.0 KB; production dependency audit 0 vulnerabilities; 647/647 migration preflight; diff check pass; Next.js 15.5.31 build exit 0 with 31/31 static pages. Hosted financial integration remains unverified without an isolated disposable Supabase environment; no production financial data was used.
+
+
+## Admin User-Route Diagnostic Redaction — 2026-12-21
+
+Admin user-detail and user-action handlers now log only safe exception labels and preserve generic client errors. The balance adjustment endpoint was reviewed; typed domain errors are fixed and service-level PostgREST errors are masked. Contract test 2/2 passes and is part of the integrated production-hardening gate. Typecheck, worker build, production dependency audit, migration preflight, diff check and Next.js 31/31-page build passed locally.

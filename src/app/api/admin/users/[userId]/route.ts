@@ -6,6 +6,7 @@ import { enforceApiRateLimit } from "@/lib/security/api-rate-limit";
 import { fetchAllSupabaseRows } from "@/lib/supabase/fetch-all-pages";
 import { normalizePrimaryWalletAssetBalance } from "@/lib/wallet-balance-normalization";
 import { isProductionFundsMovementReleased } from "@/lib/security/production-funds-readiness";
+import { safeErrorLabel } from "@/lib/security/safe-log";
 
 export const dynamic = "force-dynamic";
 
@@ -264,8 +265,8 @@ export async function GET(
         auditLogs: auditLogs || [],
       },
     });
-  } catch (err: any) {
-    console.error("[API/ADMIN/USER_DETAILS] Error:", err);
+  } catch (err: unknown) {
+    console.error("[API/ADMIN/USER_DETAILS] Failed safely.", { errorCode: safeErrorLabel(err) });
     return NextResponse.json(
       { success: false, error: "Internal server error" },
       { status: 500 }
@@ -525,8 +526,8 @@ export async function POST(
     }
 
     return NextResponse.json({ success: false, error: "Unsupported action" }, { status: 400 });
-  } catch (err: any) {
-    console.error("[API/ADMIN/USER_ACTION] Error:", err);
+  } catch (err: unknown) {
+    console.error("[API/ADMIN/USER_ACTION] Failed safely.", { errorCode: safeErrorLabel(err) });
     return NextResponse.json(
       { success: false, error: "Internal server error" },
       { status: 500 }

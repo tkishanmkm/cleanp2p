@@ -210,3 +210,10 @@ The full hosted financial integration suite was not run because no dedicated dis
 - Added and wired wallet/sweeper regression contracts: 14/14 privileged/financial/wallet/sweeper error-redaction assertions, 7/7 deposit-ingress/API assertions, and 5/5 worker custody boundary assertions.
 - Full integrated test:production-hardening: exit 0; bun run typecheck: exit 0; bun run build:worker: 643.0 KB; npm audit --omit=dev --audit-level=high: zero vulnerabilities; migration preflight 647/647; git diff --check: pass; Next.js 15.5.31 production build: exit 0, 31/31 static pages.
 - The separate hosted financial integration test remains skipped/blocked by its test-only guard because no disposable Supabase environment and mutation opt-in are configured. The latest full run did not use production database credentials for tests.
+
+
+## 13. Admin user detail/action error-log redaction — current
+
+The full-admin user detail and user action endpoints now log only safe error labels for unhandled exceptions; their client responses remain static HTTP 500. The admin balance-adjustment route was reviewed and retains only typed, fixed domain errors from its service, with PostgREST errors masked before reaching the route.
+
+The 2/2 admin user error-redaction contract is wired into the standard release gate. Current integrated verification: production-hardening exit 0, TypeScript exit 0, worker build 643.0 KB, production dependency audit zero vulnerabilities, 647/647 migration prefixes, diff check clean, Next.js build exit 0 with 31/31 pages.
