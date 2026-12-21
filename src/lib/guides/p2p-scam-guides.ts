@@ -21,7 +21,7 @@ export interface P2PScamGuideSpec {
   references: P2PGuideRefSource[];
 }
 
-export const P2P_GUIDE_LAST_REVIEWED = '2026-12-17';
+export const P2P_GUIDE_LAST_REVIEWED = '2026-12-21';
 
 export const P2P_OFFICIAL_SOURCES: P2PGuideRefSource[] = [
   { label: 'Binance P2P: How to Avoid Scams & Fraud', url: 'https://www.binance.com/en/support/faq/detail/360043895111' },
@@ -186,8 +186,8 @@ export const P2P_SCAM_AND_POLICY_GUIDES: P2PScamGuideSpec[] = [
     buyerSees: 'Fake off-platform payment portals asking for card OTP, netbanking credentials, or wallet seeds.',
     sellerSees: 'Fake system/moderator emails or messages claiming "Payment Verified by WAYONES Escrow Bot — Release Now".',
     howToAvoid: [
-      'Keep all communication inside official WAYONES trade chat (`wayones.onrender.com`).',
-      'WAYONES system messages are cryptographically isolated server-side and can NEVER instruct you to ignore your own bank ledger or reveal OTPs/passwords/private keys.',
+      'Keep all communication inside the official Wayones trade chat. Do not move payment discussions to messaging apps, private email, or social media.
+      'Official in-app system notices never replace your own bank verification and never require you to reveal OTPs, passwords, recovery phrases, or private keys.',
       'Never install remote-access software (AnyDesk, TeamViewer, RustDesk, QuickSupport) for any counterparty or caller.',
     ],
     whatIfOccurs: [
@@ -269,7 +269,7 @@ export const P2P_SCAM_AND_POLICY_GUIDES: P2PScamGuideSpec[] = [
     whatIfOccurs: [
       'Upload your official bank PDF + unedited screen video in Dispute chat, or click Submit Appeal in My Ads / P2P Safety Status.',
     ],
-    howToReport: 'Use Dispute upload for trade funds; use Submit Appeal (`/api/p2p/appeals`) for responsibility strikes or cooldowns.',
+    howToReport: 'Use the Dispute and Report controls inside the relevant trade or the in-app appeal area for responsibility strikes and cooldowns. Include the trade reference and a factual timeline.',
     evidenceToPreserve: [
       'Unedited video recording starting from phone home screen -> opening bank app -> transaction detail -> UTR.',
       'Bank downtime alerts or error screenshots if claiming bank outage.',
@@ -286,7 +286,7 @@ export const P2P_SCAM_AND_POLICY_GUIDES: P2PScamGuideSpec[] = [
     whatIs: 'WAYONES enforces balanced anti-spam and reliability rules so liquidity stays responsive, spam listings cannot flood orderbooks, and active trades stay focused.',
     howAppears: 'Accounts experience an atomic limit of 3 active P2P trades simultaneously, automatic capacity pausing at 3/3 (with automatic restoration ONLY when active trades drop below 3 and no manual/admin pause exists), max 3 active ads per asset/fiat/direction pair, and verified 3-strike penalties for confirmed seller non-response.',
     buyerSees: 'Three at-fault buyer cancellations within 24h (or repeated consecutive unpaid timeouts) trigger a 24h buy-side cooldown. No-fault or platform outages NEVER count.',
-    sellerSees: 'Offline ad-opening protection (`record_ad_offline_open_attempt`) pauses an unresponsive offline ad separately from the 3-strike seller non-response rule (3 confirmed order failures in 7 days -> 6h cooldown; 2nd in 30d -> 12h; 3rd -> 24h + admin review). Advertisers also maintain an 80% 30-day completion floor after 5 valid orders.',
+    sellerSees: 'If you are unavailable, pause your advertisement before stepping away. Repeated missed responses can lead to temporary limits or a review of trading eligibility. Advertisers should keep their completion rate reliable and respond promptly to active trades.',
     howToAvoid: [
       'Pause ads manually whenever you step away so buyers do not trigger offline pauses or missed deadlines.',
       'Focus on completing active orders cleanly rather than holding >3 stalled orders.',
@@ -300,6 +300,70 @@ export const P2P_SCAM_AND_POLICY_GUIDES: P2PScamGuideSpec[] = [
     ],
     supportCanAndCannot: 'Moderators verify event responsibility logs and restore capacity/reputation when platform outages, buyer no-shows, or KYC mismatches caused cancellation.',
     references: [P2P_OFFICIAL_SOURCES[4], P2P_OFFICIAL_SOURCES[6], P2P_OFFICIAL_SOURCES[9]],
+  },
+  {
+    slug: 'account-security-and-recovery',
+    titleKey: 'p2pGuides.g_security_title',
+    descKey: 'p2pGuides.g_security_desc',
+    badgeText: 'Account Safety • Access & Recovery',
+    lastReviewed: P2P_GUIDE_LAST_REVIEWED,
+    whatIs: 'Account security means protecting the credentials and recovery methods used to access your account, reviewing active sessions, and keeping private identity information away from counterparties and impersonators.',
+    howAppears: 'A caller or chat participant asks for a one-time code, password, recovery phrase, screen sharing, remote access, or a link that claims your account must be unlocked immediately.',
+    buyerSees: 'You may receive unexpected sign-in prompts or messages pretending that a payment is blocked until you share an authentication code.',
+    sellerSees: 'A counterparty may impersonate support and ask you to reveal a code or install a remote-access tool before they pay.',
+    howToAvoid: [
+      'Use a unique, strong password for your Wayones account and a different password for your email account.',
+      'Enable an authenticator-based second factor when available and store recovery codes offline in a private place.',
+      'Review signed-in devices periodically and end sessions you do not recognize.',
+      'Never disclose one-time codes, passwords, recovery phrases, private keys, or screen-sharing access to another person.',
+      'Open the Wayones website using your own saved bookmark rather than a link sent by a counterparty.',
+    ],
+    whatIfOccurs: [
+      'Stop the conversation and do not approve an unexpected authentication prompt.',
+      'Change your password from a trusted device and secure the email account connected to Wayones.',
+      'End unknown sessions, re-check two-factor settings, and contact support through the in-app Help area.',
+      'If a trade is active, do not release escrow until its payment and account security issues are resolved.',
+    ],
+    howToReport: 'Report impersonation or account access concerns through the in-app Help and Report controls. Include the time, affected trade reference, and a brief factual description.',
+    evidenceToPreserve: [
+      'The original message or email with sender information and timestamps.',
+      'A screenshot of an unexpected sign-in or authentication prompt, with one-time codes hidden.',
+      'The trade reference and a timeline of actions taken after the suspicious contact.',
+    ],
+    supportCanAndCannot: 'Support can review account access events, help secure the account, and assess a reported trade. Support will never need your password, one-time code, recovery phrase, or private key.',
+    references: [P2P_OFFICIAL_SOURCES[5], P2P_OFFICIAL_SOURCES[10]],
+  },
+  {
+    slug: 'safe-payment-and-release-checklist',
+    titleKey: 'p2pGuides.g_release_title',
+    descKey: 'p2pGuides.g_release_desc',
+    badgeText: 'Trade Safety • Payment & Release',
+    lastReviewed: P2P_GUIDE_LAST_REVIEWED,
+    whatIs: 'A safe release process confirms that the exact agreed fiat amount has actually settled into the seller’s own receiving account before escrow is released.',
+    howAppears: 'A buyer marks the trade as paid and asks for immediate release while showing a screenshot, an SMS, a pending transfer, or a message from a different person.',
+    buyerSees: 'A careful seller may wait until the credit is visible in the official bank ledger. This is a normal safety check and does not mean the seller is refusing to trade.',
+    sellerSees: 'You must compare the credited amount, currency, sender identity, reference and settlement status with the trade details before releasing.',
+    howToAvoid: [
+      'Open your bank app independently and verify the credit in the account ledger, not only in a notification banner.',
+      'Match the amount and currency exactly with the trade. Check for pending, reversed, returned, or split transfers.',
+      'Check that the sender is the trade buyer and that no unrelated account is involved.',
+      'Never release because of a receipt image, forwarded email, SMS, or a promise that the bank will update later.',
+      'Use the trade room for questions and record any mismatch before taking action.',
+    ],
+    whatIfOccurs: [
+      'Keep escrow locked and explain in trade chat which payment detail is not yet verified.',
+      'Ask the buyer to wait while you check your official receiving account.',
+      'Open a dispute when the amount, sender, or settlement status cannot be reconciled.',
+      'Do not send an overpayment back to a different account or wallet.',
+    ],
+    howToReport: 'Use the in-app Dispute or Report controls on the relevant trade. Keep the trade reference and bank evidence together.',
+    evidenceToPreserve: [
+      'An official bank statement or transaction detail showing amount, date, sender and reference.',
+      'The trade details and relevant chat messages.',
+      'A record of any reversal, failed transfer, partial credit, or bank warning.',
+    ],
+    supportCanAndCannot: 'Moderators can review the trade record and evidence and apply the platform dispute process. They cannot verify a bank payment solely from an edited screenshot or force a bank to settle a transfer.',
+    references: [P2P_OFFICIAL_SOURCES[0], P2P_OFFICIAL_SOURCES[2], P2P_OFFICIAL_SOURCES[3]],
   },
 ];
 
