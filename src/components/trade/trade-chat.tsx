@@ -43,6 +43,7 @@ import { MerchantBadge } from '@/components/merchant/merchant-badge';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import {
   Clock,
+  BellRing,
   Send,
   Info as InfoIcon,
   Loader2,
@@ -552,6 +553,9 @@ export function TradeChat({
   const [messages, setMessages] = useState<any[]>([]);
   const [areMessagesLoading, setAreMessagesLoading] = useState(true);
   const [newMessage, setNewMessage] = useState('');
+  const [isSendingSellerReminder, setIsSendingSellerReminder] = useState(false);
+  const [hasRemindedSeller, setHasRemindedSeller] = useState(false);
+  const [clockNowMs, setClockNowMs] = useState(() => Date.now());
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [currentProfileUsername, setCurrentProfileUsername] = useState<string>('Trader');
@@ -747,6 +751,57 @@ export function TradeChat({
   const tradeId = trade?.id;
   const isBuyer = currentUserId === (trade?.buyerId || trade?.buyer_id);
   const userRoleLabel = isBuyer ? t('tradeChat.roleBuyer') : t('tradeChat.roleSeller');
+  const paidAtValue = trade?.paid_at || trade?.marked_paid_at || trade?.paidAt;
+  const paidAtMs = paidAtValue ? new Date(paidAtValue).getTime() : 0;
+  const paidAgeMs = Number.isFinite(paidAtMs) && paidAtMs > 0 ? clockNowMs - paidAtMs : 0;
+  const sellerReminderWaitMs = Math.max(0, 10 * 60 * 1000 - paidAgeMs);
+  const canRemindSeller = isBuyer &&
+    tradeStatus === 'paid' &&
+    !isTradeStopped &&
+    !isDisputed &&
+    paidAgeMs >= 10 * 60 * 1000;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    setHasRemindedSeller(false);
+    setIsSendingSellerReminder(false);
+  }, [tradeId]);
+
+  const handleRemindSeller = async () => {
+    if (!tradeId || !canRemindSeller || isSendingSellerReminder || hasRemindedSeller) return;
+    setIsSendingSellerReminder(true);
+    try {
+      const response = await fetch(`/api/trades/${encodeURIComponent(String(tradeId))}/actions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ action: 'REMIND_SELLER' }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.success !== true) {
+        throw new Error(typeof result?.error === 'string' ? result.error : 'Unable to remind the seller.');
+      }
+      setHasRemindedSeller(true);
+      toast({
+        title: result.notificationCreated ? 'Seller reminded' : 'Reminder already sent',
+        description: result.emailSent
+          ? 'The seller received a Wayones notification and an email.'
+          : 'The seller was notified in Wayones. Email delivery is not confirmed yet.',
+      });
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Reminder not sent',
+        description: error instanceof Error ? error.message : 'Please retry in a moment.',
+      });
+    } finally {
+      setIsSendingSellerReminder(false);
+    }
+  };
 
   // The canonical database status trigger records duration_seconds atomically
   // when escrow enters a completed/released state. Do not write trade rows from
@@ -1548,6 +1603,28 @@ export function TradeChat({
       </CardContent>
 
       <CardFooter className="border-t border-border/60 p-3 flex flex-col gap-2">
+        {hasRemindedSeller ? (
+          <div className="flex w-full items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300" role="status" aria-live="polite">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>Seller reminder sent for this trade.</span>
+          </div>
+        ) : canRemindSeller ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={handleRemindSeller}
+            disabled={isSendingSellerReminder}
+            className="w-full justify-center gap-2 border-primary/30 text-primary hover:bg-primary/5"
+          >
+            {isSendingSellerReminder ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}
+            {isSendingSellerReminder ? 'Sending reminder…' : 'Remind seller'}
+          </Button>
+        ) : isBuyer && tradeStatus === 'paid' && paidAgeMs > 0 && !isDisputed && !isTradeStopped && sellerReminderWaitMs > 0 ? (
+          <p className="w-full px-1 text-center text-[11px] text-muted-foreground" role="status">
+            Remind seller will be available in {Math.ceil(sellerReminderWaitMs / 60_000)} minute(s).
+          </p>
+        ) : null}
         <form onSubmit={handleSendMessage} className="w-full space-y-2">
           <input
             type="file"
