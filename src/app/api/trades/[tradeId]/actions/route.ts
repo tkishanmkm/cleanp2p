@@ -7,6 +7,7 @@ import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 import { enforceSupabaseMfaAal2 } from '@/lib/security/supabase-mfa';
 import { safeErrorLabel } from '@/lib/security/safe-log';
+import { sendTradeSellerReminderEmail } from '@/lib/email/tradeSellerReminderEmail';
 import { recordP2PCancellationAttribution } from '@/lib/p2p-safety/p2p-policy';
 
 export const dynamic = 'force-dynamic';
@@ -130,6 +131,83 @@ export async function POST(
     if (trade?.seller_id) {
       const { data: sp } = await adminClient.from('public_profiles').select('username').eq('id', trade.seller_id).maybeSingle();
       if (sp?.username) sellerName = sp.username;
+    }
+
+    if (action === 'REMIND_SELLER') {
+      if (!trade) {
+        return NextResponse.json({ error: 'Trade not found.' }, { status: 404 });
+      }
+      if (trade.buyer_id !== user.id) {
+        return NextResponse.json({ error: 'Only the buyer can remind the seller.' }, { status: 403 });
+      }
+      if (!trade.seller_id || trade.seller_id === user.id) {
+        return NextResponse.json({ error: 'A valid seller is required for this reminder.' }, { status: 409 });
+      }
+
+      // The database validates the actual paid timestamp, ten-minute delay,
+      // trade terminal/dispute state, buyer identity and one-per-trade bell
+      // notification under a row lock. The browser clock is never trusted.
+      const { data: reminderData, error: reminderError } = await adminClient.rpc(
+        'request_trade_seller_reminder',
+        { p_trade_id: actualTradeId, p_caller_id: user.id },
+      );
+
+      if (reminderError || !reminderData || reminderData.success !== true) {
+        const code = reminderError?.code || null;
+        const message = typeof reminderError?.message === 'string' ? reminderError.message : '';
+        const status = code === '42501' ? 403 : code === 'P0002' ? 404 : 409;
+        const publicMessage = message.includes('ten minutes')
+          ? 'You can remind the seller ten minutes after marking the trade as paid.'
+          : message.includes('Only the trade buyer')
+            ? 'Only the buyer can remind the seller.'
+            : 'This trade is not eligible for a seller reminder.';
+        console.warn('[trades/actions] Seller reminder rejected.', { code });
+        return NextResponse.json({ error: publicMessage }, { status });
+      }
+
+      let emailSent = reminderData.email_status === 'SENT';
+      if (reminderData.should_send_email === true) {
+        const emailResult = await sendTradeSellerReminderEmail({
+          tradeId: actualTradeId,
+          publicId: trade.public_id || trade.trade_id || actualTradeId,
+          sellerId: trade.seller_id,
+          buyerUsername: buyerName,
+          asset: trade.asset_code || trade.asset || trade.crypto || trade.coin || 'USDT',
+          cryptoAmount: trade.crypto_amount ?? trade.amount ?? trade.amount_crypto ?? '',
+          fiatAmount: trade.fiat_amount ?? trade.total_fiat ?? '',
+          fiatCurrency: trade.fiat_currency || 'USD',
+        });
+
+        const nextEmailStatus = emailResult.success ? 'SENT' : 'FAILED';
+        const { error: emailStateError } = await adminClient
+          .from('trade_seller_reminders')
+          .update({
+            email_status: nextEmailStatus,
+            email_sent_at: emailResult.success ? new Date().toISOString() : null,
+            email_error_code: emailResult.success ? null : (emailResult.errorCode || 'EMAIL_DISPATCH_FAILED'),
+            updated_at: new Date().toISOString(),
+          })
+          .eq('trade_id', actualTradeId)
+          .eq('email_status', 'SENDING');
+
+        if (emailStateError) {
+          console.error('[trades/actions] Reminder email state could not be persisted.', {
+            errorCode: safeErrorLabel(emailStateError),
+          });
+        }
+        emailSent = emailResult.success;
+      }
+
+      return NextResponse.json({
+        success: true,
+        notificationCreated: reminderData.created === true,
+        alreadyReminded: reminderData.created !== true,
+        emailSent,
+        emailStatus: emailSent ? 'SENT' : (reminderData.should_send_email === true ? 'FAILED' : (reminderData.email_status || 'PENDING')),
+        message: reminderData.created === true
+          ? (emailSent ? 'Seller reminded successfully.' : 'The seller was notified in Wayones. Email delivery is pending configuration or retry.')
+          : 'The seller has already been reminded for this trade.',
+      });
     }
 
     if (action === 'MARK_PAID') {
