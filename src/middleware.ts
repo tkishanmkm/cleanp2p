@@ -415,7 +415,7 @@ export async function middleware(request: NextRequest) {
       }
     }
 
-    // Redirect legacy admin routes (/admin, /admin/*, /adminanarayan, /adminanarayan/*) to canonical /adminnarayan
+    // Legacy admin aliases resolve only after canonical admin identity verification.
     const isLegacyAdminRoute = 
       url.pathname === '/admin' || 
       url.pathname.startsWith('/admin/') || 
@@ -629,8 +629,6 @@ export async function middleware(request: NextRequest) {
       pathname.startsWith('/contact/') || pathname === '/faq' || pathname === '/terms' || pathname === '/policy' || pathname === '/privacy' || pathname === '/guides' || pathname.startsWith('/guides/') ||
       pathname.startsWith('/users/') ||
       pathname.startsWith('/user/') ||
-      pathname === '/adminnarayan/login' ||
-      pathname.startsWith('/adminnarayan/login/') ||
       pathname === '/robots.txt' ||
       pathname === '/sitemap.xml' ||
       pathname === '/api/health' ||
