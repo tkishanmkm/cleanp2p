@@ -344,10 +344,18 @@ test(
       const loopbackHttpsFetch: typeof fetch = async (input, init) => {
         const u = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
         assert.equal(u.protocol, 'https:');
-        return fetch(`http://127.0.0.1:${gwPort}${u.pathname}`, {
+        const response = await fetch(`http://127.0.0.1:${gwPort}${u.pathname}`, {
           ...init,
           signal: init?.signal ?? undefined,
         });
+        if (!response.ok) {
+          const payload = await response.clone().json().catch(() => null) as { error?: unknown } | null;
+          const errorCode = typeof payload?.error === 'string' && /^[A-Z0-9_:-]{1,160}$/.test(payload.error)
+            ? payload.error
+            : 'UNCLASSIFIED_GATEWAY_REJECTION';
+          console.error(`[Custody Rust E2E] Gateway rejected request: HTTP ${response.status} ${errorCode}`);
+        }
+        return response;
       };
 
       const adapter = new RemoteKmsSignerAdapter(
