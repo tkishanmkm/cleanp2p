@@ -584,7 +584,7 @@ pub fn compute_canonical_signing_intent_digest(intent: &SigningIntentContract) -
                 allowlisted.unwrap_or(serde_json::Value::Null),
                 ctx.kyt_decision,
                 ctx.kyt_screening_id,
-                approvals.unwrap_or(serde_json::Value::Null),
+                approvals,
                 ctx.calldata_hex.as_ref().map(|s| s.trim().to_lowercase()),
                 utxo_inputs.unwrap_or(serde_json::Value::Null),
                 utxo_outputs.unwrap_or(serde_json::Value::Null),
