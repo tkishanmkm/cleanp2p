@@ -54,6 +54,17 @@ Project: `eaiwgfxoiwxepinvcykg`, PostgreSQL 17.6.1.166.
 
 The hosted database exposes the durable contracts including `reserve_custody_signer_operation_v2`, `record_custody_signer_outcome`, the policy-attestation read/finalize contracts and replay-claim contract. Source inspection did not find calls to these lifecycle RPCs in the withdrawal or sweeper signing code. It also did not find an application policy-attestor implementation that produces/verifies the required independently signed approval attestation.
 
+The verified SQL contracts make the missing pieces concrete:
+
+- `record_authoritative_custody_approval` requires a full active administrator, rejects self-approval and support admins, and accepts only a recent AAL2 verification timestamp. The current `/api/admin/withdrawals/approve` route still calls legacy `approve_withdrawal`; it does not write this durable approval and does not enforce Supabase AAL2 for this approval.
+- `consume_authoritative_custody_approvals` rechecks withdrawal governance, KYC/account restrictions, password-change hold, per-transaction and rolling 24-hour limits, and exact source/destination/amount/maximum-fee binding. It reserves one or two matching approvals for the attestation flow.
+- `finalize_authoritative_custody_approval_reservation` checks the approval claims and stores a 128-hex-character signature plus an opaque attestor key ID, but its SQL body does not cryptographically verify the signature or establish a trust root. The app must verify the attestor signature against a pinned public-key/algorithm contract. No such verifier, trusted-key configuration, canonical payload specification or attestor endpoint exists in this source checkout. The 256-bit HMAC used by the signer transport is not a substitute for this detached approval signature.
+- `reserve_custody_signer_operation_v2` requires a fresh, complete, non-partial, non-deprecated `APPROVED` KYT evidence row, plus an attestation ID and attestor key ID. It enforces durable request/idempotency/operation/attestation replay locks.
+- `record_custody_signer_outcome` requires a signing-session ID for `SIGNING`; `SIGNED` additionally requires the exact transaction hash, signed-envelope SHA-256, a session ID and a quorum-sized set of distinct positive peer IDs. The current `SignedTransactionEnvelope` has no signing-session ID or participating-peer list, so the app cannot honestly populate a production `SIGNED` record from the current response.
+- The three withdrawal signing call sites and sweeper signing helper still call `signCanonicalIntent` directly. They do not reserve an operation, persist `SIGNING`/`SIGNED`/`FAILED` transitions, or correlate the signer output with the durable audit trail.
+
+No cryptographic signature algorithm or key encoding is assumed here. The DB column's 64-byte length alone is insufficient evidence that the value is a valid Ed25519 or secp256k1 signature. The authoritative migration source and intended attestor protocol must be recovered/confirmed before building the verifier or mutating production schema.
+
 Therefore the green database readiness result is not equivalent to a completed, durable signing lifecycle. This must be wired and tested as one atomic, fail-closed flow before any production signer release.
 
 ### No real non-exportable signer is provisioned
