@@ -1,7 +1,7 @@
 use wayones_custody_signer::state::{DurableState, ReservationCheck, SignedTransactionEnvelope};
 
 #[test]
-fn signed_idempotency_replay_returns_cached_envelope_before_request_replay_guard() {
+fn signed_idempotency_replay_requires_fresh_request_id_and_returns_cached_envelope() {
     let state = DurableState::open_in_memory_test_only().expect("test state");
     let digest = "ab".repeat(32);
     let original_request_id = "11111111-2222-4333-8444-555555555555";
@@ -41,28 +41,39 @@ fn signed_idempotency_replay_returns_cached_envelope_before_request_replay_guard
         .complete_gateway_intent(Some(idempotency_key), operation_id, &digest, &envelope)
         .expect("persist signed envelope");
 
-    for request_id in [original_request_id, replay_request_id] {
-        let replay = state
-            .reserve_gateway_intent(
-                request_id,
-                Some(idempotency_key),
-                operation_id,
-                &digest,
-                Some(attestation_id),
-                "2026-12-21T10:00:02.000Z",
-            )
-            .expect("same-digest idempotent replay must return the stored envelope");
-        let ReservationCheck::IdempotentReplay(raw) = replay else {
-            panic!("expected cached idempotent envelope");
-        };
-        let cached: SignedTransactionEnvelope =
-            serde_json::from_str(&raw).expect("cached envelope JSON");
-        assert_eq!(cached.signing_session_id, envelope.signing_session_id);
-        assert_eq!(cached.participating_peers, envelope.participating_peers);
-        assert_eq!(cached.raw_signed_tx_hex, envelope.raw_signed_tx_hex);
-        assert_eq!(cached.tx_hash, envelope.tx_hash);
-        assert_eq!(cached.intent_digest, envelope.intent_digest);
-    }
+    let same_request_replay = state.reserve_gateway_intent(
+        original_request_id,
+        Some(idempotency_key),
+        operation_id,
+        &digest,
+        Some(attestation_id),
+        "2026-12-21T10:00:02.000Z",
+    );
+    assert_eq!(
+        same_request_replay.expect_err("reused request ID must be rejected"),
+        "CUSTODY_GATEWAY_REQUEST_REPLAY_DETECTED",
+    );
+
+    let replay = state
+        .reserve_gateway_intent(
+            replay_request_id,
+            Some(idempotency_key),
+            operation_id,
+            &digest,
+            Some(attestation_id),
+            "2026-12-21T10:00:02.000Z",
+        )
+        .expect("new request ID with the same digest must return the stored envelope");
+    let ReservationCheck::IdempotentReplay(raw) = replay else {
+        panic!("expected cached idempotent envelope");
+    };
+    let cached: SignedTransactionEnvelope =
+        serde_json::from_str(&raw).expect("cached envelope JSON");
+    assert_eq!(cached.signing_session_id, envelope.signing_session_id);
+    assert_eq!(cached.participating_peers, envelope.participating_peers);
+    assert_eq!(cached.raw_signed_tx_hex, envelope.raw_signed_tx_hex);
+    assert_eq!(cached.tx_hash, envelope.tx_hash);
+    assert_eq!(cached.intent_digest, envelope.intent_digest);
 
     let changed_digest = "cd".repeat(32);
     let conflict = state.reserve_gateway_intent(

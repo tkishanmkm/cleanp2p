@@ -350,7 +350,9 @@ test('RemoteKmsSignerAdapter enforces durable reservation, verifyReady, cryptogr
   // A fresh worker restart with matching database and signer peer history must replay.
   const env2 = await adapter2.signCanonicalIntent(intent, digest);
   assert.equal(env2.txHash, env1.txHash);
-  assert.equal(observedSignerRequestIds.at(-1), observedSignerRequestIds.at(-2));
+  assert.notEqual(observedSignerRequestIds.at(-1), observedSignerRequestIds.at(-2));
+  assert.equal(env2.signingSessionId, env1.signingSessionId);
+  assert.deepEqual(env2.participatingPeers, env1.participatingPeers);
   assert.ok(mock.auditEvents.some((e) => e.event_type === 'IDEMPOTENT_REPLAY'));
 
   // 7. Reusing same attestationId under a different idempotencyKey/operation fails at DB layer

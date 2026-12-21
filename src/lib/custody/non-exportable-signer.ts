@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readBoundedResponseText } from '@/lib/security/bounded-hex';
 import * as bitcoin from 'bitcoinjs-lib';
 import { ethers } from 'ethers';
@@ -1249,19 +1249,6 @@ const MAX_REMOTE_SIGNED_TRANSACTION_HEX_CHARS = 524_288;
 const MAX_REMOTE_SIGNER_ATTESTATION_AGE_MS = 5 * 60_000;
 const MAX_REMOTE_SIGNER_CLOCK_SKEW_MS = 30_000;
 
-function createDeterministicSignerRequestId(idempotencyKey: string, intentDigest: string): string {
-  const bytes = createHash('sha256')
-    .update(`wayones-custody-request-v1\0${idempotencyKey}\0${intentDigest.toLowerCase()}`)
-    .digest()
-    .subarray(0, 16);
-  // Encode an RFC 9562 version-8 UUID using a namespaced SHA-256 digest.
-  // This is a correlation identifier, not a secret; HMAC authenticates requests.
-  bytes[6] = (bytes[6] & 0x0f) | 0x80;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = bytes.toString('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
 function isFreshSignerAttestationTimestamp(
   value: unknown,
   nowMs = Date.now(),
@@ -1370,10 +1357,10 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
     }
 
     const durableIdempotencyKey = idempKey || `op:${intent.operationId.trim()}:${policyCheck.intentDigest}`;
-    const requestId = createDeterministicSignerRequestId(
-      durableIdempotencyKey,
-      policyCheck.intentDigest,
-    );
+    // Request IDs are one-use transport nonces. Idempotency is keyed separately
+    // by durableIdempotencyKey + intent digest; Supabase returns the original
+    // signingSessionId on replay while this retry uses a fresh request ID.
+    const requestId = randomUUID();
     let reservation:
       | Awaited<ReturnType<CustodySignerOperationStore['reserveOperation']>>
       | null = null;
