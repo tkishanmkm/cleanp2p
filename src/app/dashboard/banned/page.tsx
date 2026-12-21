@@ -56,14 +56,28 @@ export default function BannedUserDashboard() {
       setProfile(prof);
 
       // Fetch wallets with positive balance (> 0)
-      const { data: wData } = await supabase
-        .from('wallets')
-        .select('currency, balance')
+      const { data: wData, error: walletLookupError } = await supabase
+        .from('wallet_assets')
+        .select('asset_symbol, balance')
         .eq('user_id', user.id);
 
-      const positiveWallets = (wData || []).filter(
-        (w: any) => Number(w.balance || 0) > 0
-      );
+      if (walletLookupError) {
+        setWithdrawalError('Unable to load your final withdrawal balances. Please retry.');
+        setWallets([]);
+      }
+
+      // Match the canonical final-withdrawal API source and preserve PostgreSQL
+      // NUMERIC text rather than converting balances to floating point.
+      const positiveWallets = (wData || [])
+        .filter((wallet: any) => {
+          const amount = typeof wallet.balance === 'string' ? wallet.balance.trim() : '';
+          return /^\d+(?:\.\d+)?$/.test(amount) && /[1-9]/.test(amount);
+        })
+        .map((wallet: any) => ({
+          currency: String(wallet.asset_symbol || '').toUpperCase(),
+          balance: String(wallet.balance),
+        }))
+        .filter((wallet: any) => wallet.currency.length > 0);
 
       setWallets(positiveWallets);
       if (positiveWallets.length > 0) {
@@ -246,15 +260,15 @@ export default function BannedUserDashboard() {
     );
   }
 
-  const banReason = profile?.ban_reason || profile?.suspension_reason || 'No minor allowed for minor safety';
+  const banReason = profile?.ban_reason || profile?.suspension_reason || 'Your account is restricted under Wayones platform rules.';
   const hasCoins = wallets.length > 0;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-4 sm:p-6 lg:p-8">
-      <div className="w-full max-w-2xl space-y-6">
+      <div className="w-full min-w-0 max-w-2xl space-y-6">
         
         {/* Top Header Bar */}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+        <div className="flex flex-col gap-3 border-b border-slate-800 pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
             <span className="font-black text-xl tracking-tight text-white">{<LocalizedText value={"Wayones"} />}</span>
             <span className="text-xs px-2 py-0.5 rounded bg-rose-950 text-rose-400 font-semibold border border-rose-800/60">
@@ -291,13 +305,14 @@ export default function BannedUserDashboard() {
             </p>
           </div>
 
-          {/* No Appeal Entertained Notice */}
-          <div className="p-4 rounded-xl bg-rose-950/60 border border-rose-800/50 flex items-start gap-3 text-rose-200">
-            <Lock className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-            <div className="text-xs sm:text-sm leading-relaxed">
-              <span className="font-bold block text-rose-100 uppercase tracking-wide">
-                {<LocalizedText value={"\r\n                No Appeal Entertained\r\n              "} />}</span>
-              {<LocalizedText value={"\r\n              This suspension is definitive and permanent under Wayones platform security and regulatory compliance policies. Appeals, tickets, or reinstatement requests will not be entertained.\r\n            "} />}</div>
+          <div className="flex min-w-0 items-start gap-3 rounded-xl border border-rose-800/50 bg-rose-950/40 p-4 text-rose-200">
+            <Lock className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
+            <div className="min-w-0 text-xs leading-relaxed sm:text-sm">
+              <span className="mb-1 block font-bold text-rose-100">
+                <LocalizedText value={"Account access is restricted"} />
+              </span>
+              <LocalizedText value={"Some temporary responsibility and cooldown actions may have an appeal option in Support. Permanent or regulatory restrictions may not be eligible. Check the in-app Support area for the options available for this specific decision."} />
+            </div>
           </div>
         </div>
 
