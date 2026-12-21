@@ -282,6 +282,36 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (!isApprovedTier2) {
+      const { data: regulatoryDeclaration, error: declarationError } = await supabase
+        .from('kyc_regulatory_declarations')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('declaration_version', 'wayones-kyc-regulatory-2026-12-v1')
+        .limit(1)
+        .maybeSingle();
+
+      if (declarationError) {
+        console.error('[KYC INITIATE] Regulatory declaration lookup failed.', {
+          code: declarationError.code || null,
+        });
+        return NextResponse.json(
+          { error: 'Unable to verify regulatory declarations. Please retry.', code: 'KYC_REGULATORY_DECLARATION_LOOKUP_FAILED' },
+          { status: 503, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+        );
+      }
+
+      if (!regulatoryDeclaration) {
+        return NextResponse.json(
+          {
+            error: 'Both regulatory declarations are required before identity verification.',
+            code: 'KYC_REGULATORY_DECLARATIONS_REQUIRED',
+          },
+          { status: 403, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+        );
+      }
+    }
+
     // A previously approved identity must never be cleared or sent through a new
     // KYC attempt. Verification flags are compliance state, not stale UI cache.
     if (
