@@ -23,7 +23,7 @@ test('account deletion keeps the grace period and blocks deletion with active/di
   assert.match(request, /ACCOUNT_DELETION_GRACE_PERIOD_DAYS = 20/);
   assert.match(request, /ACTIVE_TRADES_BLOCK_ACCOUNT_DELETION/);
   assert.match(request, /TERMINAL_TRADE_STATUSES/);
-  assert.match(request, /ban_duration: '876000h'/);
+  assert.match(request, /deletion_scheduled_for/);
   assert.match(request, /DELETION_PENDING/);
 });
 
