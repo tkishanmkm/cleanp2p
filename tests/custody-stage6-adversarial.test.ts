@@ -458,6 +458,21 @@ test('Stage 6 Custody [14-24]: Remote gateway HMAC/replay auth, production fail-
     fetchImpl,
   );
 
+  let secureSignerTransportValidated = false;
+  const secureTransportClient = createResponseValidationClient(async (_input, init) => {
+    assert.equal(init?.method, 'POST');
+    assert.equal(init?.redirect, 'error');
+    assert.equal(init?.cache, 'no-store');
+    assert.ok(init?.signal instanceof AbortSignal);
+    secureSignerTransportValidated = true;
+    return new Response(JSON.stringify(signedEvmEnvelope), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+  await secureTransportClient.signCanonicalIntent(validEvmIntent, evmDigest);
+  assert.equal(secureSignerTransportValidated, true);
+
   // A valid transaction signature is not enough: the remote result must bind to
   // the configured key ID and include a fresh, well-formed provider attestation.
   const wrongKeyClient = createResponseValidationClient(

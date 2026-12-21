@@ -15,6 +15,7 @@ Updated `src/lib/custody/non-exportable-signer.ts`:
 - Requires a strict 32-byte transaction hash and validates optional PSBT / TRON signature metadata before reconstructing and verifying the transaction.
 - Keeps the signed transaction subject to the existing independent chain-specific intent and signature checks.
 - Preserves the remote signer’s declared provider name for audit, while explicitly not treating that self-declared label as proof of HSM hardware or provider attestation.
+- The outbound signer request already disables redirects and caching and has a 10-second timeout; the adversarial suite now asserts those transport controls remain enabled.
 
 Added adversarial cases to `tests/custody-stage6-adversarial.test.ts` for a mismatched key ID, stale/future attestation timestamp, missing provider identity, and oversized response. The existing local MPC gateway remains a non-production test fixture.
 
