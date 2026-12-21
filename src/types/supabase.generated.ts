@@ -4838,6 +4838,59 @@ export type Database = {
           },
         ]
       }
+      trade_seller_reminders: {
+        Row: {
+          buyer_id: string
+          created_at: string
+          email_attempted_at: string | null
+          email_attempts: number
+          email_error_code: string | null
+          email_sent_at: string | null
+          email_status: string
+          paid_at: string
+          requested_at: string
+          seller_id: string
+          trade_id: string
+          updated_at: string
+        }
+        Insert: {
+          buyer_id: string
+          created_at?: string
+          email_attempted_at?: string | null
+          email_attempts?: number
+          email_error_code?: string | null
+          email_sent_at?: string | null
+          email_status?: string
+          paid_at: string
+          requested_at?: string
+          seller_id: string
+          trade_id: string
+          updated_at?: string
+        }
+        Update: {
+          buyer_id?: string
+          created_at?: string
+          email_attempted_at?: string | null
+          email_attempts?: number
+          email_error_code?: string | null
+          email_sent_at?: string | null
+          email_status?: string
+          paid_at?: string
+          requested_at?: string
+          seller_id?: string
+          trade_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "trade_seller_reminders_trade_id_fkey"
+            columns: ["trade_id"]
+            isOneToOne: true
+            referencedRelation: "trades"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       trade_system_events: {
         Row: {
           created_at: string
@@ -8122,6 +8175,10 @@ export type Database = {
       mark_gas_funded: {
         Args: { p_gas_tx_hash: string; p_sweep_id: string }
         Returns: undefined
+      }
+      request_trade_seller_reminder: {
+        Args: { p_caller_id: string; p_trade_id: string }
+        Returns: Json
       }
       mark_p2p_trade_paid: {
         Args: {
