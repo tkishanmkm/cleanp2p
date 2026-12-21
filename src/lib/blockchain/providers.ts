@@ -1,5 +1,6 @@
 import { ethers } from 'ethers';
 import { assertLegacyExportableSigningDisabled } from '@/lib/security/production-funds-readiness';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { createPublicClient, http } from 'viem';
 import { mainnet } from 'viem/chains';
 import {
@@ -402,7 +403,7 @@ export async function getEip1559FeeOverrides(
       return { gasPrice: bufferedGasPrice };
     }
   } catch (err) {
-    console.warn('[Fee Estimation] Failed to fetch live fee data, falling back to network standard:', err);
+    console.warn('[Fee Estimation] Live fee data unavailable; falling back to network standard.', { errorCode: safeErrorLabel(err) });
   }
 
   return {};

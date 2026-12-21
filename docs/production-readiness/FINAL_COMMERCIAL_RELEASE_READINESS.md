@@ -157,3 +157,8 @@ All four customer-deposit webhook handlers (Alchemy, generic EVM, BlockCypher BT
 ## Final Cross-Chain Ingress Privacy Check — 2026-12-21
 
 A source audit across all customer deposit ingress providers removed full internal service-role RPC outputs and database error messages from Alchemy, generic EVM, BlockCypher BTC and Litecoin webhook responses. Alchemy and Litecoin outer exception logging also uses safe error labels. The 6/6 focused regression suite is now part of the standard production-hardening gate. Full candidate hardening, typecheck, worker build, production dependency audit, migration preflight, diff check and Next.js 31/31-page build passed locally. The release gate remains closed pending external custody/KYT/database/Didit/hosting/legal prerequisites.
+
+
+## Privileged Error-Disclosure Hardening Addendum — 2026-12-21
+
+Platform-control, escrow reservation, bulk administrator operations and chain fee estimation now use safe error labels in server logs and static client-facing failure messages. Platform-control failures still invalidate cached controls and fail closed; escrow/bulk-admin operations do not leak Postgres error messages to clients. New regression contract 4/4 and existing platform/escrow identity suites 9/9 pass, included in the integrated hardening gate. TypeScript, worker build, zero-vulnerability production audit, 647/647 migration prefix check, diff check and Next.js 31/31 static-page production build all pass locally.

@@ -192,3 +192,15 @@ This is an application data-minimisation fix; it does not change pending registr
 - Regression coverage: expanded `tests/deposit-webhook-identity-validation.test.ts` and wired it into `test:production-hardening`. **6/6 PASS**.
 
 Final verification on the working candidate: `test:production-hardening` exit 0; typecheck exit 0; worker build exit 0 (641.3 KB); production dependency audit 0 vulnerabilities; migration preflight 647/647 unique version prefixes; diff check pass; Next.js 15.5.31 production build exit 0, 31/31 static pages generated.
+
+
+### SEC-S7-10 (HIGH — Database information disclosure): Privileged platform, escrow and bulk-admin failures exposed internal errors — FIXED
+
+- **Platform controls:** `platform-guard.ts` and `platform-settings.ts` now log only `safeErrorLabel` for control reads/admin checks and active-trade lookup failures. A platform-control database outage clears cache and throws a static `Platform controls unavailable` exception; all financial guards remain fail-closed.
+- **Escrow service:** `escrowService.ts` no longer logs raw PostgREST errors or forwards `error.message`/`data.message` from `initiate_trade_with_escrow` to trade callers. It logs a safe label and returns a static failure.
+- **Bulk administrator operations:** ad pause/resume/delete and bulk ban/unban/restrict/unrestrict return stable non-sensitive errors on RPC failure, not database-provided error strings. Exception logs use `safeErrorLabel`. The audited unblock path also uses a safe exception label.
+- **Chain fee estimation:** EVM fee-estimation and multi-network gas-oracle handlers now log safe error labels, not raw provider exceptions.
+- **Regression:** added `tests/privileged-error-redaction-contract.test.mjs` and wired it into `test:production-hardening`. New contract **4/4 PASS**. Existing platform fail-closed and escrow identity boundary tests **9/9 PASS**.
+- **Integrated verification:** `bun run test:production-hardening` exit 0; `bun run typecheck` exit 0; worker build 641.3 KB; production dependency audit 0 vulnerabilities; migration preflight 647/647; diff check clean; Next.js 15.5.31 build exit 0, 31/31 static pages.
+
+No privileged operation semantics or production database/financial control state were changed by this hardening.

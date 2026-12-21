@@ -1,3 +1,5 @@
+import { safeErrorLabel } from '@/lib/security/safe-log';
+
 export interface NetworkGasFee {
   id?: string;
   crypto: string;
@@ -284,7 +286,7 @@ export async function fetchNetworkGasFeeEstimates(): Promise<NetworkGasFee[]> {
 
       results.push(feeMetric);
     } catch (err) {
-      console.error(`Failed to estimate gas fee for ${item.crypto}/${item.network}:`, err);
+      console.error(`Failed to estimate gas fee for ${item.crypto}/${item.network}.`, { errorCode: safeErrorLabel(err) });
     }
   }
 

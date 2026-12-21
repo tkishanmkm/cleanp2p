@@ -5,6 +5,7 @@ import {
 } from "./platform-settings";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { assertUserNotEmergencyFrozen } from "@/lib/user-freeze";
+import { safeErrorLabel } from "@/lib/security/safe-log";
 
 export type PlatformAction =
   | "trade"
@@ -84,7 +85,7 @@ async function checkIsAdmin(userId?: string): Promise<boolean> {
       return true;
     }
   } catch (err) {
-    console.warn("[PlatformGuard] Error verifying admin status:", err instanceof Error ? err.name : "UnknownError");
+    console.warn("[PlatformGuard] Error verifying admin status.", { errorCode: safeErrorLabel(err) });
   }
   return false;
 }
@@ -101,7 +102,7 @@ export async function assertPlatformControlAllowed(
   try {
     settings = await getPlatformSettings();
   } catch (err) {
-    console.error("[PlatformGuard] Failed to fetch settings, applying fail-closed policy:", err);
+    console.error("[PlatformGuard] Failed to fetch settings; applying fail-closed policy.", { errorCode: safeErrorLabel(err) });
     throw new PlatformControlError(
       "Service temporarily unavailable due to system verification. Please try again shortly.",
       "PLATFORM_SERVICE_UNAVAILABLE",

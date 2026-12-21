@@ -149,8 +149,8 @@ export async function getPlatformSettings(forceFresh = false): Promise<PlatformS
   } catch (err) {
     // Never turn a control-plane outage into permissive defaults.
     invalidatePlatformSettingsCache();
-    console.error("[PlatformSettings] Failed to fetch required controls:", err);
-    throw err instanceof Error ? err : new Error("Platform controls unavailable");
+    console.error("[PlatformSettings] Failed to fetch required controls.", { errorCode: safeErrorLabel(err) });
+    throw new Error("Platform controls unavailable");
   }
 }
 
@@ -324,7 +324,7 @@ export async function isFeaturePrevented(
 
     return { prevented: false };
   } catch (err: unknown) {
-    console.error(`[isFeaturePrevented] Fail-closed check for ${feature}:`, err);
+    console.error(`[isFeaturePrevented] Fail-closed check for ${feature}.`, { errorCode: safeErrorLabel(err) });
     return {
       prevented: true,
       error: "Operation temporarily unavailable because platform controls could not be verified. Please retry.",
@@ -378,7 +378,7 @@ export async function checkUserActiveTrades(userId: string): Promise<{
       activeTradeIds: activeTrades.map((t: any) => String(t.id)),
     };
   } catch (err) {
-    console.error("[checkUserActiveTrades] Error checking user trades:", err);
+    console.error("[checkUserActiveTrades] Error checking user trades.", { errorCode: safeErrorLabel(err) });
     return { hasActiveTrades: false, activeTradeCount: 0, activeTradeIds: [] };
   }
 }

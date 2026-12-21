@@ -177,3 +177,16 @@ Focused deposit webhook identity/disclosure suite: **6/6 PASS**. Full integrated
 The 2026-12-21 Alchemy/generic EVM/BlockCypher/Litecoin webhook disclosure patch is covered by a 6/6 focused contract suite and integrated in `test:production-hardening`.
 
 Final current-tree checks: production-hardening exit 0; TypeScript exit 0; worker bundle 641.3 KB; `npm audit --omit=dev --audit-level=high` 0 vulnerabilities; local migration preflight 647/647 unique prefixes; `git diff --check` pass; Next.js 15.5.31 production build exit 0 with all 31/31 static pages generated. These remain local candidate checks; no GitHub Actions run has been recorded for the last pushed head.
+
+
+## 10. Privileged server error/log redaction — current
+
+A focused service-layer review found privileged PostgREST errors being logged as complete objects or returned verbatim from escrow/bulk-admin helpers. The fixes now cover platform control reads/admin checks, active-trade lookup, escrow RPC failures, bulk admin ad/user mutations, and chain fee estimation.
+
+- Uses `safeErrorLabel` in server logs; raw database/provider exception objects/messages are not logged.
+- Platform-control reads clear the local cache and throw only a static error, preserving fail-closed platform actions.
+- Escrow and bulk-admin failure results return stable static text rather than database-generated error messages.
+- New contract test 4/4 PASS; existing platform fail-closed and escrow identity suites 9/9 PASS; included in `test:production-hardening`.
+- Current verification: production-hardening exit 0, TypeScript exit 0, worker bundle 641.3 KB, production dependency audit 0 vulnerabilities, migration prefix preflight 647/647, diff check PASS, Next.js 15.5.31 production build exit 0 with 31/31 static pages.
+
+The change does not alter service-role authority, actor binding, platform kill switches, escrow settlement gates, or worker release capabilities.
