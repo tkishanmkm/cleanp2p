@@ -546,25 +546,10 @@ pub fn compute_canonical_signing_intent_digest(intent: &SigningIntentContract) -
                     cloned.into_iter().map(serde_json::Value::String).collect(),
                 )
             });
-            let approvals = ctx.approvals.as_ref().map(|list| {
-                let mut mapped: Vec<(String, serde_json::Value)> = list
-                    .iter()
-                    .map(|a| {
-                        (
-                            a.approver_id.clone(),
-                            serde_json::json!([
-                                a.approver_id,
-                                a.role,
-                                a.totp_verified,
-                                a.approved_at_iso,
-                                a.approval_signature_digest,
-                            ]),
-                        )
-                    })
-                    .collect();
-                mapped.sort_by(|a, b| a.0.cmp(&b.0));
-                serde_json::Value::Array(mapped.into_iter().map(|(_, v)| v).collect())
-            });
+            // Caller-supplied approval claims are not authority and must not be
+            // folded into the intent digest. Verified administrator approvals
+            // are independently bound by the signed policy-attestation payload.
+            let approvals = serde_json::Value::Null;
             let utxo_inputs = ctx.utxo_inputs.as_ref().map(|list| {
                 let mut items: Vec<(String, serde_json::Value)> = list
                     .iter()
@@ -1727,4 +1712,61 @@ pub fn finalize_signed_task(
 fn strip_leading_zeros(b: &[u8]) -> &[u8] {
     let idx = b.iter().position(|&x| x != 0).unwrap_or(b.len());
     &b[idx..]
+}
+
+
+#[cfg(test)]
+mod canonical_signing_digest_tests {
+    use super::*;
+
+    #[test]
+    fn caller_approval_claims_do_not_change_intent_digest_but_threshold_does() {
+        let mut intent: SigningIntentContract = serde_json::from_value(serde_json::json!({
+            "operationId": "wd-digest-contract",
+            "operationType": "WITHDRAWAL",
+            "asset": "USDT",
+            "networkCode": "ERC20",
+            "chainId": 1,
+            "tokenContract": "0x1111111111111111111111111111111111111111",
+            "sourceHotWalletAddress": "0x2222222222222222222222222222222222222222",
+            "destinationAddress": "0x3333333333333333333333333333333333333333",
+            "amountBaseUnits": "1000000",
+            "maxFeeBaseUnits": "100000",
+            "nonceOrUtxoDigest": "nonce-1",
+            "approvalDigest": "approval-digest",
+            "expiresAtIso": "2026-12-21T23:00:00.000Z",
+            "policyContext": {
+                "initiatorUserId": "user-1",
+                "usdAmount": 2500,
+                "dualApprovalThresholdUsd": 2000,
+                "kytDecision": "APPROVED",
+                "kytScreeningId": "kyt-row-1"
+            }
+        }))
+        .expect("test signing intent fixture must deserialize");
+
+        let original_digest = compute_canonical_signing_intent_digest(&intent);
+        intent.policy_context.as_mut().unwrap().approvals = Some(vec![
+            CustodyApprovalRecord {
+                approver_id: "admin-a".to_string(),
+                role: "super_admin".to_string(),
+                totp_verified: true,
+                approved_at_iso: "2026-12-21T20:00:00.000Z".to_string(),
+                approval_signature_digest: "a".repeat(64),
+            },
+        ]);
+        assert_eq!(
+            compute_canonical_signing_intent_digest(&intent),
+            original_digest,
+            "caller-supplied approval claims are bound by the separate signed policy attestation",
+        );
+
+        intent.policy_context.as_mut().unwrap().dual_approval_threshold_usd =
+            Some(serde_json::Number::from(2500));
+        assert_ne!(
+            compute_canonical_signing_intent_digest(&intent),
+            original_digest,
+            "the dual-approval threshold is part of the canonical signing intent",
+        );
+    }
 }
