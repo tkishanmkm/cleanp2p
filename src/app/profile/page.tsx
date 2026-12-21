@@ -506,9 +506,9 @@ export default function ProfilePage() {
                 <span className="text-muted-foreground">{t('profilePage.legalName')}</span>
                 <span className="font-semibold text-foreground">{account.full_name}</span>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-border">
-                <span className="text-muted-foreground">{t('profilePage.usernameHandle')}</span>
-                <span className="font-mono font-semibold text-primary">@{account.username}</span>
+              <div className="flex min-w-0 items-center justify-between gap-3 py-1.5 border-b border-border">
+                <span className="shrink-0 text-muted-foreground">{t('profilePage.usernameHandle')}</span>
+                <span className="min-w-0 max-w-[62%] truncate whitespace-nowrap text-right font-mono font-semibold text-primary" title={`@${account.username}`}>@{account.username}</span>
               </div>
               <div className="flex justify-between py-1.5 border-b border-border">
                 <span className="text-muted-foreground">{t('profilePage.emailAddress')}</span>
@@ -599,13 +599,13 @@ export default function ProfilePage() {
             ) : (
               <div className="divide-y divide-border">
                 {blockedUsers.map((u) => (
-                  <div key={u.id} className="py-3 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center font-bold text-xs">
+                  <div key={u.id} className="min-w-0 py-3 flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center font-bold text-xs shrink-0">
                         {u.username.substring(0, 2).toUpperCase()}
                       </div>
-                      <div>
-                        <p className="text-xs font-bold text-foreground">@{u.username}</p>
+                      <div className="min-w-0 flex-1">
+                        <p className="max-w-full truncate whitespace-nowrap text-xs font-bold text-foreground" title={`@${u.username}`}>@{u.username}</p>
                         <p className="text-[10px] text-muted-foreground">{t('profilePage.blockedOn').replace('{date}', new Date(u.blockedAt).toLocaleDateString(language))}</p>
                       </div>
                     </div>
@@ -680,7 +680,8 @@ export default function ProfilePage() {
                       <div className="flex items-center justify-between gap-2">
                         <Link 
                           href={`/users/${counterparty?.username || 'trader'}`}
-                          className="text-xs font-bold text-foreground hover:underline"
+                          className="min-w-0 max-w-[65%] truncate whitespace-nowrap text-xs font-bold text-foreground hover:underline"
+                          title={`@${counterparty?.username || 'Trader'}`}
                         >
                           @{counterparty?.username || 'Trader'}
                         </Link>
