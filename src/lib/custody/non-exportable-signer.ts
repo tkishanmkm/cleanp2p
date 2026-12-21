@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { readBoundedResponseText } from '@/lib/security/bounded-hex';
 import * as bitcoin from 'bitcoinjs-lib';
 import { ethers } from 'ethers';
 import { TronWeb } from 'tronweb';
@@ -1243,6 +1244,25 @@ export function verifyReconstructedSignedEnvelope(
  * and verified remote signer endpoint/credentials are present, AND re-parses
  * the returned signed transaction against the approved immutable intent.
  */
+const MAX_REMOTE_SIGNER_RESPONSE_BYTES = 1_048_576;
+const MAX_REMOTE_SIGNED_TRANSACTION_HEX_CHARS = 524_288;
+const MAX_REMOTE_SIGNER_ATTESTATION_AGE_MS = 5 * 60_000;
+const MAX_REMOTE_SIGNER_CLOCK_SKEW_MS = 30_000;
+
+function isFreshSignerAttestationTimestamp(value: unknown, nowMs = Date.now()): value is string {
+  if (
+    typeof value !== 'string' ||
+    value.length > 64 ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(value)
+  ) {
+    return false;
+  }
+  const timestampMs = Date.parse(value);
+  return Number.isFinite(timestampMs) &&
+    timestampMs <= nowMs + MAX_REMOTE_SIGNER_CLOCK_SKEW_MS &&
+    timestampMs >= nowMs - MAX_REMOTE_SIGNER_ATTESTATION_AGE_MS;
+}
+
 export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
   readonly providerName = 'remote_non_exportable_kms_gateway';
   private readonly seenOperationDigests = new Map<string, string>();
@@ -1340,24 +1360,63 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       throw new Error(`CUSTODY_SIGNER_HTTP_ERROR_${response.status}`);
     }
 
-    const envelope = (await response.json()) as Partial<SignedTransactionEnvelope> | null;
+    let envelope: Partial<SignedTransactionEnvelope> | null;
+    try {
+      const responseText = await readBoundedResponseText(response, MAX_REMOTE_SIGNER_RESPONSE_BYTES);
+      const parsed: unknown = JSON.parse(responseText);
+      envelope = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? parsed as Partial<SignedTransactionEnvelope>
+        : null;
+    } catch {
+      throw new Error('CUSTODY_SIGNER_INVALID_RESPONSE');
+    }
+
+    const returnedKeyId = typeof envelope?.keyId === 'string' ? envelope.keyId.trim() : '';
+    const returnedProvider = typeof envelope?.signerProvider === 'string'
+      ? envelope.signerProvider.trim()
+      : '';
+    const rawSignedTxHex = typeof envelope?.rawSignedTxHex === 'string'
+      ? envelope.rawSignedTxHex
+      : '';
+    const txHash = typeof envelope?.txHash === 'string' ? envelope.txHash.trim() : '';
+    const tronSignaturesValid = envelope?.tronSignaturesHex === undefined ||
+      (Array.isArray(envelope.tronSignaturesHex) &&
+        envelope.tronSignaturesHex.length > 0 &&
+        envelope.tronSignaturesHex.length <= 8 &&
+        envelope.tronSignaturesHex.every((signature) =>
+          typeof signature === 'string' && /^[0-9a-fA-F]{130}$/.test(signature),
+        ));
     if (
       !envelope ||
       envelope.intentDigest !== policyCheck.intentDigest ||
-      typeof envelope.rawSignedTxHex !== 'string' ||
-      !/^(0x)?[0-9a-fA-F]{32,}$/.test(envelope.rawSignedTxHex) ||
-      typeof envelope.txHash !== 'string' ||
-      envelope.txHash.trim().length < 16
+      returnedKeyId !== keyId ||
+      !/^[A-Za-z0-9._:-]{1,128}$/.test(returnedProvider) ||
+      !isFreshSignerAttestationTimestamp(envelope.attestedAtIso) ||
+      rawSignedTxHex.length > MAX_REMOTE_SIGNED_TRANSACTION_HEX_CHARS ||
+      !/^(0x)?[0-9a-fA-F]{32,}$/.test(rawSignedTxHex) ||
+      !/^(0x)?[0-9a-fA-F]{64}$/.test(txHash) ||
+      (envelope.signedPsbtBase64 !== undefined &&
+        (typeof envelope.signedPsbtBase64 !== 'string' ||
+          envelope.signedPsbtBase64.length > 700_000 ||
+          !/^[A-Za-z0-9+/]*={0,2}$/.test(envelope.signedPsbtBase64))) ||
+      !tronSignaturesValid ||
+      (envelope.tronPermissionId !== undefined &&
+        (!Number.isSafeInteger(envelope.tronPermissionId) ||
+          (envelope.tronPermissionId as number) < 0 ||
+          (envelope.tronPermissionId as number) > 255))
     ) {
       throw new Error('CUSTODY_SIGNER_INVALID_RESPONSE');
     }
 
     const normalizedEnvelope: SignedTransactionEnvelope = {
-      signerProvider: this.providerName,
+      // Preserve the remote signer's declared provider identity for durable audit.
+      // It is not, by itself, hardware attestation; production release still requires
+      // out-of-band verification of the actual KMS/HSM/MPC provider and key policy.
+      signerProvider: returnedProvider,
       keyId,
       intentDigest: envelope.intentDigest,
-      rawSignedTxHex: envelope.rawSignedTxHex,
-      txHash: envelope.txHash,
+      rawSignedTxHex,
+      txHash,
       ...(typeof envelope.signedPsbtBase64 === 'string'
         ? { signedPsbtBase64: envelope.signedPsbtBase64 }
         : {}),
@@ -1367,7 +1426,7 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       ...(typeof envelope.tronPermissionId === 'number'
         ? { tronPermissionId: envelope.tronPermissionId }
         : {}),
-      attestedAtIso: envelope.attestedAtIso || new Date().toISOString(),
+      attestedAtIso: envelope.attestedAtIso!,
     };
 
     const verification = verifyReconstructedSignedEnvelope(intent, normalizedEnvelope);

@@ -436,6 +436,72 @@ test('Stage 6 Custody [14-24]: Remote gateway HMAC/replay auth, production fail-
   assert.equal(parsedTx.chainId, 1n);
   assert.equal(parsedTx.from?.toLowerCase(), cluster.derivedAddresses.evmAddress.toLowerCase());
 
+  const gatewayFetch = createInProcessRemoteGatewayFetch(gateway);
+  const mutateSignerResponse = (
+    mutate: (payload: Record<string, unknown>) => Record<string, unknown>,
+  ): typeof fetch => async (input, init) => {
+    const response = await gatewayFetch(input, init);
+    const payload = await response.json() as Record<string, unknown>;
+    return new Response(JSON.stringify(mutate(payload)), {
+      status: response.status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  const createResponseValidationClient = (fetchImpl: typeof fetch) => new RemoteKmsSignerAdapter(
+    {
+      NODE_ENV: 'test',
+      ALLOW_NON_PRODUCTION_SIGNER_GATES: 'true',
+      CUSTODY_SIGNER_ENDPOINT: 'https://signer.internal.invalid/sign',
+      CUSTODY_SIGNER_HMAC_SECRET: hmacSecret,
+      CUSTODY_SIGNER_KEY_ID: expectedKeyId,
+    },
+    fetchImpl,
+  );
+
+  // A valid transaction signature is not enough: the remote result must bind to
+  // the configured key ID and include a fresh, well-formed provider attestation.
+  const wrongKeyClient = createResponseValidationClient(
+    mutateSignerResponse((payload) => ({ ...payload, keyId: 'unconfigured-key-v2' })),
+  );
+  await assert.rejects(
+    () => wrongKeyClient.signCanonicalIntent(validEvmIntent, evmDigest),
+    /CUSTODY_SIGNER_INVALID_RESPONSE/,
+  );
+  const staleAttestationClient = createResponseValidationClient(
+    mutateSignerResponse((payload) => ({
+      ...payload,
+      attestedAtIso: new Date(Date.now() - 10 * 60_000).toISOString(),
+    })),
+  );
+  await assert.rejects(
+    () => staleAttestationClient.signCanonicalIntent(validEvmIntent, evmDigest),
+    /CUSTODY_SIGNER_INVALID_RESPONSE/,
+  );
+  const futureAttestationClient = createResponseValidationClient(
+    mutateSignerResponse((payload) => ({
+      ...payload,
+      attestedAtIso: new Date(Date.now() + 60_000).toISOString(),
+    })),
+  );
+  await assert.rejects(
+    () => futureAttestationClient.signCanonicalIntent(validEvmIntent, evmDigest),
+    /CUSTODY_SIGNER_INVALID_RESPONSE/,
+  );
+  const missingProviderClient = createResponseValidationClient(
+    mutateSignerResponse((payload) => ({ ...payload, signerProvider: '' })),
+  );
+  await assert.rejects(
+    () => missingProviderClient.signCanonicalIntent(validEvmIntent, evmDigest),
+    /CUSTODY_SIGNER_INVALID_RESPONSE/,
+  );
+  const oversizedResponseClient = createResponseValidationClient(
+    mutateSignerResponse((payload) => ({ ...payload, padding: 'x'.repeat(1_100_000) })),
+  );
+  await assert.rejects(
+    () => oversizedResponseClient.signCanonicalIntent(validEvmIntent, evmDigest),
+    /CUSTODY_SIGNER_INVALID_RESPONSE/,
+  );
+
   // The gateway returns the exact completed envelope for an idempotent retry,
   // even though the request ID has already been consumed.
   const idempotentRetryRes = await sendSignedHttp({
