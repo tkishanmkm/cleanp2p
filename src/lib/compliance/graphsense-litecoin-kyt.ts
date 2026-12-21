@@ -210,7 +210,7 @@ function sourceHost(tag: GraphSenseTag): string | null {
   if (typeof tag.source !== 'string' || tag.source.length > 2048) return null;
   try {
     const source = new URL(tag.source);
-    return source.protocol === 'https:' || source.protocol === 'http:' ? source.hostname.toLowerCase() : null;
+    return source.protocol === 'https:' ? source.hostname.toLowerCase() : null;
   } catch { return null; }
 }
 

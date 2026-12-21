@@ -170,6 +170,18 @@ test('GraphSense Litecoin: incomplete provenance cannot produce a severe-risk bl
   assert.equal(result.partialEvidence, true);
 });
 
+test('GraphSense Litecoin: plain-HTTP attribution source cannot trigger a severe-risk block', async () => {
+  const insecureSourceTag = { ...tagged(['sanction'], 99), source: 'http://untrusted.example/evidence' };
+  const { fetcher } = graphSenseFetch({
+    tagsByAddress: { [SENDER]: [insecureSourceTag] },
+  });
+  const result = await run(fetcher);
+
+  assert.equal(result.decision, 'MANUAL_REVIEW');
+  assert.equal(result.outcome, 'REVIEW');
+  assert.equal(result.partialEvidence, true);
+});
+
 test('GraphSense Litecoin: non-LTC attribution records are not used as LTC risk verdicts', async () => {
   const unrelatedTag = { ...tagged(['sanction'], 99), currency: 'BTC' };
   const { fetcher } = graphSenseFetch({

@@ -1,4 +1,4 @@
-# Custodial Signer and Litecoin KYT Execution Record — 2026-12-21
+# Custodial Signer and Litecoin KYT Execution Record â€” 2026-12-21
 
 ## Release decision
 
@@ -55,7 +55,7 @@ A new adapter, \`src/lib/compliance/graphsense-litecoin-kyt.ts\`, integrates wit
 - Fetches Litecoin transaction details with UTXO inputs and outputs included.
 - Checks the returned transaction hash and block height against the caller-supplied verified transaction.
 - Extracts every participant address from the transaction and screens the address-tag pages for each participant.
-- Uses GraphSense attribution concepts, tag type, confidence and source provenance. Mention-only tags are not treated as actor attribution.
+- Uses GraphSense attribution concepts, tag type, confidence and HTTPS source provenance; plain-HTTP or missing source metadata cannot trigger a high-severity block. Mention-only tags are not treated as actor attribution.
 - Enforces page, tag, concurrency and request time limits; propagates HTTP 429 Retry-After; rejects incomplete or mismatched transaction/tag evidence.
 - A sufficiently confident severe-risk attribution produces a blocked/rejected result. Other risk indications produce manual review.
 - An empty tag result is **never** interpreted as clean. This provider path never returns APPROVED; no-risk results remain REVIEW.
@@ -107,7 +107,7 @@ Environment values are configuration, not evidence. An endpoint and secret being
 | Hosted credentials, service deployment and end-to-end integration | Owner provisioning pending |
 | Production signing/screening release gates | Remain disabled |
 
-**Final decision:** the repository-side signer/KYT hardening and Litecoin review-only adapter are prepared for candidate verification. They are not yet production-ready for custody signing or automatic Litecoin fund clearance. The remaining owner tasks are real infrastructure, provider coverage, secrets and key ceremony—not merely dashboard toggles.
+**Final decision:** the repository-side signer/KYT hardening and Litecoin review-only adapter are prepared for candidate verification. They are not yet production-ready for custody signing or automatic Litecoin fund clearance. The remaining owner tasks are real infrastructure, provider coverage, secrets and key ceremonyâ€”not merely dashboard toggles.
 
 ### Additional signer client safeguards
 
