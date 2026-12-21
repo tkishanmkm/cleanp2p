@@ -2157,6 +2157,36 @@ export type Database = {
         }
         Relationships: []
       }
+      kyc_regulatory_declarations: {
+        Row: {
+          created_at: string
+          declared_at: string
+          declaration_version: string
+          id: string
+          non_us_resident: boolean
+          not_politically_exposed_person: boolean
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          declared_at?: string
+          declaration_version: string
+          id?: string
+          non_us_resident: boolean
+          not_politically_exposed_person: boolean
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          declared_at?: string
+          declaration_version?: string
+          id?: string
+          non_us_resident?: boolean
+          not_politically_exposed_person?: boolean
+          user_id?: string
+        }
+        Relationships: []
+      }
       notifications: {
         Row: {
           created_at: string | null
