@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { executeCanonicalWithdrawal } from '@/lib/services/withdrawalService';
 import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,15 +20,29 @@ export async function POST(req: NextRequest) {
     }
 
     const userId = user.id;
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'account:banned_final_withdrawal',
+      userId,
+      maxRequests: 3,
+      windowSeconds: 3600,
+    });
+    if (rateLimited) return rateLimited;
 
-    // Verify user profile is marked as banned
-    const { data: profile } = await supabaseAdmin
+    // Verify profile before granting the restricted final-withdrawal route.
+    const { data: profile, error: profileError } = await supabaseAdmin
       .from('profiles')
       .select('id, is_banned, status, account_status')
       .eq('id', userId)
       .maybeSingle();
 
-    if (!profile || (!profile.is_banned && profile.status !== 'banned' && profile.account_status !== 'banned')) {
+    if (profileError) {
+      console.error('[BANNED WITHDRAWAL] Account status lookup failed.', { code: safeErrorLabel(profileError) });
+      return NextResponse.json({ error: 'Unable to verify account status. Please retry.' }, { status: 503 });
+    }
+
+    const accountStatus = String(profile?.account_status || '').toLowerCase();
+    const profileStatus = String(profile?.status || '').toLowerCase();
+    if (!profile || (!profile.is_banned && profileStatus !== 'banned' && accountStatus !== 'banned')) {
       return NextResponse.json({ error: 'Only banned accounts can use final withdrawal.' }, { status: 403 });
     }
 
@@ -47,12 +63,17 @@ export async function POST(req: NextRequest) {
     const assetSymbol = String(currency).toUpperCase().trim();
 
     // Fetch authoritative spendable balance from public.wallet_assets
-    const { data: assetRow } = await supabaseAdmin
+    const { data: assetRow, error: assetLookupError } = await supabaseAdmin
       .from('wallet_assets')
       .select('balance')
       .eq('user_id', userId)
       .eq('asset_symbol', assetSymbol)
       .maybeSingle();
+
+    if (assetLookupError) {
+      console.error('[BANNED WITHDRAWAL] Canonical balance lookup failed.', { code: safeErrorLabel(assetLookupError) });
+      return NextResponse.json({ error: 'Unable to verify the canonical balance. Please retry.' }, { status: 503 });
+    }
 
     const networkCode = String(network || (assetSymbol === 'USDT' ? 'TRC20' : assetSymbol)).toUpperCase().trim();
     const allowedDecimals =
@@ -101,8 +122,8 @@ export async function POST(req: NextRequest) {
       withdrawalId: result.withdrawalId,
       message: `Final withdrawal of full ${assetSymbol} balance queued to ${address.trim()}.`,
     });
-  } catch (err: any) {
-    console.error('Final withdrawal fatal error:', err);
+  } catch (err: unknown) {
+    console.error('[BANNED WITHDRAWAL] Request failed safely.', { code: safeErrorLabel(err) });
     return NextResponse.json({ error: 'Withdrawal processing failed.' }, { status: 500 });
   }
 }
