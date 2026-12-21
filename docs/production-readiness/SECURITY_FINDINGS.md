@@ -169,3 +169,26 @@
 Verification on candidate after fix: Didit runtime **10/10 PASS**, security contract **16/16 PASS**, legacy event/HMAC contracts pass; `test:production-hardening` exit 0; TypeScript exit 0; worker build exit 0; Next.js 15.5.31 build exit 0, 31/31 static pages; production dependency audit 0 vulnerabilities; migration preflight 647/647 unique prefixes; diff check clean.
 
 The live Didit provider-side `response_attributes` remains null and its workflow is non-editable through the connected management capability. The app-side webhook drops `data.updated` and stores only a bounded decision summary, allowlisted profile fields and keyed document fingerprint, but this does not replace provider-side data minimisation. The live Didit webhook destination remains disabled with zero deliveries. This privacy gate is still open.
+
+
+### SEC-S7-08 (HIGH — Information disclosure): Deposit webhooks exposed internal RPC records and exception details — FIXED
+
+- **Affected ingress paths:** Alchemy, generic EVM deposit, BlockCypher BTC and Litecoin.
+- **Root cause:** After the server-role `register_pending_deposit` RPC succeeded, all four webhook responses included `parseDepositRpcResult(...).raw`, exposing the full internal RPC record to the external webhook sender. Some responses also forwarded database-provided `code`/`message` values. Alchemy and Litecoin top-level catch blocks logged raw exception objects/messages.
+- **Fix:** All four handlers now return only the minimal registration outcome (pending/already processed), transaction reference/output index where already part of the public provider contract, and static rejection text. The full RPC object and RPC message/code are not returned. Alchemy and Litecoin catch logs use `safeErrorLabel` and do not log exception contents. No financial state transitions, chain verification, confirmation thresholds, or release flags were changed.
+- **Regression coverage:** `tests/deposit-webhook-identity-validation.test.ts` now checks all four provider routes for raw RPC response leakage and unsafe error forwarding. The test is wired into `test:production-hardening`.
+- **Focused result:** 6/6 deposit webhook identity/disclosure assertions passed.
+
+This is an application data-minimisation fix; it does not change pending registration semantics or the fact that the deposit-confirmation worker must independently verify chain state and KYT before any ledger credit.
+
+
+### SEC-S7-09 (HIGH — Information disclosure): Cross-chain deposit webhooks exposed full internal RPC records — FIXED
+
+- **Affected handlers:** `/api/webhooks/alchemy`, `/api/webhooks/deposit`, `/api/webhooks/blockcypher`, and `/api/webhooks/litecoin`.
+- Removed the full `parseDepositRpcResult(...).raw` response from every webhook result. Provider replies now expose only the pending/already-processed outcome and existing public transaction references.
+- Replaced internal RPC error code/message forwarding with fixed public rejection messages.
+- Alchemy and Litecoin outer exception handlers now log only `safeErrorLabel`, not raw error objects or message strings.
+- No change to HMAC/provider authentication, destination/token allowlists, independent on-chain verification, pending registration, confirmation worker, KYT, ledger credit or funds release gates.
+- Regression coverage: expanded `tests/deposit-webhook-identity-validation.test.ts` and wired it into `test:production-hardening`. **6/6 PASS**.
+
+Final verification on the working candidate: `test:production-hardening` exit 0; typecheck exit 0; worker build exit 0 (641.3 KB); production dependency audit 0 vulnerabilities; migration preflight 647/647 unique version prefixes; diff check pass; Next.js 15.5.31 production build exit 0, 31/31 static pages generated.

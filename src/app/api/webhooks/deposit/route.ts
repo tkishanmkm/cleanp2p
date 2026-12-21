@@ -386,14 +386,13 @@ export async function POST(req: Request) {
             txHash,
             logIndex: outputIndex,
             status: 'registration_error',
-            error: parsedResult.code || parsedResult.message || 'Pending deposit registration was rejected',
+            error: 'Pending deposit registration was rejected',
           });
         } else {
           processedResults.push({
             txHash,
             logIndex: outputIndex,
-            status: parsedResult.status || (parsedResult.alreadyCredited ? 'already_processed' : 'PENDING'),
-            result: parsedResult.raw,
+            status: parsedResult.alreadyCredited ? 'already_processed' : 'pending',
           });
         }
       }

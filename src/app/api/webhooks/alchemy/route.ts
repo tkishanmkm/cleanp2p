@@ -15,6 +15,7 @@ import {
   parsePositiveBlockNumber,
 } from '@/lib/deposit-webhook-validation';
 import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 const MAX_ALCHEMY_WEBHOOK_BYTES = 2 * 1024 * 1024;
 
@@ -194,13 +195,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
             results.push({
               txHash,
               status: 'registration_error',
-              error: parsedResult.code || parsedResult.message || 'Pending deposit registration was rejected',
+              error: 'Pending deposit registration was rejected',
             });
           } else {
+            // The provider only needs the registration outcome. Never echo the
+            // full service-role RPC result, which can contain internal database
+            // identifiers or metadata unrelated to the webhook sender.
             results.push({
               txHash,
               status: parsedResult.alreadyCredited ? 'already_processed' : 'pending',
-              data: parsedResult.raw,
             });
           }
         }
@@ -217,8 +220,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       { success: allActivitiesAccepted, processed: results.length, results },
       { status: registrationFailed ? 503 : 200 }
     );
-  } catch (err: any) {
-    console.error('Webhook processing error:', err);
+  } catch (err: unknown) {
+    console.error('[Alchemy Webhook] Processing failed safely.', {
+      errorCode: safeErrorLabel(err),
+    });
     return NextResponse.json(
       { success: false, error: 'Internal server error' },
       { status: 500 }

@@ -5,6 +5,7 @@ import { verifyUtxoDepositOutput } from '@/lib/blockchain/verify-utxo-deposit';
 import { readBoundedRequestBody } from '@/lib/security/read-bounded-request-body';
 import { parseDepositRpcResult } from '@/lib/deposit-rpc-result';
 import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -100,7 +101,7 @@ export async function POST(req: NextRequest) {
     if (!parsedResult.success) {
       return NextResponse.json({
         success: false,
-        error: parsedResult.code || parsedResult.message || 'deposit_processing_rejected',
+        error: 'deposit_processing_rejected',
       }, { status: 503 });
     }
 
@@ -112,15 +113,15 @@ export async function POST(req: NextRequest) {
       address: verified.address,
       amount: verified.amount,
       confirmations: verified.confirmations,
-      status: parsedResult.status,
+      status: parsedResult.alreadyCredited ? 'already_processed' : 'pending',
       credited: parsedResult.credited,
       already_credited: parsedResult.alreadyCredited,
-      result: parsedResult.raw,
       processed_at: new Date().toISOString(),
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    console.error('[LTC Webhook] Processing failed:', message);
+    console.error('[LTC Webhook] Processing failed safely.', {
+      errorCode: safeErrorLabel(err),
+    });
     return NextResponse.json({ success: false, error: 'Internal server error' }, { status: 500 });
   }
 }

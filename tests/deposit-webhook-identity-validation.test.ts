@@ -9,6 +9,8 @@ import {
 
 const depositWebhook = readFileSync('src/app/api/webhooks/deposit/route.ts', 'utf8');
 const alchemyWebhook = readFileSync('src/app/api/webhooks/alchemy/route.ts', 'utf8');
+const blockcypherWebhook = readFileSync('src/app/api/webhooks/blockcypher/route.ts', 'utf8');
+const litecoinWebhook = readFileSync('src/app/api/webhooks/litecoin/route.ts', 'utf8');
 
 test('parsePositiveBlockNumber accepts valid decimal and hex heights and rejects zero or malformed values', () => {
   assert.equal(parsePositiveBlockNumber(19000001), 19000001);
@@ -64,4 +66,30 @@ test('deposit and alchemy webhook routes enforce destination, block height, and 
   assert.match(alchemyWebhook, /isValidDestinationForNetwork\('ETH',\s*toAddress\)/);
   assert.match(alchemyWebhook, /isSuppliedTokenContractValid\(normNet,\s*tokenContract,\s*rawContractAddress\)/);
   assert.match(alchemyWebhook, /parsePositiveBlockNumber\(activity\?\.blockNum\)/);
+});
+
+
+test('Alchemy webhook never exposes raw service-role RPC data or exception contents', () => {
+  assert.match(alchemyWebhook, /import \{ safeErrorLabel \} from '@\/lib\/security\/safe-log';/);
+  assert.match(alchemyWebhook, /errorCode: safeErrorLabel\(err\)/);
+  assert.match(alchemyWebhook, /\[Alchemy Webhook\] Processing failed safely\./);
+  assert.doesNotMatch(alchemyWebhook, /console\.error\(['"]Webhook processing error:\s*['"],\s*err\)/);
+  assert.doesNotMatch(alchemyWebhook, /data:\s*parsedResult\.raw/);
+  assert.doesNotMatch(alchemyWebhook, /error:\s*parsedResult\.(?:code|message)/);
+  assert.match(alchemyWebhook, /status:\s*parsedResult\.alreadyCredited \? 'already_processed' : 'pending'/);
+});
+
+test('all deposit webhooks expose only minimal RPC outcomes and safe failure labels', () => {
+  const ingressRoutes = [depositWebhook, alchemyWebhook, blockcypherWebhook, litecoinWebhook];
+
+  for (const source of ingressRoutes) {
+    assert.doesNotMatch(source, /(?:result|data):\s*parsedResult\.raw/);
+    assert.doesNotMatch(source, /error:\s*parsedResult\.(?:code|message)/);
+  }
+
+  assert.match(alchemyWebhook, /errorCode: safeErrorLabel\(err\)/);
+  assert.match(depositWebhook, /errorCode: safeErrorLabel\(error\)/);
+  assert.match(litecoinWebhook, /errorCode: safeErrorLabel\(err\)/);
+  assert.doesNotMatch(alchemyWebhook, /console\.error\(['"]Webhook processing error:/);
+  assert.doesNotMatch(litecoinWebhook, /err\.message/);
 });

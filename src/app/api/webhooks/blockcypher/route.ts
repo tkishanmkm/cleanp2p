@@ -102,14 +102,13 @@ export async function POST(req: Request) {
             txHash,
             outputIndex,
             status: 'registration_error',
-            error: parsedResult.code || parsedResult.message || 'deposit_processing_rejected',
+            error: 'deposit_processing_rejected',
           });
         } else {
           results.push({
             txHash,
             outputIndex,
             status: parsedResult.alreadyCredited ? 'already_processed' : 'pending',
-            result: parsedResult.raw,
           });
         }
       }

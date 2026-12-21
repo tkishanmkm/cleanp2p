@@ -156,3 +156,24 @@ The app-side webhook is data-minimising after receipt: `data.updated` is acknowl
 - Migration preflight: 647 local migration files / 647 unique version prefixes.
 - `git diff --check`: pass.
 - No remote GitHub Actions run was returned for the previous push SHA; these checks were executed locally.
+
+
+## 9. Deposit webhook RPC response minimisation — current
+
+A cross-provider scan found that Alchemy, generic EVM deposit, BlockCypher BTC and Litecoin handlers returned the full `register_pending_deposit` service-role RPC result to the provider caller. Some routes also forwarded internal RPC error messages/codes, and Alchemy/Litecoin logged raw exception contents.
+
+**Fixed in the current working candidate:**
+- Removed every `parsedResult.raw` field from all four webhook responses.
+- Replaced database-controlled rejection message/code forwarding with fixed public error labels.
+- Alchemy and Litecoin top-level catch logging now uses `safeErrorLabel`, not raw exception objects or messages.
+- Kept only minimal pending/already-processed result indicators and already-public transaction references.
+- Added an all-provider regression contract and wired it into `test:production-hardening`.
+
+Focused deposit webhook identity/disclosure suite: **6/6 PASS**. Full integrated gate and final build results are recorded in the PR update after this change-set's verification. No ledger-credit behavior, chain verification, worker flags, cron schedule, or production database state was changed.
+
+
+### Updated verification — cross-chain deposit webhook response minimisation
+
+The 2026-12-21 Alchemy/generic EVM/BlockCypher/Litecoin webhook disclosure patch is covered by a 6/6 focused contract suite and integrated in `test:production-hardening`.
+
+Final current-tree checks: production-hardening exit 0; TypeScript exit 0; worker bundle 641.3 KB; `npm audit --omit=dev --audit-level=high` 0 vulnerabilities; local migration preflight 647/647 unique prefixes; `git diff --check` pass; Next.js 15.5.31 production build exit 0 with all 31/31 static pages generated. These remain local candidate checks; no GitHub Actions run has been recorded for the last pushed head.
