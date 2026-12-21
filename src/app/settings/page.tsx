@@ -186,6 +186,10 @@ export default function SettingsPage() {
   const frontDocInputRef = useRef<HTMLInputElement>(null);
   const backDocInputRef = useRef<HTMLInputElement>(null);
   const [kycCountry, setKycCountry] = useState('IN');
+  const [kycRegulatoryDeclarationRecorded, setKycRegulatoryDeclarationRecorded] = useState(false);
+  const [kycRegulatoryDeclarationLoading, setKycRegulatoryDeclarationLoading] = useState(true);
+  const [kycNonUsResident, setKycNonUsResident] = useState(false);
+  const [kycNotPoliticallyExposed, setKycNotPoliticallyExposed] = useState(false);
   const [isCountryModalOpen, setIsCountryModalOpen] = useState(false);
   const [countrySearchQuery, setCountrySearchQuery] = useState('');
 
@@ -1213,6 +1217,30 @@ export default function SettingsPage() {
       return;
     }
 
+    if (!kycRegulatoryDeclarationRecorded) {
+      if (!kycNonUsResident || !kycNotPoliticallyExposed) {
+        notify('error', 'Please confirm both regulatory declarations before continuing.');
+        return;
+      }
+      const declarationResponse = await fetch('/api/kyc/regulatory-declaration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({
+          nonUsResident: true,
+          notPoliticallyExposedPerson: true,
+        }),
+      });
+      const declarationResult = await declarationResponse.json().catch(() => null);
+      if (!declarationResponse.ok || declarationResult?.success !== true) {
+        notify('error', typeof declarationResult?.error === 'string'
+          ? declarationResult.error
+          : 'Unable to save regulatory declarations. Please retry.');
+        return;
+      }
+      setKycRegulatoryDeclarationRecorded(true);
+    }
+
     setSubmittingKyc(true);
     try {
       const fullAddress = `${kycStreet.trim()}, ${kycCity.trim()} ${kycPostalCode.trim()}`.trim();
@@ -1523,14 +1551,14 @@ export default function SettingsPage() {
               <div className="space-y-5 sm:space-y-6">
                 {/* Profile Picture: Upload, Delete & Default Monochrome Avatar */}
                 <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-border">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-border min-w-0">
                     <div>
                       <h2 className="text-base font-bold text-foreground">{t('settingsUi.profilePicture')}</h2>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {t('settingsUi.profilePictureDescription')}
                       </p>
                     </div>
-                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/20 shrink-0">
+                    <span className="inline-flex w-fit max-w-full items-center text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/20 shrink-0 whitespace-nowrap">
                       {avatarUrl ? t('settingsUi.customPictureActive') : t('settingsUi.defaultAvatar')}
                     </span>
                   </div>
@@ -1612,7 +1640,7 @@ export default function SettingsPage() {
 
                   return (
                     <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-                      <div className="flex items-center justify-between pb-3 border-b border-border">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-border min-w-0">
                         <div>
                           <h2 className="text-base font-bold text-foreground">{t('settingsUi.changeUsername')}</h2>
                           <p className="text-xs text-muted-foreground mt-0.5">
@@ -1631,7 +1659,7 @@ export default function SettingsPage() {
                           <span className="flex items-center gap-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
                             <X className="w-3.5 h-3.5" /> {<LocalizedText value={"Taken / Invalid"} />}</span>
                         ) : (
-                          <span className="text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full border border-primary/20">
+                          <span className="inline-flex w-fit max-w-full whitespace-nowrap text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full border border-primary/20">
                             {t('settingsUi.oneChangeAvailable')}
                           </span>
                         )}
@@ -1937,7 +1965,7 @@ export default function SettingsPage() {
                           setIsCurrencyModalOpen(!isCurrencyModalOpen);
                           setCurrencySearchQuery('');
                         }}
-                        className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm text-left hover:border-primary transition-all cursor-pointer"
+                        className="w-full min-w-0 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm text-left hover:border-primary transition-all cursor-pointer"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <FlagIcon countryCode={getCurrencyCountryCode(selectedCurrencyObj.code)} className="h-4 w-5 shrink-0 rounded-xs" />
@@ -3168,6 +3196,49 @@ export default function SettingsPage() {
                     </div>
                   ) : (
                     <form onSubmit={handleSubmitKycPermanent} className="space-y-4 sm:space-y-5">
+                      {!kycRegulatoryDeclarationRecorded && (
+                        <fieldset className="space-y-3 rounded-xl border border-border bg-muted/20 p-3 sm:p-4">
+                          <legend className="px-1 text-sm font-semibold text-foreground">
+                            <LocalizedText value="Regulatory declarations" />
+                          </legend>
+                          <p className="text-xs leading-relaxed text-muted-foreground">
+                            <LocalizedText value="Confirm both statements truthfully before starting identity verification." />
+                          </p>
+                          <label className="flex min-w-0 cursor-pointer items-start gap-3 rounded-lg p-2 transition-colors hover:bg-muted/60">
+                            <input
+                              type="checkbox"
+                              checked={kycNonUsResident}
+                              onChange={(event) => setKycNonUsResident(event.target.checked)}
+                              disabled={kycRegulatoryDeclarationLoading || submittingKyc}
+                              className="mt-0.5 h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            />
+                            <span className="min-w-0 text-sm leading-relaxed text-foreground">
+                              <LocalizedText value="I confirm that I am not a United States resident." />
+                            </span>
+                          </label>
+                          <label className="flex min-w-0 cursor-pointer items-start gap-3 rounded-lg p-2 transition-colors hover:bg-muted/60">
+                            <input
+                              type="checkbox"
+                              checked={kycNotPoliticallyExposed}
+                              onChange={(event) => setKycNotPoliticallyExposed(event.target.checked)}
+                              disabled={kycRegulatoryDeclarationLoading || submittingKyc}
+                              className="mt-0.5 h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            />
+                            <span className="min-w-0 text-sm leading-relaxed text-foreground">
+                              <LocalizedText value="I confirm that I am not a politically exposed person (PEP)." />
+                            </span>
+                          </label>
+                          <p className="text-[11px] leading-relaxed text-muted-foreground">
+                            <LocalizedText value="Do not make a declaration that is not accurate. Contact support if you are unsure how these statements apply to you." />
+                          </p>
+                        </fieldset>
+                      )}
+                      {kycRegulatoryDeclarationRecorded && (
+                        <p className="flex items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300" role="status">
+                          <CheckCircle2 className="h-4 w-4 shrink-0" />
+                          <LocalizedText value="Regulatory declarations recorded." />
+                        </p>
+                      )}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
                         {/* Regional Country Selection with Search & Flags */}
                         <div className="space-y-1.5 relative">
