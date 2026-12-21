@@ -431,7 +431,7 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(url);
     }
 
-    const isAdminRoute = (url.pathname.startsWith('/adminnarayan') && !url.pathname.startsWith('/adminnarayan/login')) || url.pathname.startsWith('/api/admin');
+    const isAdminRoute = url.pathname.startsWith('/adminnarayan') || url.pathname.startsWith('/api/admin');
 
     if (isAdminRoute) {
       // 1. Unauthenticated users -> redirect to admin login or return 401 for API
@@ -439,7 +439,8 @@ export async function middleware(request: NextRequest) {
         if (url.pathname.startsWith('/api/admin')) {
           return NextResponse.json({ success: false, error: 'Authentication required. Admin privileges needed.' }, { status: 401 });
         }
-        url.pathname = '/adminnarayan/login';
+        url.pathname = '/login';
+        url.search = '';
         return NextResponse.redirect(url);
       }
 
@@ -459,7 +460,8 @@ export async function middleware(request: NextRequest) {
             { status: 503 }
           );
         }
-        url.pathname = '/adminnarayan/login';
+        url.pathname = '/login';
+        url.search = '';
         url.searchParams.set('error', 'verification_unavailable');
         return NextResponse.redirect(url);
       }
@@ -498,7 +500,7 @@ export async function middleware(request: NextRequest) {
               { status: 503, headers: { 'Cache-Control': 'no-store' } }
             );
           }
-          url.pathname = '/adminnarayan/login';
+          url.pathname = '/login';
           url.search = '';
           url.searchParams.set('error', 'security_state_unavailable');
           return NextResponse.redirect(url);
