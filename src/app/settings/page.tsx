@@ -1217,32 +1217,30 @@ export default function SettingsPage() {
       return;
     }
 
-    if (!kycRegulatoryDeclarationRecorded) {
-      if (!kycNonUsResident || !kycNotPoliticallyExposed) {
-        notify('error', 'Please confirm both regulatory declarations before continuing.');
-        return;
-      }
-      const declarationResponse = await fetch('/api/kyc/regulatory-declaration', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        cache: 'no-store',
-        body: JSON.stringify({
-          nonUsResident: true,
-          notPoliticallyExposedPerson: true,
-        }),
-      });
-      const declarationResult = await declarationResponse.json().catch(() => null);
-      if (!declarationResponse.ok || declarationResult?.success !== true) {
-        notify('error', typeof declarationResult?.error === 'string'
-          ? declarationResult.error
-          : 'Unable to save regulatory declarations. Please retry.');
-        return;
-      }
-      setKycRegulatoryDeclarationRecorded(true);
-    }
-
     setSubmittingKyc(true);
     try {
+      if (!kycRegulatoryDeclarationRecorded) {
+        if (!kycNonUsResident || !kycNotPoliticallyExposed) {
+          throw new Error('Please confirm both regulatory declarations before continuing.');
+        }
+        const declarationResponse = await fetch('/api/kyc/regulatory-declaration', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          cache: 'no-store',
+          body: JSON.stringify({
+            nonUsResident: true,
+            notPoliticallyExposedPerson: true,
+          }),
+        });
+        const declarationResult = await declarationResponse.json().catch(() => null);
+        if (!declarationResponse.ok || declarationResult?.success !== true) {
+          throw new Error(typeof declarationResult?.error === 'string'
+            ? declarationResult.error
+            : 'Unable to save regulatory declarations. Please retry.');
+        }
+        setKycRegulatoryDeclarationRecorded(true);
+      }
+
       const fullAddress = `${kycStreet.trim()}, ${kycCity.trim()} ${kycPostalCode.trim()}`.trim();
       const targetUserId = userId || profile?.id;
       const res = await fetch('/api/kyc/initiate', {
