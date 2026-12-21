@@ -278,6 +278,24 @@ export function isCanonicalLowSEcdsa(rHex: string, sHex: string): boolean {
  * Computes a deterministic canonical digest over all security-critical fields of
  * a transaction intent so UI deception or post-approval mutation is rejected.
  */
+function canonicalSigningJson(value: unknown): string {
+  if (value === null || value === undefined) return 'null';
+  if (typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value) as string;
+  if (typeof value === 'number') return Number.isFinite(value) ? String(JSON.stringify(value)) : 'null';
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => canonicalSigningJson(entry)).join(',')}]`;
+  }
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record).filter((key) => {
+      const entry = record[key];
+      return entry !== undefined && typeof entry !== 'function' && typeof entry !== 'symbol';
+    }).sort((left, right) => left < right ? -1 : left > right ? 1 : 0);
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalSigningJson(record[key])}`).join(',')}}`;
+  }
+  return 'null';
+}
+
 export function computeCanonicalSigningIntentDigest(intent: SigningIntentContract): string {
   const ctx = intent.policyContext;
   const canonicalPolicyContext = ctx ? [
@@ -287,16 +305,23 @@ export function computeCanonicalSigningIntentDigest(intent: SigningIntentContrac
     ctx.perTxLimitUsd ?? null,
     ctx.dailyWindowLimitUsd ?? null,
     ctx.dailySpentUsd ?? null,
+    ctx.dualApprovalThresholdUsd ?? null,
     Array.isArray(ctx.allowlistedDestinations)
       ? [...ctx.allowlistedDestinations].sort()
       : null,
     ctx.kytDecision ?? null,
     ctx.kytScreeningId ?? null,
+    // Caller-supplied approval claims are not authoritative; the signed policy attestation binds verified approvals.
+    null,
     typeof ctx.calldataHex === 'string' ? ctx.calldataHex.trim().toLowerCase() : null,
     Array.isArray(ctx.utxoInputs)
       ? ctx.utxoInputs.map((input) => input && typeof input === 'object'
           ? [input.txid ?? null, input.vout ?? null, input.valueSat ?? null]
-          : null).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
+          : null).sort((a, b) => {
+            const left = JSON.stringify(a);
+            const right = JSON.stringify(b);
+            return left < right ? -1 : left > right ? 1 : 0;
+          })
       : null,
     Array.isArray(ctx.utxoOutputs)
       ? ctx.utxoOutputs.map((output) => output && typeof output === 'object'
@@ -304,13 +329,13 @@ export function computeCanonicalSigningIntentDigest(intent: SigningIntentContrac
           : null).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
       : null,
     typeof ctx.tronRawDataHex === 'string'
-      ? ctx.tronRawDataHex.replace(/^0x/i, '').trim().toLowerCase()
+      ? ctx.tronRawDataHex.trim().replace(/^0x/i, '').trim().toLowerCase()
       : null,
     ctx.tronContractType ?? null,
     ctx.derivationIndex ?? null,
     typeof ctx.derivationPath === 'string' ? ctx.derivationPath.trim() : null,
     typeof ctx.expectedSignerPublicKeyHex === 'string'
-      ? ctx.expectedSignerPublicKeyHex.replace(/^0x/i, '').trim().toLowerCase()
+      ? ctx.expectedSignerPublicKeyHex.trim().replace(/^0x/i, '').trim().toLowerCase()
       : null,
   ] : null;
 
@@ -377,7 +402,7 @@ export function computeCanonicalSigningIntentDigest(intent: SigningIntentContrac
       ]
     : basePayload;
 
-  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+  return createHash('sha256').update(canonicalSigningJson(payload)).digest('hex');
 }
 
 export function canonicalSweepDerivationPath(
