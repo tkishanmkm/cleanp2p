@@ -201,3 +201,12 @@ The P2P trade action route no longer logs raw `mark_p2p_trade_paid`/legacy expir
 Verification: financial error contract 2/2; isolated internal-transfer/escrow contract suite 25/25; production-hardening exit 0; typecheck exit 0; worker build 641.3 KB; prod dependency audit 0 vulnerabilities; local migration preflight 647/647; diff check pass; Next.js 15.5.31 build exit 0, 31/31 static pages.
 
 The full hosted financial integration suite was not run because no dedicated disposable Supabase project/mutation opt-in is configured. An attempted isolated flow correctly stopped at its explicit test-only environment guard before database activity. This remains a release validation gap, not a passing integration test.
+
+## 12. Wallet deposit API, history and sweeper recovery error redaction — current
+
+- POST /api/wallet/deposit now returns a minimal no-store receipt rather than a raw service-role register_pending_deposit row. It preserves credited from the canonical RPC parser and separately reports alreadyProcessed; rejected results use fixed public text. No credit decision or chain verification is performed by this registration route.
+- Wallet transfer/withdrawal history, canonical wallet balance and deposit-address routes use safe error labels rather than raw exception objects/messages in logs.
+- Sweeper/gas-funding/recovery state no longer persists arbitrary RPC/provider exception messages. Bounded operation context plus safe labels are stored; strict custody/envelope machine codes are retained for diagnosis.
+- Added and wired wallet/sweeper regression contracts: 14/14 privileged/financial/wallet/sweeper error-redaction assertions, 7/7 deposit-ingress/API assertions, and 5/5 worker custody boundary assertions.
+- Full integrated test:production-hardening: exit 0; bun run typecheck: exit 0; bun run build:worker: 643.0 KB; npm audit --omit=dev --audit-level=high: zero vulnerabilities; migration preflight 647/647; git diff --check: pass; Next.js 15.5.31 production build: exit 0, 31/31 static pages.
+- The separate hosted financial integration test remains skipped/blocked by its test-only guard because no disposable Supabase environment and mutation opt-in are configured. The latest full run did not use production database credentials for tests.

@@ -11,6 +11,7 @@ const depositWebhook = readFileSync('src/app/api/webhooks/deposit/route.ts', 'ut
 const alchemyWebhook = readFileSync('src/app/api/webhooks/alchemy/route.ts', 'utf8');
 const blockcypherWebhook = readFileSync('src/app/api/webhooks/blockcypher/route.ts', 'utf8');
 const litecoinWebhook = readFileSync('src/app/api/webhooks/litecoin/route.ts', 'utf8');
+const walletDepositApi = readFileSync('src/app/api/wallet/deposit/route.ts', 'utf8');
 
 test('parsePositiveBlockNumber accepts valid decimal and hex heights and rejects zero or malformed values', () => {
   assert.equal(parsePositiveBlockNumber(19000001), 19000001);
@@ -92,4 +93,17 @@ test('all deposit webhooks expose only minimal RPC outcomes and safe failure lab
   assert.match(litecoinWebhook, /errorCode: safeErrorLabel\(err\)/);
   assert.doesNotMatch(alchemyWebhook, /console\.error\(['"]Webhook processing error:/);
   assert.doesNotMatch(litecoinWebhook, /err\.message/);
+});
+
+
+test('authenticated wallet deposit API returns a minimal pending receipt and never echoes raw RPC rows', () => {
+  assert.doesNotMatch(walletDepositApi, /return NextResponse\.json\(parsedResult\.raw/);
+  assert.doesNotMatch(walletDepositApi, /result:\s*parsedResult\.raw/);
+  assert.doesNotMatch(walletDepositApi, /message:\s*parsedResult\.message/);
+  assert.doesNotMatch(walletDepositApi, /error:\s*parsedResult\.code/);
+  assert.match(walletDepositApi, /status:\s*parsedResult\.alreadyCredited \? 'already_processed' : 'pending'/);
+  assert.match(walletDepositApi, /credited:\s*parsedResult\.credited/);
+  assert.match(walletDepositApi, /alreadyProcessed:\s*parsedResult\.alreadyCredited/);
+  assert.match(walletDepositApi, /errorCode:\s*safeErrorLabel\(err\)/);
+  assert.doesNotMatch(walletDepositApi, /console\.error\([^\n]*,\s*err\s*\)/);
 });

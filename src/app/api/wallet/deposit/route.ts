@@ -8,6 +8,7 @@ import { resolveUniqueEvmTransferEvidence } from '@/lib/blockchain/resolve-evm-t
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
 import { readBoundedRequestBody } from '@/lib/security/read-bounded-request-body';
 import { parseDepositRpcResult } from '@/lib/deposit-rpc-result';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { parseExactPositiveDecimalString } from '@/lib/financial-amount-validation';
 import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 
@@ -244,17 +245,25 @@ export async function POST(req: Request) {
     if (!parsedResult.success) {
       return NextResponse.json({
         success: false,
-        error: parsedResult.code || 'deposit_registration_rejected',
-        message: parsedResult.message || 'Canonical deposit RPC rejected the candidate.',
-        result: parsedResult.raw,
+        error: 'Deposit registration was rejected.',
+        code: 'DEPOSIT_REGISTRATION_REJECTED',
       }, { status: 422 });
     }
 
-    return NextResponse.json(parsedResult.raw, {
-      status: parsedResult.status === 'PENDING' ? 202 : 200,
+    // This endpoint only registers a pending candidate. The confirmation
+    // worker independently verifies the chain and KYT before any credit.
+    // Return a minimal receipt; never echo the service-role RPC row.
+    return NextResponse.json({
+      success: true,
+      status: parsedResult.alreadyCredited ? 'already_processed' : 'pending',
+      credited: parsedResult.credited,
+      alreadyProcessed: parsedResult.alreadyCredited,
+    }, {
+      status: parsedResult.alreadyCredited ? 200 : 202,
+      headers: { 'Cache-Control': 'no-store, max-age=0' },
     });
-  } catch (err: any) {
-    console.error('[POST /api/wallet/deposit] Unexpected error:', err);
+  } catch (err: unknown) {
+    console.error('[POST /api/wallet/deposit] Registration failed safely.', { errorCode: safeErrorLabel(err) });
     return NextResponse.json({ error: 'Internal server error during deposit registration.' }, { status: 500 });
   }
 }

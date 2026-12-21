@@ -214,3 +214,14 @@ No privileged operation semantics or production database/financial control state
 - **Full gate:** `bun run test:production-hardening` exit 0, including the new contract; `bun run typecheck` exit 0; `bun run build:worker` 641.3 KB; `npm audit --omit=dev --audit-level=high` 0 vulnerabilities; migration preflight 647/647; `git diff --check` pass; Next.js 15.5.31 production build exit 0, 31/31 static pages.
 
 The separate hosted financial integration flow remains unverified because no dedicated disposable Supabase test project and test-only mutation credentials are configured. Its safety helper blocked execution before any database operation. No production customer balances, transfers, escrow or ledger data were used.
+
+### SEC-S7-12 (HIGH — Financial internal API and recovery-state disclosure): Wallet deposit and sweeper errors exposed privileged data — FIXED
+
+- **Authenticated deposit registration:** /api/wallet/deposit no longer returns the raw register_pending_deposit service-role row. It returns only a no-store receipt with success, pending/already-processed status, the parser's explicit credited flag, and replay indicator. Rejections use a fixed public error/code; catch logs only safeErrorLabel.
+- **Wallet reads:** transfer/withdrawal history, canonical wallet balance, and deposit-address retrieval no longer log raw PostgREST/provider exception objects or message strings. Static API responses and the canonical wallet_assets balance source remain unchanged.
+- **Sweeper recovery persistence:** gas-funding, TRON delegation, broadcast, receipt, UTXO reservation, recovery/finality/conflict-proof, and sweep-result error fields now use bounded context plus safe labels. Raw provider/database exception messages are not written to durable recovery columns or returned in worker result objects.
+- **Safe custody diagnostics preserved:** the sweeper helper retains only strict machine-readable custody/envelope codes (e.g. CUSTODY_SIGNER_NOT_PROVISIONED, CUSTODY_SIGNER_ENVELOPE_REJECTED: ENVELOPE_UTXO_OUTPUT_OR_CHANGE_MISMATCH). Free-form provider messages, URLs, addresses and secret-bearing text are discarded. The production custody boundary adversarial tests passed 5/5.
+- **Regression tests:** wallet/privileged/sweeper error redaction contracts 14/14 PASS; deposit ingress/authenticated API contract 7/7 PASS; worker signer boundary 5/5 PASS. All new contracts are wired into test:production-hardening.
+- **Final candidate verification:** bun run test:production-hardening exit 0; TypeScript exit 0; worker bundle 643.0 KB; production dependency audit 0 vulnerabilities; migration preflight 647/647; git diff --check pass; Next.js 15.5.31 build exit 0, 31/31 static pages.
+
+Hosted financial integration remains unverified without an isolated disposable Supabase project and explicit test-only mutation credentials. No production customer data or balances were used.

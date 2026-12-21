@@ -1,8 +1,8 @@
-import { safeErrorLabel } from '@/lib/security/safe-log';
 import { getRpcUrlForNetwork } from '@/lib/blockchain/rpc-url';
 import { isValidHexBytes, MAX_UTXO_TRANSACTION_HEX_LENGTH, readBoundedResponseText } from '@/lib/security/bounded-hex';
 import { resolveWorkerFeatureFlags } from './worker-config';
 import { assertLegacyExportableSigningDisabled } from '@/lib/security/production-funds-readiness';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { createHash, randomUUID } from 'node:crypto';
 import { ethers } from 'ethers';
 import { supabaseService as supabaseAdmin } from '@/lib/supabase/service-role';
@@ -36,6 +36,20 @@ import {
   getTronProviderApiKey,
   getUtxoHotWalletAddress,
 } from '@/lib/security/custody-vault';
+
+function safeSweepErrorMessage(context: string, error: unknown): string {
+  let errorLabel = safeErrorLabel(error);
+  if (error instanceof Error) {
+    const message = error.message.trim();
+    // Preserve only machine-readable custody/envelope codes that contain no
+    // provider text, URLs, addresses, or interpolated exception details.
+    const safeDomainCode = /^(CUSTODY_SIGNER_[A-Z0-9_]{2,64}(?::\s*ENVELOPE_[A-Z0-9_]{2,64})?|ENVELOPE_[A-Z0-9_]{2,64})(?::|\s|$)/.exec(message);
+    if (safeDomainCode) {
+      errorLabel = safeDomainCode[1];
+    }
+  }
+  return `${context} [${errorLabel}]`.slice(0, 240);
+}
 
 // Initialize ECPair library for BTC/LTC
 const ECPair = ECPairFactory(ecc);
@@ -480,11 +494,11 @@ function startSweeperHeartbeat(sweepId: string, workerId: string): StopSweeperHe
         p_extend_seconds: 300,
       });
       if (error || !data || data.success !== true) {
-        leaseFailure = error?.message || data?.code || 'SWEEP_LEASE_RENEWAL_REJECTED';
+        leaseFailure = error ? safeErrorLabel(error) : 'SWEEP_LEASE_RENEWAL_REJECTED';
         console.error(`[Sweeper Lease Lost] Sweep ${sweepId}, worker ${workerId}: ${leaseFailure}`);
       }
     } catch (err: any) {
-      leaseFailure = err?.message || 'SWEEP_LEASE_RENEWAL_FAILED';
+      leaseFailure = safeErrorLabel(err);
       console.error(`[Sweeper Lease Lost] Sweep ${sweepId}, worker ${workerId}: ${leaseFailure}`);
     } finally {
       heartbeatInFlight = false;
@@ -507,7 +521,7 @@ function startSweeperHeartbeat(sweepId: string, workerId: string): StopSweeperHe
       p_expected_status: null,
     });
     if (error || !data || data.valid !== true) {
-      leaseFailure = error?.message || data?.reason || 'SWEEP_OWNERSHIP_VERIFICATION_FAILED';
+      leaseFailure = error ? safeErrorLabel(error) : 'SWEEP_OWNERSHIP_VERIFICATION_FAILED';
       throw new Error(`Sweep worker lease verification failed; refusing to broadcast: ${leaseFailure}`);
     }
   };
@@ -551,7 +565,7 @@ async function transitionSweepStatus(
   });
 
   if (error || !res || res.success !== true) {
-    const errCode = res?.code || error?.message || 'UNKNOWN_STATUS_UPDATE_ERROR';
+    const errCode = safeErrorLabel(error || { code: typeof res?.code === 'string' ? res.code : 'UNKNOWN' });
     console.error(`[State Transition Rejected] ${expectedStatus} -> ${newStatus} failed for sweep ${sweepId}: ${errCode}`);
     throw new Error(`Status transition ${expectedStatus} -> ${newStatus} rejected: ${errCode}`);
   }
@@ -572,7 +586,7 @@ async function assertPreBroadcastOwnership(
   });
 
   if (error || !verifyRes || !verifyRes.valid) {
-    const reason = verifyRes?.reason || error?.message || 'OWNERSHIP_VERIFICATION_FAILED';
+    const reason = error ? safeErrorLabel(error) : 'OWNERSHIP_VERIFICATION_FAILED';
     console.error(`[Pre-Broadcast Stop] Worker ${workerId} failed pre-broadcast check for sweep ${sweepId}: ${reason}`);
     throw new Error(`Pre-broadcast ownership check failed: ${reason}`);
   }
@@ -597,7 +611,7 @@ async function updateGasFundingStatus(
     p_tx_hash: txHash ?? null,
   });
   if (error || !data || data.success !== true) {
-    throw new Error(`Gas funding state transition to ${newStatus} failed: ${error?.message || data?.message || 'RPC did not confirm success'}`);
+    throw new Error(safeSweepErrorMessage(`Gas funding state transition to ${newStatus} failed`, error || { code: typeof data?.code === 'string' ? data.code : 'UNKNOWN' }));
   }
 }
 
@@ -625,7 +639,7 @@ async function recordEvmGasFundingNonceIncident(params: {
 
   if (error || !data || data.success !== true) {
     throw new Error(
-      `EVM gas-funding nonce incident could not be persisted: ${error?.message || data?.message || 'RPC did not confirm success'}`
+      safeSweepErrorMessage('EVM gas-funding nonce incident could not be persisted', error || { code: typeof data?.code === 'string' ? data.code : 'UNKNOWN' })
     );
   }
 }
@@ -704,7 +718,7 @@ async function recordEvmGasFundingReceipt(
 
   if (error || !data || data.success !== true) {
     throw new Error(
-      `Failed to persist actual EVM gas-funding receipt: ${error?.message || data?.message || 'RPC did not confirm success'}`
+      safeSweepErrorMessage('Failed to persist actual EVM gas-funding receipt', error || { code: typeof data?.code === 'string' ? data.code : 'UNKNOWN' })
     );
   }
 }
@@ -820,7 +834,7 @@ export async function fundGasForAddress(
     });
 
     if (claimErr || !claimRes) {
-      throw new Error(`Gas funding claim RPC failed: ${claimErr?.message || 'UNKNOWN'}`);
+      throw new Error(safeSweepErrorMessage('Gas funding claim RPC failed', claimErr || new Error('UNKNOWN')));
     }
 
     if (claimRes.already_funded) {
@@ -910,7 +924,7 @@ export async function fundGasForAddress(
           console.log('[Sweeper Gas Recovery] Provider reports transaction already known; retaining the nonce reservation.', { sweepId, network: normNet });
         } else {
           console.error('[Sweeper Gas Recovery] Exact-byte rebroadcast failed; recovery remains required.', { sweepId, network: normNet, errorType: rebroadcastErr instanceof Error ? rebroadcastErr.name : 'UnknownError' });
-          await updateGasFundingStatus(sweepId, workerId, 'RECOVERY_REQUIRED', errMsg, existingTxHash);
+          await updateGasFundingStatus(sweepId, workerId, 'RECOVERY_REQUIRED', safeSweepErrorMessage('Exact-byte rebroadcast failed', rebroadcastErr), existingTxHash);
           throw rebroadcastErr;
         }
       }
@@ -1013,8 +1027,8 @@ export async function fundGasForAddress(
   });
 
   if (eligErr || !eligibilityRes || eligibilityRes.eligible !== true) {
-    const rejectReason = eligibilityRes?.reason || (eligErr ? 'GAS_FUNDING_POLICY_CHECK_UNAVAILABLE' : 'GAS_FUNDING_POLICY_REJECTED');
-    const rejectMsg = eligibilityRes?.message || eligErr?.message || 'Gas funding eligibility could not be confirmed.';
+    const rejectReason = safeErrorLabel(eligErr || { code: typeof eligibilityRes?.code === 'string' ? eligibilityRes.code : 'GAS_FUNDING_POLICY_REJECTED' });
+    const rejectMsg = 'Gas funding eligibility could not be confirmed.';
     // A pre-existing nonce reservation must never be terminalized as FAILED.
     // Keep its shared hot-wallet slot locked for exact-nonce recovery.
     const targetStatus =
@@ -1056,7 +1070,7 @@ export async function fundGasForAddress(
   });
 
   if (nonceErr || allocatedNonce === null || allocatedNonce === undefined) {
-    throw new Error(`Failed to allocate operation-bound hot-wallet nonce: ${nonceErr?.message || 'UNKNOWN_NONCE_ERROR'}`);
+    throw new Error(safeSweepErrorMessage('Failed to allocate operation-bound hot-wallet nonce', nonceErr || new Error('UNKNOWN_NONCE_ERROR')));
   }
   const nonceNumber = Number(allocatedNonce);
   if (!Number.isSafeInteger(nonceNumber) || nonceNumber < onchainPending) {
@@ -1147,7 +1161,7 @@ export async function fundGasForAddress(
     });
 
     if (persistErr || !persistRes || persistRes.success !== true) {
-      throw new Error(`Failed to persist signed gas funding transaction: ${persistErr?.message || persistRes?.message || 'UNKNOWN'}`);
+      throw new Error(safeSweepErrorMessage('Failed to persist signed EVM gas-funding transaction', persistErr || { code: typeof persistRes?.code === 'string' ? persistRes.code : 'UNKNOWN' }));
     }
   }
 
@@ -1184,7 +1198,7 @@ export async function fundGasForAddress(
       }
     }
 
-    await updateGasFundingStatus(sweepId, workerId, 'RECOVERY_REQUIRED', broadcastErr?.message || 'EVM gas broadcast ambiguous or receipt not final', deterministicTxHash);
+    await updateGasFundingStatus(sweepId, workerId, 'RECOVERY_REQUIRED', safeSweepErrorMessage('EVM gas broadcast ambiguous or receipt not final', broadcastErr), deterministicTxHash);
     throw broadcastErr;
   }
 
@@ -1262,7 +1276,7 @@ export async function fundTronGasForAddress(
     });
 
     if (claimErr || !claimRes) {
-      throw new Error(`Tron gas funding claim RPC failed: ${claimErr?.message || 'UNKNOWN'}`);
+      throw new Error(safeSweepErrorMessage('TRON gas funding claim RPC failed', claimErr || new Error('UNKNOWN')));
     }
 
     if (claimRes.already_funded) {
@@ -1332,7 +1346,7 @@ export async function fundTronGasForAddress(
           sweepId,
           workerId,
           'RECOVERY_REQUIRED',
-          broadcastError?.message || 'TRON gas-funding rebroadcast outcome is ambiguous',
+          safeSweepErrorMessage('TRON gas-funding rebroadcast outcome is ambiguous', broadcastError),
           persistedHash
         );
         throw broadcastError;
@@ -1453,7 +1467,7 @@ export async function fundTronGasForAddress(
     });
 
     if (persistErr || !persistRes || !persistRes.success) {
-      throw new Error(`Failed to persist signed gas funding transaction: ${persistErr?.message || persistRes?.message}`);
+      throw new Error(safeSweepErrorMessage('Failed to persist signed TRON gas-funding transaction', persistErr || { code: typeof persistRes?.code === 'string' ? persistRes.code : 'UNKNOWN' }));
     }
   }
 
@@ -1468,7 +1482,7 @@ export async function fundTronGasForAddress(
     await updateGasFundingStatus(sweepId, workerId, 'BROADCASTED', null, deterministicTxHash);
   } catch (sendErr: any) {
     console.error(`[Tron Gas Funding Broadcast Exception] Funding broadcast failed for operation ${sweepId}; recovery required.`);
-    await updateGasFundingStatus(sweepId, workerId, 'RECOVERY_REQUIRED', sendErr?.message || 'TRON gas funding broadcast outcome is ambiguous', deterministicTxHash);
+    await updateGasFundingStatus(sweepId, workerId, 'RECOVERY_REQUIRED', safeSweepErrorMessage('TRON gas funding broadcast outcome is ambiguous', sendErr), deterministicTxHash);
     throw sendErr;
   }
 
@@ -1640,7 +1654,7 @@ export async function delegateEnergyFromPool(
     resources = await tronWeb.trx.getAccountResources(poolAddress);
   } catch (err: any) {
     console.error('[Tron Resource Pool] Failed to fetch account resources:', safeErrorLabel(err));
-    throw new Error(`Failed to query TRON account resources: ${err?.message || err}`);
+    throw new Error(safeSweepErrorMessage('Failed to query TRON account resources', err));
   }
 
   const totalEnergyLimit = Number(resources?.TotalEnergyLimit);
@@ -1679,7 +1693,7 @@ export async function delegateEnergyFromPool(
   });
 
   if (initErr || !initRes || !initRes.success) {
-    throw new Error(`Failed to initialize resource delegation record: ${initErr?.message || initRes?.message || 'UNKNOWN'}`);
+    throw new Error(safeSweepErrorMessage('Failed to initialize resource delegation record', initErr || { code: typeof initRes?.code === 'string' ? initRes.code : 'UNKNOWN' }));
   }
 
   // Reuse an existing delegation only after validating/confirming its exact persisted transaction.
@@ -1695,7 +1709,7 @@ export async function delegateEnergyFromPool(
           existingAmountSun
         );
       } catch (verificationError) {
-        throw new Error(`Unable to verify existing TRON Energy delegation on-chain; refusing reuse: ${verificationError instanceof Error ? verificationError.message : String(verificationError)}`);
+        throw new Error(safeSweepErrorMessage('Unable to verify existing TRON Energy delegation on-chain; refusing reuse', verificationError));
       }
       if (!delegationStillExists) {
         throw new Error('Database says TRON Energy is delegated, but the live chain does not show the full expected delegation; manual reconciliation is required.');
@@ -1771,7 +1785,7 @@ export async function delegateEnergyFromPool(
         p_new_status: 'DELEGATED',
       });
       if (recoveredStatusError || !recoveredStatus || recoveredStatus.success !== true) {
-        throw new Error(`Failed to record confirmed TRON delegation: ${recoveredStatusError?.message || recoveredStatus?.message || 'RPC did not confirm success'}`);
+        throw new Error(safeSweepErrorMessage('Failed to record confirmed TRON delegation', recoveredStatusError || { code: typeof recoveredStatus?.code === 'string' ? recoveredStatus.code : 'UNKNOWN' }));
       }
 
       return { success: true, delegatedAmountSun: BigInt(initRes.delegated_amount_sun) };
@@ -1794,7 +1808,7 @@ export async function delegateEnergyFromPool(
       p_worker_id: workerId,
       p_expected_status: 'PENDING',
       p_new_status: 'FAILED',
-      p_error_message: `Failed to build delegation transaction: ${buildErr?.message || buildErr}`,
+      p_error_message: safeSweepErrorMessage('Failed to build TRON delegation transaction', buildErr),
     });
     throw buildErr;
   }
@@ -1838,7 +1852,7 @@ export async function delegateEnergyFromPool(
       p_worker_id: workerId,
       p_expected_status: 'PENDING',
       p_new_status: 'FAILED',
-      p_error_message: `Failed to sign delegation transaction: ${signErr?.message || signErr}`,
+      p_error_message: safeSweepErrorMessage('Failed to sign TRON delegation transaction', signErr),
     });
     throw signErr;
   }
@@ -1852,7 +1866,7 @@ export async function delegateEnergyFromPool(
   });
 
   if (persistErr || !persistRes || !persistRes.success) {
-    throw new Error(`Failed to persist signed delegation transaction: ${persistErr?.message || persistRes?.message}`);
+    throw new Error(safeSweepErrorMessage('Failed to persist signed TRON delegation transaction', persistErr || { code: typeof persistRes?.code === 'string' ? persistRes.code : 'UNKNOWN' }));
   }
 
   // 6. Broadcast only after revalidating the live sweep lease.
@@ -1895,7 +1909,7 @@ export async function delegateEnergyFromPool(
     p_new_status: 'DELEGATED',
   });
   if (delegationStatusErr || !delegationStatusRes || delegationStatusRes.success !== true) {
-    throw new Error(`Confirmed TRON delegation could not be recorded: ${delegationStatusErr?.message || delegationStatusRes?.message || 'RPC did not confirm success'}`);
+    throw new Error(safeSweepErrorMessage('Confirmed TRON delegation could not be recorded', delegationStatusErr || { code: typeof delegationStatusRes?.code === 'string' ? delegationStatusRes.code : 'UNKNOWN' }));
   }
 
   console.log(`[Tron Resource Pool] Energy delegation confirmed for operation ${sweepId}.`);
@@ -2400,7 +2414,7 @@ export async function sweepTronDepositAddress(
           p_worker_id: workerId,
           p_expected_status: currentStatus,
           p_new_status: 'RECOVERY_REQUIRED',
-          p_error_message: `Dynamic energy estimation failed: ${estErr?.message || estErr}`,
+          p_error_message: safeSweepErrorMessage('Dynamic energy estimation failed', estErr),
         });
       }
       stopHeartbeat();
@@ -2410,7 +2424,7 @@ export async function sweepTronDepositAddress(
         amountSwept: '0',
         txHash: '',
         status: 'FAILED',
-        error: `Dynamic energy estimation failed: ${estErr?.message || estErr}`,
+        error: safeSweepErrorMessage('Dynamic energy estimation failed', estErr),
       };
     }
 
@@ -2493,7 +2507,7 @@ export async function sweepTronDepositAddress(
       }
     );
     if (persistTronSweepErr || !persistTronSweepRes || !persistTronSweepRes.success) {
-      throw new Error(`Failed to persist durable TRC20 sweep payload before broadcast: ${persistTronSweepErr?.message || 'RPC rejected persistence'}`);
+      throw new Error(safeSweepErrorMessage('Failed to persist durable TRC20 sweep payload before broadcast', persistTronSweepErr || new Error('RPC rejected persistence')));
     }
     currentStatus = 'READY_TO_BROADCAST';
     await assertPreBroadcastOwnership(sweepId, workerId, currentStatus);
@@ -2516,7 +2530,7 @@ export async function sweepTronDepositAddress(
       await transitionSweepStatus(sweepId, workerId, 'READY_TO_BROADCAST', 'RECOVERY_REQUIRED', {
         txHash: deterministicTxHash,
         amountSwept: balanceUsdtExact,
-        errorMessage: broadcastErr?.message || 'TRON broadcast ambiguous',
+        errorMessage: safeSweepErrorMessage('TRON broadcast ambiguous', broadcastErr),
       });
       stopHeartbeat();
       throw broadcastErr;
@@ -2559,7 +2573,7 @@ export async function sweepTronDepositAddress(
       amountSwept: '0',
       txHash: '',
       status: 'FAILED',
-      error: err?.message || 'Tron sweep failed',
+      error: safeSweepErrorMessage('TRON sweep failed', err),
     };
   } finally {
     stopHeartbeat();
@@ -2878,7 +2892,7 @@ export async function sweepBtcDepositAddress(
           amountSwept: '0',
           txHash: '',
           status: 'SKIPPED',
-          error: reserveRes?.message || reserveErr?.message || 'UTXOs already reserved by another sweep',
+          error: safeSweepErrorMessage('UTXOs could not be reserved for this sweep', reserveErr || { code: typeof reserveRes?.code === 'string' ? reserveRes.code : 'UTXO_RESERVATION_REJECTED' }),
         };
       }
     }
@@ -3013,7 +3027,7 @@ export async function sweepBtcDepositAddress(
       });
 
       if (persistErr || !persistRes || persistRes.success !== true) {
-        const errCode = persistRes?.code || persistRes?.message || persistErr?.message || 'PERSIST_RPC_ERROR';
+        const errCode = safeErrorLabel(persistErr || { code: typeof persistRes?.code === 'string' ? persistRes.code : 'UNKNOWN' });
         throw new Error(`Failed to persist signed BTC transaction: ${errCode}`);
       }
     }
@@ -3050,7 +3064,7 @@ export async function sweepBtcDepositAddress(
           p_expected_status: 'READY_TO_BROADCAST',
           p_new_status: 'RECOVERY_REQUIRED',
           p_tx_hash: deterministicTxHash,
-          p_error_message: broadcastErr?.message || 'BTC broadcast ambiguous',
+          p_error_message: safeSweepErrorMessage('BTC broadcast ambiguous', broadcastErr),
         });
       }
       stopHeartbeat();
@@ -3074,7 +3088,7 @@ export async function sweepBtcDepositAddress(
       amountSwept: '0',
       txHash: '',
       status: 'FAILED',
-      error: err?.message || 'BTC sweep failed',
+      error: safeSweepErrorMessage('BTC sweep failed', err),
     };
   } finally {
     stopHeartbeat();
@@ -3210,7 +3224,7 @@ export async function sweepLtcDepositAddress(
           amountSwept: '0',
           txHash: '',
           status: 'SKIPPED',
-          error: reserveRes?.message || reserveErr?.message || 'UTXOs already reserved by another sweep',
+          error: safeSweepErrorMessage('UTXOs could not be reserved for this sweep', reserveErr || { code: typeof reserveRes?.code === 'string' ? reserveRes.code : 'UTXO_RESERVATION_REJECTED' }),
         };
       }
     }
@@ -3345,7 +3359,7 @@ export async function sweepLtcDepositAddress(
       });
 
       if (persistErr || !persistRes || persistRes.success !== true) {
-        const errCode = persistRes?.code || persistRes?.message || persistErr?.message || 'PERSIST_RPC_ERROR';
+        const errCode = safeErrorLabel(persistErr || { code: typeof persistRes?.code === 'string' ? persistRes.code : 'UNKNOWN' });
         throw new Error(`Failed to persist signed LTC transaction: ${errCode}`);
       }
     }
@@ -3382,7 +3396,7 @@ export async function sweepLtcDepositAddress(
           p_expected_status: 'READY_TO_BROADCAST',
           p_new_status: 'RECOVERY_REQUIRED',
           p_tx_hash: deterministicTxHash,
-          p_error_message: broadcastErr?.message || 'LTC broadcast ambiguous',
+          p_error_message: safeSweepErrorMessage('LTC broadcast ambiguous', broadcastErr),
         });
       }
       stopHeartbeat();
@@ -3406,7 +3420,7 @@ export async function sweepLtcDepositAddress(
       amountSwept: '0',
       txHash: '',
       status: 'FAILED',
-      error: err?.message || 'LTC sweep failed',
+      error: safeSweepErrorMessage('LTC sweep failed', err),
     };
   } finally {
     stopHeartbeat();
@@ -3509,7 +3523,7 @@ export async function sweepUserDepositAddress(
         p_onchain_nonce: onchainNonce,
       });
       if (rpcErr || resNonce === null || resNonce === undefined) {
-        throw new Error(`Failed to allocate deposit address nonce: ${rpcErr?.message || 'Empty response'}`);
+        throw new Error(safeSweepErrorMessage('Failed to allocate deposit address nonce', rpcErr || new Error('Empty response')));
       }
 
       const parsedNonce = Number(resNonce);
@@ -3649,7 +3663,7 @@ export async function sweepUserDepositAddress(
         });
 
         if (persistErr || !persistRes || persistRes.success !== true) {
-          const errCode = persistRes?.code || persistRes?.message || persistErr?.message || 'PERSIST_RPC_ERROR';
+          const errCode = safeErrorLabel(persistErr || { code: typeof persistRes?.code === 'string' ? persistRes.code : 'UNKNOWN' });
           throw new Error(`Failed to persist signed EVM transaction: ${errCode}`);
         }
       }
@@ -3676,7 +3690,7 @@ export async function sweepUserDepositAddress(
             p_expected_status: 'READY_TO_BROADCAST',
             p_new_status: 'RECOVERY_REQUIRED',
             p_tx_hash: deterministicTxHash,
-            p_error_message: broadcastErr?.message || 'EVM ETH broadcast ambiguous',
+            p_error_message: safeSweepErrorMessage('EVM ETH broadcast ambiguous', broadcastErr),
           });
         }
         stopHeartbeat();
@@ -3689,7 +3703,7 @@ export async function sweepUserDepositAddress(
       } catch (receiptErr: any) {
         await holdEvmSweepForReceiptReconciliation(
           deterministicTxHash,
-          `Native ETH sweep receipt is uncertain or reverted: ${receiptErr?.message || receiptErr}`
+          safeSweepErrorMessage('Native ETH sweep receipt is uncertain or reverted', receiptErr)
         );
         throw receiptErr;
       }
@@ -3911,7 +3925,7 @@ export async function sweepUserDepositAddress(
       });
 
       if (persistErr || !persistRes || persistRes.success !== true) {
-        const errCode = persistRes?.code || persistRes?.message || persistErr?.message || 'PERSIST_RPC_ERROR';
+        const errCode = safeErrorLabel(persistErr || { code: typeof persistRes?.code === 'string' ? persistRes.code : 'UNKNOWN' });
         throw new Error(`Failed to persist signed EVM transaction: ${errCode}`);
       }
     }
@@ -3950,7 +3964,7 @@ export async function sweepUserDepositAddress(
     } catch (receiptErr: any) {
       await holdEvmSweepForReceiptReconciliation(
         deterministicTxHash,
-        `USDT sweep receipt is uncertain or reverted: ${receiptErr?.message || receiptErr}`
+        safeSweepErrorMessage('USDT sweep receipt is uncertain or reverted', receiptErr)
       );
       throw receiptErr;
     }
@@ -3977,7 +3991,7 @@ export async function sweepUserDepositAddress(
       amountSwept: '0',
       txHash: '',
       status: 'FAILED',
-      error: err.message,
+      error: safeSweepErrorMessage('Deposit sweep failed', err),
       nonceAllocated: hasAllocatedNonce,
     };
   } finally {
@@ -4376,7 +4390,7 @@ async function observeConfirmedSweepFinality(
       return {
         status: 'INCONCLUSIVE',
         reasonCode: 'EVM_PROVIDER_ERROR',
-        error: String(error?.message || error).slice(0, 900),
+        error: safeSweepErrorMessage('Confirmed sweep observation failed', error),
       };
     } finally {
       try {
@@ -4502,7 +4516,7 @@ export async function runConfirmedSweepFinalityMonitor(maxChecks = 20): Promise<
       observation = {
         status: 'INCONCLUSIVE',
         reasonCode: 'OBSERVATION_EXCEPTION',
-        error: String(error?.message || error).slice(0, 900),
+        error: safeSweepErrorMessage('Confirmed sweep observation failed', error),
       };
     }
 
@@ -4523,7 +4537,7 @@ export async function runConfirmedSweepFinalityMonitor(maxChecks = 20): Promise<
     );
     if (recordError || recordResult?.success !== true) {
       throw new Error(
-        `Confirmed sweep observation could not be persisted for ${sweepId}: ${recordError?.message || recordResult?.code || 'unknown response'}`
+        safeSweepErrorMessage(`Confirmed sweep observation could not be persisted for ${sweepId}`, recordError || { code: typeof recordResult?.code === 'string' ? recordResult.code : 'UNKNOWN' })
       );
     }
 
@@ -4575,7 +4589,7 @@ export async function reconcileAmbiguousSweep(
   );
   if (recoveryAuditError || recoveryAudit?.success !== true) {
     throw new Error(
-      `Sweep recovery attempt could not be audited; automatic recovery stopped: ${recoveryAuditError?.message || recoveryAudit?.code || 'unknown response'}`
+      safeSweepErrorMessage('Sweep recovery attempt could not be audited; automatic recovery stopped', recoveryAuditError || { code: typeof recoveryAudit?.code === 'string' ? recoveryAudit.code : 'UNKNOWN' })
     );
   }
 
@@ -4725,7 +4739,7 @@ export async function reconcileAmbiguousSweep(
       );
       if (adoptGasError || adoptedGasOp?.success !== true) {
         throw new Error(
-          `Could not adopt persisted EVM gas-funding operation for recovery: ${adoptGasError?.message || adoptedGasOp?.message || adoptedGasOp?.code || 'unknown response'}`
+          safeSweepErrorMessage('Could not adopt persisted EVM gas-funding operation for recovery', adoptGasError || { code: typeof adoptedGasOp?.code === 'string' ? adoptedGasOp.code : 'UNKNOWN' })
         );
       }
 
@@ -4749,7 +4763,7 @@ export async function reconcileAmbiguousSweep(
         );
         if (reorgLockError || reorgLock?.success !== true) {
           throw new Error(
-            `Could not re-lock previously confirmed EVM gas-funding nonce after receipt canonicality loss: ${reorgLockError?.message || reorgLock?.code || 'unknown response'}`
+            safeSweepErrorMessage('Could not re-lock previously confirmed EVM gas-funding nonce after receipt canonicality loss', reorgLockError || { code: typeof reorgLock?.code === 'string' ? reorgLock.code : 'UNKNOWN' })
           );
         }
       }
@@ -4965,7 +4979,7 @@ export async function reconcileAmbiguousSweep(
         p_worker_id: workerId,
         p_expected_status: 'READY_TO_BROADCAST',
         p_new_status: 'RECOVERY_REQUIRED',
-        p_error_message: `Hash calculation error: ${hashErr?.message || 'invalid signed hex'}`,
+        p_error_message: safeSweepErrorMessage('Recovery transaction hash calculation failed', hashErr),
       });
       return false;
     }
@@ -4991,7 +5005,7 @@ export async function reconcileAmbiguousSweep(
         p_worker_id: workerId,
         p_expected_status: 'READY_TO_BROADCAST',
         p_new_status: 'RECOVERY_REQUIRED',
-        p_error_message: `Failed to parse signed transaction on recovery: ${parseErr?.message || 'invalid format'}`,
+        p_error_message: safeSweepErrorMessage('Failed to parse signed EVM recovery transaction', parseErr),
       });
       return false;
     }
@@ -5096,7 +5110,7 @@ const txNonce = parsedTx.nonce;
         p_expected_status: 'READY_TO_BROADCAST',
         p_new_status: 'RECOVERY_REQUIRED',
         p_tx_hash: sweep_tx_hash,
-        p_error_message: broadcastErr?.message || 'EVM broadcast ambiguous',
+        p_error_message: safeSweepErrorMessage('EVM recovery broadcast ambiguous', broadcastErr),
       });
       return false;
     } finally {
@@ -5155,7 +5169,7 @@ const txNonce = parsedTx.nonce;
           workerId,
           status,
           'RECOVERY_REQUIRED',
-          { txHash: sweep_tx_hash, errorMessage: 'TRON durable sweep payload or amount is invalid: ' + String(error).slice(0, 400) }
+          { txHash: sweep_tx_hash, errorMessage: safeSweepErrorMessage('TRON durable sweep payload or amount is invalid', error) }
         );
       }
       return false;
@@ -5191,7 +5205,7 @@ const txNonce = parsedTx.nonce;
           workerId,
           status,
           'RECOVERY_REQUIRED',
-          { txHash: sweep_tx_hash, errorMessage: 'TRON protobuf identity check failed: ' + String(error).slice(0, 400) }
+          { txHash: sweep_tx_hash, errorMessage: safeSweepErrorMessage('TRON protobuf identity check failed', error) }
         );
       }
       return false;
@@ -5240,7 +5254,7 @@ const txNonce = parsedTx.nonce;
             {
               txHash: sweep_tx_hash,
               amountSwept: String(amount_swept),
-              errorMessage: 'TRON recovery rebroadcast remains ambiguous: ' + String(broadcastError).slice(0, 400),
+              errorMessage: safeSweepErrorMessage('TRON recovery rebroadcast remains ambiguous', broadcastError),
             }
           );
         }
@@ -5277,7 +5291,7 @@ const txNonce = parsedTx.nonce;
         p_worker_id: workerId,
         p_expected_status: 'READY_TO_BROADCAST',
         p_new_status: 'RECOVERY_REQUIRED',
-        p_error_message: `Hash calculation error: ${hashErr?.message || 'invalid signed hex'}`,
+        p_error_message: safeSweepErrorMessage('Recovery transaction hash calculation failed', hashErr),
       });
       return false;
     }
@@ -5409,7 +5423,7 @@ const txNonce = parsedTx.nonce;
         p_expected_status: 'READY_TO_BROADCAST',
         p_new_status: 'RECOVERY_REQUIRED',
         p_tx_hash: sweep_tx_hash,
-        p_error_message: broadcastErr?.message || 'BTC/LTC broadcast ambiguous',
+        p_error_message: safeSweepErrorMessage('BTC/LTC recovery broadcast ambiguous', broadcastErr),
       });
       return false;
     }
@@ -5597,7 +5611,7 @@ const txNonce = parsedTx.nonce;
 
           if (finalityProofError || finalityProofResult?.success !== true) {
             throw new Error(
-              `Could not persist BTC/LTC finality proof: ${finalityProofError?.message || finalityProofResult?.code || 'unknown database response'}`
+              safeSweepErrorMessage('Could not persist BTC/LTC finality proof', finalityProofError || { code: typeof finalityProofResult?.code === 'string' ? finalityProofResult.code : 'UNKNOWN' })
             );
           }
         }
@@ -5652,7 +5666,7 @@ const txNonce = parsedTx.nonce;
           );
           if (baselineError || baselineResult?.success !== true) {
             throw new Error(
-              `Could not persist the original confirmed sweep finality baseline: ${baselineError?.message || baselineResult?.code || 'unknown response'}`
+              safeSweepErrorMessage('Could not persist the original confirmed sweep finality baseline', baselineError || { code: typeof baselineResult?.code === 'string' ? baselineResult.code : 'UNKNOWN' })
             );
           }
         }
@@ -5738,7 +5752,7 @@ const txNonce = parsedTx.nonce;
 
           if (proofError || proofResult?.success !== true) {
             throw new Error(
-              `Could not persist complete UTXO conflict proof: ${proofError?.message || proofResult?.message || proofResult?.code || 'unknown database response'}`
+              safeSweepErrorMessage('Could not persist complete UTXO conflict proof', proofError || { code: typeof proofResult?.code === 'string' ? proofResult.code : 'UNKNOWN' })
             );
           }
 
@@ -5795,7 +5809,7 @@ const txNonce = parsedTx.nonce;
             'RECOVERY_REQUIRED',
             {
               txHash: sweep_tx_hash,
-              errorMessage: err?.message || 'Reconciliation query exception',
+              errorMessage: safeSweepErrorMessage('Reconciliation query failed', err),
             }
           );
           recoveryStatus = 'RECOVERY_REQUIRED';
