@@ -6,6 +6,7 @@ import { ensureAdminTOTPSecretEncrypted } from '@/lib/admin-2fa-crypto';
 import { createUser2FASessionToken, setUser2FACookie } from '@/lib/user-2fa-session';
 import { checkUser2FARateLimit, resetUser2FAFailures } from '@/lib/user-2fa-rate-limit';
 import { readUser2FABody } from '@/lib/user-2fa-request';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -215,8 +216,8 @@ export async function POST(req: NextRequest) {
 
     setUser2FACookie(res, token);
     return res;
-  } catch (err: any) {
-    console.error('Error during login 2FA verification:', err);
+  } catch (err: unknown) {
+    console.error('Login 2FA verification failed safely.', { errorCode: safeErrorLabel(err) });
     return NextResponse.json(
       { success: false, error: 'Internal authentication error' },
       { status: 500 }

@@ -217,3 +217,12 @@ The full hosted financial integration suite was not run because no dedicated dis
 The full-admin user detail and user action endpoints now log only safe error labels for unhandled exceptions; their client responses remain static HTTP 500. The admin balance-adjustment route was reviewed and retains only typed, fixed domain errors from its service, with PostgREST errors masked before reaching the route.
 
 The 2/2 admin user error-redaction contract is wired into the standard release gate. Current integrated verification: production-hardening exit 0, TypeScript exit 0, worker build 643.0 KB, production dependency audit zero vulnerabilities, 647/647 migration prefixes, diff check clean, Next.js build exit 0 with 31/31 pages.
+
+
+## 14. Auth/2FA and hot-wallet reserve reconciliation log redaction — current
+
+Unexpected exceptions in the admin 2FA challenge/enroll/recover/enable endpoints, user login-verify/verify endpoints, and registration identity validator now log only `safeErrorLabel`, never full exception objects. Client response bodies, TOTP challenge/session signing, lockout counters, persistent rate limits and recovery flow behaviour are unchanged.
+
+TRON/EVM reserve reconciliation results no longer carry raw node/provider exception messages. Two auth/reconciliation contract assertions pass and are wired into the production-hardening suite.
+
+Current verification: auth hardening source suite passed; 2FA session signing passed; admin persistent rate-limit/MFA and AAL2 checks 9/9; OAuth/recovery 7/7; full `test:production-hardening` exit 0; typecheck exit 0; worker build 643.0 KB; production audit 0 vulnerabilities; migration prefixes 647/647; diff check clean; Next.js 15.5.31 build exit 0, 31/31 pages.

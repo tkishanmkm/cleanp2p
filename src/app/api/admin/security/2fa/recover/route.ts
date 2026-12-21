@@ -8,6 +8,7 @@ import {
 import { readAdmin2FABody, isActiveAdminProfile } from '@/lib/admin-2fa-request';
 import { checkAdmin2FARateLimit, resetAdmin2FAFailures } from '@/lib/admin-2fa-rate-limit';
 import { clearAdmin2FACookie } from '@/lib/admin-2fa-session';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export async function POST(req: NextRequest) {
   try {
@@ -125,8 +126,8 @@ export async function POST(req: NextRequest) {
     });
     clearAdmin2FACookie(response);
     return response;
-  } catch (error: any) {
-    console.error('2FA Recover Error:', error);
+  } catch (error: unknown) {
+    console.error('2FA Recovery failed safely.', { errorCode: safeErrorLabel(error) });
     return NextResponse.json({ error: 'Recovery failed' }, { status: 500 });
   }
 }

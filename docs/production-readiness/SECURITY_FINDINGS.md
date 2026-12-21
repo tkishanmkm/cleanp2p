@@ -234,3 +234,13 @@ Hosted financial integration remains unverified without an isolated disposable S
 - The adjacent admin balance-adjustment route was reviewed: it returns only the explicit AdminBalanceAdjustmentError domain class; the adjustment service masks PostgREST failures with fixed messages/codes, so no further change to that typed response was necessary.
 - Added tests/admin-user-error-redaction-contract.test.mjs (2/2 PASS) and wired it into test:production-hardening.
 - Full integrated verification: production-hardening exit 0; typecheck exit 0; worker build 643.0 KB; production dependency audit 0 vulnerabilities; migration prefix preflight 647/647; diff check pass; Next.js 15.5.31 build exit 0, 31/31 static pages.
+
+
+### SEC-S7-14 (MEDIUM — Authentication diagnostics): 2FA/recovery handlers and wallet reserve reconciliation logged raw exceptions — FIXED
+
+- Replaced raw catch logging with `safeErrorLabel` in admin 2FA challenge, admin 2FA enrollment, admin 2FA recovery, admin 2FA enable verification, user login 2FA verification, user 2FA verification, and registration identity validation.
+- Authentication, recovery, TOTP, signed-cookie, account lockout and persistent rate-limit logic were not changed; client errors remain static.
+- TRON/EVM hot-wallet reserve reconciliation results no longer expose provider exception messages; returned error fields use a safe label.
+- Added `tests/auth-error-redaction-contract.test.mjs` (2/2 PASS) and wired it into `test:production-hardening`.
+- Focused verification: auth hardening PASS; 2FA session signing PASS; administrator persistent 2FA rate-limit/MFA tests 9/9; OAuth/password recovery hardening 7/7.
+- Integrated verification on current candidate: `bun run test:production-hardening` exit 0; TypeScript exit 0; worker bundle 643.0 KB; production dependency audit zero vulnerabilities; migration preflight 647/647; `git diff --check` pass; Next.js 15.5.31 build exit 0, 31/31 static pages.

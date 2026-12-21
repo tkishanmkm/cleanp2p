@@ -178,3 +178,8 @@ Verification: 14/14 privileged/financial/wallet/sweeper redaction contracts; 7/7
 ## Admin User-Route Diagnostic Redaction — 2026-12-21
 
 Admin user-detail and user-action handlers now log only safe exception labels and preserve generic client errors. The balance adjustment endpoint was reviewed; typed domain errors are fixed and service-level PostgREST errors are masked. Contract test 2/2 passes and is part of the integrated production-hardening gate. Typecheck, worker build, production dependency audit, migration preflight, diff check and Next.js 31/31-page build passed locally.
+
+
+## Auth and 2FA Diagnostic Redaction — 2026-12-21
+
+Admin/user 2FA challenge, enrollment, recovery, enable, login-verification and registration-validation handlers now log only safe exception labels while preserving authentication decisions, signed session cookies, recovery behaviour, and persistent rate-limit/lockout semantics. TRON/EVM hot-wallet reserve reconciliation reports also no longer expose raw provider exception messages. New auth/reconciliation contract test 2/2 passes; existing 2FA/MFA 9/9 and OAuth/recovery 7/7 tests pass. Integrated production hardening, TypeScript, worker build, production audit, 647/647 migration preflight, diff check, and Next.js 31/31-page production build all pass locally.

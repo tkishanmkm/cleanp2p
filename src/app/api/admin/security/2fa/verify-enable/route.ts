@@ -12,6 +12,7 @@ import { createAdmin2FASessionToken, setAdmin2FACookie } from '@/lib/admin-2fa-s
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { readAdmin2FABody, isActiveAdminProfile } from '@/lib/admin-2fa-request';
 import { checkAdmin2FARateLimit, resetAdmin2FAFailures } from '@/lib/admin-2fa-rate-limit';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export async function POST(req: NextRequest) {
   try {
@@ -160,8 +161,8 @@ export async function POST(req: NextRequest) {
 
     setAdmin2FACookie(response, sessionToken);
     return response;
-  } catch (error: any) {
-    console.error('2FA Enable Error:', error);
+  } catch (error: unknown) {
+    console.error('2FA Enable failed safely.', { errorCode: safeErrorLabel(error) });
     return NextResponse.json({ error: 'Verification failed' }, { status: 500 });
   }
 }

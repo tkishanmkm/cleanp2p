@@ -11,6 +11,7 @@ import {
 import { createAdmin2FASessionToken, setAdmin2FACookie } from '@/lib/admin-2fa-session';
 import { checkAdmin2FARateLimit, resetAdmin2FAFailures } from '@/lib/admin-2fa-rate-limit';
 import { ensureAdminTOTPSecretEncrypted } from '@/lib/admin-2fa-crypto';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -317,8 +318,8 @@ export async function POST(req: NextRequest) {
     setAdmin2FACookie(response, sessionToken);
 
     return response;
-  } catch (err: any) {
-    console.error('Admin 2FA Challenge Error:', err);
+  } catch (err: unknown) {
+    console.error('Admin 2FA Challenge failed safely.', { errorCode: safeErrorLabel(err) });
     return NextResponse.json(
       { success: false, error: 'Internal server error during 2FA verification.' },
       { status: 500 }

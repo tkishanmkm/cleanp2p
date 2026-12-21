@@ -5,6 +5,7 @@ import speakeasy from 'speakeasy';
 import { logAdminSecurityAudit, encryptAdminTOTPSecret } from '@/lib/admin-security';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { isActiveAdminProfile } from '@/lib/admin-2fa-request';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export async function POST(req: NextRequest) {
   try {
@@ -113,8 +114,8 @@ export async function POST(req: NextRequest) {
       secret: secret.base32,
       otpauthUrl,
     });
-  } catch (error: any) {
-    console.error('2FA Enrollment Error:', error);
+  } catch (error: unknown) {
+    console.error('2FA Enrollment failed safely.', { errorCode: safeErrorLabel(error) });
     return NextResponse.json({ error: 'Enrollment failed' }, { status: 500 });
   }
 }
