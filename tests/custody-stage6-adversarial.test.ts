@@ -436,12 +436,48 @@ test('Stage 6 Custody [14-24]: Remote gateway HMAC/replay auth, production fail-
   assert.equal(parsedTx.chainId, 1n);
   assert.equal(parsedTx.from?.toLowerCase(), cluster.derivedAddresses.evmAddress.toLowerCase());
 
-  // [18] Nonce/operation replay and idempotency conflict fail closed
-  await assert.rejects(
-    () => remoteClient.signCanonicalIntent(validEvmIntent, evmDigest),
-    /CUSTODY_SIGNER_REPLAY_DETECTED/,
+  // The gateway returns the exact completed envelope for an idempotent retry,
+  // even though the request ID has already been consumed.
+  const idempotentRetryRes = await sendSignedHttp({
+    requestId: validEvmIntent.requestId,
+    idempotencyKey: validEvmIntent.idempotencyKey,
+    keyId: expectedKeyId,
+    intentDigest: evmDigest,
+    intent: validEvmIntent,
+  });
+  assert.equal(idempotentRetryRes.status, 200);
+  assert.equal(
+    (idempotentRetryRes.body as unknown as SignedTransactionEnvelope).txHash,
+    signedEvmEnvelope.txHash,
   );
-  const conflictRes = await sendSignedHttp({
+
+  // A cached response is not served until the incoming intent is revalidated.
+  const alteredCachedRetry = await sendSignedHttp({
+    requestId: randomUUID(),
+    idempotencyKey: validEvmIntent.idempotencyKey,
+    keyId: expectedKeyId,
+    intentDigest: evmDigest,
+    intent: {
+      ...validEvmIntent,
+      amountBaseUnits: (BigInt(validEvmIntent.amountBaseUnits) + 1n).toString(),
+    },
+  });
+  assert.equal(alteredCachedRetry.status, 422);
+  // [18] A same-operation/same-digest retry returns the gateway's identical envelope.
+  const repeatedEnvelope = await remoteClient.signCanonicalIntent(validEvmIntent, evmDigest);
+  assert.equal(repeatedEnvelope.txHash, signedEvmEnvelope.txHash);
+
+  // Reusing the same idempotency key for a different intent digest is rejected locally.
+  const conflictingIntent = {
+    ...validEvmIntent,
+    operationId: 'wd-stage6-evm-conflict',
+  };
+  const conflictingDigest = computeCanonicalSigningIntentDigest(conflictingIntent);
+  await assert.rejects(
+    () => remoteClient.signCanonicalIntent(conflictingIntent, conflictingDigest),
+    /CUSTODY_SIGNER_IDEMPOTENCY_CONFLICT/,
+  );
+const conflictRes = await sendSignedHttp({
     requestId: randomUUID(),
     idempotencyKey: validEvmIntent.idempotencyKey,
     keyId: expectedKeyId,
@@ -460,6 +496,31 @@ test('Stage 6 Custody [14-24]: Remote gateway HMAC/replay auth, production fail-
   const serializedLogs = JSON.stringify(gateway.getAuditLog());
   assert.ok(!serializedLogs.includes(hmacSecret));
   assert.ok(gateway.getAuditLog().some((e) => e.outcome === 'SIGNED' && e.txHash === signedEvmEnvelope.txHash));
+});
+
+test('Stage 6 Custody: production refuses the reference gateway even with a non-PoC provider label', async () => {
+  assert.equal(PRODUCTION_FUNDS_CAPABILITIES.nonExportableSigner, false);
+  const gateway = new CustodySignerGatewayService({
+    hmacSecret: 'production-reference-gateway-test-secret-0123456789',
+    allowedKeyIds: ['wayones-test-key'],
+    signer: {
+      providerName: 'remote_non_exportable_kms_gateway',
+      async signCanonicalIntent(): Promise<SignedTransactionEnvelope> {
+        throw new Error('must not be invoked');
+      },
+    },
+    env: { NODE_ENV: 'production' },
+  });
+  const response = await gateway.handleSignRequest({
+    method: 'POST',
+    headers: {},
+    rawBody: '{}',
+  });
+  assert.equal(response.status, 503);
+  assert.equal(
+    response.body.error,
+    'CUSTODY_GATEWAY_REFERENCE_IMPLEMENTATION_NOT_FOR_PRODUCTION',
+  );
 });
 
 test('Stage 6 Custody [25-30]: BIP-174 PSBT validation & signing, BSC BEP20, TRON expiration/TAPOS/permission-weight & high-S rejection', async () => {

@@ -112,6 +112,17 @@ test('Bybit/WazirX/Ronin custodial attack vector defense matrix: blind-sign, cal
     CUSTODY_SIGNER_KEY_ID: 'key-1',
   });
   await assert.rejects(() => badUrlAdapter.signCanonicalIntent(cleanIntent, digest), /CUSTODY_SIGNER_ENDPOINT_MUST_BE_HTTPS/);
+
+  const weakHmacAdapter = new RemoteKmsSignerAdapter({
+    NODE_ENV: 'test',
+    CUSTODY_SIGNER_ENDPOINT: 'https://kms.example.test/sign',
+    CUSTODY_SIGNER_HMAC_SECRET: 'weak-secret',
+    CUSTODY_SIGNER_KEY_ID: 'key-1',
+  });
+  await assert.rejects(
+    () => weakHmacAdapter.signCanonicalIntent(cleanIntent, digest),
+    /CUSTODY_SIGNER_HMAC_SECRET_TOO_WEAK/,
+  );
 });
 
 test('KYT screening & sanctions matrix classifies clean, sanctioned, high-risk, missing, and outage cases fail-closed', async () => {

@@ -1,4 +1,5 @@
 import { isProductionCapabilityReleased } from '@/lib/security/production-funds-readiness';
+import { screenLitecoinWithGraphSense } from '@/lib/compliance/graphsense-litecoin-kyt';
 import {
   PUBLICAML_CONTRACT_VERSION,
   PUBLICAML_ENDPOINTS,
@@ -679,6 +680,7 @@ function buildKytCacheKey(
   env: Readonly<Record<string, string | undefined>>,
 ): string {
   const endpoint = env.KYT_SCREENING_API_URL?.trim() || PUBLICAML_BASE_URL;
+  const litecoinEndpoint = env.KYT_GRAPHSENSE_API_URL?.trim() || '';
   const sortedAddrs = [...(request.addresses?.length ? request.addresses : [request.address])]
     .map((a) => a.trim())
     .sort();
@@ -694,6 +696,7 @@ function buildKytCacheKey(
     request.transactionFocusAddress?.trim() ?? null,
     request.strictNonDeprecatedTxApproval ?? true,
     endpoint,
+    litecoinEndpoint,
     env.NODE_ENV ?? '',
   ]);
 }
@@ -705,6 +708,17 @@ async function executeScreenOnchainOperationUncached(
 ): Promise<KytScreeningEvaluation> {
   if (!request.address?.trim() || !Number.isFinite(request.amountUsd) || request.amountUsd < 0) {
     return unavailable(env.KYT_PROVIDER_NAME?.trim() || 'publicaml', 'KYT_INVALID_REQUEST');
+  }
+
+  if (request.asset === 'LTC' || request.networkCode === 'LTC') {
+    if (request.asset !== 'LTC' || request.networkCode !== 'LTC') {
+      return unavailable(env.KYT_PROVIDER_NAME?.trim() || 'kyt', 'KYT_LITECOIN_ASSET_NETWORK_MISMATCH');
+    }
+    // Retain the explicit unsupported-network contract until an operator
+    // provisions the optional GraphSense service and API credential.
+    if (env.KYT_GRAPHSENSE_API_URL?.trim() || env.KYT_GRAPHSENSE_API_KEY?.trim()) {
+      return screenLitecoinWithGraphSense(request, env, fetchImpl);
+    }
   }
 
   const aggregated = await screenTransactionWithEvidenceAggregator(

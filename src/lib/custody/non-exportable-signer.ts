@@ -1245,8 +1245,9 @@ export function verifyReconstructedSignedEnvelope(
  */
 export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
   readonly providerName = 'remote_non_exportable_kms_gateway';
-  private readonly seenOperationKeys = new Set<string>();
-  private readonly seenIdempotencyKeys = new Set<string>();
+  private readonly seenOperationDigests = new Map<string, string>();
+  private readonly seenIdempotencyDigests = new Map<string, string>();
+  private static readonly MAX_LOCAL_REPLAY_RECORDS = 10_000;
 
   constructor(
     private readonly env: Readonly<Record<string, string | undefined>> = process.env,
@@ -1269,6 +1270,10 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       throw new Error('CUSTODY_SIGNER_CONFIG_MISSING: Remote HSM/KMS gateway endpoint or key configuration is incomplete.');
     }
 
+    if (Buffer.byteLength(hmacKey, 'utf8') < 32) {
+      throw new Error('CUSTODY_SIGNER_HMAC_SECRET_TOO_WEAK');
+    }
+
     let endpoint: URL;
     try {
       endpoint = new URL(endpointRaw);
@@ -1284,13 +1289,23 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       throw new Error(`CUSTODY_SIGNING_POLICY_REJECTED: ${policyCheck.reason}`);
     }
 
-    const opKey = `${intent.operationId.trim()}:${policyCheck.intentDigest}`;
-    if (this.seenOperationKeys.has(opKey)) {
-      throw new Error('CUSTODY_SIGNER_REPLAY_DETECTED');
-    }
+    const operationId = intent.operationId.trim();
     const idempKey = intent.idempotencyKey?.trim();
-    if (idempKey && this.seenIdempotencyKeys.has(idempKey)) {
+    const priorOperationDigest = this.seenOperationDigests.get(operationId);
+    if (priorOperationDigest && priorOperationDigest !== policyCheck.intentDigest) {
+      throw new Error('CUSTODY_SIGNER_OPERATION_DIGEST_CONFLICT');
+    }
+    const priorIdempotencyDigest = idempKey
+      ? this.seenIdempotencyDigests.get(idempKey)
+      : undefined;
+    if (priorIdempotencyDigest && priorIdempotencyDigest !== policyCheck.intentDigest) {
       throw new Error('CUSTODY_SIGNER_IDEMPOTENCY_CONFLICT');
+    }
+    if (!priorOperationDigest && this.seenOperationDigests.size >= RemoteKmsSignerAdapter.MAX_LOCAL_REPLAY_RECORDS) {
+      throw new Error('CUSTODY_SIGNER_LOCAL_REPLAY_CAPACITY_REACHED');
+    }
+    if (idempKey && !priorIdempotencyDigest && this.seenIdempotencyDigests.size >= RemoteKmsSignerAdapter.MAX_LOCAL_REPLAY_RECORDS) {
+      throw new Error('CUSTODY_SIGNER_LOCAL_IDEMPOTENCY_CAPACITY_REACHED');
     }
 
     const requestId = intent.requestId?.trim() || randomUUID();
@@ -1360,8 +1375,8 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       throw new Error(`CUSTODY_SIGNER_ENVELOPE_REJECTED: ${verification.reason}`);
     }
 
-    this.seenOperationKeys.add(opKey);
-    if (idempKey) this.seenIdempotencyKeys.add(idempKey);
+    this.seenOperationDigests.set(operationId, policyCheck.intentDigest);
+    if (idempKey) this.seenIdempotencyDigests.set(idempKey, policyCheck.intentDigest);
 
     return normalizedEnvelope;
   }

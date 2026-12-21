@@ -22,6 +22,7 @@ import {
 
 const MAX_GATEWAY_BODY_BYTES = 262_144;
 const MAX_TIMESTAMP_DRIFT_SECONDS = 60;
+const MAX_GATEWAY_REPLAY_RECORDS = 10_000;
 
 export interface CustodySignerHttpRequest {
   method: string;
@@ -111,6 +112,7 @@ export class CustodySignerGatewayService {
   }
 
   private emitAudit(event: CustodySignerAuditEvent): void {
+    if (this.auditLog.length >= 5_000) this.auditLog.shift();
     this.auditLog.push(event);
     this.options.onAuditEvent?.(event);
   }
@@ -126,6 +128,16 @@ export class CustodySignerGatewayService {
       return {
         status: 503,
         body: { error: 'CUSTODY_SIGNER_POC_FORBIDDEN_IN_PRODUCTION' },
+      };
+    }
+
+    // This class is a reference/test harness only: it has no durable replay store,
+    // HTTP runtime, independent policy co-signer, or deployed HSM/MPC provider.
+    // Never allow a configured production process to mistake it for the signer service.
+    if (env.NODE_ENV === 'production') {
+      return {
+        status: 503,
+        body: { error: 'CUSTODY_GATEWAY_REFERENCE_IMPLEMENTATION_NOT_FOR_PRODUCTION' },
       };
     }
 
@@ -212,22 +224,6 @@ export class CustodySignerGatewayService {
       return { status: 403, body: { error: 'CUSTODY_GATEWAY_KEY_ID_UNAUTHORIZED' } };
     }
 
-    if (this.seenRequestIds.has(requestId)) {
-      return { status: 409, body: { error: 'CUSTODY_GATEWAY_REQUEST_REPLAY_DETECTED' } };
-    }
-
-    if (idempotencyKey) {
-      const prior = this.idempotencyRecords.get(idempotencyKey);
-      if (prior) {
-        if (prior.intentDigest !== parsedBody.intentDigest) {
-          return { status: 409, body: { error: 'CUSTODY_GATEWAY_IDEMPOTENCY_DIGEST_CONFLICT' } };
-        }
-        return {
-          status: 200,
-          body: prior.envelope as unknown as Record<string, unknown>,
-        };
-      }
-    }
 
     const policyCheck = verifySigningIntentPolicy(intent, parsedBody.intentDigest);
     if (!policyCheck.valid || !policyCheck.intentDigest) {
@@ -251,9 +247,33 @@ export class CustodySignerGatewayService {
       };
     }
 
+    if (idempotencyKey) {
+      const prior = this.idempotencyRecords.get(idempotencyKey);
+      if (prior) {
+        if (prior.intentDigest !== parsedBody.intentDigest) {
+          return { status: 409, body: { error: 'CUSTODY_GATEWAY_IDEMPOTENCY_DIGEST_CONFLICT' } };
+        }
+        return {
+          status: 200,
+          body: prior.envelope as unknown as Record<string, unknown>,
+        };
+      }
+    }
+
+    if (this.seenRequestIds.has(requestId)) {
+      return { status: 409, body: { error: 'CUSTODY_GATEWAY_REQUEST_REPLAY_DETECTED' } };
+    }
     const opReplayKey = `${intent.operationId.trim()}:${policyCheck.intentDigest}`;
     if (this.seenOperations.has(opReplayKey)) {
       return { status: 409, body: { error: 'CUSTODY_GATEWAY_OPERATION_REPLAY_DETECTED' } };
+    }
+
+    if (
+      this.seenRequestIds.size >= MAX_GATEWAY_REPLAY_RECORDS ||
+      this.seenOperations.size >= MAX_GATEWAY_REPLAY_RECORDS ||
+      (idempotencyKey && this.idempotencyRecords.size >= MAX_GATEWAY_REPLAY_RECORDS)
+    ) {
+      return { status: 503, body: { error: 'CUSTODY_GATEWAY_REPLAY_CAPACITY_REACHED' } };
     }
 
     this.seenRequestIds.add(requestId);
