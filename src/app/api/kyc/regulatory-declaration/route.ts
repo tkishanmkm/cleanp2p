@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
     if (
       body.data.nonUsResident !== true ||
       body.data.notPoliticallyExposedPerson !== true ||
-      Object.keys(body.value).some((key) => !['nonUsResident', 'notPoliticallyExposedPerson'].includes(key))
+      Object.keys(body.data).some((key) => !['nonUsResident', 'notPoliticallyExposedPerson'].includes(key))
     ) {
       return NextResponse.json({
         error: 'Both regulatory declarations must be affirmatively confirmed before identity verification.',
