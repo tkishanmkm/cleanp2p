@@ -120,6 +120,26 @@ export async function POST(request: NextRequest) {
       .select('id, declared_at')
       .single();
 
+    if (insertError?.code === '23505') {
+      // Concurrent submissions for the same signed-in user and version are
+      // idempotent; the unique index is the final arbiter of the race.
+      const { data: concurrentExisting, error: concurrentLookupError } = await admin
+        .from('kyc_regulatory_declarations')
+        .select('id, declared_at')
+        .eq('user_id', user.id)
+        .eq('declaration_version', REGULATORY_DECLARATION_VERSION)
+        .limit(1)
+        .maybeSingle();
+      if (!concurrentLookupError && concurrentExisting) {
+        return NextResponse.json({
+          success: true,
+          alreadyRecorded: true,
+          declarationVersion: REGULATORY_DECLARATION_VERSION,
+          declaredAt: concurrentExisting.declared_at,
+        }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+      }
+    }
+
     if (insertError || !inserted) {
       console.error('[KYC DECLARATION] Insert failed.', { code: safeErrorLabel(insertError) });
       return NextResponse.json({ error: 'Unable to save your declarations. Please retry.' }, { status: 503 });
