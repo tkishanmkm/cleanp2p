@@ -186,7 +186,7 @@ export const P2P_SCAM_AND_POLICY_GUIDES: P2PScamGuideSpec[] = [
     buyerSees: 'Fake off-platform payment portals asking for card OTP, netbanking credentials, or wallet seeds.',
     sellerSees: 'Fake system/moderator emails or messages claiming "Payment Verified by WAYONES Escrow Bot — Release Now".',
     howToAvoid: [
-      'Keep all communication inside the official Wayones trade chat. Do not move payment discussions to messaging apps, private email, or social media.
+      'Keep all communication inside the official Wayones trade chat. Do not move payment discussions to messaging apps, private email, or social media.',
       'Official in-app system notices never replace your own bank verification and never require you to reveal OTPs, passwords, recovery phrases, or private keys.',
       'Never install remote-access software (AnyDesk, TeamViewer, RustDesk, QuickSupport) for any counterparty or caller.',
     ],
