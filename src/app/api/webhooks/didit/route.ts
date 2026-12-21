@@ -14,6 +14,42 @@ export const dynamic = 'force-dynamic';
 
 const MAX_DIDIT_WEBHOOK_BYTES = 2 * 1024 * 1024;
 
+const MAX_DIDIT_JSON_DEPTH = 64;
+const MAX_DIDIT_JSON_NODES = 50_000;
+
+/**
+ * Validate untrusted provider JSON without recursion before canonical HMAC
+ * serialization. The request byte limit alone does not prevent deeply nested
+ * or extremely wide input from exhausting the JS call stack / CPU.
+ */
+function isWithinDiditWebhookJsonComplexity(value: unknown): boolean {
+  const pending: Array<{ value: unknown; depth: number }> = [{ value, depth: 0 }];
+  let visitedNodes = 0;
+
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (!current) continue;
+
+    visitedNodes += 1;
+    if (visitedNodes > MAX_DIDIT_JSON_NODES || current.depth > MAX_DIDIT_JSON_DEPTH) {
+      return false;
+    }
+
+    if (current.value === null || typeof current.value !== 'object') continue;
+
+    const children = Array.isArray(current.value)
+      ? current.value
+      : Object.values(current.value as Record<string, unknown>);
+
+    for (const child of children) {
+      pending.push({ value: child, depth: current.depth + 1 });
+      if (visitedNodes + pending.length > MAX_DIDIT_JSON_NODES) return false;
+    }
+  }
+
+  return true;
+}
+
 class InvalidDiditWebhookEncodingError extends Error {
   constructor() {
     super('Invalid UTF-8 Didit webhook body');
@@ -208,6 +244,9 @@ export async function POST(req: NextRequest) {
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return new NextResponse('Invalid JSON payload', { status: 400 });
+    }
+    if (!isWithinDiditWebhookJsonComplexity(parsed)) {
+      return new NextResponse('Webhook JSON complexity limit exceeded', { status: 400 });
     }
 
     // The timestamp inside the signed body must match X-Timestamp; otherwise an attacker

@@ -231,6 +231,26 @@ test('Didit runtime webhook & KYC data minimisation suite', async (t) => {
     };
   });
 
+  await t.test('untrusted webhook JSON depth and node-count limits run before recursive HMAC canonicalization', async () => {
+    const now = Math.floor(Date.now() / 1000);
+
+    let deeplyNested: unknown = 'leaf';
+    for (let i = 0; i < 70; i += 1) deeplyNested = [deeplyNested];
+    const deepPayload = buildApprovedPayload(now, { attacker_controlled: deeplyNested });
+    const deepResponse = await POST(buildSignedRequest(deepPayload, { tsHeader: now }));
+    assert.equal(deepResponse.status, 400);
+    assert.equal(await deepResponse.text(), 'Webhook JSON complexity limit exceeded');
+    assert.equal(dbCalls.length, 0, 'deep untrusted JSON must be rejected before database access');
+
+    const widePayload = buildApprovedPayload(now, {
+      attacker_controlled: Array.from({ length: 50_001 }, (_, index) => index),
+    });
+    const wideResponse = await POST(buildSignedRequest(widePayload, { tsHeader: now }));
+    assert.equal(wideResponse.status, 400);
+    assert.equal(await wideResponse.text(), 'Webhook JSON complexity limit exceeded');
+    assert.equal(dbCalls.length, 0, 'wide untrusted JSON must be rejected before database access');
+  });
+
   await t.test('KYC disabled still acknowledges valid signed Didit test events but rejects real events before KYC DB access', async () => {
     process.env.WAYONES_DISABLE_DIDIT_KYC = 'true';
     const ts = Math.floor(Date.now() / 1000);
@@ -332,6 +352,34 @@ test('Didit runtime webhook & KYC data minimisation suite', async (t) => {
     assert.equal('address_street' in patch, false);
     assert.equal('is_address_locked' in patch, false);
     assert.equal(applyCall.args.p_vendor_data.document_fingerprint_hash, expectedHash);
+
+    // The atomic decision record is a status-only audit summary, never the
+    // provider's complete OCR/face/liveness payload or extracted identity object.
+    const persistedDecision = JSON.stringify(applyCall.args.p_decision);
+    assert.match(persistedDecision, /"status":"approved"/);
+    for (const sensitiveKey of [
+      'id_verifications', 'extracted_data', 'document_number', 'address',
+      'liveness_checks', 'face_matches', 'selfie', 'video',
+    ]) {
+      assert.equal(
+        persistedDecision.includes(sensitiveKey),
+        false,
+        `persisted KYC decision must not include provider field: ${sensitiveKey}`,
+      );
+    }
+
+    // Only the keyed fingerprint and bounded event identifiers cross the
+    // persistence boundary; raw source values are never part of RPC arguments.
+    const persistedMetadata = JSON.stringify({
+      profilePatch: patch,
+      decision: applyCall.args.p_decision,
+      vendorData: applyCall.args.p_vendor_data,
+      payloadDigest: applyCall.args.p_payload_digest,
+    });
+    assert.equal(persistedMetadata.includes('IND-9988-7766'), false);
+    assert.equal(persistedMetadata.includes('Secret Street'), false);
+    assert.equal(persistedMetadata.includes('Mumbai'), false);
+    assert.match(applyCall.args.p_payload_digest, /^[0-9a-f]{64}$/);
   });
 
   await t.test('duplicate HMAC fingerprint in kyc_identity_fingerprints bans duplicate account cleanly', async () => {
@@ -369,12 +417,45 @@ test('Didit runtime webhook & KYC data minimisation suite', async (t) => {
     assert.equal(dbCalls.some((c) => c.op === 'rpc' && c.target === 'apply_didit_webhook_state'), false);
   });
 
-  await t.test('data.updated cannot overwrite KYC status decisions', async () => {
+  await t.test('data.updated cannot overwrite KYC status decisions or persist raw provider attributes', async () => {
     const now = Math.floor(Date.now() / 1000);
-    const payload = buildApprovedPayload(now, { webhook_type: 'data.updated' });
+    const payload = buildApprovedPayload(now, {
+      webhook_type: 'data.updated',
+      extracted_data: {
+        document_number: 'RAW-DOC-SHOULD-NEVER-PERSIST',
+        address: 'RAW-ADDRESS-SHOULD-NEVER-PERSIST',
+        selfie: 'RAW-SELFIE-BASE64-SHOULD-NEVER-PERSIST',
+        liveness_video: 'RAW-VIDEO-BASE64-SHOULD-NEVER-PERSIST',
+      },
+      decision: {
+        status: 'Approved',
+        id_verifications: [{ document_number: 'RAW-DECISION-DOC-SHOULD-NEVER-PERSIST' }],
+        face_matches: [{ selfie: 'RAW-FACE-SHOULD-NEVER-PERSIST' }],
+      },
+    });
     const res = await POST(buildSignedRequest(payload, { tsHeader: now }));
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { received: true, ignored: 'data.updated', status_changed: false });
     assert.equal(dbCalls.some((c) => c.op === 'rpc' && c.target === 'apply_didit_webhook_state'), false);
+
+    const persistedCalls = JSON.stringify(dbCalls);
+    for (const sensitiveValue of [
+      'RAW-DOC-SHOULD-NEVER-PERSIST',
+      'RAW-ADDRESS-SHOULD-NEVER-PERSIST',
+      'RAW-SELFIE-BASE64-SHOULD-NEVER-PERSIST',
+      'RAW-VIDEO-BASE64-SHOULD-NEVER-PERSIST',
+      'RAW-DECISION-DOC-SHOULD-NEVER-PERSIST',
+      'RAW-FACE-SHOULD-NEVER-PERSIST',
+    ]) {
+      assert.equal(
+        persistedCalls.includes(sensitiveValue),
+        false,
+        `data.updated must not persist provider attribute: ${sensitiveValue}`,
+      );
+    }
+    const claim = dbCalls.find((c) => c.op === 'rpc' && c.target === 'claim_didit_webhook_event');
+    assert.ok(claim);
+    assert.match(claim.args.p_payload_digest, /^[0-9a-f]{64}$/);
+    assert.equal('payload' in claim.args, false);
   });
 });

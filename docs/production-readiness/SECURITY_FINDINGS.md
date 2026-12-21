@@ -152,3 +152,20 @@
 - 17/17 PostgreSQL 17 disposable rehearsals skipped in the latest full suite because the current Windows process is elevated; hosted financial integration also skipped because no disposable Supabase project/mutation opt-in exists. These are not passes.
 
 **Release posture remains NOT APPROVED for commercial customer funds.** Production remains on old Render `main` SHA `445458fd`; signer and on-chain screening capability constants remain false; kill switch and financial controls remain locked. See [PRODUCTION-RECHECK-2026-12-21.md](PRODUCTION-RECHECK-2026-12-21.md) for the full current release matrix.
+
+
+### SEC-S7-07 (HIGH): Pre-authentication Didit webhook JSON recursion denial-of-service — FIXED
+
+- **Root cause:** The Didit webhook accepted a body up to 2 MiB and recursively normalised/canonicalised parsed JSON to calculate the V2 HMAC before authenticating the signature. The request-byte cap alone did not bound nesting depth or node count. An unauthenticated sender could provide deeply nested or extremely wide JSON and force recursive work before HMAC rejection.
+- **Fix:** Added an iterative, non-recursive JSON complexity walk immediately after parsing and before any recursive HMAC canonicalisation:
+  - Maximum nesting depth: 64.
+  - Maximum total JSON values/nodes: 50,000.
+  - Complexity violation returns HTTP 400 before signature canonicalisation or database access.
+  - Existing 2 MiB streamed request-body cap remains in force.
+- **Regression coverage:** `tests/didit-webhook-runtime.test.ts` now constructs a 70-level nested payload and a 50,001-node payload, verifies HTTP 400, and asserts no database calls. `tests/didit-webhook-security-contract.test.mjs` asserts the complexity guard precedes recursive canonicalisation.
+- **Data-minimisation coverage:** Runtime tests now also assert that the atomic KYC decision/vendor metadata excludes raw OCR, address, selfie and liveness-video values, and that `data.updated` events cannot persist provider attributes.
+- **Release gate integration:** `test:didit-webhook` now runs both TypeScript runtime tests and all Didit webhook contract/persistence tests; `test:production-hardening` invokes `test:didit-webhook`, so the runtime regression is included in the standard hardening gate.
+
+Verification on candidate after fix: Didit runtime **10/10 PASS**, security contract **16/16 PASS**, legacy event/HMAC contracts pass; `test:production-hardening` exit 0; TypeScript exit 0; worker build exit 0; Next.js 15.5.31 build exit 0, 31/31 static pages; production dependency audit 0 vulnerabilities; migration preflight 647/647 unique prefixes; diff check clean.
+
+The live Didit provider-side `response_attributes` remains null and its workflow is non-editable through the connected management capability. The app-side webhook drops `data.updated` and stores only a bounded decision summary, allowlisted profile fields and keyed document fingerprint, but this does not replace provider-side data minimisation. The live Didit webhook destination remains disabled with zero deliveries. This privacy gate is still open.

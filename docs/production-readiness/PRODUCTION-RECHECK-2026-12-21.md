@@ -128,3 +128,31 @@ The 17 PostgreSQL skips and hosted financial integration skip are explicit valid
 ## 7. Safety statement
 
 This recheck was read-only against production except for the previously applied KYC policy optimization. No live deploy, merge, customer-fund operation, new provider activation, secret-value access, secret change, Auth setting change, storage policy change, or financial-control change occurred.
+
+
+## 8. Didit webhook denial-of-service and response-data minimisation — current
+
+A final source audit found that the webhook recursively canonicalised parsed provider JSON for HMAC verification before signature authentication. The existing 2 MiB request cap did not independently bound nested JSON shape. This allowed an unauthenticated sender to make the server do recursive work on untrusted deeply nested or wide data before the HMAC check.
+
+**Fixed in the current working candidate:**
+- Added an iterative, non-recursive JSON complexity validator before any recursive canonicalisation.
+- Rejects nesting deeper than 64 and inputs exceeding 50,000 JSON nodes with HTTP 400 before database access.
+- Kept the streamed 2 MiB body bound and all HMAC, timestamp, application, workflow and environment checks.
+- Adversarial tests cover a 70-level nested array and a 50,001-node array; both return 400 with zero database calls.
+- Expanded KYC persistence tests to assert that full raw document/image/video data is not written to profile fields, decision JSON, vendor metadata, or `data.updated` persistence calls.
+- Added all runtime/security/persistence contracts to `test:didit-webhook` and made `test:production-hardening` run that suite.
+
+**Fresh live Didit workflow observation:** stable workflow `5558747f-8c69-4ade-8313-79de853de022`, published version `8b367c38-5d67-4839-9f54-b724bb45ec64`, `response_attributes=null`. Per provider semantics, null means all produced fields are included in API/webhook response, including document output and selfie/liveness media when those checks run. The connected Didit tooling exposes workflow reads/graph edits but no response-attribute setter, and this workflow is marked non-editable. No provider workflow or webhook settings were changed. The webhook destination `cf2358b5-58df-4b31-a346-fb79b750803a` remains disabled with zero deliveries.
+
+The app-side webhook is data-minimising after receipt: `data.updated` is acknowledged without status mutation; `status.updated` persists a bounded status/warning summary, a strict profile patch, and a separate keyed document fingerprint; raw document numbers, street addresses, selfie images, liveness videos and full provider decisions are not persisted. This does not remove the provider-side transfer/privacy exposure caused by `response_attributes=null`; the KYC privacy release gate remains blocked.
+
+### Updated candidate verification
+- `bun run test:production-hardening`: exit 0, now includes `bun run test:didit-webhook`.
+- Didit runtime tests: 10/10; Didit security contract: 16/16; persistence/HMAC compatibility contracts passed.
+- `bun run typecheck`: exit 0.
+- `bun run build:worker`: exit 0, 641.3 KB.
+- `bun run build`: exit 0; Next.js 15.5.31; 31/31 static pages.
+- `npm audit --omit=dev --audit-level=high`: 0 vulnerabilities.
+- Migration preflight: 647 local migration files / 647 unique version prefixes.
+- `git diff --check`: pass.
+- No remote GitHub Actions run was returned for the previous push SHA; these checks were executed locally.

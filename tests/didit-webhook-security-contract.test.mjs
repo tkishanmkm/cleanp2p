@@ -63,3 +63,14 @@ test('KYC approval requires a valid date-only DOB and computes age in UTC', () =
   assert.match(source, /A valid date of birth is required for KYC approval/);
   assert.match(source, /if \(age < 18\)/);
 });
+
+test('untrusted webhook JSON complexity is bounded before recursive HMAC canonicalization', () => {
+  assert.match(source, /MAX_DIDIT_JSON_DEPTH\s*=\s*64/);
+  assert.match(source, /MAX_DIDIT_JSON_NODES\s*=\s*50_000/);
+  assert.match(source, /function isWithinDiditWebhookJsonComplexity\(value: unknown\)/);
+  assert.match(source, /if \(!isWithinDiditWebhookJsonComplexity\(parsed\)\)/);
+  const guard = source.indexOf('isWithinDiditWebhookJsonComplexity(parsed)');
+  const canonicalization = source.indexOf('JSON.stringify(sortKeys(shortenFloats(parsed)))');
+  assert.ok(guard > 0 && canonicalization > guard,
+    'complexity guard must execute before recursive canonicalization of untrusted JSON');
+});
