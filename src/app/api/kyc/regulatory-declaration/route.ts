@@ -75,8 +75,8 @@ export async function POST(request: NextRequest) {
     }
 
     if (
-      body.value.nonUsResident !== true ||
-      body.value.notPoliticallyExposedPerson !== true ||
+      body.data.nonUsResident !== true ||
+      body.data.notPoliticallyExposedPerson !== true ||
       Object.keys(body.value).some((key) => !['nonUsResident', 'notPoliticallyExposedPerson'].includes(key))
     ) {
       return NextResponse.json({
