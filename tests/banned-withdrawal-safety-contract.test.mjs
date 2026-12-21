@@ -26,7 +26,8 @@ test('final withdrawal is authenticated, banned-user-only and rate limited', () 
 test('withdrawal route fails closed if profile or canonical wallet balance cannot be verified', () => {
   assert.match(route, /profileError[\s\S]*status: 503/);
   assert.match(route, /assetLookupError[\s\S]*status: 503/);
-  assert.match(route, /is string/);
+  assert.match(route, /typeof assetRow\?\.balance === 'string'/);
+  assert.match(route, /parseStrictDecimalAmount\(rawBalance/);
   assert.match(route, /safeErrorLabel/);
 });
 
