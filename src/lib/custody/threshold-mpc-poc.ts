@@ -37,6 +37,7 @@ import { TronWeb } from 'tronweb';
 import {
   isCanonicalLowSEcdsa,
   NonExportableSignerProvider,
+  SignerExecutionContext,
   SECP256K1_HALF_ORDER,
   SECP256K1_ORDER,
   SignedTransactionEnvelope,
@@ -1364,6 +1365,7 @@ export class LocalThresholdMpcPocSignerAdapter implements NonExportableSignerPro
   async signCanonicalIntent(
     intent: SigningIntentContract,
     expectedIntentDigest: string,
+    executionContext?: SignerExecutionContext,
   ): Promise<SignedTransactionEnvelope> {
     if (this.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'production') {
       throw new Error('CUSTODY_MPC_POC_FORBIDDEN_IN_PRODUCTION');
@@ -1393,9 +1395,24 @@ export class LocalThresholdMpcPocSignerAdapter implements NonExportableSignerPro
         `CUSTODY_MPC_QUORUM_UNAVAILABLE: need ${this.cluster.threshold}, got ${activePeers.length}`,
       );
     }
+    if (executionContext && executionContext.thresholdRequired !== this.cluster.threshold) {
+      throw new Error('CUSTODY_MPC_EXECUTION_THRESHOLD_MISMATCH');
+    }
+    const participatingPeers = activePeers.map((peerId) => {
+      const peer = this.cluster.peers.find((candidate) => candidate.peerId === peerId);
+      if (!peer) throw new Error('CUSTODY_MPC_PARTICIPATING_PEER_UNKNOWN');
+      return peer.peerIndex;
+    });
+    if (
+      participatingPeers.length < this.cluster.threshold ||
+      participatingPeers.some((peer) => !Number.isSafeInteger(peer) || peer <= 0) ||
+      new Set(participatingPeers).size !== participatingPeers.length
+    ) {
+      throw new Error('CUSTODY_MPC_PARTICIPATING_PEER_SET_INVALID');
+    }
 
     this.consumedOperations.set(replayKey, new Date().toISOString());
-    const sessionId = `mpc-intent-${randomUUID()}`;
+    const sessionId = executionContext?.signingSessionId || `mpc-intent-${randomUUID()}`;
 
     if (intent.networkCode === 'ERC20' || intent.networkCode === 'BEP20') {
       const txData = intent.policyContext?.calldataHex
@@ -1451,10 +1468,12 @@ export class LocalThresholdMpcPocSignerAdapter implements NonExportableSignerPro
       const txHash = ethers.keccak256(rawSignedTxHex);
       const envelope: SignedTransactionEnvelope = {
         signerProvider: this.providerName,
-        keyId: `${this.cluster.clusterId}:epoch-${this.cluster.epoch}`,
+        keyId: executionContext?.keyId || this.cluster.clusterId,
         intentDigest: policy.intentDigest,
         rawSignedTxHex,
         txHash,
+        signingSessionId: sessionId,
+        participatingPeers,
         attestedAtIso: new Date().toISOString(),
       };
       const verified = verifyReconstructedSignedEnvelope(intent, envelope);
@@ -1479,10 +1498,12 @@ export class LocalThresholdMpcPocSignerAdapter implements NonExportableSignerPro
       const primarySigHex = `${sig.rHex}${sig.sHex}${vByte}`;
       const envelope: SignedTransactionEnvelope = {
         signerProvider: this.providerName,
-        keyId: `${this.cluster.clusterId}:epoch-${this.cluster.epoch}`,
+        keyId: executionContext?.keyId || this.cluster.clusterId,
         intentDigest: policy.intentDigest,
         rawSignedTxHex: primarySigHex,
         txHash: digest32.toString('hex'),
+        signingSessionId: sessionId,
+        participatingPeers,
         tronSignaturesHex: [primarySigHex],
         tronPermissionId: intent.policyContext?.tronMetadata?.permissionId,
         attestedAtIso: new Date().toISOString(),
@@ -1523,10 +1544,12 @@ export class LocalThresholdMpcPocSignerAdapter implements NonExportableSignerPro
         const extractedTx = psbt.extractTransaction();
         const envelope: SignedTransactionEnvelope = {
           signerProvider: this.providerName,
-          keyId: `${this.cluster.clusterId}:epoch-${this.cluster.epoch}`,
+          keyId: executionContext?.keyId || this.cluster.clusterId,
           intentDigest: policy.intentDigest,
           rawSignedTxHex: extractedTx.toHex(),
           txHash: extractedTx.getId(),
+          signingSessionId: sessionId,
+          participatingPeers,
           signedPsbtBase64: psbt.toBase64(),
           attestedAtIso: new Date().toISOString(),
         };
@@ -1586,10 +1609,12 @@ export class LocalThresholdMpcPocSignerAdapter implements NonExportableSignerPro
       const rawSignedTxHex = tx.toHex();
       const envelope: SignedTransactionEnvelope = {
         signerProvider: this.providerName,
-        keyId: `${this.cluster.clusterId}:epoch-${this.cluster.epoch}`,
+        keyId: executionContext?.keyId || this.cluster.clusterId,
         intentDigest: policy.intentDigest,
         rawSignedTxHex,
         txHash: tx.getId(),
+        signingSessionId: sessionId,
+        participatingPeers,
         attestedAtIso: new Date().toISOString(),
       };
       const verified = verifyReconstructedSignedEnvelope(intent, envelope);

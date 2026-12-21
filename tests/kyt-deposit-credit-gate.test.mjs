@@ -5,6 +5,7 @@ import test from 'node:test';
 const confirmations = readFileSync('src/jobs/confirmationsWorker.ts', 'utf8');
 const sweeper = readFileSync('src/jobs/sweeperWorker.ts', 'utf8');
 const withdrawal = readFileSync('src/lib/services/withdrawalService.ts', 'utf8');
+const withdrawalWorker = readFileSync('src/jobs/withdrawalWorker.ts', 'utf8');
 const migration = readFileSync(
   'supabase/migrations/20261217130000_publicaml_kyt_audit_and_deposit_credit_gate.sql',
   'utf8',
@@ -51,6 +52,20 @@ test('withdrawal KYT audit is persisted before the idempotent balance reservatio
   assert.ok(auditAt > screenAt);
   assert.ok(reserveAt > auditAt);
   assert.match(withdrawal, /WITHDRAWAL_KYT_AUDIT_UNAVAILABLE/);
+});
+
+test('withdrawal signer requires strict, complete, fresh persisted KYT evidence', () => {
+  assert.match(withdrawalWorker, /row\.operation_id\.trim\(\)\.toLowerCase\(\) === String\(withdrawal\.id\)/);
+  assert.match(withdrawalWorker, /const canonicalOk = row\.canonical_outcome === 'APPROVED'/);
+  assert.match(withdrawalWorker, /raw_response_sha256/);
+  assert.match(withdrawalWorker, /row\.partial_evidence === false/);
+  assert.match(withdrawalWorker, /row\.deprecated_endpoint_detected === false/);
+  assert.match(withdrawalWorker, /Number\.isFinite\(evalMs\)/);
+  assert.match(withdrawalWorker, /Number\.isFinite\(expiryMs\)/);
+  assert.match(withdrawalWorker, /freshResult\.outcome === 'APPROVED'/);
+  assert.match(withdrawalWorker, /freshResult\.partialEvidence === false/);
+  assert.match(withdrawalWorker, /insertedAudit\?\.id/);
+  assert.doesNotMatch(withdrawalWorker, /insertedAudit\?\.id \|\| freshResult\.screeningId/);
 });
 
 test('database trigger requires fresh matching PublicAML approval for a deposit credit', () => {

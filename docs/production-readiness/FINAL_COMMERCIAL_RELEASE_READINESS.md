@@ -183,3 +183,10 @@ Admin user-detail and user-action handlers now log only safe exception labels an
 ## Auth and 2FA Diagnostic Redaction — 2026-12-21
 
 Admin/user 2FA challenge, enrollment, recovery, enable, login-verification and registration-validation handlers now log only safe exception labels while preserving authentication decisions, signed session cookies, recovery behaviour, and persistent rate-limit/lockout semantics. TRON/EVM hot-wallet reserve reconciliation reports also no longer expose raw provider exception messages. New auth/reconciliation contract test 2/2 passes; existing 2FA/MFA 9/9 and OAuth/recovery 7/7 tests pass. Integrated production hardening, TypeScript, worker build, production audit, 647/647 migration preflight, diff check, and Next.js 31/31-page production build all pass locally.
+
+
+## OAuth Redirect and Callback Privacy Hardening — 2026-12-21
+
+The 2FA continuation path now uses a same-origin internal redirect validator that rejects absolute/protocol-relative targets, backslashes, control characters, malformed encoding, encoded/double-encoded separators and auth-loop destinations. The OAuth client callback uses the configured canonical origin, does not trust the request host, and no longer reflects provider error descriptions into redirect URLs/logs. Provider/profile/session/provisioning failure logs are reduced to safe labels/codes.
+
+Regression suites pass 4/4 for internal redirect cases and 3/3 for OAuth callback contract, both included in the full hardening gate. Full production-hardening, TypeScript, worker build, production audit, migration preflight, diff check, and Next.js 31/31-page production build pass locally.

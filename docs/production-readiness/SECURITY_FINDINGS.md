@@ -244,3 +244,15 @@ Hosted financial integration remains unverified without an isolated disposable S
 - Added `tests/auth-error-redaction-contract.test.mjs` (2/2 PASS) and wired it into `test:production-hardening`.
 - Focused verification: auth hardening PASS; 2FA session signing PASS; administrator persistent 2FA rate-limit/MFA tests 9/9; OAuth/password recovery hardening 7/7.
 - Integrated verification on current candidate: `bun run test:production-hardening` exit 0; TypeScript exit 0; worker bundle 643.0 KB; production dependency audit zero vulnerabilities; migration preflight 647/647; `git diff --check` pass; Next.js 15.5.31 build exit 0, 31/31 static pages.
+
+
+### SEC-S7-15 (HIGH — Authentication open redirect and OAuth callback data disclosure): FIXED
+
+- **2FA continuation redirect:** The login-verify route now delegates to `safeInternalRedirectTarget`. It accepts only a same-origin internal path, rejects external/protocol-relative targets, backslashes, control characters, malformed escapes, encoded/double-encoded slash or backslash separators (including interior path separators), and login/auth loop destinations. It returns path/query/hash only and falls back to `/dashboard`.
+- **OAuth callback origin:** Client callback redirects now use the configured canonical application origin, not `request.url`/untrusted host origin. Non-HTTPS configured URLs are rejected outside localhost development.
+- **Provider error injection:** OAuth `error_description` is no longer reflected into reset/login redirect query strings or logs. Only fixed public error codes are used; validated short provider error codes are logged as safe identifiers.
+- **Callback exception minimisation:** Provider profile/session errors and wallet-provisioning errors/codes are reduced to safe labels or strict machine-readable codes; raw provider error bodies and exception objects are not logged.
+- **Regression coverage:** `tests/safe-internal-redirect.test.ts` (4/4) and `tests/auth-callback-redirect.test.mjs` (3/3) are included in `test:production-hardening`.
+- **Final verification on current source:** Full production-hardening exit 0; typecheck exit 0; worker bundle 643.0 KB; production dependency audit 0 vulnerabilities; migration prefix preflight 647/647; `git diff --check` clean; Next.js 15.5.31 production build exit 0, 31/31 static pages generated.
+
+No production redirect config, OAuth provider, secrets, customer sessions, or deployment were changed.

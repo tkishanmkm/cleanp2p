@@ -247,18 +247,6 @@ impl DurableState {
             .transaction()
             .map_err(|e| format!("CUSTODY_STATE_TX_START_FAILED:{e}"))?;
 
-        let req_exists: Option<String> = tx
-            .query_row(
-                "SELECT request_id FROM gateway_seen_requests WHERE request_id = ?1",
-                params![request_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|e| format!("CUSTODY_STATE_QUERY_FAILED:{e}"))?;
-        if req_exists.is_some() {
-            return Err("CUSTODY_GATEWAY_REQUEST_REPLAY_DETECTED".to_string());
-        }
-
         if let Some(idem) = idempotency_key {
             let existing: Option<(String, Option<String>, String)> = tx
                 .query_row(
@@ -275,11 +263,24 @@ impl DurableState {
                 }
                 if status == "SIGNED" {
                     if let Some(json_str) = env_json {
-                        tx.execute(
-                            "INSERT INTO gateway_seen_requests (request_id, created_at) VALUES (?1, ?2)",
-                            params![request_id, now_iso],
-                        )
-                        .map_err(|e| format!("CUSTODY_STATE_INSERT_FAILED:{e}"))?;
+                        // A retry may reuse the original request ID, or present a
+                        // fresh authenticated request ID for the same idempotency
+                        // key. Both return the exact previously stored envelope.
+                        let request_seen: Option<String> = tx
+                            .query_row(
+                                "SELECT request_id FROM gateway_seen_requests WHERE request_id = ?1",
+                                params![request_id],
+                                |row| row.get(0),
+                            )
+                            .optional()
+                            .map_err(|e| format!("CUSTODY_STATE_QUERY_FAILED:{e}"))?;
+                        if request_seen.is_none() {
+                            tx.execute(
+                                "INSERT INTO gateway_seen_requests (request_id, created_at) VALUES (?1, ?2)",
+                                params![request_id, now_iso],
+                            )
+                            .map_err(|e| format!("CUSTODY_STATE_INSERT_FAILED:{e}"))?;
+                        }
                         tx.commit()
                             .map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
                         return Ok(ReservationCheck::IdempotentReplay(json_str));
@@ -287,6 +288,18 @@ impl DurableState {
                 }
                 return Err("CUSTODY_GATEWAY_IDEMPOTENCY_IN_FLIGHT_OR_RETIRED".to_string());
             }
+        }
+
+        let req_exists: Option<String> = tx
+            .query_row(
+                "SELECT request_id FROM gateway_seen_requests WHERE request_id = ?1",
+                params![request_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("CUSTODY_STATE_QUERY_FAILED:{e}"))?;
+        if req_exists.is_some() {
+            return Err("CUSTODY_GATEWAY_REQUEST_REPLAY_DETECTED".to_string());
         }
 
         if let Some(att_id) = attestation_id {

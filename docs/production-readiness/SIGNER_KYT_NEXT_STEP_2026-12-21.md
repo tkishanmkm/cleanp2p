@@ -1,5 +1,8 @@
 # WAYONES — Signer & KYT Next-Step Engineering Report
 
+> **Superseded by the integration gate dated 2026-12-21:** this earlier snapshot was written before the recovered Rust 2-of-3 signer, Ed25519 policy-attestor, durable Supabase lifecycle, admin approval route and withdrawal-worker integration were brought into the active branch. The earlier "not wired" statements in sections 4 and 5 are historical findings and are no longer current. Use [SIGNER_KYT_INTEGRATION_GATE_2026-12-21.md](./SIGNER_KYT_INTEGRATION_GATE_2026-12-21.md) for the current implementation, tests and remaining production blockers. Mainnet remains **NOT APPROVED**.
+
+
 **Date:** 2026-12-21
 **Scope:** Remote signer response hardening, Litecoin KYT review adapter, hosted custody-schema verification.
 **Release verdict:** **NOT APPROVED FOR MAINNET CUSTOMER FUNDS.** Code-level checks pass, but the live signing and compliance-provider boundaries are not provisioned or integrated end-to-end.

@@ -7,20 +7,12 @@ import { createUser2FASessionToken, setUser2FACookie } from '@/lib/user-2fa-sess
 import { checkUser2FARateLimit, resetUser2FAFailures } from '@/lib/user-2fa-rate-limit';
 import { readUser2FABody } from '@/lib/user-2fa-request';
 import { safeErrorLabel } from '@/lib/security/safe-log';
+import { safeInternalRedirectTarget } from '@/lib/security/safe-internal-redirect';
 
 export const dynamic = 'force-dynamic';
 
 function getSafeRedirectUrl(nextUrl: string | null | undefined): string {
-  if (!nextUrl || typeof nextUrl !== 'string') return '/dashboard';
-  const clean = nextUrl.trim();
-  if (clean.startsWith('/') && !clean.startsWith('//') && !clean.includes('\\')) {
-    // Avoid redirecting back to login / auth challenge
-    if (clean.startsWith('/login') || clean.startsWith('/auth')) {
-      return '/dashboard';
-    }
-    return clean;
-  }
-  return '/dashboard';
+  return safeInternalRedirectTarget(nextUrl, '/dashboard');
 }
 
 export async function POST(req: NextRequest) {

@@ -3,6 +3,29 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { SignedTransactionEnvelope, SigningIntentContract } from '@/lib/custody/non-exportable-signer';
 import { getSupabaseServiceClient, hasSupabaseServiceConfig } from '@/lib/supabase/service-role';
 
+const SAFE_DURABLE_RESERVATION_CODES = new Set([
+  'CUSTODY_SIGNER_RESERVATION_ARGS_INVALID',
+  'CUSTODY_SIGNER_ATTESTATION_REQUIRED',
+  'CUSTODY_SIGNER_INTENT_EXPIRED',
+  'CUSTODY_SIGNER_IDEMPOTENCY_CONFLICT',
+  'CUSTODY_SIGNER_IN_FLIGHT',
+  'CUSTODY_SIGNER_IDEMPOTENCY_PREVIOUSLY_FAILED',
+  'CUSTODY_SIGNER_IDEMPOTENCY_REQUIRES_REAUTHORIZATION',
+  'CUSTODY_SIGNER_ATTESTATION_REPLAY_DETECTED',
+  'CUSTODY_SIGNER_REQUEST_REPLAY_DETECTED',
+  'CUSTODY_SIGNER_OPERATION_REPLAY_DETECTED',
+  'CUSTODY_SIGNER_KYT_GATE_FAILED',
+]);
+
+function getSafeReservationErrorCode(error: unknown): string {
+  const candidate = error && typeof error === 'object' && 'message' in error
+    ? String((error as { message?: unknown }).message ?? '').trim()
+    : '';
+  return SAFE_DURABLE_RESERVATION_CODES.has(candidate)
+    ? candidate
+    : 'CUSTODY_SIGNER_DURABLE_RESERVATION_FAILED';
+}
+
 export type DurableSignerReservationOutcome =
   | {
       outcome: 'RESERVED';
@@ -77,9 +100,7 @@ export class SupabaseCustodySignerDurableStore implements CustodySignerDurableSt
     const client = this.clientFactory();
     const { data, error } = await client.rpc('check_custody_signer_durable_state_ready', {});
     if (error || !data || typeof data !== 'object' || (data as Record<string, unknown>).ready !== true) {
-      throw new Error(
-        `CUSTODY_SIGNER_DURABLE_STATE_NOT_READY: ${error?.message || JSON.stringify(data || null)}`,
-      );
+      throw new Error('CUSTODY_SIGNER_DURABLE_STATE_NOT_READY');
     }
   }
 
@@ -89,7 +110,7 @@ export class SupabaseCustodySignerDurableStore implements CustodySignerDurableSt
       p_operation_id: operationId?.trim() || null,
     });
     if (error) {
-      throw new Error(`CUSTODY_SIGNER_RETIRE_STALE_FAILED: ${error.message}`);
+      throw new Error('CUSTODY_SIGNER_RETIRE_STALE_FAILED');
     }
     return typeof data === 'number' && Number.isFinite(data) ? data : 0;
   }
@@ -142,9 +163,11 @@ export class SupabaseCustodySignerDurableStore implements CustodySignerDurableSt
       p_attestor_key_id: attKeyId,
     });
 
-    if (error || !data || typeof data !== 'object') {
-      const msg = error?.message || 'CUSTODY_SIGNER_DURABLE_RESERVATION_FAILED';
-      throw new Error(msg);
+    if (error) {
+      throw new Error(getSafeReservationErrorCode(error));
+    }
+    if (!data || typeof data !== 'object') {
+      throw new Error('CUSTODY_SIGNER_DURABLE_RESERVATION_FAILED');
     }
 
     const record = data as Record<string, unknown>;
@@ -182,7 +205,7 @@ export class SupabaseCustodySignerDurableStore implements CustodySignerDurableSt
       p_failure_reason: input.failureReason ?? null,
     });
     if (error) {
-      throw new Error(`CUSTODY_SIGNER_DURABLE_OUTCOME_FAILED: ${error.message}`);
+      throw new Error('CUSTODY_SIGNER_DURABLE_OUTCOME_FAILED');
     }
   }
 }

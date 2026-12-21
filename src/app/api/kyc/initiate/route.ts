@@ -40,6 +40,18 @@ async function readBoundedBody(req: Request): Promise<string | null> {
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
 
+type DiditSessionInitiationReservation = {
+  reservationId: string;
+  leaseToken: string;
+};
+
+type DiditSessionInitiationFailureCode =
+  | 'PROVIDER_REQUEST_FAILED'
+  | 'PROVIDER_RESPONSE_INVALID'
+  | 'PROVIDER_SESSION_UNTRUSTED'
+  | 'PROVIDER_SESSION_REGISTRATION_FAILED'
+  | 'REQUEST_ABORTED';
+
 async function readDiditSessionResponse(response: Response): Promise<Record<string, unknown>> {
   const maxBytes = 64 * 1024;
   const declaredLength = Number(response.headers.get('content-length') || 0);
@@ -75,6 +87,33 @@ async function readDiditSessionResponse(response: Response): Promise<Record<stri
 }
 
 export async function POST(req: NextRequest) {
+  let reservationSupabase: ReturnType<typeof getSupabaseAdminClient> | null = null;
+  let initiationReservation: DiditSessionInitiationReservation | null = null;
+
+  const releaseInitiationReservation = async (failureCode: DiditSessionInitiationFailureCode): Promise<void> => {
+    if (!reservationSupabase || !initiationReservation) return;
+    const current = initiationReservation;
+    // Clear the local lease before awaiting the network; one request can never
+    // accidentally release the same reservation twice.
+    initiationReservation = null;
+    try {
+      const { data, error } = await reservationSupabase.rpc('finish_didit_kyc_session_initiation', {
+        p_reservation_id: current.reservationId,
+        p_lease_token: current.leaseToken,
+        p_failure_code: failureCode,
+      });
+      if (error || data !== true) {
+        console.warn('[KYC INITIATE] Could not release billable-session reservation', {
+          code: error?.code || null,
+        });
+      }
+    } catch (releaseError) {
+      console.warn('[KYC INITIATE] Reservation release failed safely', {
+        error: releaseError instanceof Error ? releaseError.name : 'UnknownError',
+      });
+    }
+  };
+
   if (process.env.WAYONES_DISABLE_DIDIT_KYC?.trim().toLowerCase() === 'true') {
     return NextResponse.json(
       {
@@ -207,6 +246,7 @@ export async function POST(req: NextRequest) {
 
     const { apiKey, workflowId, sessionUrl: targetUrl, callbackUrl } = diditConfig;
     const supabase = getSupabaseAdminClient();
+    reservationSupabase = supabase;
 
     // 1. Fetch user status
     const { data: profile, error } = await supabase
@@ -241,28 +281,6 @@ export async function POST(req: NextRequest) {
         status: 'approved',
       });
     }
-
-    // The secure database boundary must exist before we persist compliance
-    // documents or create an external Didit session. A NULL actor deliberately
-    // returns actor_required before any database mutation.
-    const { data: initiationProbe, error: initiationProbeError } = await supabase.rpc('initiate_didit_kyc_secure', {
-      p_user_id: userId,
-      p_session_id: '__availability_probe__',
-      p_actor_id: null,
-    });
-    if (initiationProbeError || initiationProbe?.error !== 'actor_required' || initiationProbe.success !== false) {
-      console.error('[KYC INITIATE] Secure session registration RPC is unavailable.', {
-        code: initiationProbeError?.code || null,
-      });
-      return NextResponse.json(
-        {
-          error: 'KYC session registration is temporarily unavailable. Please try again later.',
-          code: 'SECURE_KYC_INITIATION_RPC_UNAVAILABLE',
-        },
-        { status: 503 },
-      );
-    }
-
 
     // A previously approved identity must never be cleared or sent through a new
     // KYC attempt. Verification flags are compliance state, not stale UI cache.
@@ -300,13 +318,52 @@ export async function POST(req: NextRequest) {
       }, { status: 400 });
     }
 
-    // Create a hosted Didit session. Government ID images and OCR payloads remain in Didit.
-    // WAYONES never accepts or stores raw identity documents in this initiation request.
-    // Request a hosted session from the pre-validated Didit V3 endpoint.
+    // Reserve a single billable KYC attempt in Supabase before calling Didit.
+    // The RPC locks the user, rechecks bans/restrictions/retry allowance and
+    // prevents concurrent requests from creating multiple paid provider sessions.
+    const { data: reservationResult, error: reservationError } = await supabase.rpc(
+      'reserve_didit_kyc_session_initiation',
+      { p_user_id: userId, p_actor_id: user.id },
+    );
+    const reservationId = typeof reservationResult?.reservation_id === 'string'
+      ? reservationResult.reservation_id
+      : '';
+    const leaseToken = typeof reservationResult?.lease_token === 'string'
+      ? reservationResult.lease_token
+      : '';
+    const reservationUuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+    if (reservationError || reservationResult?.success !== true ||
+        !reservationUuidPattern.test(reservationId) ||
+        !reservationUuidPattern.test(leaseToken)) {
+      const reason = typeof reservationResult?.error === 'string' ? reservationResult.error : '';
+      console.error('[KYC INITIATE] Session reservation failed safely', {
+        code: reservationError?.code || null,
+        reason: /^[a-z_]{1,64}$/.test(reason) ? reason : 'unknown',
+      });
+      const status =
+        reason === 'user_not_found' ? 404 :
+        ['user_banned', 'account_restricted', 'max_attempts_exceeded'].includes(reason) ? 403 :
+        ['already_verified', 'already_in_review', 'initiation_in_progress'].includes(reason) ? 409 : 503;
+      return NextResponse.json(
+        {
+          error: reason || 'KYC session reservation is temporarily unavailable.',
+          code: reservationError ? 'KYC_SESSION_RESERVATION_UNAVAILABLE' : 'KYC_SESSION_RESERVATION_REJECTED',
+        },
+        { status, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
+    }
+    initiationReservation = { reservationId, leaseToken };
+
+    // Create a hosted Didit session only after the database reservation succeeds.
+    // Government ID images and OCR payloads remain in Didit; WAYONES never
+    // accepts or stores raw identity documents in this initiation request.
     let res: Response;
     try {
       res = await fetch(targetUrl, {
         method: 'POST',
+        redirect: 'error',
+        cache: 'no-store',
         headers: {
           'x-api-key': apiKey,
           'Content-Type': 'application/json',
@@ -316,17 +373,22 @@ export async function POST(req: NextRequest) {
           vendor_data: userId,
           callback: callbackUrl,
           callback_method: 'initiator',
+          metadata: {
+            wayones_kyc_initiation_reservation_id: initiationReservation.reservationId,
+          },
         }),
         signal: AbortSignal.timeout(15_000),
       });
-    } catch (fetchErr: any) {
-      console.error('[KYC INITIATE] Verification provider request failed:', fetchErr?.name || 'unknown error');
+    } catch (fetchErr: unknown) {
+      await releaseInitiationReservation('PROVIDER_REQUEST_FAILED');
+      console.error('[KYC INITIATE] Verification provider request failed:', fetchErr instanceof Error ? fetchErr.name : 'unknown error');
       return NextResponse.json({ error: 'Verification service is temporarily unavailable. Please try again later.' }, { status: 502 });
     }
 
     if (!res.ok) {
       // Do not return the provider response body to the browser; it may contain
       // internal diagnostics or user/provider metadata.
+      await releaseInitiationReservation('PROVIDER_REQUEST_FAILED');
       console.error('[KYC INITIATE] Verification provider rejected session request:', res.status);
       return NextResponse.json({ error: 'Failed to create verification session. Please try again later.' }, { status: 502 });
     }
@@ -335,6 +397,7 @@ export async function POST(req: NextRequest) {
     try {
       session = await readDiditSessionResponse(res);
     } catch {
+      await releaseInitiationReservation('PROVIDER_RESPONSE_INVALID');
       return NextResponse.json({ error: 'Didit returned an invalid session response.' }, { status: 502 });
     }
     const sessionId = session.session_id;
@@ -343,6 +406,7 @@ export async function POST(req: NextRequest) {
     try {
       parsedSessionUrl = new URL(sessionUrl);
     } catch {
+      await releaseInitiationReservation('PROVIDER_SESSION_UNTRUSTED');
       return NextResponse.json({ error: 'Verification service returned an invalid session URL' }, { status: 502 });
     }
     const sessionHost = parsedSessionUrl.hostname.toLowerCase();
@@ -350,44 +414,59 @@ export async function POST(req: NextRequest) {
     if (
       typeof sessionId !== 'string' ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId) ||
-      (typeof session.workflow_id === 'string' && session.workflow_id !== workflowId) ||
+      (typeof session.workflow_id !== 'string' || session.workflow_id !== workflowId) ||
       parsedSessionUrl.protocol !== 'https:' ||
       !trustedDiditHost ||
       parsedSessionUrl.username ||
       parsedSessionUrl.password ||
       parsedSessionUrl.port !== ''
     ) {
+      await releaseInitiationReservation('PROVIDER_SESSION_UNTRUSTED');
       console.error('[KYC INITIATE] Verification provider returned an invalid or untrusted session URL.');
       return NextResponse.json({ error: 'Verification service returned an invalid session' }, { status: 502 });
     }
 
-    // Persist the provider session through the trusted atomic RPC. This keeps the
-    // profile session, retry counters, and kyc_verifications row in one transaction.
-    const { data: initiationResult, error: initiationError } = await supabase.rpc('initiate_didit_kyc_secure', {
-      p_user_id: userId,
-      p_session_id: sessionId,
-      p_actor_id: user.id,
-    });
-    if (initiationError) {
-      const rpcMissing = initiationError.code === 'PGRST202' || initiationError.code === '42883';
-      const actorDenied = initiationError.code === '42501';
-      console.error('[KYC INITIATE] Secure session registration failed:', { code: initiationError.code || null });
+    // The finalizer fences the reservation token and invokes the existing
+    // actor-bound secure registration RPC inside one database transaction.
+    const currentReservation = initiationReservation;
+    if (!currentReservation) {
       return NextResponse.json(
-        {
-          error: rpcMissing
-            ? 'KYC session registration is temporarily unavailable until the database migration is installed.'
-            : actorDenied
-              ? 'You are not authorized to initiate KYC for this account.'
-              : 'Could not save verification session. Please retry or contact support.',
-          code: rpcMissing ? 'SECURE_KYC_INITIATION_RPC_NOT_INSTALLED' : actorDenied ? 'KYC_ACTOR_NOT_AUTHORIZED' : 'KYC_SESSION_REGISTRATION_FAILED',
-        },
-        { status: rpcMissing ? 503 : actorDenied ? 403 : 503 },
+        { error: 'KYC initiation reservation is no longer available.' },
+        { status: 503, headers: { 'Cache-Control': 'no-store, max-age=0' } },
       );
     }
-    if (!initiationResult || initiationResult.success !== true) {
-      const reason = String(initiationResult?.error || 'session_registration_failed');
-      const status = reason === 'max_attempts_exceeded' || reason === 'user_banned' || reason === 'account_restricted' ? 403 : reason === 'already_in_review' || reason === 'already_verified' || reason === 'session_already_registered' ? 409 : 400;
-      return NextResponse.json({ error: reason, message: initiationResult?.message || 'Could not register verification session.' }, { status });
+    const { data: finalizeResult, error: finalizeError } = await supabase.rpc(
+      'finalize_didit_kyc_session_initiation',
+      {
+        p_reservation_id: currentReservation.reservationId,
+        p_lease_token: currentReservation.leaseToken,
+        p_user_id: userId,
+        p_actor_id: user.id,
+        p_session_id: sessionId,
+      },
+    );
+    if (finalizeError) {
+      await releaseInitiationReservation('PROVIDER_SESSION_REGISTRATION_FAILED');
+      console.error('[KYC INITIATE] Atomic session finalization failed', {
+        code: finalizeError.code || null,
+      });
+      return NextResponse.json(
+        { error: 'KYC session registration is temporarily unavailable.', code: 'KYC_SESSION_FINALIZATION_FAILED' },
+        { status: 503, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
+    }
+    // The finalizer transitions the reservation to COMPLETED or FAILED before
+    // returning. Clear the local copy so the catch path cannot release it again.
+    initiationReservation = null;
+    if (!finalizeResult || finalizeResult.success !== true) {
+      const reason = typeof finalizeResult?.error === 'string' ? finalizeResult.error : 'session_registration_failed';
+      const status =
+        ['max_attempts_exceeded', 'user_banned', 'account_restricted'].includes(reason) ? 403 :
+        ['already_in_review', 'already_verified', 'session_already_registered', 'initiation_reservation_expired'].includes(reason) ? 409 : 503;
+      return NextResponse.json(
+        { error: reason, code: 'KYC_SESSION_REGISTRATION_REJECTED' },
+        { status, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
     }
 
     return NextResponse.json({
@@ -396,8 +475,9 @@ export async function POST(req: NextRequest) {
       session_id: sessionId,
       didit_session_id: sessionId,
       status: 'in_review',
-    });
+    }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (err) {
+    await releaseInitiationReservation('REQUEST_ABORTED');
     console.error('[KYC INITIATE] Request failed safely:', {
       error: err instanceof Error ? err.name : 'UnknownError',
     });

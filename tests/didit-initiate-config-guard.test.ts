@@ -32,19 +32,27 @@ test('browser initiation accepts only the authenticated user reference, never do
   }
 });
 
-test('KYC initiation probes and registers sessions through the secure actor-bound RPC', () => {
-  const probe = source.indexOf("supabase.rpc('initiate_didit_kyc_secure'");
-  const validation = source.indexOf('typeof sessionId');
-  const registration = source.lastIndexOf("supabase.rpc('initiate_didit_kyc_secure'");
-  assert.ok(probe >= 0 && validation > probe && registration > validation);
-  assert.ok(source.includes('p_actor_id: null'));
+test('Didit reserves an attempt before provider billing and atomically finalizes session registration', () => {
+  const reservation = source.indexOf("supabase.rpc(");
+  const reserveName = source.indexOf("'reserve_didit_kyc_session_initiation'");
+  const providerRequest = source.indexOf('res = await fetch(targetUrl');
+  const finalizeName = source.indexOf("'finalize_didit_kyc_session_initiation'");
+  assert.ok(reserveName > reservation && providerRequest > reserveName);
+  assert.ok(finalizeName > providerRequest);
   assert.ok(source.includes('p_actor_id: user.id'));
-  assert.ok(source.includes('SECURE_KYC_INITIATION_RPC_NOT_INSTALLED'));
+  assert.ok(source.includes('p_lease_token: currentReservation.leaseToken'));
+  assert.ok(source.includes('releaseInitiationReservation'));
+  assert.ok(source.includes("'PROVIDER_REQUEST_FAILED'"));
+  assert.ok(source.includes("'PROVIDER_RESPONSE_INVALID'"));
+  assert.ok(source.includes("'PROVIDER_SESSION_UNTRUSTED'"));
+  assert.ok(source.includes("'REQUEST_ABORTED'"));
+  assert.ok(source.includes("redirect: 'error'"));
+  assert.ok(source.includes("cache: 'no-store'"));
+  assert.ok(source.includes('wayones_kyc_initiation_reservation_id'));
   assert.ok(source.includes("parsedSessionUrl.protocol !== 'https:'"));
   assert.ok(source.includes("sessionHost === 'verify.didit.me'"));
   assert.ok(source.includes('readDiditSessionResponse'));
   assert.ok(source.includes('AbortSignal.timeout(15_000)'));
-  assert.ok(source.includes('initiationResult.success !== true'));
 });
 
 test('legacy initiation aliases pass the actual request to the canonical handler', () => {

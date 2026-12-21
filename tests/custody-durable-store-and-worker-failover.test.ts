@@ -220,7 +220,15 @@ test('RemoteKmsSignerAdapter enforces durable reservation, verifyReady, cryptogr
     trustedAttestorPubkeys: { [attestorKeyId]: attestorPubHex },
     env: { NODE_ENV: 'test', CUSTODY_REQUIRE_POLICY_ATTESTATION: 'true' },
   });
-  const gatewayFetch = createInProcessRemoteGatewayFetch(gateway);
+  const baseGatewayFetch = createInProcessRemoteGatewayFetch(gateway);
+  const observedSignerRequestIds: string[] = [];
+  const gatewayFetch: typeof fetch = async (input, init) => {
+    if (typeof init?.body === 'string') {
+      const parsed = JSON.parse(init.body) as { requestId?: unknown };
+      if (typeof parsed.requestId === 'string') observedSignerRequestIds.push(parsed.requestId);
+    }
+    return baseGatewayFetch(input, init);
+  };
 
   const adapterEnv = {
     NODE_ENV: 'test',
@@ -325,10 +333,24 @@ test('RemoteKmsSignerAdapter enforces durable reservation, verifyReady, cryptogr
   assert.ok(env1.txHash.startsWith('0x'));
   assert.equal(mock.auditEvents.filter((e) => e.event_type === 'SIGNED').length, 1);
 
-  // 6. Fresh adapter instance simulating worker restart reusing same idempotencyKey + gateway cache
+  // 6. Persisted quorum history must match the cached signer envelope on retry.
+  const persistedOperation = [...mock.opsById.values()].find(
+    (row) => row.operation_id === baseIntent.operationId,
+  );
+  assert.ok(persistedOperation);
+  const persistedPeerSet = [...persistedOperation.participating_peers];
+  persistedOperation.participating_peers = [10, 11];
   const adapter2 = new RemoteKmsSignerAdapter(adapterEnv, gatewayFetch, durableStore);
+  await assert.rejects(
+    () => adapter2.signCanonicalIntent(intent, digest),
+    /CUSTODY_SIGNER_INVALID_RESPONSE/,
+  );
+  persistedOperation.participating_peers = persistedPeerSet;
+
+  // A fresh worker restart with matching database and signer peer history must replay.
   const env2 = await adapter2.signCanonicalIntent(intent, digest);
   assert.equal(env2.txHash, env1.txHash);
+  assert.equal(observedSignerRequestIds.at(-1), observedSignerRequestIds.at(-2));
   assert.ok(mock.auditEvents.some((e) => e.event_type === 'IDEMPOTENT_REPLAY'));
 
   // 7. Reusing same attestationId under a different idempotencyKey/operation fails at DB layer

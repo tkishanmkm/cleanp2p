@@ -3,10 +3,10 @@ name: Custody Signer Security & Integration Verification
 on:
   push:
     branches:
-      - wayones/mainnet-custody-signer-security-fixes
+      - wayones/production-hardening-20261215
   pull_request:
     branches:
-      - wayones/mainnet-custody-signer-security-fixes
+      - main
   workflow_dispatch:
 
 permissions:
@@ -76,3 +76,5 @@ jobs:
             tests/custody-attack-and-kyt-rehearsal.test.ts
       - name: Run disposable PostgreSQL 17 custody durability, approvals & rollback rehearsal
         run: node --test tests/rehearsal-mainnet-custody-signer.pg17.mjs
+      - name: Run disposable PostgreSQL 17 Didit KYC reservation concurrency and privilege rehearsal
+        run: node --test tests/rehearsal-kyc-didit-session-reservations.pg17.mjs

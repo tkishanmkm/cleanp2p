@@ -226,3 +226,12 @@ Unexpected exceptions in the admin 2FA challenge/enroll/recover/enable endpoints
 TRON/EVM reserve reconciliation results no longer carry raw node/provider exception messages. Two auth/reconciliation contract assertions pass and are wired into the production-hardening suite.
 
 Current verification: auth hardening source suite passed; 2FA session signing passed; admin persistent rate-limit/MFA and AAL2 checks 9/9; OAuth/recovery 7/7; full `test:production-hardening` exit 0; typecheck exit 0; worker build 643.0 KB; production audit 0 vulnerabilities; migration prefixes 647/647; diff check clean; Next.js 15.5.31 build exit 0, 31/31 pages.
+
+
+## 15. OAuth callback and authentication redirect hardening — current
+
+- The TOTP login continuation redirect now validates via `safeInternalRedirectTarget`: same-origin internal destination only; rejects absolute/protocol-relative URLs, backslashes, control characters, malformed encoding, encoded/double-encoded slash/backslash separators (including interior separators), and login/auth loops. Only the path/query/hash is returned.
+- The client OAuth callback uses the configured canonical application origin, not `request.url` host origin; non-HTTPS configured origin is rejected outside localhost development.
+- Provider `error_description` is not reflected into query strings or logs. Callback profile/session and wallet provisioning failures are logged via safe labels or strict short machine codes only.
+- `tests/safe-internal-redirect.test.ts`: 4/4 PASS; `tests/auth-callback-redirect.test.mjs`: 3/3 PASS; both wired into production-hardening.
+- Full integrated gate: exit 0; TypeScript exit 0; worker build 643.0 KB; production dependency audit zero vulnerabilities; migration preflight 647/647; diff check pass; Next.js 15.5.31 build exit 0, 31/31 pages.

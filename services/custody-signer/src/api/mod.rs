@@ -475,7 +475,8 @@ pub async fn process_gateway_sign(
         tron_permission_id,
         signing_session_id: Some(signing_session_id.clone()),
         participating_peers: Some(peers_used.clone()),
-        attested_at_iso: chrono::Utc::now().to_rfc3339(),
+        attested_at_iso: chrono::Utc::now()
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
     };
 
     if let Err(e) = state.db.complete_gateway_intent(

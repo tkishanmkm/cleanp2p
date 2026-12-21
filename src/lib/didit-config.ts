@@ -17,6 +17,8 @@ export type DiditConfigurationReadiness = {
     workflow_id: boolean;
     application_id: boolean;
     webhook_secret: boolean;
+    document_fingerprint_secret: boolean;
+    response_minimization_confirmed: boolean;
     callback_origin: boolean;
     api_url: boolean;
   };
@@ -89,6 +91,9 @@ export function getDiditConfigurationReadiness(env: Env = process.env): DiditCon
   const workflowId = env.DIDIT_WORKFLOW_ID?.trim() || '';
   const applicationId = env.DIDIT_APPLICATION_ID?.trim() || '';
   const webhookSecret = env.DIDIT_WEBHOOK_SECRET?.trim() || '';
+  const fingerprintSecret = env.KYC_DOCUMENT_FINGERPRINT_SECRET?.trim() || '';
+  const responseMinimizationConfirmed =
+    env.DIDIT_RESPONSE_MINIMIZATION_CONFIRMED?.trim().toLowerCase() === 'true';
   const previousWebhookSecret = env.DIDIT_WEBHOOK_PREVIOUS_SECRET?.trim() || '';
   const callbackOrigin = getAllowedAppBaseUrl(env);
   const apiBaseUrl = getApiBaseUrl(env);
@@ -106,6 +111,20 @@ export function getDiditConfigurationReadiness(env: Env = process.env): DiditCon
 
   if (!webhookSecret) missing.push('DIDIT_WEBHOOK_SECRET');
   else if (!isStrongInternalSecret(webhookSecret)) invalid.push('DIDIT_WEBHOOK_SECRET');
+
+  // The signed approval webhook must be able to fingerprint a provider-returned
+  // document number before the database transition. Without this key, an
+  // otherwise valid approval would be rejected after a paid session completes.
+  if (!fingerprintSecret) missing.push('KYC_DOCUMENT_FINGERPRINT_SECRET');
+  else if (!isStrongInternalSecret(fingerprintSecret)) invalid.push('KYC_DOCUMENT_FINGERPRINT_SECRET');
+
+  // This is an owner-controlled release attestation, not provider verification.
+  // It may only be true after the Didit Returned Data allow-list has been
+  // published and a signed sandbox decision has confirmed media/extra fields
+  // are absent. Keep it default-off so secrets alone cannot enable KYC.
+  if (!responseMinimizationConfirmed) {
+    missing.push('DIDIT_RESPONSE_MINIMIZATION_CONFIRMED');
+  }
 
   if (previousWebhookSecret &&
       (!isStrongInternalSecret(previousWebhookSecret) || previousWebhookSecret === webhookSecret)) {
@@ -146,6 +165,8 @@ export function getDiditConfigurationReadiness(env: Env = process.env): DiditCon
       workflow_id: UUID_PATTERN.test(workflowId),
       application_id: UUID_PATTERN.test(applicationId),
       webhook_secret: isStrongInternalSecret(webhookSecret),
+      document_fingerprint_secret: isStrongInternalSecret(fingerprintSecret),
+      response_minimization_confirmed: responseMinimizationConfirmed,
       callback_origin: Boolean(callbackOrigin),
       api_url: Boolean(apiBaseUrl),
     },

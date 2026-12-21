@@ -328,6 +328,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Didit currently returns all feature data when response_attributes is null.
+    // Keep real decisions blocked until the owner has published the minimum
+    // Returned Data allow-list and verified it using a signed sandbox decision.
+    // The signed test-webhook acknowledgment above remains available because it
+    // exits before any event/session lookup or KYC mutation.
+    if (process.env.DIDIT_RESPONSE_MINIMIZATION_CONFIRMED?.trim().toLowerCase() !== 'true') {
+      console.error('[DIDIT WEBHOOK] Provider response minimization has not been confirmed.');
+      return NextResponse.json(
+        { error: 'KYC_RESPONSE_MINIMIZATION_UNCONFIRMED', message: 'Didit response minimization must be verified before processing identity decisions.' },
+        { status: 503, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+
     // Treat the registered session as the authority; payload user IDs must match it.
     const payloadUserId = parsed.vendor_data;
     const sessionValue = parsed.session_id || parsed.id || parsed.vendor_session_id;

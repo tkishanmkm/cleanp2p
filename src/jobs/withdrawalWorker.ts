@@ -678,20 +678,36 @@ export async function processWithdrawalQueueWithSigner(
         const rowNet = normalizeNetworkCode(String(row.network_code || ''));
         const rowAsset = String(row.asset_code || '').toUpperCase().trim();
         const opOk =
-          !row.operation_id ||
-          String(row.operation_id).trim().toLowerCase() === String(withdrawal.id).trim().toLowerCase();
-        const contractOk =
-          !row.token_contract ||
-          !expectedContract ||
-          (isEvmNet
-            ? String(row.token_contract).trim().toLowerCase() === expectedContract.toLowerCase()
-            : String(row.token_contract).trim() === expectedContract);
-        const canonicalOk = !row.canonical_outcome || row.canonical_outcome === 'APPROVED';
+          typeof row.operation_id === 'string' &&
+          row.operation_id.trim().toLowerCase() === String(withdrawal.id).trim().toLowerCase();
+        const contractOk = expectedContract
+          ? (isEvmNet
+              ? String(row.token_contract || '').trim().toLowerCase() === expectedContract.toLowerCase()
+              : String(row.token_contract || '').trim() === expectedContract)
+          : row.token_contract === null;
+        const canonicalOk = row.canonical_outcome === 'APPROVED';
+        const rawHashOk =
+          typeof row.raw_response_sha256 === 'string' &&
+          /^[0-9a-f]{64}$/i.test(row.raw_response_sha256.trim());
+        const screeningReferenceOk =
+          typeof row.screening_reference === 'string' &&
+          row.screening_reference.trim().length > 0;
+        const policyVersionOk =
+          typeof row.policy_version === 'string' &&
+          row.policy_version.trim().length > 0;
         const completenessOk =
-          row.partial_evidence !== true && row.deprecated_endpoint_detected !== true;
+          row.partial_evidence === false &&
+          row.deprecated_endpoint_detected === false &&
+          rawHashOk &&
+          screeningReferenceOk &&
+          policyVersionOk;
         const evalMs = row.evaluated_at ? Date.parse(String(row.evaluated_at)) : Number.NaN;
-        const freshOk = !row.evaluated_at || (Number.isFinite(evalMs) && nowMs - evalMs >= 0 && nowMs - evalMs <= 15 * 60_000);
-        const notExpired = !row.expires_at || Date.parse(String(row.expires_at)) > nowMs;
+        const freshOk =
+          Number.isFinite(evalMs) &&
+          nowMs - evalMs >= 0 &&
+          nowMs - evalMs <= 15 * 60_000;
+        const expiryMs = row.expires_at ? Date.parse(String(row.expires_at)) : Number.NaN;
+        const notExpired = Number.isFinite(expiryMs) && expiryMs > nowMs;
         const addrs = Array.isArray(row.counterparty_addresses) ? row.counterparty_addresses : [];
         const hasDest = addrs.some((addr: unknown) =>
           typeof addr === 'string' &&
@@ -751,13 +767,31 @@ export async function processWithdrawalQueueWithSigner(
         })
         .select('id, screening_reference, evaluated_at, policy_version')
         .maybeSingle();
-      if (insertErr || freshResult.decision !== 'APPROVED') {
-        throw new Error('WITHDRAWAL_KYT_APPROVAL_MISSING: No approved KYT screening record matches this withdrawal.');
+      const freshEvaluatedAtMs = Date.parse(String(freshResult.evaluatedAtIso || ''));
+      const freshExpiresAtMs = Date.parse(String(freshResult.expiresAtIso || ''));
+      const freshEvidenceValid =
+        freshResult.decision === 'APPROVED' &&
+        freshResult.outcome === 'APPROVED' &&
+        freshResult.partialEvidence === false &&
+        freshResult.deprecatedEndpointDetected === false &&
+        typeof freshResult.rawResponseSha256 === 'string' &&
+        /^[0-9a-f]{64}$/i.test(freshResult.rawResponseSha256) &&
+        typeof freshResult.screeningId === 'string' &&
+        freshResult.screeningId.trim().length > 0 &&
+        typeof freshResult.policyVersion === 'string' &&
+        freshResult.policyVersion.trim().length > 0 &&
+        Number.isFinite(freshEvaluatedAtMs) &&
+        Date.now() - freshEvaluatedAtMs >= 0 &&
+        Date.now() - freshEvaluatedAtMs <= 15 * 60_000 &&
+        Number.isFinite(freshExpiresAtMs) &&
+        freshExpiresAtMs > Date.now();
+      if (insertErr || !insertedAudit?.id || !freshEvidenceValid) {
+        throw new Error('WITHDRAWAL_KYT_APPROVAL_MISSING: Complete, fresh, persisted canonical KYT evidence is required before signing.');
       }
       return {
-        screeningId: String(insertedAudit?.id || freshResult.screeningId || insertedAudit?.screening_reference || withdrawal.id),
+        screeningId: String(insertedAudit.id),
         evaluatedAtIso: String(freshResult.evaluatedAtIso),
-        policyVersion: String(freshResult.policyVersion || KYT_POLICY_VERSION),
+        policyVersion: String(freshResult.policyVersion),
       };
     };
 

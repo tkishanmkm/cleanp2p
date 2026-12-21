@@ -211,6 +211,7 @@ function setupEnv() {
   process.env.DIDIT_ENVIRONMENT = 'live';
   process.env.DIDIT_WEBHOOK_SECRET = WEBHOOK_SECRET;
   process.env.KYC_DOCUMENT_FINGERPRINT_SECRET = FINGERPRINT_SECRET;
+  process.env.DIDIT_RESPONSE_MINIMIZATION_CONFIRMED = 'true';
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test-key-for-mock-only';
   delete process.env.DIDIT_WEBHOOK_PREVIOUS_SECRET;
@@ -278,6 +279,27 @@ test('Didit runtime webhook & KYC data minimisation suite', async (t) => {
       message: 'Didit webhook processing is disabled for WAYONES.',
     });
     assert.equal(dbCalls.length, 0, 'ordinary events must be blocked before KYC session lookups or mutations');
+  });
+
+  await t.test('real Didit events fail closed until provider response minimization is confirmed; signed test events remain non-mutating', async () => {
+    const ts = Math.floor(Date.now() / 1000);
+    delete process.env.DIDIT_RESPONSE_MINIMIZATION_CONFIRMED;
+
+    const realEvent = await POST(buildSignedRequest(buildApprovedPayload(ts), { tsHeader: ts }));
+    assert.equal(realEvent.status, 503);
+    assert.deepEqual(await realEvent.json(), {
+      error: 'KYC_RESPONSE_MINIMIZATION_UNCONFIRMED',
+      message: 'Didit response minimization must be verified before processing identity decisions.',
+    });
+    assert.equal(dbCalls.length, 0, 'unconfirmed provider data minimization must block before any KYC database access');
+
+    const signedTest = await POST(buildSignedRequest(buildApprovedPayload(ts), {
+      tsHeader: ts,
+      testWebhookHeader: 'true',
+    }));
+    assert.equal(signedTest.status, 200);
+    assert.deepEqual(await signedTest.json(), { received: true, test_webhook: true });
+    assert.equal(dbCalls.length, 0, 'signed provider test delivery remains available without processing or storing KYC data');
   });
 
   await t.test('valid signed X-Didit-Test-Webhook: true returns HTTP 200 without DB lookups or mutations (V2 & V1)', async () => {

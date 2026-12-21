@@ -62,8 +62,10 @@ export async function signCanonicalIntentWithAttestor(params: {
       env.NODE_ENV === 'production' || env.CUSTODY_REQUIRE_POLICY_ATTESTATION === 'true';
 
     if (client) {
-      const keyId =
-        intentToSign.keyId?.trim() || env.CUSTODY_SIGNER_KEY_ID?.trim() || 'custody-primary';
+      const keyId = intentToSign.keyId?.trim() || env.CUSTODY_SIGNER_KEY_ID?.trim() || '';
+      if (!keyId) {
+        throw new Error('CUSTODY_SIGNER_KEY_ID_REQUIRED_FOR_POLICY_ATTESTATION');
+      }
       const authorization = await client.attestIntent({
         intent: intentToSign,
         intentDigest: policyCheck.intentDigest,

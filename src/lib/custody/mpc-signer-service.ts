@@ -137,16 +137,9 @@ export class CustodySignerGatewayService {
         body: { error: 'CUSTODY_SIGNER_POC_FORBIDDEN_IN_PRODUCTION' },
       };
     }
-    if (env.NODE_ENV === 'production' && !this.options.durableStore) {
-      return {
-        status: 503,
-        body: { error: 'CUSTODY_GATEWAY_DURABLE_STORE_REQUIRED' },
-      };
-    }
-
-    // This class is a reference/test harness only: it has no durable replay store,
-    // HTTP runtime, independent policy co-signer, or deployed HSM/MPC provider.
-    // Never allow a configured production process to mistake it for the signer service.
+    // This class is a reference/test harness only: it has no production HTTP
+    // listener, independently deployed quorum peers, isolated key custody or
+    // attestor trust-root lifecycle. Reject it before checking its test DB store.
     if (env.NODE_ENV === 'production') {
       return {
         status: 503,
@@ -354,6 +347,7 @@ export class CustodySignerGatewayService {
       const envelope = await this.options.signer.signCanonicalIntent(
         intent,
         policyCheck.intentDigest,
+        { signingSessionId: requestId, thresholdRequired: 2, keyId },
       );
       const envelopeVerification = verifyReconstructedSignedEnvelope(intent, envelope);
       const peerEvidence = envelope.participatingPeers;

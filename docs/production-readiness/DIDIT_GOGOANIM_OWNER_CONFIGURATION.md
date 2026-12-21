@@ -1,7 +1,7 @@
 # WAYONES — Didit (`Gogoanim`) Owner Configuration & Verification Guide
 
-**Document Date:** 2026-12-18  
-**Access Note:** Antigravity could not read or modify the live Didit account directly because the Didit MCP plugin is not installed in this environment. The configuration guide below reflects verified WAYONES source code requirements (`src/lib/didit-config.ts`, `src/lib/didit-decision.ts`, `src/app/api/webhooks/didit/route.ts`) combined with the externally inspected account identifiers.
+**Document Date:** 2026-12-21
+**Access Note:** The connected Didit workspace was rechecked read-only on 2026-12-21. The live application/workflow IDs, published feature set, USD 0.65 price, USD 10.00 remaining monthly credit, disabled webhook and missing legal/compliance metadata below reflect that inspection. No provider-side configuration, webhook, billing setting, workflow publication or identity decision was changed.
 
 ---
 
@@ -14,6 +14,7 @@
 | Sandbox Application ID | `5d675ab7-e5b0-4023-bdf5-1ec27c98f399` | Use with `DIDIT_ENVIRONMENT=sandbox` for safe live-API rehearsal |
 | Stable Published Workflow ID | `5558747f-8c69-4ade-8313-79de853de022` | Configure in **`DIDIT_WORKFLOW_ID`** (use the stable workflow ID, **NOT** version UUID `8b367c38-5d67-4839-9f54-b724bb45ec64`) |
 | Workflow Base Cost | **USD 0.65 / session** | **MUST remain `<= USD 0.70/session`.** Do NOT enable white-label, extra add-ons, or auto top-up. |
+| Remaining Monthly Credit | **USD 10.00**, December 2026 grant | Expires 2027-01-01; auto-refill is OFF. No session was created in this recheck. |
 | White-Label | Disabled | Keep disabled (`$0.00` white-label surcharge) |
 | Existing Live Webhook ID | `cf2358b5-58df-4b31-a346-fb79b750803a` (`v3`) | Currently **disabled**, 0 deliveries, URL `https://wayones.onrender.com/api/webhooks/didit` |
 | Compliance Profile | None configured | Complete only with real factual company details (Section 5) |
@@ -22,7 +23,7 @@
 
 ## 2. Minimal Returned-Data Allow-List (`response_attributes`)
 
-Currently `response_attributes = null` returns full ID scans, selfies, liveness video media, and sensitive extra attributes to WAYONES. Based on exact field inspection of `src/lib/didit-decision.ts` and `src/app/api/webhooks/didit/route.ts`, **only** the following data is consumed:
+The live workflow currently has `response_attributes = null`. Didit's graph definition confirms this returns **all fields** for each feature, including document data and liveness media. Do not enable live sessions with this setting. The current `src/app/api/webhooks/didit/route.ts` needs only the following identity fields plus feature status; restrict the Returned Data panel to this allow-list:
 
 ### Top-Level Webhook Envelope Fields
 - `application_id`
@@ -69,14 +70,16 @@ Currently `response_attributes = null` returns full ID scans, selfies, liveness 
    - `DIDIT_API_KEY=<app-scoped server key>`
    - `DIDIT_WEBHOOK_SECRET=<v3 webhook HMAC secret>`
    - `KYC_DOCUMENT_FINGERPRINT_SECRET=<>=32-byte random hex>`
-   - Keep `WAYONES_DISABLE_DIDIT_KYC=true` until Steps 4 & Section 4 succeed.
+   - `DIDIT_RESPONSE_MINIMIZATION_CONFIRMED=false` until Step 2 is published and Section 4's signed sandbox verification passes; only then set `true`.
+   - For the isolated sandbox app, set the flag true only after the sandbox workflow has the same minimal Returned Data allow-list and the signed sandbox callback contains no excluded raw media or excess fields.
+   - Keep `WAYONES_DISABLE_DIDIT_KYC=true` until Steps 2-4 & Section 4 succeed.
 5. **Enable Webhook ONLY After Candidate Deploy & DB Migrations:** Do **not** enable webhook `cf2358b5-58df-4b31-a346-fb79b750803a` against the old `main` build (`445458fd`). Enable only once candidate code + `kyc_identity_fingerprints` migration (`20261217100000`) are live.
 
 ---
 
 ## 4. Safe Sandbox Signed Webhook Verification Procedure
 
-1. On an isolated staging/sandbox instance with `DIDIT_ENVIRONMENT=sandbox`, `DIDIT_APPLICATION_ID=5d675ab7-e5b0-4023-bdf5-1ec27c98f399`, `DIDIT_WORKFLOW_ID=5558747f-8c69-4ade-8313-79de853de022`, and `WAYONES_DISABLE_DIDIT_KYC=false`:
+1. On an isolated staging/sandbox instance with `DIDIT_ENVIRONMENT=sandbox`, `DIDIT_APPLICATION_ID=5d675ab7-e5b0-4023-bdf5-1ec27c98f399`, `DIDIT_WORKFLOW_ID=5558747f-8c69-4ade-8313-79de853de022`, `DIDIT_RESPONSE_MINIMIZATION_CONFIRMED=true` (only after verifying the sandbox Returned Data allow-list), and `WAYONES_DISABLE_DIDIT_KYC=false`:
 2. Trigger **one sandbox session** (`sandbox_scenario`) without consuming paid live balance.
 3. Verify `POST /api/webhooks/didit` logs signature verification `200 OK`, checks `X-Signature-V2` / timestamp freshness (`<= 5 min`), enforces idempotent event claim, passes `assessDiditApproval` across all 5 features, stores HMAC document fingerprint in `kyc_identity_fingerprints`, and leaves raw document numbers / images out of `profiles` and logs.
 4. Negative check: replay the exact same payload & signature -> verify idempotent duplicate handling without double transition; tamper 1 byte of body -> verify HTTP `401` signature rejection.

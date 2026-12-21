@@ -1,5 +1,7 @@
 # Custodial Signer and Litecoin KYT Execution Record â€” 2026-12-21
 
+> **Current follow-up:** the signer, policy-attestor and durable lifecycle implementation has since been integrated into the active production-hardening branch. This report records the earlier review-only GraphSense and reference-gateway stage. See [SIGNER_KYT_INTEGRATION_GATE_2026-12-21.md](./SIGNER_KYT_INTEGRATION_GATE_2026-12-21.md) for updated code, test results and remaining owner-side blockers. Mainnet remains **NOT APPROVED**.
+
 ## Release decision
 
 **Custodial signer: NOT production provisioned.**

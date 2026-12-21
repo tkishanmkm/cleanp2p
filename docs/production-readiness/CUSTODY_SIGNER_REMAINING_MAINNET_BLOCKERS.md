@@ -1,12 +1,12 @@
 # CUSTODY SIGNER REMAINING MAINNET BLOCKERS
 
-**Branch:** `wayones/mainnet-custody-signer-security-fixes`
+**Branch:** `wayones/production-hardening-20261215`
 **Mandatory Interlocks Preserved Closed:**
 - `PRODUCTION_FUNDS_CAPABILITIES.nonExportableSigner = false` (`src/lib/security/production-funds-readiness.ts`)
 - `PRODUCTION_FUNDS_CAPABILITIES.onchainScreening = false` (`src/lib/security/production-funds-readiness.ts`)
 - Live Litecoin (`LTC`) custody signing & screening remain disabled.
 
-All identified code-level security defects in `wayones-custody-signer`, the TypeScript policy attestor/durable store, and custody database migrations have been fixed and verified locally. However, passing local tests and local multi-process tests does **NOT** establish mainnet custody readiness. The following owner-side infrastructure, credential, compliance, database, and external assurance blockers remain open:
+The Rust 2-of-3 signer, TypeScript policy-attestor/durable store, authoritative approval API, worker integration, mTLS/edge-proxy path, and adversarial tests are now present in the active candidate branch. Local TypeScript/Node tests and bundles pass; the workstation does not have Cargo, so Rust compilation and the Rust integration suite remain pending the active GitHub workflow. Passing local tests and same-workstation multi-process tests do **NOT** establish mainnet custody readiness. The following owner-side infrastructure, credential, compliance, database, and external assurance blockers remain open:
 
 ---
 
@@ -27,8 +27,8 @@ All identified code-level security defects in `wayones-custody-signer`, the Type
 - **Required:** Deploy an isolated owner-controlled policy-attestor process/HSM holding the Ed25519 attestor private key separately from the web app, worker bundle, and custody peer hosts, and register its public key (`CUSTODY_TRUSTED_ATTESTOR_PUBKEYS`) across Gateway and Peers.
 
 ## 5. Live Supabase Production Migration Reconciliation
-- **Status:** `20261219100000`, `20261219110000`, `20261219120000`, and `supabase/rollbacks/20261219110000_120000_custody_rollback.sql` verified in disposable **PostgreSQL 17**, **NOT applied to live Supabase (`eaiwgfxoiwxepinvcykg`)**.
-- **Required:** Reconcile production migration drift safely after verified external backup/restore drills before applying custody migrations, and preserve legacy custody vault access until an audited address/UTXO/balance reconciliation confirms zero unrecovered legacy balances.
+- **Status:** Hosted Supabase (`eaiwgfxoiwxepinvcykg`) contains the durable custody tables/RPCs and `check_custody_signer_durable_state_ready()` returns structurally ready. The local repository has 654 migration files while the hosted migration ledger reports 397 applied versions; full source/version reconciliation is still open. No production SQL migration or schema mutation was made in this stage.
+- **Required:** Reconcile every hosted migration to authoritative source/version history and perform verified external backup/restore drills before any schema deployment. Preserve legacy custody vault access until an audited address/UTXO/balance reconciliation confirms zero unrecovered legacy balances.
 
 ## 6. External PublicAML Commercial KYT Readiness
 - **Status:** `PRODUCTION_FUNDS_CAPABILITIES.onchainScreening` remains `false`.

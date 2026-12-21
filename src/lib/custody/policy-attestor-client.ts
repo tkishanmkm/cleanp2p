@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { request as httpsRequest, type RequestOptions } from 'node:https';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { readBoundedResponseText } from '@/lib/security/bounded-hex';
 import type { SigningIntentContract } from '@/lib/custody/non-exportable-signer';
 import type { SignedPolicyAuthorization } from '@/lib/custody/policy-authorization-attestor';
 
@@ -185,6 +186,8 @@ export class RemotePolicyAttestorClient implements PolicyAttestorClient {
     try {
       response = await this.fetchImpl(this.endpointUrl, {
         method: 'POST',
+        redirect: 'error',
+        cache: 'no-store',
         headers: {
           'Content-Type': 'application/json',
           'X-Wayones-Attestor-Request-Id': requestId,
@@ -198,7 +201,7 @@ export class RemotePolicyAttestorClient implements PolicyAttestorClient {
       clearTimeout(timer);
     }
 
-    const text = await response.text();
+    const text = await readBoundedResponseText(response, MAX_ATTESTOR_RESPONSE_BYTES);
     let parsed: { authorization?: SignedPolicyAuthorization; error?: string } | null = null;
     try {
       parsed = JSON.parse(text) as { authorization?: SignedPolicyAuthorization; error?: string };
@@ -207,8 +210,11 @@ export class RemotePolicyAttestorClient implements PolicyAttestorClient {
     }
 
     if (!response.ok || !parsed?.authorization?.payload || !parsed.authorization.signatureHex) {
-      const errCode = parsed?.error || `HTTP_${response.status}`;
-      throw new Error(`CUSTODY_POLICY_ATTESTATION_FAILED: ${errCode}`);
+      const candidate = typeof parsed?.error === 'string' ? parsed.error.trim() : '';
+      const safeCode = /^[A-Z0-9_:-]{1,128}$/.test(candidate)
+        ? candidate
+        : `HTTP_${response.status}`;
+      throw new Error(`CUSTODY_POLICY_ATTESTATION_FAILED: ${safeCode}`);
     }
 
     return parsed.authorization;

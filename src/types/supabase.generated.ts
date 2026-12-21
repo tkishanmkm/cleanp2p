@@ -1890,6 +1890,48 @@ export type Database = {
         }
         Relationships: []
       }
+      kyc_session_initiation_reservations: {
+        Row: {
+          actor_id: string
+          completed_at: string | null
+          created_at: string
+          failure_code: string | null
+          id: string
+          lease_expires_at: string | null
+          lease_token: string | null
+          provider_session_id: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          actor_id: string
+          completed_at?: string | null
+          created_at?: string
+          failure_code?: string | null
+          id?: string
+          lease_expires_at?: string | null
+          lease_token?: string | null
+          provider_session_id?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          actor_id?: string
+          completed_at?: string | null
+          created_at?: string
+          failure_code?: string | null
+          id?: string
+          lease_expires_at?: string | null
+          lease_token?: string | null
+          provider_session_id?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       kyc_webhook_events: {
         Row: {
           event_key: string
@@ -7904,6 +7946,28 @@ export type Database = {
       initiate_didit_kyc_secure: {
         Args: { p_actor_id: string; p_session_id: string; p_user_id: string }
         Returns: Json
+      }
+      reserve_didit_kyc_session_initiation: {
+        Args: { p_actor_id: string; p_user_id: string }
+        Returns: Json
+      }
+      finalize_didit_kyc_session_initiation: {
+        Args: {
+          p_actor_id: string
+          p_lease_token: string
+          p_reservation_id: string
+          p_session_id: string
+          p_user_id: string
+        }
+        Returns: Json
+      }
+      finish_didit_kyc_session_initiation: {
+        Args: {
+          p_failure_code: string
+          p_lease_token: string
+          p_reservation_id: string
+        }
+        Returns: boolean
       }
       initiate_p2p_trade: {
         Args: {

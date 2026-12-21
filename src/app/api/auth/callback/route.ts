@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { randomBytes } from 'node:crypto';
 import { getURL } from '@/lib/utils';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,15 +31,14 @@ export async function GET(request: Request) {
     });
   }
   const code = requestUrl.searchParams.get('code');
-  const error = requestUrl.searchParams.get('error');
-  const errorDescription = requestUrl.searchParams.get('error_description');
+  const providerError = requestUrl.searchParams.get('error');
 
-  if (error) {
-    console.error('[OAuth Callback] Provider returned an authentication error:', {
-      code: String(error).replace(/[\r\n\u0000-\u001f\u007f]/g, '').slice(0, 80),
-      description: typeof errorDescription === 'string'
-        ? errorDescription.replace(/[\r\n\u0000-\u001f\u007f]/g, '').slice(0, 240)
-        : null,
+  if (providerError) {
+    const providerCode = /^[A-Za-z0-9_-]{1,80}$/.test(providerError)
+      ? providerError
+      : 'PROVIDER_AUTH_ERROR';
+    console.warn('[OAuth Callback] Provider returned an authentication error.', {
+      errorCode: providerCode,
     });
   }
 
@@ -87,9 +87,7 @@ export async function GET(request: Request) {
           if (!profile) {
             // Auth signup trigger owns profile creation and the sequence-backed
             // wallet_index. Never synthesize an unindexed profile in an OAuth callback.
-            console.error('[OAuth Callback] Signup profile is missing; database allocator/trigger reconciliation is required.', {
-              userId: user.id,
-            });
+            console.error('[OAuth Callback] Signup profile is missing; database allocator/trigger reconciliation is required.');
           } else if (profile.username_changed === null || profile.username_changed === undefined || profile.username_changes_remaining === null || profile.username_changes_remaining === undefined) {
             // Profile created by database trigger without explicit flags: grant 1-time username change
             await supabase
@@ -102,7 +100,7 @@ export async function GET(request: Request) {
               .eq('id', user.id);
           }
         } catch (profileErr) {
-          console.error('[OAuth Callback] Error checking/creating OAuth profile:', profileErr);
+          console.error('[OAuth Callback] OAuth profile check failed safely.', { errorCode: safeErrorLabel(profileErr) });
         }
 
         try {
@@ -123,19 +121,21 @@ export async function GET(request: Request) {
 
           if (!provisionResponse.ok) {
             const provisionResult = await provisionResponse.json().catch(() => null);
-            console.error('[OAuth Callback] Wallet provisioning was rejected:', {
+            const provisionCode = typeof provisionResult?.code === 'string' &&
+              /^[A-Z0-9_]{1,64}$/.test(provisionResult.code)
+              ? provisionResult.code
+              : 'PROVISIONING_REJECTED';
+            console.error('[OAuth Callback] Wallet provisioning was rejected.', {
               status: provisionResponse.status,
-              code: provisionResult?.code || null,
-              error: provisionResult?.error || 'No error details returned',
-              userId: data.user.id,
+              errorCode: provisionCode,
             });
           }
         } catch (provErr) {
-          console.error('[OAuth Callback] Auto-provisioning failed:', provErr instanceof Error ? provErr.message : 'unknown error');
+          console.error('[OAuth Callback] Auto-provisioning failed safely.', { errorCode: safeErrorLabel(provErr) });
         }
       }
     } catch (exchangeErr) {
-      console.error('Session exchange error:', exchangeErr);
+      console.error('OAuth session exchange failed safely.', { errorCode: safeErrorLabel(exchangeErr) });
     }
   }
 

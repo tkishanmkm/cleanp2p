@@ -6,6 +6,7 @@ import { getDiditConfigurationReadiness, getDiditServerConfig } from '../src/lib
 const keys = [
   'DIDIT_API_KEY','DIDIT_WORKFLOW_ID','DIDIT_APPLICATION_ID','DIDIT_API_URL',
   'DIDIT_ENVIRONMENT','DIDIT_WEBHOOK_SECRET','DIDIT_WEBHOOK_PREVIOUS_SECRET',
+  'KYC_DOCUMENT_FINGERPRINT_SECRET','DIDIT_RESPONSE_MINIMIZATION_CONFIRMED',
   'NEXT_PUBLIC_SITE_URL','NEXT_PUBLIC_APP_URL','WAYONES_DISABLE_DIDIT_KYC','NODE_ENV',
 ] as const;
 const original = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
@@ -27,6 +28,8 @@ function setValidEnv() {
   process.env.DIDIT_WORKFLOW_ID = WORKFLOW;
   process.env.DIDIT_APPLICATION_ID = APPLICATION;
   process.env.DIDIT_WEBHOOK_SECRET = WEBHOOK_SECRET;
+  process.env.KYC_DOCUMENT_FINGERPRINT_SECRET = 'f'.repeat(64);
+  process.env.DIDIT_RESPONSE_MINIMIZATION_CONFIRMED = 'true';
   process.env.DIDIT_API_URL = 'https://verification.didit.me/v3';
   process.env.NEXT_PUBLIC_SITE_URL = 'https://wayones.example';
   delete process.env.NEXT_PUBLIC_APP_URL;
@@ -53,6 +56,10 @@ test('missing credentials, IDs, webhook secret or callback origin fail closed', 
   setValidEnv(); try { delete process.env.DIDIT_WORKFLOW_ID; assert.equal(getDiditServerConfig(), null); } finally { restoreEnv(); }
   setValidEnv(); try { delete process.env.DIDIT_APPLICATION_ID; assert.equal(getDiditServerConfig(), null); } finally { restoreEnv(); }
   setValidEnv(); try { delete process.env.DIDIT_WEBHOOK_SECRET; assert.equal(getDiditServerConfig(), null); } finally { restoreEnv(); }
+  setValidEnv(); try { delete process.env.KYC_DOCUMENT_FINGERPRINT_SECRET; assert.equal(getDiditServerConfig(), null); } finally { restoreEnv(); }
+  setValidEnv(); try { process.env.KYC_DOCUMENT_FINGERPRINT_SECRET = 'short'; assert.equal(getDiditServerConfig(), null); } finally { restoreEnv(); }
+  setValidEnv(); try { delete process.env.DIDIT_RESPONSE_MINIMIZATION_CONFIRMED; assert.equal(getDiditServerConfig(), null); } finally { restoreEnv(); }
+  setValidEnv(); try { process.env.DIDIT_RESPONSE_MINIMIZATION_CONFIRMED = 'false'; assert.equal(getDiditServerConfig(), null); } finally { restoreEnv(); }
   setValidEnv(); try { delete process.env.NEXT_PUBLIC_SITE_URL; assert.equal(getDiditServerConfig(), null); } finally { restoreEnv(); }
 });
 
@@ -112,8 +119,11 @@ test('readiness exposes configured booleans, never credential values', () => {
     assert.equal(result.provider, 'didit');
     assert.equal(result.configured.api_key, true);
     assert.equal(result.configured.webhook_secret, true);
+    assert.equal(result.configured.document_fingerprint_secret, true);
+    assert.equal(result.configured.response_minimization_confirmed, true);
     assert.equal(serialized.includes(process.env.DIDIT_API_KEY!), false);
     assert.equal(serialized.includes(WEBHOOK_SECRET), false);
+    assert.equal(serialized.includes(process.env.KYC_DOCUMENT_FINGERPRINT_SECRET!), false);
   } finally { restoreEnv(); }
 });
 
