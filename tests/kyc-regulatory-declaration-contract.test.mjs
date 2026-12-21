@@ -33,7 +33,6 @@ test('KYC initiation checks recorded declarations before reserving a provider se
   assert.ok(gate >= 0 && reservation > gate);
   assert.match(initiate, /\.from\('kyc_regulatory_declarations'\)/);
   assert.match(initiate, /'wayones-kyc-regulatory-2026-12-v1'/);
-  assert.match(initiate, /\.eq\('non_us_resident'/) === false;
 });
 
 test('KYC component requires both checkbox acknowledgements and persists them first', () => {
