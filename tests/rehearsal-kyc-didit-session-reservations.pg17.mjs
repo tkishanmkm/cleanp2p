@@ -114,13 +114,20 @@ test('disposable PostgreSQL 17 Didit reservation: serialization, lease fencing, 
 
   try {
     execFileSync(INITDB, ['-D', clusterDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8', '--locale=C'], { stdio: 'ignore' });
-    pgProc = spawn(POSTGRES, ['-D', clusterDir, '-p', String(port), '-h', host], {
-      stdio: ['ignore', 'ignore', 'ignore'],
+    let startupError = '';
+    pgProc = spawn(POSTGRES, [
+      '-D', clusterDir, '-p', String(port), '-h', host,
+      ...(process.platform === 'win32' ? [] : ['-k', clusterDir]),
+    ], {
+      stdio: ['ignore', 'ignore', 'pipe'],
       windowsHide: true,
     });
+    pgProc.stderr?.setEncoding('utf8');
+    pgProc.stderr?.on('data', (chunk) => { startupError += chunk; });
 
     let ready = false;
     for (let attempt = 0; attempt < 80; attempt += 1) {
+      if (pgProc.exitCode !== null) break;
       try {
         execFileSync(PG_ISREADY, ['-h', host, '-p', String(port)], { stdio: 'ignore' });
         ready = true;
@@ -129,7 +136,7 @@ test('disposable PostgreSQL 17 Didit reservation: serialization, lease fencing, 
         await new Promise((resolve) => setTimeout(resolve, 150));
       }
     }
-    assert.equal(ready, true, 'disposable PostgreSQL 17 must start');
+    assert.equal(ready, true, `disposable PostgreSQL 17 must start${startupError ? `: ${startupError}` : ''}`);
 
     const bootstrap = [
       'CREATE ROLE anon NOLOGIN;',
