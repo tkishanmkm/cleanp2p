@@ -1089,7 +1089,7 @@ $fn$;`,
           await client.query(readFileSync(join(process.cwd(), relPath), 'utf8'));
         }
         const withdrawalBindingMigration = readFileSync(
-          join(process.cwd(), 'supabase/migrations/20261222110000_custody_signer_withdrawal_kyt_reservation_guard.sql'),
+          join(process.cwd(), 'supabase/migrations/20261222174221_custody_signer_withdrawal_kyt_reservation_guard.sql'),
           'utf8',
         );
         await client.query(withdrawalBindingMigration);

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 // eslint-disable-next-line security/detect-non-literal-fs-filename
 const migration = readFileSync(
-  new URL('../supabase/migrations/20261222110000_custody_signer_withdrawal_kyt_reservation_guard.sql', import.meta.url),
+  new URL('../supabase/migrations/20261222174221_custody_signer_withdrawal_kyt_reservation_guard.sql', import.meta.url),
   'utf8',
 );
 
