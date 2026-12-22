@@ -54,6 +54,7 @@ const USERS = {
 
 test('disposable PostgreSQL 17 Didit reservation: serialization, lease fencing, finalization, release and privileges', {
   skip: SKIP_REASON,
+  timeout: 120_000,
 }, async () => {
   const clusterDir = mkdtempSync(join(tmpdir(), 'wayones-didit-reservation-pg17-'));
   const port = 59600 + (process.pid % 300);
@@ -243,9 +244,15 @@ test('disposable PostgreSQL 17 Didit reservation: serialization, lease fencing, 
     );
   } finally {
     await pool.end().catch(() => undefined);
-    if (pgProc) {
+    if (pgProc && pgProc.exitCode === null && pgProc.signalCode === null) {
+      const exitPromise = new Promise((resolve) => pgProc.once('exit', resolve));
       pgProc.kill();
-      await new Promise((resolve) => pgProc.once('exit', resolve));
+      await Promise.race([exitPromise, new Promise((resolve) => setTimeout(resolve, 5_000))]);
+      if (pgProc.exitCode === null && pgProc.signalCode === null) {
+        const forcedExitPromise = new Promise((resolve) => pgProc.once('exit', resolve));
+        pgProc.kill('SIGKILL');
+        await Promise.race([forcedExitPromise, new Promise((resolve) => setTimeout(resolve, 1_000))]);
+      }
     }
     rmSync(clusterDir, { recursive: true, force: true });
   }
