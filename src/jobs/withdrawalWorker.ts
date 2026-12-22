@@ -757,50 +757,67 @@ export async function processWithdrawalQueueWithSigner(
         ] ?? null;
       const { data: kytRows, error: kytErr } = await supabaseAdmin
         .from('onchain_kyt_screenings')
-        .select('id, operation_id, screening_reference, counterparty_addresses, transaction_focus_address, network_code, asset_code, token_contract, decision, canonical_outcome, policy_version, raw_response_sha256, partial_evidence, deprecated_endpoint_detected, evaluated_at, expires_at')
+        .select('id, operation_id, user_id, screening_reference, transaction_screening_reference, counterparty_addresses, participant_addresses, transaction_focus_address, transaction_decision, network_code, asset_code, token_contract, decision, canonical_outcome, policy_version, raw_response_sha256, risk_path_status, warnings, partial_evidence, deprecated_endpoint_detected, evaluated_at, expires_at')
         .eq('operation_type', 'withdrawal')
         .eq('direction', 'withdrawal')
+        .eq('operation_id', withdrawal.id)
         .eq('user_id', withdrawal.user_id)
-        .eq('decision', 'APPROVED')
         .order('evaluated_at', { ascending: false })
-        .limit(20);
+        .limit(1);
       if (kytErr || !Array.isArray(kytRows)) {
         throw new Error('WITHDRAWAL_KYT_AUDIT_UNAVAILABLE: Unable to verify approved KYT record before signing.');
       }
       const isEvmNet = expectedNet === 'ERC20' || expectedNet === 'BEP20';
       const nowMs = Date.now();
-      const match = kytRows.find((row: any) => {
-        const rowNet = normalizeNetworkCode(String(row.network_code || ''));
-        const rowAsset = String(row.asset_code || '').toUpperCase().trim();
-        const opOk =
-          !row.operation_id ||
-          String(row.operation_id).trim().toLowerCase() === String(withdrawal.id).trim().toLowerCase();
-        const contractOk =
-          !row.token_contract ||
-          !expectedContract ||
-          (isEvmNet
-            ? String(row.token_contract).trim().toLowerCase() === expectedContract.toLowerCase()
-            : String(row.token_contract).trim() === expectedContract);
-        const canonicalOk = !row.canonical_outcome || row.canonical_outcome === 'APPROVED';
-        const completenessOk =
-          row.partial_evidence !== true && row.deprecated_endpoint_detected !== true;
-        const evalMs = row.evaluated_at ? Date.parse(String(row.evaluated_at)) : Number.NaN;
-        const freshOk = !row.evaluated_at || (Number.isFinite(evalMs) && nowMs - evalMs >= 0 && nowMs - evalMs <= 15 * 60_000);
-        const notExpired = !row.expires_at || Date.parse(String(row.expires_at)) > nowMs;
-        const addrs = Array.isArray(row.counterparty_addresses) ? row.counterparty_addresses : [];
-        const hasDest = addrs.some((addr: unknown) =>
-          typeof addr === 'string' &&
-          (isEvmNet
-            ? addr.trim().toLowerCase() === destination.toLowerCase()
-            : addr.trim() === destination),
-        );
-        return opOk && contractOk && rowNet === expectedNet && rowAsset === assetSymbol && hasDest && canonicalOk && completenessOk && freshOk && notExpired;
-      });
-      if (match) {
+      // Inspect only the newest persisted record for this exact withdrawal.
+      // Never skip a newer REVIEW/BLOCKED/UNAVAILABLE row to reuse an older approval.
+      const match = kytRows[0];
+      const rowNet = match ? normalizeNetworkCode(String(match.network_code || '')) : '';
+      const rowAsset = match ? String(match.asset_code || '').toUpperCase().trim() : '';
+      const operationMatches = Boolean(match && String(match.operation_id || '').toLowerCase() === String(withdrawal.id).toLowerCase());
+      const userMatches = Boolean(match && String(match.user_id || '').toLowerCase() === String(withdrawal.user_id).toLowerCase());
+      const contractMatches = !expectedContract || Boolean(match?.token_contract && (
+        isEvmNet
+          ? String(match.token_contract).trim().toLowerCase() === expectedContract.toLowerCase()
+          : String(match.token_contract).trim() === expectedContract
+      ));
+      const addresses = Array.isArray(match?.counterparty_addresses) ? match.counterparty_addresses : [];
+      const participants = Array.isArray(match?.participant_addresses) ? match.participant_addresses : [];
+      const addressMatches = addresses.some((addr: unknown) =>
+        typeof addr === 'string' && (isEvmNet
+          ? addr.trim().toLowerCase() === destination.toLowerCase()
+          : addr.trim() === destination),
+      );
+      const focusMatches = typeof match?.transaction_focus_address === 'string' && (
+        isEvmNet
+          ? match.transaction_focus_address.trim().toLowerCase() === destination.toLowerCase()
+          : match.transaction_focus_address.trim() === destination
+      );
+      const evaluatedMs = match?.evaluated_at ? Date.parse(String(match.evaluated_at)) : Number.NaN;
+      const expiresMs = match?.expires_at ? Date.parse(String(match.expires_at)) : Number.NaN;
+      const fresh = Number.isFinite(evaluatedMs) && evaluatedMs <= nowMs + 60_000 && nowMs - evaluatedMs <= 15 * 60_000;
+      const notExpired = Number.isFinite(expiresMs) && expiresMs > nowMs;
+      const evidenceComplete = Boolean(
+        match &&
+        typeof match.screening_reference === 'string' && match.screening_reference.trim() &&
+        typeof match.transaction_screening_reference === 'string' && match.transaction_screening_reference.trim() &&
+        typeof match.raw_response_sha256 === 'string' && /^[a-f0-9]{64}$/i.test(match.raw_response_sha256) &&
+        match.risk_path_status === 'complete' &&
+        match.transaction_decision === 'allow' &&
+        Array.isArray(match.warnings) && match.warnings.length === 0 &&
+        participants.length > 0 && participants.length <= 100 &&
+        match.partial_evidence === false && match.deprecated_endpoint_detected === false
+      );
+      if (
+        match && match.decision === 'APPROVED' && match.canonical_outcome === 'APPROVED' &&
+        match.policy_version && operationMatches && userMatches && rowNet === expectedNet &&
+        rowAsset === assetSymbol && contractMatches && addressMatches && focusMatches &&
+        evidenceComplete && fresh && notExpired
+      ) {
         return {
-          screeningId: String(match.id || match.screening_reference),
-          evaluatedAtIso: String(match.evaluated_at || new Date().toISOString()),
-          policyVersion: String(match.policy_version || KYT_POLICY_VERSION),
+          screeningId: String(match.id),
+          evaluatedAtIso: String(match.evaluated_at),
+          policyVersion: String(match.policy_version),
         };
       }
 
@@ -827,7 +844,6 @@ export async function processWithdrawalQueueWithSigner(
           asset_code: assetSymbol,
           token_contract: expectedContract,
           counterparty_addresses: [destination],
-          transaction_focus_address: destination,
           tx_hash: null,
           provider_name: freshResult.providerName,
           decision: freshResult.decision,
@@ -835,25 +851,46 @@ export async function processWithdrawalQueueWithSigner(
           policy_version: freshResult.policyVersion ?? KYT_POLICY_VERSION,
           provider_contract_version: freshResult.providerContractVersion ?? null,
           raw_response_sha256: freshResult.rawResponseSha256 ?? null,
+          risk_path_status: freshResult.riskPathStatus ?? null,
+          sanitized_evidence: freshResult.sanitizedEvidence ?? {},
           warnings: freshResult.warnings ?? [],
           partial_evidence: freshResult.partialEvidence ?? false,
           deprecated_endpoint_detected: freshResult.deprecatedEndpointDetected ?? false,
-          participant_addresses: freshResult.participantAddresses ?? [destination],
+          participant_addresses: freshResult.participantAddresses ?? [],
           expires_at: freshResult.expiresAtIso ?? null,
           risk_score: freshResult.riskScore,
           reason_codes: freshResult.reasonCodes,
           screening_reference: freshResult.screeningId,
+          transaction_screening_reference: freshResult.transactionScreeningReference ?? null,
+          transaction_risk_score: freshResult.transactionRiskScore ?? null,
+          transaction_risk_level: freshResult.transactionRiskLevel ?? null,
+          transaction_decision: freshResult.transactionDecision ?? null,
+          transaction_block_number: freshResult.transactionBlockNumber ?? null,
+          transaction_focus_address: freshResult.transactionFocusAddress ?? null,
           evaluated_at: freshResult.evaluatedAtIso,
         })
         .select('id, screening_reference, evaluated_at, policy_version')
         .maybeSingle();
-      if (insertErr || freshResult.decision !== 'APPROVED') {
-        throw new Error('WITHDRAWAL_KYT_APPROVAL_MISSING: No approved KYT screening record matches this withdrawal.');
+      const freshEvalMs = Date.parse(String(freshResult.evaluatedAtIso || ''));
+      const freshExpiryMs = Date.parse(String(freshResult.expiresAtIso || ''));
+      const freshEvidenceComplete = Boolean(
+        freshResult.decision === 'APPROVED' && freshResult.outcome === 'APPROVED' &&
+        freshResult.screeningId && freshResult.transactionScreeningReference &&
+        typeof freshResult.rawResponseSha256 === 'string' && /^[a-f0-9]{64}$/i.test(freshResult.rawResponseSha256) &&
+        freshResult.riskPathStatus === 'complete' && freshResult.transactionDecision === 'allow' &&
+        Array.isArray(freshResult.warnings) && freshResult.warnings.length === 0 &&
+        Array.isArray(freshResult.participantAddresses) && freshResult.participantAddresses.length > 0 &&
+        freshResult.partialEvidence === false && freshResult.deprecatedEndpointDetected === false &&
+        Number.isFinite(freshEvalMs) && freshEvalMs <= Date.now() + 60_000 && Date.now() - freshEvalMs <= 15 * 60_000 &&
+        Number.isFinite(freshExpiryMs) && freshExpiryMs > Date.now() && freshResult.policyVersion
+      );
+      if (insertErr || !insertedAudit?.id || !freshEvidenceComplete) {
+        throw new Error('WITHDRAWAL_KYT_APPROVAL_MISSING: No complete, persisted, approved KYT screening record matches this withdrawal.');
       }
       return {
-        screeningId: String(insertedAudit?.id || freshResult.screeningId || insertedAudit?.screening_reference || withdrawal.id),
+        screeningId: String(insertedAudit.id),
         evaluatedAtIso: String(freshResult.evaluatedAtIso),
-        policyVersion: String(freshResult.policyVersion || KYT_POLICY_VERSION),
+        policyVersion: String(freshResult.policyVersion),
       };
     };
 

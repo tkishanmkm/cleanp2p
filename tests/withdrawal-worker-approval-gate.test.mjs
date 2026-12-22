@@ -52,3 +52,30 @@ test('generic standalone worker enablement cannot satisfy withdrawal approval', 
   assert.match(withdrawalBlock, /WAYONES_WORKER_WITHDRAWAL_SETTLEMENT_APPROVED/);
   assert.equal((withdrawalBlock.match(/explicitlyEnabled\(env,/g) || []).length, 3);
 });
+
+
+test('pre-signing KYT is bound to the exact withdrawal and newest decision, including adverse outcomes', () => {
+  const resolverStart = worker.indexOf('const resolveApprovedWithdrawalKytId');
+  const resolverEnd = worker.indexOf('// Stale or missing pre-signing KYT', resolverStart);
+  const resolver = worker.slice(resolverStart, resolverEnd);
+  assert.match(resolver, /\.eq\('operation_id', withdrawal\.id\)/);
+  assert.match(resolver, /\.eq\('user_id', withdrawal\.user_id\)/);
+  assert.match(resolver, /\.order\('evaluated_at', \{ ascending: false \}\)\s*\.limit\(1\)/);
+  assert.doesNotMatch(resolver, /\.eq\('decision', 'APPROVED'\)/);
+  assert.match(resolver, /match\.decision === 'APPROVED'/);
+  assert.match(resolver, /match\.canonical_outcome === 'APPROVED'/);
+  assert.match(resolver, /transaction_decision === 'allow'/);
+});
+
+test('pre-signing KYT rejects missing provider evidence, expired records, and mismatched destination focus', () => {
+  const resolverStart = worker.indexOf('const resolveApprovedWithdrawalKytId');
+  const resolverEnd = worker.indexOf('// Stale or missing pre-signing KYT', resolverStart);
+  const resolver = worker.slice(resolverStart, resolverEnd);
+  assert.match(resolver, /transaction_screening_reference/);
+  assert.match(resolver, /raw_response_sha256/);
+  assert.match(resolver, /risk_path_status === 'complete'/);
+  assert.match(resolver, /transaction_focus_address/);
+  assert.match(resolver, /Number\.isFinite\(expiresMs\)/);
+  assert.match(resolver, /warnings\.length === 0/);
+  assert.match(resolver, /participant_addresses/);
+});
