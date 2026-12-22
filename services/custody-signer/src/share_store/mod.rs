@@ -365,3 +365,6 @@ pub fn load_public_key_package(
     }
     Ok(wrapped.package)
 }
+
+#[cfg(feature = "pkcs11-hsm")]
+pub mod pkcs11;

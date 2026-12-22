@@ -7,10 +7,16 @@ license = "Apache-2.0 OR MIT"
 description = "WAYONES isolated 2-of-3 threshold ECDSA custody signer service built on pinned 0xCarbon/DKLs23 v0.6.2"
 publish = false
 
+[features]
+default = []
+pkcs11-hsm = ["dep:cryptoki"]
+
 [dependencies]
 # Pinned exact open-source DKLs23 v0.6.2 tag commit (beb6d3b066f870421e1707a22bd400b735e300d7)
 dkls23-core = { git = "https://github.com/0xCarbon/DKLs23", rev = "beb6d3b066f870421e1707a22bd400b735e300d7", features = ["serde"] }
 dkls23-secp256k1 = { git = "https://github.com/0xCarbon/DKLs23", rev = "beb6d3b066f870421e1707a22bd400b735e300d7", features = ["serde"] }
+
+cryptoki = { version = "=0.12.1", optional = true }
 
 # Cryptographic primitives aligned with DKLs23 v0.6.2
 k256 = { version = "0.14", features = ["ecdsa", "ecdh", "group-digest", "serde"] }
