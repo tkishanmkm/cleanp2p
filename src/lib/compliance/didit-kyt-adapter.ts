@@ -2,6 +2,8 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 
 export type DiditKytDecision = 'APPROVED' | 'MANUAL_REVIEW' | 'REJECTED' | 'SCREENING_UNAVAILABLE';
+export type DiditKytTransactionDecision = 'allow' | 'review' | 'block';
+export type DiditKytRiskLevel = 'low' | 'medium' | 'high' | 'critical' | 'none';
 export type DiditKytEvaluation = {
   decision: DiditKytDecision;
   outcome: 'APPROVED' | 'REVIEW' | 'BLOCKED' | 'UNAVAILABLE';
@@ -10,8 +12,8 @@ export type DiditKytEvaluation = {
   screeningId: string | null;
   transactionScreeningReference: string | null;
   transactionRiskScore: number | null;
-  transactionRiskLevel: string | null;
-  transactionDecision: string | null;
+  transactionRiskLevel: DiditKytRiskLevel | null;
+  transactionDecision: DiditKytTransactionDecision | null;
   transactionBlockNumber: number | null;
   transactionFocusAddress: string | null;
   reasonCodes: string[];
@@ -178,17 +180,17 @@ export function evaluateDiditLtcTransactionResponse(
 
   const status = String(rawRecord.status ?? '').toUpperCase();
   if (status === 'DECLINED') {
-    return { ...fail('DIDIT_KYT_TRANSACTION_DECLINED'), decision: 'REJECTED', outcome: 'BLOCKED', transactionDecision: status };
+    return { ...fail('DIDIT_KYT_TRANSACTION_DECLINED'), decision: 'REJECTED', outcome: 'BLOCKED', transactionDecision: 'block' };
   }
   if (status === 'IN_REVIEW' || status === 'AWAITING_USER') {
-    return { ...fail('DIDIT_KYT_TRANSACTION_REQUIRES_REVIEW'), decision: 'MANUAL_REVIEW', outcome: 'REVIEW', transactionDecision: status };
+    return { ...fail('DIDIT_KYT_TRANSACTION_REQUIRES_REVIEW'), decision: 'MANUAL_REVIEW', outcome: 'REVIEW', transactionDecision: 'review' };
   }
   if (status !== 'APPROVED') return fail('DIDIT_KYT_UNKNOWN_TRANSACTION_STATUS');
 
   const customValues = isRecord(rawRecord.custom_values) ? rawRecord.custom_values : null;
   const amlStatus = String(customValues?.aml_screening_status ?? '').toUpperCase();
   if (amlStatus === 'PENDING') {
-    return { ...fail('DIDIT_KYT_SCREENING_PENDING'), decision: 'MANUAL_REVIEW', outcome: 'REVIEW', transactionDecision: status };
+    return { ...fail('DIDIT_KYT_SCREENING_PENDING'), decision: 'MANUAL_REVIEW', outcome: 'REVIEW', transactionDecision: 'review' };
   }
   if (amlStatus !== 'COMPLETED') return fail('DIDIT_KYT_SCREENING_NOT_COMPLETED');
 
@@ -245,8 +247,8 @@ export function evaluateDiditLtcTransactionResponse(
     screeningId: typeof result.uuid === 'string' ? result.uuid.slice(0, 128) : null,
     transactionScreeningReference: transactionReference,
     transactionRiskScore: score,
-    transactionRiskLevel: rawSeverity,
-    transactionDecision: status,
+    transactionRiskLevel: rawSeverity === 'UNKNOWN' ? 'none' : rawSeverity.toLowerCase() as DiditKytRiskLevel,
+    transactionDecision: 'allow',
     transactionBlockNumber: expected.blockNumber,
     transactionFocusAddress: focusAddress,
     reasonCodes: reasons,
