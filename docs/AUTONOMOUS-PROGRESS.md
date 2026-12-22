@@ -3787,3 +3787,11 @@ Next: record this browser verification in PR #113 and update its head by fast-fo
 
 
 Live read-only PublicAML keyless smoke test (2026-12-22): POST /v2/enrich using a published public sanctions fixture (Ethereum) returned score 100.0, CRITICAL, legal_status=sanction, label Lazarus Group without an API key. This verifies endpoint reachability and a known sanctions classification only; it does not verify clean-address behavior, LTC coverage, transaction-history completeness, or a production clean-deposit flow. No user wallet was queried and no funds or production settings were touched.
+
+## 2026-12-22 - custody signer production feasibility audit
+
+- Read the actual Rust production startup/configuration, share store, gateway, peer config, policy attestor and deployment docs. Confirmed PeerDaemonConfig::validate() unconditionally fails production with CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED; main.rs sets the unprovisioned HSM/KMS mode in production. This is an intentional safety interlock, not a missing Render secret.
+- Confirmed CUSTODY_KMS_KEK_ID is not referenced by Rust runtime code and no PKCS#11/TPM/cloud KMS provider crate exists in Cargo.toml. The Node Policy Attestor currently loads a software Ed25519 private key from env/file and signs in-process; no HSM Ed25519 provider exists.
+- Corrected the deployment specification: it requires five independent trust domains, not four: Gateway, Peer 1, Peer 2, Peer 3, and a separately administered Policy Attestor. Added explicit free-tier infeasibility and no-placeholder-env guidance.
+- Free-only deployment verdict: current Render Free single sleeping ephemeral web service and Supabase Free database cannot supply five independent durable compute/key-custody domains. The connected Windows TPM is only a potential single-peer candidate. No provider was provisioned, no TPM action performed, no secret read, no production config/database change, no push/deploy.
+- Next engineering milestone: choose an actual hardware-backed KMS/PKCS#11/TPM provider for per-peer KEK seal/unseal and a separate HSM-backed Ed25519 attestor provider, then implement and test adapters before any host provisioning or DKG. This is not achievable by adding environment variables alone.

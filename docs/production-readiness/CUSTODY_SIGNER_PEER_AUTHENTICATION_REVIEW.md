@@ -37,5 +37,5 @@
 
 ## 4. Remaining Owner & Infrastructure Prerequisites
 
-- Provision production internal CA + automated short-lived X.509 cert rotation (`gateway.custody.internal`, `peer-1..3.custody.internal`, `wayones-app.internal`) and host-level network ACLs across the 4 physical/administrative hosts defined in [CUSTODY_SIGNER_FOUR_DOMAIN_DEPLOYMENT_SPEC.md](./CUSTODY_SIGNER_FOUR_DOMAIN_DEPLOYMENT_SPEC.md).
+- Provision production internal CA + automated short-lived X.509 cert rotation (`gateway.custody.internal`, `peer-1..3.custody.internal`, `wayones-app.internal`) and host-level network ACLs across the 4 physical/administrative hosts defined in [CUSTODY_SIGNER_FIVE_DOMAIN_DEPLOYMENT_SPEC.md](./CUSTODY_SIGNER_FIVE_DOMAIN_DEPLOYMENT_SPEC.md).
 - Obtain an independent external security audit of X.509 SAN pinning, Ed25519 key separation, and host network policies.

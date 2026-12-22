@@ -41,6 +41,6 @@
 
 ## 4. Remaining Physical Host & KMS/HSM Prerequisites
 
-- **Physical Host Isolation:** Single-workstation processes do not provide independent failure domains. Follow [CUSTODY_SIGNER_FOUR_DOMAIN_DEPLOYMENT_SPEC.md](./CUSTODY_SIGNER_FOUR_DOMAIN_DEPLOYMENT_SPEC.md) to deploy Gateway, Peer 1, Peer 2, Peer 3, and the Policy Attestor on separated hosts/accounts.
+- **Physical Host Isolation:** Single-workstation processes do not provide independent failure domains. Follow [CUSTODY_SIGNER_FIVE_DOMAIN_DEPLOYMENT_SPEC.md](./CUSTODY_SIGNER_FIVE_DOMAIN_DEPLOYMENT_SPEC.md) to deploy Gateway, Peer 1, Peer 2, Peer 3, and the Policy Attestor on separated hosts/accounts.
 - **Hardware KMS/HSM Integration:** `production_mode` intentionally fails closed (`CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED`) until `ShareKeyProtectionMode::ExternalKmsOrHsmUnprovisioned` is replaced by a real vendor-verified HSM/Cloud KMS envelope unsealer.
 - **External Cryptographic Audit:** Obtain independent review of `wayones-custody-signer` and pinned `0xCarbon/DKLs23` `v0.6.2`.

@@ -10,9 +10,9 @@ All identified code-level security defects in `wayones-custody-signer`, the Type
 
 ---
 
-## 1. Independent 4-Failure-Domain Physical Hosts (Owner Infrastructure Prerequisite)
+## 1. Five Independent Trust Domains (Owner Infrastructure Prerequisite)
 - **Status:** Verified across independent local OS processes on a single Windows workstation; **NOT verified across independent physical or administrative failure domains**.
-- **Required:** Deploy `gateway`, `peer-1`, `peer-2`, `peer-3`, and `attestor` across separated accounts/VPCs/physical hosts strictly per [CUSTODY_SIGNER_FOUR_DOMAIN_DEPLOYMENT_SPEC.md](./CUSTODY_SIGNER_FOUR_DOMAIN_DEPLOYMENT_SPEC.md) (ephemeral Render containers or colocated containers on one host remain strictly disqualified), and execute all 7 live multi-host drills listed in that spec.
+- **Required:** Deploy `gateway`, `peer-1`, `peer-2`, `peer-3`, and `attestor` across five independently administered trust domains (attestor separated from all four signer hosts) strictly per [CUSTODY_SIGNER_FIVE_DOMAIN_DEPLOYMENT_SPEC.md](./CUSTODY_SIGNER_FIVE_DOMAIN_DEPLOYMENT_SPEC.md) (ephemeral Render containers or colocated containers on one host remain strictly disqualified), and execute all 7 live multi-host drills listed in that spec.
 
 ## 2. Hardware-Backed KMS / HSM KEK Protection (`CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED`)
 - **Status:** `ShareKeyProtectionMode` (`services/custody-signer/src/share_store/mod.rs`) and `PeerDaemonConfig::validate()` (`src/config.rs`) explicitly **fail closed** in `production_mode`: file/env KEKs are rejected (`CUSTODY_PRODUCTION_FILE_OR_ENV_KEK_FORBIDDEN`) and unprovisioned HSM/KMS integration aborts startup (`CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED`).
@@ -59,3 +59,13 @@ Static contracts pass 3/3. The disposable PG17 test is registered in npm run tes
 ## Current custody status correction — 2026-12-20
 
 The interim custody signer direct-write lock has now been applied in production as migration 20261220122213 and independently verified. The earlier interim-candidate sections in this report are superseded: service_role is now SELECT-only on the empty pre-RPC operations table. The secure durable reservation/outcome/recovery RPCs and immutable audit schema remain missing, so custody is still unavailable and the signer must remain disabled. Current migration crosswalk is 688 local / 379 production with 348 exact matches and 202 local-only migrations still unclassified.
+
+## 8. 2026-12-22 implementation boundary and free-tier decision
+
+A direct source audit confirms there is no production KMS/HSM provider in the Rust signer. main.rs forces ExternalKmsOrHsmUnprovisioned in production and PeerDaemonConfig::validate() unconditionally returns CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED. CUSTODY_KMS_KEK_ID has no Rust runtime reference; adding it to Render does not connect a KMS. No PKCS#11, TPM, or cloud KMS client is included in the signer Cargo dependencies.
+
+The isolated Policy Attestor also remains software-key based: src/attestor.ts reads its Ed25519 private seed from an environment variable or protected file and PolicyAttestorServerService derives the public key and signs in-process. It has no hardware-backed Ed25519 provider. This is a separate unresolved key-custody issue.
+
+The verified free-tier topology cannot host the required five independent durable domains. Render Free is a single sleeping, ephemeral public web service without private-service networking; Supabase Free is not an HSM/KMS or isolated compute platform. The connected Windows TPM is one potential local peer only and does not solve quorum, independent failure domains, Gateway, Attestor or recovery. Under the free-only constraint there is no currently verified deployment path to production custody.
+
+Do not treat the four Render variables (CUSTODY_SIGNER_ENDPOINT, CUSTODY_SIGNER_HMAC_SECRET, CUSTODY_SIGNER_KEY_ID, CUSTODY_KMS_KEK_ID) as sufficient. They are endpoint/auth/config identifiers, not a provisioned MPC cluster or hardware key custody. Keep the Rust production refusal and both financial release flags false.

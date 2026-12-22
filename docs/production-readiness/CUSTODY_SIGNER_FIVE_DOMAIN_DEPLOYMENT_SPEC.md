@@ -1,11 +1,11 @@
-# CUSTODY SIGNER FOUR-FAILURE-DOMAIN DEPLOYMENT & REHEARSAL SPECIFICATION
+# CUSTODY SIGNER FIVE-INDEPENDENT-TRUST-DOMAIN DEPLOYMENT & REHEARSAL SPECIFICATION
 
 **Branch:** `wayones/mainnet-custody-signer-security-fixes`  
-**Important Honesty Notice:** Running 3 `wayones-custody-signer peer` processes and 1 `gateway` process on a single workstation/loopback **does NOT prove physical or administrative separation**. Four containers or four VMs managed by a single cloud account or single host kernel share common compromise domains. All multi-host and hardware-backed KMS prerequisites below remain **owner-side infrastructure prerequisites**.
+**Important Honesty Notice:** Running 3 `wayones-custody-signer peer` processes and 1 `gateway` process on a single workstation/loopback **does NOT prove physical or administrative separation**. Four containers or four VMs managed by a single cloud account or single host kernel share common compromise domains. The minimum trust topology is **five independently administered domains**: Gateway, Peer 1, Peer 2, Peer 3, and Policy Attestor. The attestor must be separate from all four signer hosts. All multi-host and hardware-backed KMS prerequisites below remain **owner-side infrastructure prerequisites**.
 
 ---
 
-## 1. Required 4-Failure-Domain Topology
+## 1. Required Five-Independent-Trust-Domain Topology
 
 | Host / Node Role | Separation Requirement | Secrets & State Stored Here (Exclusive) | Forbidden on This Host |
 |---|---|---|---|
@@ -31,14 +31,22 @@
 
 ---
 
-## 3. Mandatory Owner Pre-Production Multi-Host Drill Checklist
+## 3. Mandatory Owner Pre-Production Five-Domain Drill Checklist
 
-Before setting `PRODUCTION_FUNDS_CAPABILITIES.nonExportableSigner = true`, the infrastructure owner must execute and record evidence for all 7 drills across the **4 real physical/administrative hosts**:
+Before setting `PRODUCTION_FUNDS_CAPABILITIES.nonExportableSigner = true`, the infrastructure owner must execute and record evidence for all 7 drills across the **five independent trust domains** (Gateway, three peers, and isolated Policy Attestor):
 
 1. **Production Startup Fail-Closed Verification:** Confirm `wayones-custody-signer peer` fails closed with `CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED` until the selected real KMS/HSM KEK unsealing provider is integrated and verified.
-2. **4-Host Distributed DKG & HD Parity Sign-Off:** Run `distributed-dkg` with `CUSTODY_ENV=production` across real `peer-1`, `peer-2`, `peer-3` hosts; confirm bit-for-bit equality between Rust `derive-address` and TS `deriveAllDepositAddressesFromXpubs` (`m/0/{0,1,7,42}`).
+2. **Five-Domain Distributed DKG & HD Parity Sign-Off:** Run `distributed-dkg` with `CUSTODY_ENV=production` across real `peer-1`, `peer-2`, `peer-3` hosts with the Gateway and Policy Attestor separately administered; confirm bit-for-bit equality between Rust `derive-address` and TS `deriveAllDepositAddressesFromXpubs` (`m/0/{0,1,7,42}`).
 3. **Cross-Host Quorum Failover & Zero-Trust Substitution Test:** Stop Peer 2 host -> verify live signing succeeds via `{1, 3}` on testnet (`BTC`, `ETH/BSC`, `TRON`); swap Peer 2's cert into Peer 1's endpoint -> verify `SanPinningServerCertVerifier` rejects TLS handshake.
 4. **Controlled Lost-Peer Recovery (`distributed-repair` + RefreshComplete):** Wipe Peer 2 host disk/share -> reprovision fresh Peer 2 host + fresh HSM KEK #2 -> run `distributed-repair` (`helpers = 1,3`) -> verify `pk` unchanged and post-repair `{1, 2}` signing succeeds.
 5. **Routine Proactive Share Refresh (`distributed-refresh`):** Execute across all 3 hosts -> confirm `pk` and deposit addresses remain identical while prior-epoch share combinations fail.
 6. **Gateway & Peer Crash/Replay Drills:** Terminate Gateway after returning signed envelope -> confirm retry returns exact `rawSignedTxHex`/`txHash`; terminate Peer mid-Round 2 -> confirm startup WAL retires session cleanly (`CUSTODY_PEER_SESSION_INTERRUPTED_RETIRED`); test Supabase stale `RESERVED` retirement via `retire_interrupted_custody_signer_operations()` + clean reauthorization.
 7. **Isolated Attestor & Revocation Drill:** Confirm worker/caller forged `totpVerified` / unapproved ops fail fail-closed with `POLICY_ATTESTOR_AUTHORITATIVE_APPROVALS_INSUFFICIENT`; revoke an `attestationId` via `CUSTODY_REVOKED_ATTESTATIONS` and an admin approval via `revoke_authoritative_custody_approval(...)`.
+
+## 4. Free-tier feasibility and implementation boundary (2026-12-22)
+
+The project's free-only hosting constraint cannot currently satisfy this topology. Render Free is a single public web service in the verified account, sleeps when idle, has ephemeral filesystem storage and no private-service network; it is not suitable for the durable isolated Gateway or any of the three signer peers. Supabase Free supplies application database services, not five independent compute/key-custody domains or a hardware-backed share KEK. A single Windows TPM is at most one local peer-domain candidate and cannot provide the other independent peers, Gateway, Attestor, HA, or recovery.
+
+The Rust implementation deliberately does not have a production KMS/HSM provider: in main.rs, production sets ShareKeyProtectionMode::ExternalKmsOrHsmUnprovisioned; PeerDaemonConfig::validate() then returns CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED unconditionally. CUSTODY_KMS_KEK_ID has no Rust runtime reference; it is not a working signer KMS integration. The Rust signer has no PKCS#11, TPM, AWS/GCP/Azure KMS client dependency in Cargo.toml. The Node Policy Attestor currently loads its Ed25519 private key from CUSTODY_POLICY_ATTESTOR_PRIVATE_KEY_HEX or a protected file and signs in-process; it has no HSM-backed Ed25519 provider adapter.
+
+Therefore there is no honest owner-only list of four environment variables that can make the current signer production-ready. CUSTODY_SIGNER_ENDPOINT, CUSTODY_SIGNER_HMAC_SECRET, CUSTODY_SIGNER_KEY_ID, and CUSTODY_KMS_KEK_ID alone cannot provision or activate it. Do not enter placeholder values, do not set nonExportableSigner=true, and do not weaken the production validation. The minimum implementation work before ceremony is: (a) select a real HSM/KMS interface and per-peer identity model; (b) implement vendor-backed KEK unwrap/seal with key policy, audit, rotation and attestation; (c) implement an HSM-backed Policy Attestor Ed25519 signing interface; (d) deploy five independently administered trust domains with durable state and internal network controls; (e) complete the seven testnet/recovery drills and independent security review.
