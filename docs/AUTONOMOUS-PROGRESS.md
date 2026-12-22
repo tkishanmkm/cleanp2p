@@ -3795,3 +3795,13 @@ Live read-only PublicAML keyless smoke test (2026-12-22): POST /v2/enrich using 
 - Corrected the deployment specification: it requires five independent trust domains, not four: Gateway, Peer 1, Peer 2, Peer 3, and a separately administered Policy Attestor. Added explicit free-tier infeasibility and no-placeholder-env guidance.
 - Free-only deployment verdict: current Render Free single sleeping ephemeral web service and Supabase Free database cannot supply five independent durable compute/key-custody domains. The connected Windows TPM is only a potential single-peer candidate. No provider was provisioned, no TPM action performed, no secret read, no production config/database change, no push/deploy.
 - Next engineering milestone: choose an actual hardware-backed KMS/PKCS#11/TPM provider for per-peer KEK seal/unseal and a separate HSM-backed Ed25519 attestor provider, then implement and test adapters before any host provisioning or DKG. This is not achievable by adding environment variables alone.
+
+
+## 2026-12-22 - Windows TPM peer KEK feasibility assessment
+
+- Read-only remote TPM check: device online; TPM present/ready, Intel firmware 600.7.0.0, auto-provisioning enabled; `RestartPending=True`. No restart or TPM mutation performed.
+- Inspected actual Rust share-store/config boundary. `ShareKek` contains raw 32-byte key material in process memory and AES-256-GCM is performed in-process. A conventional Windows CNG/TPM RSA-wrapped KEK adapter would protect the KEK at rest but would return plaintext KEK bytes to the process; this does not satisfy the required non-exportable runtime custody boundary.
+- Production peer validation still intentionally returns `CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED`. Preserve it. No CNG/TPM provider is present in Cargo.toml.
+- Remote PowerShell PATH had no `rustc`, `rustup`, or `cargo`; no compile/build test was possible in this session.
+- Added `docs/production-readiness/WINDOWS_TPM_KEK_ADAPTER_FEASIBILITY_20261222.md` with findings and a safe next path. A TPM-only single-peer lab prototype may be explored only after owner-managed restart maintenance, but it is not production custody and does not solve the five-domain topology or HSM-backed Policy Attestor.
+- No TPM key creation, restart, secret access, production config/database change, push, or deployment. Custody remains **NOT MAINNET READY**.
