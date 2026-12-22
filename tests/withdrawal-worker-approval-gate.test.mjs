@@ -67,6 +67,38 @@ test('pre-signing KYT is bound to the exact withdrawal and newest decision, incl
   assert.match(resolver, /transaction_decision === 'allow'/);
 });
 
+test('every withdrawal broadcast and rebroadcast revalidates the newest persisted KYT approval', () => {
+  const guardStart = worker.indexOf('async function assertLatestApprovedWithdrawalKyt');
+  const guardEnd = worker.indexOf('WITHDRAWAL_KYT_LATEST_APPROVAL_NOT_CURRENT', guardStart);
+  const guard = worker.slice(guardStart, guardEnd);
+  assert.ok(guardStart >= 0);
+  assert.match(guard, /\.eq\('operation_id', withdrawal\.id\)/);
+  assert.match(guard, /\.eq\('user_id', userId\)/);
+  assert.match(guard, /\.order\('evaluated_at', \{ ascending: false \}\)/);
+  assert.match(guard, /\.order\('id', \{ ascending: false \}\)/);
+  assert.match(guard, /row\.decision !== 'APPROVED'/);
+  assert.match(guard, /row\.canonical_outcome !== 'APPROVED'/);
+  assert.match(guard, /row\.transaction_decision === 'allow'/);
+  assert.match(worker, /WITHDRAWAL_KYT_LATEST_APPROVAL_NOT_CURRENT/);
+
+  const broadcastPatterns = [
+    'broadcastSignedTrc20Transfer(signedTron)',
+    'broadcastSignedUtxoWithdrawal({',
+    'provider.broadcastTransaction(persistedBytes)',
+    'broadcastSignedTrc20Transfer(prepared.signedTransaction)',
+    'broadcastSignedUtxoWithdrawal({',
+    'provider.broadcastTransaction(String(durableEvmPayload.signed_tx))',
+  ];
+  const broadcastOffsets = broadcastPatterns.map((pattern) => dispatchBody.indexOf(pattern));
+  assert.ok(broadcastOffsets.every((offset) => offset >= 0));
+  assert.equal((dispatchBody.match(/await assertLatestApprovedWithdrawalKyt\(/g) || []).length, 6);
+  for (const offset of broadcastOffsets) {
+    const guardOffset = dispatchBody.lastIndexOf('await assertLatestApprovedWithdrawalKyt(', offset);
+    const previousBroadcast = Math.max(-1, ...broadcastOffsets.filter((candidate) => candidate < offset));
+    assert.ok(guardOffset > previousBroadcast, 'each broadcast must have its own preceding latest-KYT guard');
+  }
+});
+
 test('pre-signing KYT rejects missing provider evidence, expired records, and mismatched destination focus', () => {
   const resolverStart = worker.indexOf('const resolveApprovedWithdrawalKytId');
   const resolverEnd = worker.indexOf('// Stale or missing pre-signing KYT', resolverStart);

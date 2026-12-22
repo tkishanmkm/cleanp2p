@@ -168,6 +168,77 @@ async function isWithdrawalDispatchAllowed(assetSymbol: string, network: string)
 }
 
 /**
+ * Fail closed unless the newest persisted KYT record still approves this exact
+ * withdrawal immediately before signing/rebroadcasting. A durable signed payload
+ * is not permission to ignore a newer REVIEW/BLOCKED result.
+ */
+async function assertLatestApprovedWithdrawalKyt(input: {
+  withdrawal: { id: string; user_id?: string | null };
+  network: string;
+  assetSymbol: string;
+  destination: string;
+}): Promise<void> {
+  const { withdrawal, network, assetSymbol, destination } = input;
+  const userId = String(withdrawal.user_id || '').trim();
+  if (!userId) throw new Error('WITHDRAWAL_KYT_USER_MISSING');
+  const expectedNetwork = normalizeNetworkCode(network);
+  const normalizedAsset = assetSymbol.trim().toUpperCase();
+  const expectedContract = CANONICAL_CHAIN_CONTRACTS[`${normalizedAsset}:${expectedNetwork}` as keyof typeof CANONICAL_CHAIN_CONTRACTS] ?? null;
+  const isEvmNetwork = expectedNetwork === 'ERC20' || expectedNetwork === 'BEP20';
+  const { data: rows, error } = await supabaseAdmin
+    .from('onchain_kyt_screenings')
+    .select('id, operation_id, user_id, provider_name, screening_reference, transaction_screening_reference, counterparty_addresses, participant_addresses, transaction_focus_address, transaction_decision, network_code, asset_code, token_contract, decision, canonical_outcome, policy_version, raw_response_sha256, risk_path_status, warnings, partial_evidence, deprecated_endpoint_detected, evaluated_at, expires_at')
+    .eq('operation_type', 'withdrawal')
+    .eq('direction', 'withdrawal')
+    .eq('operation_id', withdrawal.id)
+    .eq('user_id', userId)
+    .order('evaluated_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(1);
+  if (error || !Array.isArray(rows) || !rows[0]) throw new Error('WITHDRAWAL_KYT_AUDIT_UNAVAILABLE');
+  const row = rows[0];
+  const rowNetwork = normalizeNetworkCode(String(row.network_code || ''));
+  const rowAsset = String(row.asset_code || '').trim().toUpperCase();
+  const addresses = Array.isArray(row.counterparty_addresses) ? row.counterparty_addresses : [];
+  const participants = Array.isArray(row.participant_addresses) ? row.participant_addresses : [];
+  const addressMatches = addresses.some((value: unknown) => typeof value === 'string' && (
+    isEvmNetwork ? value.trim().toLowerCase() === destination.trim().toLowerCase() : value.trim() === destination.trim()
+  ));
+  const focusMatches = typeof row.transaction_focus_address === 'string' && (
+    isEvmNetwork
+      ? row.transaction_focus_address.trim().toLowerCase() === destination.trim().toLowerCase()
+      : row.transaction_focus_address.trim() === destination.trim()
+  );
+  const contractMatches = !expectedContract || Boolean(row.token_contract && (
+    isEvmNetwork
+      ? String(row.token_contract).trim().toLowerCase() === expectedContract.toLowerCase()
+      : String(row.token_contract).trim() === expectedContract
+  ));
+  const evaluatedMs = row.evaluated_at ? Date.parse(String(row.evaluated_at)) : Number.NaN;
+  const expiresMs = row.expires_at ? Date.parse(String(row.expires_at)) : Number.NaN;
+  const nowMs = Date.now();
+  const fresh = Number.isFinite(evaluatedMs) && evaluatedMs <= nowMs + 60_000 && nowMs - evaluatedMs <= 15 * 60_000;
+  const notExpired = Number.isFinite(expiresMs) && expiresMs > nowMs;
+  const evidenceComplete = Boolean(
+    typeof row.provider_name === 'string' && row.provider_name.trim() &&
+    typeof row.screening_reference === 'string' && row.screening_reference.trim() &&
+    typeof row.transaction_screening_reference === 'string' && row.transaction_screening_reference.trim() &&
+    typeof row.raw_response_sha256 === 'string' && /^[a-f0-9]{64}$/i.test(row.raw_response_sha256) &&
+    row.risk_path_status === 'complete' && row.transaction_decision === 'allow' &&
+    Array.isArray(row.warnings) && row.warnings.length === 0 &&
+    participants.length > 0 && participants.length <= 100 &&
+    row.partial_evidence === false && row.deprecated_endpoint_detected === false
+  );
+  if (
+    String(row.operation_id || '').toLowerCase() !== withdrawal.id.toLowerCase() ||
+    String(row.user_id || '').toLowerCase() !== userId.toLowerCase() ||
+    rowNetwork !== expectedNetwork || rowAsset !== normalizedAsset || !contractMatches ||
+    row.decision !== 'APPROVED' || row.canonical_outcome !== 'APPROVED' ||
+    !row.policy_version || !addressMatches || !focusMatches || !evidenceComplete || !fresh || !notExpired
+  ) throw new Error('WITHDRAWAL_KYT_LATEST_APPROVAL_NOT_CURRENT');
+}
+
+/**
  * Allocates a sequential, collision-free transaction nonce for an EVM hot wallet
  */
 export async function allocateEvmNonce(
@@ -652,7 +723,8 @@ export async function processWithdrawalQueueWithSigner(
         if (!payloadCheck.verified) {
           throw new Error(`Persisted TRON payload failed payout-identity verification: ${payloadCheck.reason}`);
         }
-        if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
+        await assertLatestApprovedWithdrawalKyt({ withdrawal, network, assetSymbol, destination });
+    if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
           return {
             processed: false,
             withdrawalId: withdrawal.id,
@@ -671,7 +743,8 @@ export async function processWithdrawalQueueWithSigner(
         if (!payloadCheck.verified) {
           throw new Error(`Persisted UTXO payload failed payout-identity verification: ${payloadCheck.reason}`);
         }
-        if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
+        await assertLatestApprovedWithdrawalKyt({ withdrawal, network, assetSymbol, destination });
+    if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
           return {
             processed: false,
             withdrawalId: withdrawal.id,
@@ -706,7 +779,8 @@ export async function processWithdrawalQueueWithSigner(
         if (!payloadCheck.verified) {
           throw new Error(`Persisted EVM payload failed payout-identity verification: ${payloadCheck.reason}`);
         }
-        if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
+        await assertLatestApprovedWithdrawalKyt({ withdrawal, network, assetSymbol, destination });
+    if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
           return {
             processed: false,
             withdrawalId: withdrawal.id,
@@ -1034,7 +1108,8 @@ export async function processWithdrawalQueueWithSigner(
 
       }
 
-      if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
+      await assertLatestApprovedWithdrawalKyt({ withdrawal, network, assetSymbol, destination });
+    if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
         return {
           processed: false,
           withdrawalId: withdrawal.id,
@@ -1280,7 +1355,8 @@ export async function processWithdrawalQueueWithSigner(
         throw new Error('Newly persisted UTXO payload failed independent verification: ' + payloadCheck.reason);
       }
 
-      if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
+      await assertLatestApprovedWithdrawalKyt({ withdrawal, network, assetSymbol, destination });
+    if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
         return {
           processed: false,
           withdrawalId: withdrawal.id,
@@ -1511,6 +1587,7 @@ export async function processWithdrawalQueueWithSigner(
       throw new Error(`Newly persisted EVM payload failed payout-intent verification: ${payloadCheck.reason}`);
     }
 
+    await assertLatestApprovedWithdrawalKyt({ withdrawal, network, assetSymbol, destination });
     if (!(await isWithdrawalDispatchAllowed(assetSymbol, network))) {
       return {
         processed: false,
