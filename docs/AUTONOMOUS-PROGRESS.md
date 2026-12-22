@@ -3805,3 +3805,12 @@ Live read-only PublicAML keyless smoke test (2026-12-22): POST /v2/enrich using 
 - Remote PowerShell PATH had no `rustc`, `rustup`, or `cargo`; no compile/build test was possible in this session.
 - Added `docs/production-readiness/WINDOWS_TPM_KEK_ADAPTER_FEASIBILITY_20261222.md` with findings and a safe next path. A TPM-only single-peer lab prototype may be explored only after owner-managed restart maintenance, but it is not production custody and does not solve the five-domain topology or HSM-backed Policy Attestor.
 - No TPM key creation, restart, secret access, production config/database change, push, or deployment. Custody remains **NOT MAINNET READY**.
+
+
+## 2026-12-22 - Opaque custody key-provider contract
+
+- Re-inspected concrete Rust share-store usage: `ShareKek` owns raw 32-byte key material; HKDF and AES-256-GCM are executed in process; `PeerDaemonState` stores a concrete `ShareKek`.
+- Added `docs/production-readiness/CUSTODY_OPAQUE_KEY_PROVIDER_CONTRACT_20261222.md`. It defines the intended provider boundary (seal/unseal using opaque key handles, no raw KEK/derived-key return), envelope invariants, failure behavior, hardware attestation requirements, rotation/recovery, and acceptance tests.
+- Explicitly rejects simplistic TPM RSA unwrap / PCR-seal flows that return plaintext KEKs into process memory as non-conforming for the target requirement. Windows CNG/TPM native AEAD capabilities remain unverified.
+- This is a design contract only. No Rust API refactor/provider implementation was made because no conforming hardware provider has been identified or tested; the existing software-key implementation remains test/development only.
+- Production validation remains fail-closed. No TPM mutation, key generation, production secret/database/config change, DKG, push or deployment.
