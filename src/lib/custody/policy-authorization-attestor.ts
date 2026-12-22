@@ -736,10 +736,9 @@ export async function issueServerVerifiedPolicyAuthorization(params: {
     ? `id.eq.${kytRef},screening_reference.eq.${kytRef}`
     : `screening_reference.eq.${kytRef}`;
 
-  const { data: rows, error } = await params.supabaseClient
+  let kytQuery = params.supabaseClient
     .from('onchain_kyt_screenings')
-    .select(
-      [
+    .select([
         'id',
         'operation_type',
         'operation_id',
@@ -755,6 +754,7 @@ export async function issueServerVerifiedPolicyAuthorization(params: {
         'transaction_screening_reference',
         'transaction_decision',
         'transaction_focus_address',
+        'warnings',
         'evaluated_at',
         'canonical_outcome',
         'policy_version',
@@ -765,15 +765,32 @@ export async function issueServerVerifiedPolicyAuthorization(params: {
         'participant_addresses',
         'token_contract',
         'expires_at',
-      ].join(', '),
-    )
-    .or(kytFilter)
+    ].join(', '));
+  if (intent.operationType === 'WITHDRAWAL') {
+    // Read newest record for the authoritative operation, not just caller-selected ID.
+    kytQuery = kytQuery
+      .eq('operation_type', 'withdrawal')
+      .eq('direction', 'withdrawal')
+      .eq('operation_id', authoritativeOp.canonicalOperationId)
+      .eq('user_id', authoritativeOp.initiatorUserId);
+  } else {
+    kytQuery = kytQuery.or(kytFilter);
+  }
+  const { data: rows, error } = await kytQuery
     .order('evaluated_at', { ascending: false })
     .limit(1);
 
   const row = Array.isArray(rows) ? (rows[0] as unknown as Record<string, unknown> | undefined) : undefined;
   if (error || !row) {
     throw new Error('POLICY_ATTESTOR_KYT_RECORD_NOT_FOUND');
+  }
+
+  if (intent.operationType === 'WITHDRAWAL') {
+    const selectedId = String(row.id || '').trim().toLowerCase();
+    const selectedProviderRef = String(row.screening_reference || '').trim().toLowerCase();
+    if (kytRef.toLowerCase() !== selectedId && kytRef.toLowerCase() !== selectedProviderRef) {
+      throw new Error('POLICY_ATTESTOR_KYT_NOT_LATEST_FOR_OPERATION');
+    }
   }
 
   const nowMs = Date.now();
@@ -789,7 +806,23 @@ export async function issueServerVerifiedPolicyAuthorization(params: {
     throw new Error('POLICY_ATTESTOR_KYT_NOT_ELIGIBLE');
   }
 
-  if (row.transaction_decision != null && String(row.transaction_decision).toLowerCase() !== 'allow') {
+  if (intent.operationType === 'WITHDRAWAL') {
+    if (row.transaction_decision !== 'allow' || !String(row.transaction_screening_reference || '').trim()) {
+      throw new Error('POLICY_ATTESTOR_KYT_TX_DECISION_NOT_ALLOWED');
+    }
+    if (typeof row.transaction_focus_address !== 'string' || !row.transaction_focus_address.trim()) {
+      throw new Error('POLICY_ATTESTOR_KYT_FOCUS_ADDRESS_MISSING');
+    }
+    if (row.risk_path_status !== 'complete') {
+      throw new Error('POLICY_ATTESTOR_KYT_RISK_PATH_INVALID');
+    }
+    if (!Array.isArray(row.participant_addresses) || row.participant_addresses.length === 0 || row.participant_addresses.length > 100) {
+      throw new Error('POLICY_ATTESTOR_KYT_PARTICIPANTS_INCOMPLETE');
+    }
+    if (!Array.isArray(row.warnings) || row.warnings.length !== 0) {
+      throw new Error('POLICY_ATTESTOR_KYT_WARNINGS_PRESENT');
+    }
+  } else if (row.transaction_decision != null && String(row.transaction_decision).toLowerCase() !== 'allow') {
     throw new Error('POLICY_ATTESTOR_KYT_TX_DECISION_NOT_ALLOWED');
   }
 
@@ -885,6 +918,8 @@ export async function issueServerVerifiedPolicyAuthorization(params: {
     if (normalizeChainAddressForKyt(normIntentNet, row.transaction_focus_address) !== expectedFocusNorm) {
       throw new Error('POLICY_ATTESTOR_KYT_FOCUS_ADDRESS_MISMATCH');
     }
+  } else if (intent.operationType === 'WITHDRAWAL') {
+    throw new Error('POLICY_ATTESTOR_KYT_FOCUS_ADDRESS_MISSING');
   }
 
   // Post-broadcast txHash match vs pre-broadcast recipient/stage validation

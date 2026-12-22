@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -44,6 +45,7 @@ function createCleanKytRow(overrides: Record<string, unknown> = {}) {
     policy_version: 'publicaml-kyt-2026-12-18',
     raw_response_sha256: createHash('sha256').update('raw-publicaml-json-payload-1').digest('hex'),
     risk_path_status: 'complete',
+    warnings: [],
     partial_evidence: false,
     deprecated_endpoint_detected: false,
     participant_addresses: [BASE_DEST_EVM.toLowerCase()],
@@ -488,6 +490,31 @@ test('Priority 2: attestor fails closed on every KYT mismatch (dest, focus, net,
       errRegex: /POLICY_ATTESTOR_KYT_TX_DECISION_NOT_ALLOWED/,
     },
     {
+      name: 'missing transaction screening reference',
+      rowPatch: { transaction_screening_reference: null },
+      errRegex: /POLICY_ATTESTOR_KYT_TX_DECISION_NOT_ALLOWED/,
+    },
+    {
+      name: 'missing transaction focus address',
+      rowPatch: { transaction_focus_address: null },
+      errRegex: /POLICY_ATTESTOR_KYT_FOCUS_ADDRESS_MISSING/,
+    },
+    {
+      name: 'missing risk path completeness',
+      rowPatch: { risk_path_status: null },
+      errRegex: /POLICY_ATTESTOR_KYT_RISK_PATH_INVALID/,
+    },
+    {
+      name: 'empty transaction participants',
+      rowPatch: { participant_addresses: [] },
+      errRegex: /POLICY_ATTESTOR_KYT_PARTICIPANTS_INCOMPLETE/,
+    },
+    {
+      name: 'warnings present',
+      rowPatch: { warnings: ['provider warning'] },
+      errRegex: /POLICY_ATTESTOR_KYT_WARNINGS_PRESENT/,
+    },
+    {
       name: 'canonical_outcome REVIEW',
       rowPatch: { canonical_outcome: 'REVIEW' },
       errRegex: /POLICY_ATTESTOR_KYT_NOT_ELIGIBLE/,
@@ -704,4 +731,18 @@ test('two-phase finalization recovers the exact durable signed attestation after
     trustedAttestorPubkeys: { 'att-k1': deriveEd25519PublicKeyHex(seedHex) },
   }).valid, true);
   assert.deepEqual(db.getApprovalState(), { reserved: 0, consumed: 1 });
+});
+
+
+test('withdrawal attestor queries latest screening by authoritative operation and rejects stale caller-selected IDs', () => {
+  const source = readFileSync(new URL('../src/lib/custody/policy-authorization-attestor.ts', import.meta.url), 'utf8');
+  const start = source.indexOf('let kytQuery = params.supabaseClient');
+  const end = source.indexOf('const row = Array.isArray(rows)', start);
+  const query = source.slice(start, end);
+  assert.match(query, /\.eq\('operation_type', 'withdrawal'\)/);
+  assert.match(query, /\.eq\('direction', 'withdrawal'\)/);
+  assert.match(query, /\.eq\('operation_id', authoritativeOp\.canonicalOperationId\)/);
+  assert.match(query, /\.eq\('user_id', authoritativeOp\.initiatorUserId\)/);
+  assert.match(query, /\.order\('evaluated_at', \{ ascending: false \}\)\s*\.limit\(1\)/);
+  assert.match(source, /POLICY_ATTESTOR_KYT_NOT_LATEST_FOR_OPERATION/);
 });
