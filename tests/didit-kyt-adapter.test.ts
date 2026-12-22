@@ -22,7 +22,7 @@ function response(overrides: Record<string, unknown> = {}) {
     direction: 'INBOUND',
     status: 'APPROVED',
     custom_values: { aml_screening_status: 'COMPLETED' },
-    payment_methods: [{ role: 'DESTINATION', type: 'CRYPTO_WALLET', account_id: expected.focusAddress }],
+    payment_methods: [{ role: 'DESTINATION', payment_method_type: 'crypto_wallet', account_id: expected.focusAddress }],
     provider_results: [{
       uuid: 'd2a00000-0000-4000-8000-000000000002',
       result_type: 'TRANSACTION_SCREENING',
@@ -103,10 +103,24 @@ test('pending LTC transaction retains Didit UUID for safe GET reconciliation', (
 
 test('transaction result scoped to another payment address fails closed', () => {
   const result = evaluateDiditLtcTransactionResponse(response({
-    payment_methods: [{ role: 'DESTINATION', type: 'CRYPTO_WALLET', account_id: 'ltc1qotheraddress' }],
+    payment_methods: [{ role: 'DESTINATION', payment_method_type: 'crypto_wallet', account_id: 'ltc1qotheraddress' }],
   }), expected);
   assert.equal(result.decision, 'SCREENING_UNAVAILABLE');
   assert.ok(result.reasonCodes.includes('DIDIT_KYT_FOCUS_WALLET_MISMATCH'));
+});
+
+test('wallet binding requires the exact destination crypto wallet method', () => {
+  const sourceOnly = evaluateDiditLtcTransactionResponse(response({
+    payment_methods: [{ role: 'SOURCE', payment_method_type: 'crypto_wallet', account_id: expected.focusAddress }],
+  }), expected);
+  assert.equal(sourceOnly.decision, 'SCREENING_UNAVAILABLE');
+  assert.ok(sourceOnly.reasonCodes.includes('DIDIT_KYT_FOCUS_WALLET_MISMATCH'));
+
+  const wrongMethod = evaluateDiditLtcTransactionResponse(response({
+    payment_methods: [{ role: 'DESTINATION', payment_method_type: 'bank_account', account_id: expected.focusAddress }],
+  }), expected);
+  assert.equal(wrongMethod.decision, 'SCREENING_UNAVAILABLE');
+  assert.ok(wrongMethod.reasonCodes.includes('DIDIT_KYT_FOCUS_WALLET_MISMATCH'));
 });
 
 test('hash, chain, source, environment and currency mismatches fail closed', () => {
@@ -121,19 +135,27 @@ test('hash, chain, source, environment and currency mismatches fail closed', () 
 test('sanctions and critical risk block even when transaction status is APPROVED', () => {
   const sanctioned = response();
   (sanctioned.provider_results[0].payload as Record<string, unknown>).sanctions_hit = true;
-  assert.equal(evaluateDiditLtcTransactionResponse(sanctioned, expected).decision, 'REJECTED');
+  const sanctionedResult = evaluateDiditLtcTransactionResponse(sanctioned, expected);
+  assert.equal(sanctionedResult.decision, 'REJECTED');
+  assert.equal(sanctionedResult.transactionDecision, 'block');
   const critical = response();
   critical.provider_results[0].score = 95;
   critical.provider_results[0].severity = 'CRITICAL';
-  assert.equal(evaluateDiditLtcTransactionResponse(critical, expected).decision, 'REJECTED');
+  const criticalResult = evaluateDiditLtcTransactionResponse(critical, expected);
+  assert.equal(criticalResult.decision, 'REJECTED');
+  assert.equal(criticalResult.transactionDecision, 'block');
 });
 
 test('medium/high risk and review statuses never approve', () => {
   const elevated = response();
   elevated.provider_results[0].score = 40;
   elevated.provider_results[0].severity = 'MEDIUM';
-  assert.equal(evaluateDiditLtcTransactionResponse(elevated, expected).decision, 'MANUAL_REVIEW');
-  assert.equal(evaluateDiditLtcTransactionResponse(response({ status: 'IN_REVIEW' }), expected).decision, 'MANUAL_REVIEW');
+  const elevatedResult = evaluateDiditLtcTransactionResponse(elevated, expected);
+  assert.equal(elevatedResult.decision, 'MANUAL_REVIEW');
+  assert.equal(elevatedResult.transactionDecision, 'review');
+  const reviewResult = evaluateDiditLtcTransactionResponse(response({ status: 'IN_REVIEW' }), expected);
+  assert.equal(reviewResult.decision, 'MANUAL_REVIEW');
+  assert.equal(reviewResult.transactionDecision, 'review');
 });
 
 test('live adapter posts exact request and parses documented response without leaking API key', async () => {
