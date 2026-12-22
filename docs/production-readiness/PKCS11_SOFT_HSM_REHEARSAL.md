@@ -39,6 +39,13 @@ The test checks token-backed AES-GCM round trip, 12-byte nonce, 16-byte tag, AAD
 rejection, ciphertext tamper rejection, logical key-ID mismatch, and invalid nonce rejection.
 It is a no-op unless the explicit integration flag is set. The dedicated GitHub Actions workflow provisions a fresh CI-only SoftHSM token and sets this flag so the test performs live token operations.
 
+## Verified CI execution — 2026-12-22
+
+- GitHub Actions [SoftHSM rehearsal run #8](https://github.com/tkishanmkm/cleanp2p/actions/runs/51043235097) completed successfully on commit `6e7283649c41a54d15af2de3124d902a5864893c`.
+- Ubuntu 24.04 installed SoftHSM2 2.6.1 and OpenSC 0.25.0, initialized an isolated disposable token, and generated a 32-byte AES key with sensitive/non-extractable attributes.
+- The integration flag was required by a separate CI preflight; the live Rust test ran **1/1 PASS, 0 failures, 0 skipped**. It verified AES-GCM seal/unseal, 12-byte nonce, 16-byte tag, altered-AAD rejection, ciphertext-tamper rejection, logical-key-ID mismatch, and invalid-nonce rejection.
+- The same adapter code passed the [Rust signer quality run #163](https://github.com/tkishanmkm/cleanp2p/actions/runs/51042684919), including all signer tests and Clippy with warnings denied. The related [disposable PostgreSQL 17 run #85](https://github.com/tkishanmkm/cleanp2p/actions/runs/51042684920) also completed successfully.
+- These results verify the adapter's software-token integration mechanics only. They do not establish physical HSM assurance, production KEK custody, HA, attestation, operator ceremony, or production recovery. The adapter remains unwired to production startup and the signer activation gate remains closed.
 ## Negative startup cases still required
 
 Test isolated disposable-token cases for missing module, no matching token, wrong token
