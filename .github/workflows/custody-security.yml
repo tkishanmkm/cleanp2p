@@ -66,7 +66,7 @@ jobs:
         run: npm run typecheck && npm run build:worker
       - name: Run TypeScript custody, policy attestation, KYT binding & boundary suites
         run: |
-          npx tsx --test \
+          node --conditions=react-server --import tsx --test \
             tests/custody-policy-attestor-kyt-adversarial.test.ts \
             tests/custody-durable-store-and-worker-failover.test.ts \
             tests/worker-non-exportable-signer-boundary.test.ts \
