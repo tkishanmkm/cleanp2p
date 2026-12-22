@@ -270,7 +270,7 @@ export async function screenDiditLtcTransaction(
     focusAddress: request.focusAddress,
   };
   const apiKey = env.DIDIT_API_KEY?.trim();
-  if (!apiKey || apiKey.length < 16 || /\\s/.test(apiKey)) {
+  if (!apiKey || apiKey.length < 16 || /\s/.test(apiKey)) {
     return unavailable('DIDIT_KYT_API_KEY_MISSING_OR_INVALID', expectation);
   }
   if (env.DIDIT_ENVIRONMENT?.trim().toLowerCase() !== 'live') {
