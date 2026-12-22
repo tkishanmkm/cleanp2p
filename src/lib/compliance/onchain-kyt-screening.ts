@@ -1,5 +1,7 @@
 import { isProductionCapabilityReleased } from '@/lib/security/production-funds-readiness';
 import { screenLitecoinWithGraphSense } from '@/lib/compliance/graphsense-litecoin-kyt';
+import { screenDiditLtcTransaction } from '@/lib/compliance/didit-kyt-adapter';
+import { screenDiditLtcWallet } from '@/lib/compliance/didit-ltc-wallet-screening';
 import {
   PUBLICAML_CONTRACT_VERSION,
   PUBLICAML_ENDPOINTS,
@@ -45,6 +47,15 @@ export interface KytScreeningRequest {
   blockHash?: string;
   /** Canonical token contract address verified on-chain (null for native assets). */
   tokenContract?: string | null;
+  /** Exact amount from the verified UTXO output, in native LTC units. */
+  amountNative?: string;
+  operationId?: string;
+  existingDiditTransactionUuid?: string;
+  verifiedTransactionEvidence?: {
+    verificationMethod: 'UTXO_CANONICAL_TRANSACTION_AND_OUTPUT';
+    txHash: string; blockNumber: number; blockHash: string;
+    focusAddress: string; participantAddresses: string[];
+  };
   includeRiskPathTrace?: boolean;
   riskPathSources?: Array<{ src: string; direction: 'in' | 'out' }>;
   includeSwapThroughCheck?: boolean;
@@ -694,6 +705,9 @@ function buildKytCacheKey(
     request.blockHash ?? null,
     request.tokenContract ?? null,
     request.transactionFocusAddress?.trim() ?? null,
+    request.operationId ?? null, request.existingDiditTransactionUuid ?? null,
+    request.amountNative ?? null, request.verifiedTransactionEvidence ?? null,
+    Boolean(env.DIDIT_API_KEY?.trim()), env.DIDIT_ENVIRONMENT ?? '',
     request.strictNonDeprecatedTxApproval ?? true,
     endpoint,
     litecoinEndpoint,
@@ -708,6 +722,61 @@ async function executeScreenOnchainOperationUncached(
 ): Promise<KytScreeningEvaluation> {
   if (!request.address?.trim() || !Number.isFinite(request.amountUsd) || request.amountUsd < 0) {
     return unavailable(env.KYT_PROVIDER_NAME?.trim() || 'publicaml', 'KYT_INVALID_REQUEST');
+  }
+
+  if (request.asset === 'LTC' && request.networkCode === 'LTC' && env.DIDIT_API_KEY?.trim()) {
+    if (!isProductionCapabilityReleased('onchainScreening', env)) {
+      return { ...unavailable('didit', 'ONCHAIN_SCREENING_RELEASE_DISABLED'), policyVersion: 'didit-ltc-kyt-2026-12-22' };
+    }
+    const expiresAtIso = new Date(Date.now() + 15 * 60_000).toISOString();
+    if (request.direction === 'withdrawal') {
+      const wallet = await screenDiditLtcWallet({ walletAddress: request.address, direction: 'withdrawal' }, env, fetchImpl);
+      return {
+        decision: wallet.decision, outcome: wallet.outcome,
+        policyVersion: 'didit-ltc-kyt-2026-12-22', providerContractVersion: 'didit-managed-crypto-screening-2026-12-17',
+        retryAfterSeconds: null, reasonCodes: wallet.reasonCodes, warnings: [], partialEvidence: false,
+        deprecatedEndpointDetected: false, riskPathStatus: null, participantAddresses: [request.address],
+        rawResponseSha256: wallet.rawResponseSha256,
+        sanitizedEvidence: { provider: 'didit', screeningType: 'WALLET_SCREENING', blockchain: 'LTC' },
+        blockHash: null, tokenContract: null, expiresAtIso, screeningId: wallet.screeningReference,
+        riskScore: wallet.riskScore, providerName: 'didit', evaluatedAtIso: wallet.evaluatedAtIso,
+        transactionScreeningReference: null, transactionRiskScore: null, transactionRiskLevel: null,
+        transactionDecision: null, transactionBlockNumber: null, transactionFocusAddress: null,
+      };
+    }
+    const evidence = request.verifiedTransactionEvidence;
+    const expectedHash = typeof request.txHash === 'string' ? request.txHash.trim().toLowerCase().replace(/^0x/, '') : '';
+    const evidenceHash = evidence?.txHash?.trim().toLowerCase().replace(/^0x/, '') ?? '';
+    const expectedAddress = request.transactionFocusAddress?.trim() ?? '';
+    const evidenceAddress = evidence?.focusAddress?.trim() ?? '';
+    const normalizeLtcAddress = (value: string) => /^ltc1/i.test(value) ? value.toLowerCase() : value;
+    const participantBound = Boolean(evidence?.participantAddresses?.some((value) => normalizeLtcAddress(value.trim()) === normalizeLtcAddress(expectedAddress)));
+    if (!evidence || evidence.verificationMethod !== 'UTXO_CANONICAL_TRANSACTION_AND_OUTPUT' ||
+      !request.operationId?.trim() || !request.userId?.trim() || !request.amountNative ||
+      !expectedHash || expectedHash !== evidenceHash || !Number.isSafeInteger(request.blockNumber) || request.blockNumber! <= 0 ||
+      evidence.blockNumber !== request.blockNumber || !request.blockHash || evidence.blockHash.toLowerCase() !== request.blockHash.toLowerCase() ||
+      !expectedAddress || normalizeLtcAddress(expectedAddress) !== normalizeLtcAddress(evidenceAddress) || !participantBound) {
+      return { ...unavailable('didit', 'DIDIT_KYT_VERIFIED_LTC_TRANSACTION_REQUIRED'), policyVersion: 'didit-ltc-kyt-2026-12-22' };
+    }
+    const transaction = await screenDiditLtcTransaction({
+      transactionId: `wayones-deposit-${request.operationId}`, existingScreeningId: request.existingDiditTransactionUuid,
+      direction: 'deposit', txHash: request.txHash!, blockNumber: request.blockNumber!,
+      focusAddress: expectedAddress, userId: request.userId, amountLtc: request.amountNative, walletAddress: expectedAddress,
+    }, env, fetchImpl);
+    return {
+      decision: transaction.decision, outcome: transaction.outcome,
+      policyVersion: 'didit-ltc-kyt-2026-12-22', providerContractVersion: 'didit-managed-crypto-screening-2026-12-17',
+      retryAfterSeconds: null, reasonCodes: transaction.reasonCodes, warnings: [], partialEvidence: false,
+      deprecatedEndpointDetected: false, riskPathStatus: null, participantAddresses: evidence.participantAddresses,
+      rawResponseSha256: transaction.rawResponseSha256,
+      sanitizedEvidence: { provider: 'didit', screeningType: 'TRANSACTION_SCREENING', blockchain: 'LTC', verificationMethod: evidence.verificationMethod },
+      blockHash: evidence.blockHash, tokenContract: null, expiresAtIso, screeningId: transaction.screeningId,
+      riskScore: transaction.transactionRiskScore, providerName: 'didit', evaluatedAtIso: transaction.evaluatedAtIso,
+      transactionScreeningReference: transaction.transactionScreeningReference,
+      transactionRiskScore: transaction.transactionRiskScore, transactionRiskLevel: transaction.transactionRiskLevel,
+      transactionDecision: transaction.transactionDecision, transactionBlockNumber: transaction.transactionBlockNumber,
+      transactionFocusAddress: transaction.transactionFocusAddress,
+    };
   }
 
   if (request.asset === 'LTC' || request.networkCode === 'LTC') {

@@ -678,8 +678,8 @@ export async function processWithdrawalQueueWithSigner(
         const rowNet = normalizeNetworkCode(String(row.network_code || ''));
         const rowAsset = String(row.asset_code || '').toUpperCase().trim();
         const opOk =
-          typeof row.operation_id === 'string' &&
-          row.operation_id.trim().toLowerCase() === String(withdrawal.id).trim().toLowerCase();
+          (typeof row.operation_id === 'string' && row.operation_id.trim().toLowerCase() === String(withdrawal.id).trim().toLowerCase()) ||
+          (row.operation_id == null && String(row.user_id ?? '') === String(withdrawal.user_id ?? ''));
         const contractOk = expectedContract
           ? (isEvmNet
               ? String(row.token_contract || '').trim().toLowerCase() === expectedContract.toLowerCase()

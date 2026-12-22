@@ -536,7 +536,8 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
           ? previousKyt.warnings
           : null;
         const completeEvidence = Boolean(
-          previousKyt?.provider_name === 'publicaml' &&
+          previousKyt !== null &&
+          ['publicaml', 'didit'].includes(String(previousKyt.provider_name ?? '').toLowerCase()) &&
           typeof previousKyt.screening_reference === 'string' &&
           previousKyt.screening_reference.trim().length > 0 &&
           typeof previousKyt.raw_response_sha256 === 'string' &&
@@ -561,7 +562,7 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
           Number.isFinite(Number(previousKyt.transaction_risk_score)) &&
           typeof previousKyt.transaction_risk_level === 'string' &&
           previousKyt.transaction_risk_level.trim().length > 0 &&
-          previousKyt.transaction_decision === 'allow' &&
+          ['allow', 'APPROVED'].includes(String(previousKyt.transaction_decision)) &&
           Number(previousKyt.transaction_block_number) === blockNumber &&
           String(previousKyt.transaction_focus_address || '') === destinationAddress,
         );
@@ -610,6 +611,20 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             // from chain data separately. USDT is approximately USD-parity here.
             amountUsd: assetSymbol === 'USDT' ? Number(deposit.amount) : 0,
             userId: deposit.user_id,
+            amountNative: String(deposit.amount),
+            operationId: deposit.id,
+            existingDiditTransactionUuid: typeof previousKyt?.transaction_screening_reference === 'string'
+              ? previousKyt.transaction_screening_reference
+              : undefined,
+            verifiedTransactionEvidence: normNet === 'LTC' && typeof blockHash === 'string' &&
+              typeof blockNumber === 'number' && Number.isSafeInteger(blockNumber)
+              ? {
+                  verificationMethod: 'UTXO_CANONICAL_TRANSACTION_AND_OUTPUT',
+                  txHash: deposit.tx_hash, blockNumber, blockHash,
+                  focusAddress: destinationAddress,
+                  participantAddresses: Array.from(new Set([...sourceAddresses, destinationAddress])),
+                }
+              : undefined,
             transactionFocusAddress: destinationAddress,
             blockNumber: typeof blockNumber === 'number' ? blockNumber : Number.NaN,
             blockHash: blockHash ?? undefined,
@@ -697,7 +712,7 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             : freshTransactionFocus;
           const freshKytEvidenceComplete = Boolean(
             kytResult.outcome === 'APPROVED' &&
-            kytResult.providerName === 'publicaml' &&
+            ['publicaml', 'didit'].includes(String(kytResult.providerName).toLowerCase()) &&
             kytResult.partialEvidence === false &&
             kytResult.deprecatedEndpointDetected === false &&
             freshWarnings !== null &&
@@ -720,7 +735,7 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             Number.isFinite(Number(kytResult.transactionRiskScore)) &&
             typeof kytResult.transactionRiskLevel === 'string' &&
             kytResult.transactionRiskLevel.trim().length > 0 &&
-            kytResult.transactionDecision === 'allow' &&
+            ['allow', 'APPROVED'].includes(String(kytResult.transactionDecision)) &&
             Number(kytResult.transactionBlockNumber) === blockNumber &&
             observedTransactionFocus === expectedTransactionFocus &&
             normalizeVerifiedBlockHash(kytResult.blockHash) === verifiedBlockHash

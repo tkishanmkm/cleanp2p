@@ -1635,6 +1635,7 @@ export default function SettingsPage() {
                     (typeof profile?.username_changed_count === 'number' && profile.username_changed_count >= 1) ||
                     (typeof profile?.username_changes_remaining === 'number' && profile.username_changes_remaining <= 0)
                   );
+                  const changeAvailable = !isUsernameLocked;
 
                   return (
                     <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
@@ -1656,11 +1657,11 @@ export default function SettingsPage() {
                         ) : usernameAvailable === false ? (
                           <span className="flex items-center gap-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
                             <X className="w-3.5 h-3.5" /> {<LocalizedText value={"Taken / Invalid"} />}</span>
-                        ) : (
+                        ) : changeAvailable ? (
                           <span className="inline-flex w-fit max-w-full whitespace-nowrap text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full border border-primary/20">
                             {t('settingsUi.oneChangeAvailable')}
                           </span>
-                        )}
+                        ) : null}
                       </div>
 
                       <div className="space-y-3">
