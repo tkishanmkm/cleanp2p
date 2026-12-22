@@ -3814,3 +3814,11 @@ Live read-only PublicAML keyless smoke test (2026-12-22): POST /v2/enrich using 
 - Explicitly rejects simplistic TPM RSA unwrap / PCR-seal flows that return plaintext KEKs into process memory as non-conforming for the target requirement. Windows CNG/TPM native AEAD capabilities remain unverified.
 - This is a design contract only. No Rust API refactor/provider implementation was made because no conforming hardware provider has been identified or tested; the existing software-key implementation remains test/development only.
 - Production validation remains fail-closed. No TPM mutation, key generation, production secret/database/config change, DKG, push or deployment.
+
+
+## 2026-12-22 - Policy Attestor hardware signing provider contract
+
+- Source audit confirmed `src/attestor.ts` reads Ed25519 private seed from environment/secret file; `PolicyAttestorServerService` receives the seed; `issueServerVerifiedPolicyAuthorization` signs and derives public key in-process.
+- Existing remote attestor client keeps the seed away from web/worker callers, but the isolated attestor still uses a software-resident private key. HMAC, mTLS and DB replay protection do not establish HSM custody.
+- Added `docs/production-readiness/POLICY_ATTESTOR_HARDWARE_SIGNING_PROVIDER_CONTRACT_20261222.md` defining injected opaque Ed25519 signing provider, attested public-key metadata, signature self-verification, production seed-loading removal and separate trust-domain requirements.
+- No provider implementation or private key migration performed. Windows TPM Ed25519 support remains unverified. No production secrets/config/database changes, key generation, push or deployment.
