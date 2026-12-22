@@ -1,0 +1,411 @@
+=== public.create_buy_ad_atomic(text,text,text,numeric,numeric,numeric,text,numeric,text[],integer,text,text,text,text[],text[],text[],integer,boolean,boolean) ===
+   4: SECURITY DEFINER
+   5: SET search_path TO ''
+   8: v_actor UUID := auth.uid();
+  35: IF auth.role() IS DISTINCT FROM 'authenticated' OR v_actor IS NULL THEN
+  36: RAISE EXCEPTION 'An authenticated user session is required to create an advertisement.'
+  61: RAISE EXCEPTION 'The advertisement payload contains an invalid field.'
+  80: FOR SHARE;
+  89: RAISE EXCEPTION 'A fresh reference price is unavailable for %/%', v_asset, v_fiat
+  96: RAISE EXCEPTION 'Fixed price must be within fifty percent of the current market reference.'
+ 102: RAISE EXCEPTION 'Calculated floating advertisement price is invalid.'
+ 117: RAISE EXCEPTION 'Select between one and twenty valid payment methods.'
+ 127: RAISE EXCEPTION 'At least one valid payment method is required.'
+ 136: RAISE EXCEPTION 'Advertisement tags are invalid.'
+ 156: RAISE EXCEPTION 'Advertisement country restrictions must be ISO alpha-2 codes.'
+ 174: FOR SHARE;
+ 178: FOR SHARE;
+ 182: FOR SHARE;
+ 187: RAISE EXCEPTION 'Platform controls are unavailable; advertisement creation is paused.'
+ 194: RAISE EXCEPTION 'New advertisements are currently disabled by platform controls.'
+ 201: p.account_status::TEXT AS account_status,
+ 202: COALESCE(p.is_banned, FALSE) AS is_banned,
+ 203: COALESCE(p.is_restricted, FALSE) AS is_restricted,
+ 204: COALESCE(p.is_suspended, FALSE) AS is_suspended,
+ 210: WHERE p.id = v_actor
+ 211: FOR UPDATE;
+ 214: OR NOT public.is_first_login_ready(v_actor)
+ 216: OR pg_catalog.lower(COALESCE(v_profile.account_status, '')) IS DISTINCT FROM 'active'
+ 217: OR v_profile.is_banned OR v_profile.is_restricted OR v_profile.is_suspended
+ 223: OR pg_catalog.upper(COALESCE(v_profile.account_status, '')) IN (
+ 227: RAISE EXCEPTION 'This account is not allowed to create advertisements.'
+ 231: -- The owner profile is locked FOR UPDATE above. This serializes concurrent
+ 239: WHERE a.user_id = v_actor
+ 250: WHERE p.user_id = v_actor
+ 261: RAISE EXCEPTION 'You have reached the maximum of 10 active advertisements.'
+=== public.create_sell_ad_atomic(text,text,text,numeric,numeric,numeric,text,numeric,text[],integer,text,text,text,text[],text[],text[],integer,boolean,boolean) ===
+   4: SECURITY DEFINER
+   5: SET search_path TO ''
+   8: v_actor UUID := auth.uid();
+  41: IF auth.role() IS DISTINCT FROM 'authenticated' OR v_actor IS NULL THEN
+  42: RAISE EXCEPTION 'An authenticated user session is required to create an advertisement.'
+  49: FOR SHARE;
+  51: RAISE EXCEPTION 'SELL inventory reservation is not enabled.'
+  76: RAISE EXCEPTION 'The advertisement payload contains an invalid field.'
+  95: FOR SHARE;
+ 104: RAISE EXCEPTION 'A fresh reference price is unavailable for %/%', v_asset, v_fiat
+ 111: RAISE EXCEPTION 'Fixed price must be within fifty percent of the current market reference.'
+ 117: RAISE EXCEPTION 'Calculated floating advertisement price is invalid.'
+ 132: RAISE EXCEPTION 'Select between one and twenty valid payment methods.'
+ 142: RAISE EXCEPTION 'At least one valid payment method is required.'
+ 151: RAISE EXCEPTION 'Advertisement tags are invalid.'
+ 171: RAISE EXCEPTION 'Advertisement country restrictions must be ISO alpha-2 codes.'
+ 189: FOR SHARE;
+ 193: FOR SHARE;
+ 197: FOR SHARE;
+ 202: RAISE EXCEPTION 'Platform controls are unavailable; advertisement creation is paused.'
+ 209: RAISE EXCEPTION 'New advertisements are currently disabled by platform controls.'
+ 216: p.account_status::TEXT AS account_status,
+ 217: COALESCE(p.is_banned, FALSE) AS is_banned,
+ 218: COALESCE(p.is_restricted, FALSE) AS is_restricted,
+ 219: COALESCE(p.is_suspended, FALSE) AS is_suspended,
+ 225: WHERE p.id = v_actor
+ 226: FOR UPDATE;
+ 229: OR NOT public.is_first_login_ready(v_actor)
+ 231: OR pg_catalog.lower(COALESCE(v_profile.account_status, '')) IS DISTINCT FROM 'active'
+ 232: OR v_profile.is_banned OR v_profile.is_restricted OR v_profile.is_suspended
+ 238: OR pg_catalog.upper(COALESCE(v_profile.account_status, '')) IN (
+ 242: RAISE EXCEPTION 'This account is not allowed to create advertisements.'
+ 246: -- The owner profile is locked FOR UPDATE above. This serializes concurrent
+ 254: WHERE a.user_id = v_actor
+ 265: WHERE p.user_id = v_actor
+ 276: RAISE EXCEPTION 'You have reached the maximum of 10 active advertisements.'
+ 287: RAISE EXCEPTION 'KYC verification is required to create SELL advertisements.'
+ 292: RAISE EXCEPTION 'SELL ad inventory amount or price is invalid.'
+ 299: RAISE EXCEPTION 'Calculated SELL inventory reservation is invalid.'
+ 306: WHERE wa.user_id = v_actor
+ 308: FOR UPDATE;
+ 311: RAISE EXCEPTION 'An existing % wallet asset is required to create a SELL advertisement.', v_asset
+ 319: RAISE EXCEPTION 'SELL inventory wallet state is corrupt; reservation stopped.'
+ 324: RAISE EXCEPTION 'Insufficient available % balance for SELL inventory reservation.', v_asset
+ 332: WHERE user_id = v_actor
+ 338: RAISE EXCEPTION 'Atomic SELL inventory reservation failed.'
+ 403: total_reserved_amount, remaining_amount, in_escrow_amount,
+ 412: idempotency_key, metadata, created_at
+ 430: balance_after, metadata, status, idempotency_key
+=== public.enforce_and_list_device_sessions() ===
+   4: SECURITY DEFINER
+   5: SET search_path TO ''
+   8: v_user_id uuid := auth.uid();
+  14: RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  17: v_current_session_id := NULLIF(auth.jwt() ->> 'session_id', '')::uuid;
+  19: RAISE EXCEPTION 'Authenticated session identifier is unavailable' USING ERRCODE = '42501';
+  27: AND user_id = v_user_id
+  30: RAISE EXCEPTION 'Current session is no longer active' USING ERRCODE = '42501';
+  35: WHERE user_id = v_user_id
+  46: WHERE user_id = v_user_id
+  75: WHERE user_id = v_user_id
+=== public.initiate_trade_with_escrow(text,numeric,numeric,text,numeric,text,text,text,uuid) ===
+   1: CREATE OR REPLACE FUNCTION public.initiate_trade_with_escrow(p_ad_id text, p_crypto_amount numeric, p_fiat_amount numeric, p_fiat_currency text, p_price numeric, p_payment_method text, p_trade_ref text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text, p_caller_id uuid DEFAULT NULL::uuid)
+   4: SECURITY DEFINER
+   5: SET search_path TO ''
+   8: v_auth_uid UUID := auth.uid();
+  27: v_buyer_id UUID;
+  28: v_seller_id UUID;
+  33: v_escrow_fee NUMERIC(36, 18);
+  34: v_escrow_fee_rate NUMERIC(10, 6);
+  35: v_total_escrow NUMERIC(36, 18);
+  42: v_clean_idempotency TEXT := NULL;
+  50: v_seller_escrow NUMERIC(36, 18);
+  52: v_seller_escrow_after NUMERIC(36, 18);
+  77: IF p_caller_id IS NOT NULL AND p_caller_id <> v_auth_uid THEN
+  78: RAISE EXCEPTION 'Caller ID mismatch: unauthorized impersonation.';
+  81: ELSE IF auth.role() IS DISTINCT FROM 'service_role' AND current_setting('role', true) IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'Service role required when caller identity is not available.'; END IF; IF p_caller_id IS NULL THEN
+  82: RAISE EXCEPTION 'Authentication required: neither session token nor trusted caller ID provided.';
+  84: v_effective_caller := p_caller_id;
+  87: IF v_auth_uid IS NOT NULL AND NOT public.is_first_login_ready(v_effective_caller) THEN
+  88: RAISE EXCEPTION 'Complete first-time identity setup and accept the current legal documents before trading.' USING ERRCODE = '42501', DETAIL = 'FIRST_LOGIN_CONSENT_REQUIRED';
+  91: -- 1.1 Strict Idempotency Key Validation
+  92: v_clean_idempotency := NULLIF(TRIM(COALESCE(p_idempotency_key, '')), '');
+  93: IF v_clean_idempotency IS NULL THEN
+  94: RAISE EXCEPTION 'Idempotency key is required for trade initiation.'
+  95: USING ERRCODE = 'P0001', DETAIL = 'IDEMPOTENCY_KEY_REQUIRED';
+  98: -- 1.2 Acquire Advisory Lock for Idempotency Key (Transaction-scoped)
+ 101: 'p2p_trade_idempotency:' || v_clean_idempotency,
+ 106: -- 1.3 Early Idempotency Lookup & Replay
+ 107: -- (Executes BEFORE advertisement resolution so valid retries succeed even if the ad was deleted or paused)
+ 110: WHERE idempotency_key = v_clean_idempotency
+ 114: -- 1.3.1 Participant authorization check: ensure caller is an authorized participant in the trade
+ 115: IF v_existing_trade.buyer_id <> v_effective_caller::TEXT
+ 116: AND v_existing_trade.seller_id <> v_effective_caller::TEXT
+ 117: AND auth.role() <> 'service_role' THEN
+ 118: RAISE EXCEPTION 'Unauthorized: Idempotency key collision or caller is not a participant in this trade.'
+ 119: USING ERRCODE = 'P0001', DETAIL = 'IDEMPOTENCY_COLLISION_UNAUTHORIZED';
+ 124: RAISE EXCEPTION 'Idempotency request incomplete: Advertisement identifier (ad_id) is required for trade replay verification.'
+ 125: USING ERRCODE = 'P0001', DETAIL = 'IDEMPOTENCY_REQUEST_INCOMPLETE';
+ 129: RAISE EXCEPTION 'Idempotency request incomplete: Fiat currency is required for trade replay verification.'
+ 130: USING ERRCODE = 'P0001', DETAIL = 'IDEMPOTENCY_REQUEST_INCOMPLETE';
+ 135: RAISE EXCEPTION 'Idempotency request incomplete: Payment method is required for trade replay verification.'
+ 136: USING ERRCODE = 'P0001', DETAIL = 'IDEMPOTENCY_REQUEST_INCOMPLETE';
+ 140: RAISE EXCEPTION 'Idempotency request incomplete: Price is required and must be strictly positive for trade replay verification.'
+ 141: USING ERRCODE = 'P0001', DETAIL = 'IDEMPOTENCY_REQUEST_INCOMPLETE';
+ 146: RAISE EXCEPTION 'Idempotency request incomplete: Valid crypto_amount or fiat_amount is required for trade replay verification.'
+ 147: USING ERRCODE = 'P0001', DETAIL = 'IDEMPOTENCY_REQUEST_INCOMPLETE';
+ 159: RAISE EXCEPTION 'Idempotency key reuse conflict: Provided fiat_amount (%) does not match crypto_amount * price (%).',
+ 161: USING ERRCODE = 'P0001', DETAIL = 'IDEMPOTENCY_KEY_REUSE_CONFLICT';
+ 169: RAISE EXCEPTION 'Idempotency key reuse conflict: Key % was previously used for advertisement %.', v_clean_idempotency, v_existing_trade.ad_id
+ 170: USING ERRCODE = 'P0001', DETAIL = 'IDEMPOTENCY_KEY_REUSE_CONFLICT';
+ 176: (v_existing_trade.buyer_id || ':' ||
+ 177: v_existing_trade.seller_id || ':' ||
+ 191: RAISE EXCEPTION 'Idempotency key reuse conflict: Key % was previously used for a trade with different parameters.', v_clean_idempotency
+ 192: USING ERRCODE = 'P0001', DETAIL = 'IDEMPOTENCY_KEY_REUSE_CONFLICT';
+ 202: RAISE EXCEPTION 'Idempotency key reuse conflict: Key % was previously used for a trade with different parameters.', v_clean_idempotency
+ 203: USING ERRCODE = 'P0001', DETAIL = 'IDEMPOTENCY_KEY_REUSE_CONFLICT';
+ 210: 'buyer_id', v_existing_trade.buyer_id,
+ 211: 'seller_id', v_existing_trade.seller_id,
+ 213: 'escrow_fee', v_existing_trade.escrow_fee,
+ 218: 'escrow_status', v_existing_trade.escrow_status,
+ 252: RAISE EXCEPTION 'Advertisement not found for identifier %', p_ad_id
+ 257: RAISE EXCEPTION 'Advertisement is not active (current status: inactive/paused)'
+ 267: RAISE EXCEPTION 'SELL advertisements are temporarily unavailable until atomic per-ad inventory reservation is enabled.'
+ 272: RAISE EXCEPTION 'Unsupported advertisement direction.'
+ 276: IF v_ad_user_id = v_effective_caller THEN
+ 277: RAISE EXCEPTION 'Cannot trade against your own advertisement'
+ 282: RAISE EXCEPTION 'Unsupported asset for trade: %. Supported assets: USDT, BTC, ETH, LTC', v_ad_asset
+ 290: RAISE EXCEPTION 'Trade asset is disabled or unavailable.'
+ 295: RAISE EXCEPTION 'Advertisement price is missing or invalid.'
+ 301: v_seller_id := v_effective_caller;
+ 302: v_buyer_id := v_ad_user_id;
+ 304: v_seller_id := v_ad_user_id;
+ 305: v_buyer_id := v_effective_caller;
+ 321: RAISE EXCEPTION 'Payment method is not permitted by this advertisement.'
+ 327: RAISE EXCEPTION 'Trade amount must be finite.'
+ 331: RAISE EXCEPTION 'Crypto amount exceeds the supported 8 decimal places.'
+ 335: RAISE EXCEPTION 'Fiat amount exceeds the supported 2 decimal places.'
+ 345: RAISE EXCEPTION 'Invalid crypto amount: %', p_crypto_amount
+ 352: RAISE EXCEPTION 'Inconsistent trade parameters: Provided fiat_amount (%) does not match crypto_amount * price (%).',
+ 362: RAISE EXCEPTION 'Advertisement minimum trade limit is invalid.'
+ 366: RAISE EXCEPTION 'Advertisement maximum trade limit is invalid.'
+ 371: RAISE EXCEPTION 'Advertisement trade limits are inconsistent.'
+ 375: RAISE EXCEPTION 'Trade fiat value is below the advertisement minimum.'
+ 379: RAISE EXCEPTION 'Trade fiat value exceeds the advertisement maximum.'
+ 384: INTO v_escrow_fee_rate
+ 386: WHERE key = 'escrow_fee_percent';
+ 388: IF NOT FOUND OR v_escrow_fee_rate IS NULL OR v_escrow_fee_rate < 0 OR v_escrow_fee_rate > 0.10 THEN
+ 389: RAISE EXCEPTION 'P2P escrow fee configuration is missing or invalid.'
+ 390: USING ERRCODE = 'P0001', DETAIL = 'ESCROW_FEE_CONFIG_UNAVAILABLE';
+ 393: v_escrow_fee := ROUND(v_crypto_amount * v_escrow_fee_rate, 8);
+ 394: v_total_escrow := v_crypto_amount + v_escrow_fee;
+ 398: OR v_escrow_fee IS NULL OR v_escrow_fee < 0
+ 399: OR v_escrow_fee::TEXT IN ('NaN', 'Infinity', '-Infinity')
+ 400: OR v_total_escrow IS NULL OR v_total_escrow <= 0
+ 401: OR v_total_escrow::TEXT IN ('NaN', 'Infinity', '-Infinity') THEN
+ 402: RAISE EXCEPTION 'Computed escrow amount is invalid.'
+ 403: USING ERRCODE = 'P0001', DETAIL = 'INVALID_ESCROW_AMOUNT';
+ 409: (v_buyer_id::TEXT || ':' ||
+ 410: v_seller_id::TEXT || ':' ||
+ 439: RAISE EXCEPTION 'Platform emergency control state is incomplete. Trade creation rejected for security reasons.'
+ 448: RAISE EXCEPTION 'Invalid platform control value type for emergency_mode.'
+ 457: RAISE EXCEPTION 'Invalid platform control value type for prevent_new_trades.'
+ 466: RAISE EXCEPTION 'Invalid platform control value type for maintenance_mode.'
+ 471: RAISE EXCEPTION 'Platform is under Global Emergency Mode. Trade creation is suspended.'
+ 476: RAISE EXCEPTION 'Initiating new P2P trades is temporarily disabled by administrator.'
+ 488: RAISE EXCEPTION 'Platform is currently undergoing scheduled maintenance. Initiating new trades is temporarily disabled.'
+ 500: RAISE EXCEPTION 'WITHDRAWAL_APPROVAL_PENDING: You have a pending withdrawal awaiting administrator approval. Creating or participating in new P2P trades is restricted until this withdrawal is reviewed.'
+ 508: FROM public.profiles WHERE id = v_effective_caller FOR UPDATE;
+ 511: FROM public.profiles WHERE id = v_ad_user_id FOR UPDATE;
+ 514: FROM public.profiles WHERE id = v_ad_user_id FOR UPDATE;
+ 517: FROM public.profiles WHERE id = v_effective_caller FOR UPDATE;
+ 521: RAISE EXCEPTION 'USER_EMERGENCY_FROZEN: Your account is currently under an emergency security freeze.'
+ 526: RAISE EXCEPTION 'USER_EMERGENCY_FROZEN: The counterparty account is currently under an emergency security freeze.'
+ 534: AND (COALESCE(p.is_banned, FALSE)
+ 535: OR COALESCE(p.is_restricted, FALSE)
+ 536: OR COALESCE(p.is_suspended, FALSE)
+ 538: OR p.account_status IS NULL
+ 539: OR LOWER(BTRIM(p.account_status)) <> 'active')
+ 541: RAISE EXCEPTION 'ACCOUNT_NOT_ELIGIBLE: Your account is banned, restricted, suspended, minor-restricted, or non-active.'
+ 547: WHERE p.id = v_ad_user_id
+ 548: AND (COALESCE(p.is_banned, FALSE)
+ 549: OR COALESCE(p.is_restricted, FALSE)
+ 550: OR COALESCE(p.is_suspended, FALSE)
+ 552: OR p.account_status IS NULL
+ 553: OR LOWER(BTRIM(p.account_status)) <> 'active')
+ 555: RAISE EXCEPTION 'COUNTERPARTY_NOT_ELIGIBLE: The other trade participant is banned, restricted, suspended, minor-restricted, or non-active.'
+ 560: v_public_id := COALESCE(p_trade_ref, 'TX' || SUBSTRING(REPLACE(v_trade_id::TEXT, '-', '') FROM 1 FOR 8));
+ 568: v_seller_tier := public.get_user_kyc_tier(v_seller_id);
+ 570: RAISE EXCEPTION 'KYC verification is required to sell.'
+ 576: v_buyer_tier := public.get_user_kyc_tier(v_buyer_id);
+ 592: RAISE EXCEPTION 'Unable to determine USD value for BUY limit calculation for asset % in fiat %', v_ad_asset, v_fiat_currency
+ 597: v_buyer_cum_buys := public.get_user_cumulative_buy_volume(v_buyer_id);
+ 599: RAISE EXCEPTION 'Tier 1 accounts can buy up to $1,000 cumulatively. Complete KYC to increase your buy limit.'
+ 619: in_escrow,
+ 623: v_buyer_id,
+ 631: -- 9. Seller Balance Lock & Escrow Reservation (Live wallet_assets Schema)
+ 632: SELECT id, balance, in_escrow
+ 633: INTO v_seller_wallet_asset_id, v_seller_bal, v_seller_escrow
+ 635: WHERE user_id = v_seller_id AND asset_symbol = v_ad_asset
+ 636: FOR UPDATE;
+ 639: RAISE EXCEPTION 'Seller does not have an active % wallet asset record', v_ad_asset
+ 643: IF v_seller_bal IS NULL OR v_seller_escrow IS NULL
+ 644: OR v_seller_bal < 0 OR v_seller_escrow < 0
+ 646: OR v_seller_escrow::TEXT IN ('NaN', 'Infinity', '-Infinity') THEN
+ 647: RAISE EXCEPTION 'Seller wallet asset has a null or corrupt available/escrow balance.'
+ 651: IF v_seller_bal < v_total_escrow THEN
+ 652: RAISE EXCEPTION 'Insufficient seller balance (requires % %, available: % %)',
+ 653: v_total_escrow, v_ad_asset, v_seller_bal, v_ad_asset
+ 657: v_seller_bal_after := v_seller_bal - v_total_escrow;
+ 658: v_seller_escrow_after := v_seller_escrow + v_total_escrow;
+ 662: in_escrow = v_seller_escrow_after,
+ 666: RAISE EXCEPTION 'Seller escrow lock update did not affect the reserved wallet asset.'
+ 667: USING ERRCODE = 'P0001', DETAIL = 'ESCROW_LOCK_UPDATE_FAILED';
+ 670: -- 10. Insert Canonical Trade Record (Live trades Schema with Immutable USD Snapshot & Idempotency Key)
+ 677: buyer_id,
+ 678: seller_id,
+ 685: escrow_fee,
+ 694: escrow_status,
+ 697: idempotency_key,
+ 708: v_buyer_id::TEXT,
+ 709: v_seller_id::TEXT,
+ 716: v_escrow_fee,
+ 725: 'escrow_locked',
+ 728: v_clean_idempotency,
+ 737: IF v_diag_constraint = 'idx_trades_idempotency_key' THEN
+ 738: RAISE EXCEPTION 'Idempotent trade insertion collision on key %. Please retry your request.', v_clean_idempotency
+ 745: -- 11. Ledger Entry for Escrow Lock (Live ledger_entries Schema)
+ 756: idempotency_key
+ 758: v_seller_id,
+ 761: -v_total_escrow,
+ 767: 'action', 'escrow_lock',
+ 769: 'escrow_fee', v_escrow_fee,
+ 771: 'total_escrow', v_total_escrow,
+ 772: 'request_idempotency_key', v_clean_idempotency
+ 776: 'p2p_trade_escrow_locked',
+ 777: 'P2P trade initiated and escrow locked',
+ 779: 'trade_escrow_lock:' || v_trade_id::text
+ 782: 'trade_escrow_lock:' || v_trade_id::text
+ 789: 'buyer_id', v_buyer_id,
+ 790: 'seller_id', v_seller_id,
+ 792: 'escrow_fee', v_escrow_fee,
+ 797: 'escrow_status', 'escrow_locked'
+=== public.is_admin() ===
+   4: STABLE SECURITY DEFINER
+   5: SET search_path TO ''
+   8: auth.role() = 'service_role'
+   9: OR public.is_active_admin_identity(auth.uid());
+=== public.raise_trade_dispute(uuid,uuid,text) ===
+   1: CREATE OR REPLACE FUNCTION public.raise_trade_dispute(p_trade_id uuid, p_user_id uuid DEFAULT NULL::uuid, p_reason text DEFAULT 'Dispute opened'::text)
+   4: SECURITY DEFINER
+   5: SET search_path TO ''
+   8: v_auth_uid UUID := auth.uid();
+   9: v_caller_id UUID;
+  21: v_escrow_status TEXT;
+  27: IF p_user_id IS NOT NULL
+  28: AND p_user_id <> v_auth_uid THEN
+  29: RAISE EXCEPTION
+  30: 'Caller ID mismatch: unauthorized impersonation.';
+  33: v_caller_id := v_auth_uid;
+  35: ELSE IF auth.role() IS DISTINCT FROM 'service_role' AND current_setting('role', true) IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'Service role required when caller identity is not available.'; END IF; IF p_user_id IS NULL THEN
+  36: RAISE EXCEPTION
+  40: v_caller_id := p_user_id;
+  45: IF v_auth_uid IS NOT NULL AND NOT public.is_first_login_ready(v_caller_id) THEN
+  46: RAISE EXCEPTION 'Complete first-time identity setup and accept the current legal documents before opening a dispute.' USING ERRCODE = '42501', DETAIL = 'FIRST_LOGIN_CONSENT_REQUIRED';
+  54: FOR UPDATE;
+  57: RAISE EXCEPTION
+  66: v_escrow_status :=
+  67: LOWER(COALESCE(v_trade.escrow_status::TEXT, ''));
+  72: v_caller_id::TEXT = v_trade.buyer_id::TEXT;
+  75: v_caller_id::TEXT = v_trade.seller_id::TEXT;
+  78: v_is_admin := public.is_active_admin_identity(v_caller_id);
+  83: RAISE EXCEPTION
+  84: 'Unauthorized: only trade participants or admin can raise dispute.';
+  90: OR v_escrow_status = 'disputed' THEN
+  99: RAISE EXCEPTION 'Trade is marked disputed but has no open dispute case; manual reconciliation required.'
+ 102: RAISE EXCEPTION 'Trade has multiple open dispute cases; manual reconciliation required.'
+ 111: 'escrow_status', 'DISPUTED',
+ 120: OR v_escrow_status IN ('completed', 'released') THEN
+ 122: RAISE EXCEPTION
+ 128: OR v_escrow_status IN ('cancelled', 'canceled', 'expired') THEN
+ 130: RAISE EXCEPTION
+ 136: -- Dispute requires actual escrow
+ 137: IF v_escrow_status NOT IN (
+ 138: 'escrow_locked',
+ 142: RAISE EXCEPTION
+ 143: 'Cannot open dispute because escrow is not confirmed locked. Current escrow_status=%',
+ 144: v_trade.escrow_status;
+ 152: 'Dispute raised by participant'
+ 160: escrow_status = 'DISPUTED',
+ 163: disputed_by = v_caller_id,
+ 182: v_caller_id,
+ 183: v_caller_id,
+ 198: 'escrow_status', 'DISPUTED',
+ 199: 'disputed_by', v_caller_id,
+=== public.record_ad_offline_open_attempt(text,text) ===
+   1: CREATE OR REPLACE FUNCTION public.record_ad_offline_open_attempt(p_ad_id text, p_idempotency_key text)
+   4: SECURITY DEFINER
+   5: SET search_path TO ''
+   8: v_buyer_id uuid := auth.uid();
+  18: v_buyer_account_status text;
+  19: v_buyer_is_banned boolean := false;
+  20: v_buyer_is_restricted boolean := false;
+  21: v_buyer_is_suspended boolean := false;
+  28: IF v_buyer_id IS NULL THEN
+  29: RAISE EXCEPTION 'Authentication is required to open a trade.'
+  33: OR COALESCE(length(btrim(p_idempotency_key)), 0) < 8
+  34: OR length(p_idempotency_key) > 200 THEN
+  35: RAISE EXCEPTION 'Advertisement and valid idempotency key are required.'
+  39: SELECT p.status::text, p.account_status, COALESCE(p.is_banned, false),
+  40: COALESCE(p.is_restricted, false), COALESCE(p.is_suspended, false),
+  43: INTO v_buyer_profile_status, v_buyer_account_status,
+  44: v_buyer_is_banned, v_buyer_is_restricted, v_buyer_is_suspended,
+  47: WHERE p.id = v_buyer_id;
+  50: OR NOT public.is_first_login_ready(v_buyer_id)
+  51: OR COALESCE(v_buyer_is_banned, false)
+  52: OR COALESCE(v_buyer_is_restricted, false)
+  53: OR COALESCE(v_buyer_is_suspended, false)
+  58: OR LOWER(BTRIM(COALESCE(v_buyer_account_status, ''))) <> 'active' THEN
+  59: RAISE EXCEPTION 'This account is not allowed to initiate trade-opening attempts.'
+  64: -- OFFLINE_ATTEMPT_REPLAY_GUARD: Existing authenticated participant retries must reach the escrow RPC before online/ad-state checks.
+  65: -- The escrow RPC still validates the idempotency fingerprint, exact ad identity,
+  66: -- participants, current caller eligibility and request parameters before replaying.
+  70: WHERE t.idempotency_key = BTRIM(p_idempotency_key)
+  71: AND (t.buyer_id = v_buyer_id::text OR t.seller_id = v_buyer_id::text)
+  92: FOR UPDATE;
+ 103: FOR UPDATE;
+ 109: IF v_owner_id = v_buyer_id THEN
+ 110: RAISE EXCEPTION 'You cannot trade with your own advertisement.'
+ 135: WHERE user_id = v_owner_id
+ 140: WHERE user_id = v_owner_id
+ 146: -- limiting easy abuse by repeatedly submitting fresh idempotency keys.
+ 150: AND e.buyer_id = v_buyer_id
+ 155: WHERE a.user_id = v_owner_id AND (a.id::text = v_selected_id OR a.public_ad_id = v_ad_key OR a.public_ad_id = v_public_ad_id OR a.public_id = v_ad_key OR a.public_id = v_public_ad_id)), 0),
+ 157: WHERE p.user_id = v_owner_id AND (p.id::text = v_selected_id OR p.public_ad_id = v_ad_key OR p.public_ad_id = v_public_ad_id)), 0)
+ 162: INSERT INTO public.ad_offline_open_attempts (ad_key, buyer_id, idempotency_key)
+ 163: VALUES (v_ad_key, v_buyer_id, btrim(p_idempotency_key))
+ 164: ON CONFLICT (ad_key, buyer_id, idempotency_key) DO NOTHING
+ 169: WHERE a.user_id = v_owner_id AND (a.id::text = v_selected_id OR a.public_ad_id = v_ad_key OR a.public_ad_id = v_public_ad_id OR a.public_id = v_ad_key OR a.public_id = v_public_ad_id)), 0),
+ 171: WHERE p.user_id = v_owner_id AND (p.id::text = v_selected_id OR p.public_ad_id = v_ad_key OR p.public_ad_id = v_public_ad_id)), 0)
+ 178: WHERE user_id = v_owner_id
+ 183: WHERE user_id = v_owner_id
+ 190: WHERE user_id = v_owner_id
+ 195: WHERE user_id = v_owner_id
+=== public.revoke_device_session(uuid) ===
+   4: SECURITY DEFINER
+   5: SET search_path TO ''
+   8: v_user_id uuid := auth.uid();
+  13: RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  16: RAISE EXCEPTION 'Session identifier is required' USING ERRCODE = '22023';
+  19: v_current_session_id := NULLIF(auth.jwt() ->> 'session_id', '')::uuid;
+  21: RAISE EXCEPTION 'The current session cannot be revoked from this action' USING ERRCODE = '22023';
+  28: AND user_id = v_user_id
+=== public.set_my_presence(boolean) ===
+   4: SECURITY DEFINER
+   5: SET search_path TO ''
+   8: v_user_id uuid := auth.uid();
+  10: IF COALESCE(auth.role(), '') <> 'authenticated' OR v_user_id IS NULL THEN
+  11: RAISE EXCEPTION 'An authenticated user session is required.'
+  16: RAISE EXCEPTION 'Presence state is required.'
+  23: WHERE id = v_user_id;
+  26: RAISE EXCEPTION 'Authenticated user profile was not found.'
+=== public.verify_admin_login(uuid,uuid) ===
+   4: SECURITY DEFINER
+   5: SET search_path TO ''
+   8: v_auth_uid uuid := auth.uid();
+  13: IF auth.role() = 'service_role'
+  14: OR current_setting('role', true) = 'service_role' THEN
+  20: RETURN QUERY SELECT false, NULL::text, false, 'User identity mismatch'::text;
+  33: coalesce(p.is_banned, false)
+  34: OR coalesce(p.is_suspended, false)
+  35: OR coalesce(p.is_restricted, false)
+  40: OR lower(coalesce(p.account_status, '')) IN (
+  49: RETURN QUERY SELECT false, NULL::text, false, 'User profile not found.'::text;
+  59: IF public.is_active_admin_identity(v_uid) THEN

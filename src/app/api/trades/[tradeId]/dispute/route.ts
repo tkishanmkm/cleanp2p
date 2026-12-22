@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/utils/supabase/server';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { insertPaxonesSystemMessage } from '@/lib/trade-system-messages';
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,13 +48,19 @@ export async function POST(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    let body: unknown;
-    try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json({ error: 'Request body must be valid JSON' }, { status: 400 });
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'p2p:trade_dispute',
+      userId: user.id,
+      maxRequests: 15,
+      windowSeconds: 600,
+    });
+    if (rateLimited) return rateLimited;
+
+    const parsedBody = await readBoundedJsonObject(req, 8192);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
     }
-    const rawReason = (body as { reason?: unknown } | null)?.reason;
+    const rawReason = parsedBody.data.reason;
     if (typeof rawReason !== 'string' || rawReason.trim().length === 0 || rawReason.trim().length > 4000) {
       return NextResponse.json(
         { error: 'A dispute reason between 1 and 4000 characters is required' },

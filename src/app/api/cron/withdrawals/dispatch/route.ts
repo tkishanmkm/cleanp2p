@@ -2,23 +2,30 @@ import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextResponse } from 'next/server';
 import { processPendingWithdrawals } from '@/jobs/withdrawalWorker';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   try {
     const auth = verifyWorkerAuth(req, {
-      allowedSecrets: [
-        process.env.WORKER_SECRET,
-        process.env.CRON_SECRET,
-        process.env.CRON_SECRET_KEY,
-        process.env.WITHDRAWAL_WORKER_SECRET,
-      ],
+      allowedSecrets: [process.env.WITHDRAWAL_WORKER_SECRET],
       customHeaderNames: ['x-cron-secret', 'x-worker-secret'],
     });
 
     if (!auth.authorized) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    if (!resolveWorkerFeatureFlags(process.env).withdrawal) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'WITHDRAWAL_WORKER_NOT_APPROVED',
+          error: 'Withdrawal dispatch and settlement remain disabled until the production custody and screening release gates are satisfied.',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store' } },
+      );
     }
 
     console.log('[Cron Worker] Executing withdrawal dispatcher job...');

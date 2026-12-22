@@ -65,6 +65,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { LocalizedText } from '@/components/i18n/localized-text';
+import { SupabaseMfaManager } from '@/components/auth/supabase-mfa-manager';
 
 // =========================================================================
 // TYPES & LIST DEFINITIONS
@@ -205,6 +206,8 @@ export default function SettingsPage() {
   const [kycCooldownHours, setKycCooldownHours] = useState<number>(0);
   const [kycIsPermanentlyRejected, setKycIsPermanentlyRejected] = useState(false);
   const [submittingKyc, setSubmittingKyc] = useState(false);
+  const [declaredNonUsResident, setDeclaredNonUsResident] = useState(false);
+  const [declaredNotPep, setDeclaredNotPep] = useState(false);
 
   // ----------------------------------------------------
   // 3. PREFERENCES STATE
@@ -301,6 +304,9 @@ export default function SettingsPage() {
   const [isMinorModalOpen, setIsMinorModalOpen] = useState(false);
   const [calculatedAge, setCalculatedAge] = useState<number>(0);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [isAccountClosureModalOpen, setIsAccountClosureModalOpen] = useState(false);
+  const [isClosingAccount, setIsClosingAccount] = useState(false);
+  const [accountClosureError, setAccountClosureError] = useState<string | null>(null);
   const [isDisable2faModalOpen, setIsDisable2faModalOpen] = useState(false);
   const [disable2faOtp, setDisable2faOtp] = useState('');
   const [password2faOtp, setPassword2faOtp] = useState('');
@@ -829,6 +835,23 @@ export default function SettingsPage() {
     }
   };
 
+  const handleRequestAccountClosure = async () => {
+    setIsClosingAccount(true);
+    setAccountClosureError(null);
+    try {
+      const response = await fetch('/api/user/delete-account', { method: 'POST' });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true) {
+        throw new Error(result.error || 'Your account closure request could not be completed.');
+      }
+      await supabase.auth.signOut().catch(() => undefined);
+      window.location.href = '/login?account=deletion_pending';
+    } catch (error) {
+      setAccountClosureError(error instanceof Error ? error.message : 'Your account closure request could not be completed.');
+      setIsClosingAccount(false);
+    }
+  };
+
   // =========================================================================
   // CATEGORY 2: PREFERENCES HANDLERS
   // =========================================================================
@@ -1200,30 +1223,29 @@ export default function SettingsPage() {
   const handleSubmitKycPermanent = async (e: FormEvent) => {
     e.preventDefault();
 
-    if (!kycCountry) {
-      notify('error', 'Please select your regional country.');
-      return;
-    }
-    if (!kycStreet.trim() || !kycCity.trim()) {
-      notify('error', 'Please enter your street address and city.');
+    if (!declaredNonUsResident || !declaredNotPep) {
+      notify('error', 'Please confirm both regulatory declarations before starting identity verification.');
       return;
     }
 
     setSubmittingKyc(true);
     try {
-      const fullAddress = `${kycStreet.trim()}, ${kycCity.trim()} ${kycPostalCode.trim()}`.trim();
       const targetUserId = userId || profile?.id;
       const res = await fetch('/api/kyc/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: targetUserId,
-          country: kycCountry,
-          address: fullAddress,
+          nonUsResident: declaredNonUsResident,
+          notPoliticallyExposed: declaredNotPep,
         }),
       });
 
       const data = await res.json();
+      if (!res.ok && data.declarationsRecorded === true) {
+        notify('info', 'Your declarations have been securely recorded. Identity verification is currently unavailable; no verification session was started.');
+        return;
+      }
       if (!res.ok) {
         if (res.status === 503 && data.error === 'Verification service is not configured') {
           throw new Error('Identity verification is temporarily unavailable. Your KYC has not been submitted. Please contact support and try again later.');
@@ -1236,11 +1258,9 @@ export default function SettingsPage() {
       setProfile((prev: any) => ({
         ...prev,
         kyc_status: 'pending',
-        country: kycCountry,
-        address: fullAddress,
       }));
 
-      notify('success', 'Address saved. Launching biometric identity verification...');
+      notify('success', 'Regulatory declarations recorded. Opening secure identity verification...');
 
       if (data.url) {
         window.location.href = data.url;
@@ -1324,8 +1344,8 @@ export default function SettingsPage() {
     : 'Tier 1 (1,000 USD Limit)';
 
   return (
-    <div className="min-h-screen bg-background text-foreground transition-colors py-4 sm:py-8 px-3 sm:px-6 lg:px-8">
-      <div className="max-w-4xl mx-auto space-y-5 sm:space-y-6">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-background text-foreground transition-colors py-4 sm:py-8 px-3 sm:px-6 lg:px-8">
+      <div className="max-w-4xl w-full min-w-0 mx-auto space-y-5 sm:space-y-6">
 
         {/* TOAST ALERT NOTIFICATION */}
         {toastMsg && (
@@ -1377,7 +1397,7 @@ export default function SettingsPage() {
                 </div>
 
                 {/* Username */}
-                <p className="text-xs sm:text-sm font-semibold text-primary truncate">
+                <p className="min-w-0 max-w-full whitespace-nowrap text-xs sm:text-sm font-semibold text-primary truncate">
                   @{profile?.username || username || 'username'}
                 </p>
 
@@ -1417,7 +1437,7 @@ export default function SettingsPage() {
         {/* =================================================================== */}
         {activeCategory === 'all' && (
           <div className="space-y-3 sm:space-y-4 animate-fadeIn">
-            <div className="flex items-center justify-between px-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 {t('settings.categoriesHeading')}
               </h2>
@@ -1436,15 +1456,15 @@ export default function SettingsPage() {
                     id={`settings-list-item-${item.key}`}
                     type="button"
                     onClick={() => setActiveCategory(item.key)}
-                    className="w-full flex items-center justify-between p-4 sm:p-5 hover:bg-muted/40 transition-colors text-left group cursor-pointer"
+                    className="w-full min-w-0 flex items-center justify-between p-4 sm:p-5 hover:bg-muted/40 transition-colors text-left group cursor-pointer"
                   >
-                    <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                    <div className="flex items-center gap-3.5 sm:gap-4 min-w-0 flex-1">
                       {/* Round theme-colored purple-blue icon */}
                       <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground flex items-center justify-center transition-all duration-200 shrink-0">
                         <ItemIcon className="w-5 h-5" />
                       </div>
 
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span className="text-sm sm:text-base font-bold text-foreground group-hover:text-primary transition-colors">
                             {getCategoryText(item.key, 'title')}
@@ -1477,7 +1497,7 @@ export default function SettingsPage() {
         {activeCategory !== 'all' && (
           <div className="space-y-5 sm:space-y-6 animate-fadeIn">
             {/* Navigation Tabs Pill Bar */}
-            <div className="bg-card border border-border rounded-2xl p-2.5 sm:p-3 shadow-xs flex items-center justify-between gap-2 overflow-x-auto scrollbar-none">
+            <div className="bg-card border border-border rounded-2xl p-2.5 sm:p-3 shadow-xs flex items-center justify-between gap-2 min-w-0 max-w-full overflow-x-auto scrollbar-none">
               <button
                 id="back-to-list-pill"
                 type="button"
@@ -1488,7 +1508,7 @@ export default function SettingsPage() {
                 <span>{t('settings.allCategories')}</span>
               </button>
 
-              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none">
                 {CATEGORIES_LIST.map((item) => {
                   const isSelected = activeCategory === item.key;
                   const TabIcon = item.icon;
@@ -1519,14 +1539,14 @@ export default function SettingsPage() {
               <div className="space-y-5 sm:space-y-6">
                 {/* Profile Picture: Upload, Delete & Default Monochrome Avatar */}
                 <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-border">
+                  <div className="flex flex-col items-start gap-2 pb-3 border-b border-border sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <h2 className="text-base font-bold text-foreground">{t('settingsUi.profilePicture')}</h2>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {t('settingsUi.profilePictureDescription')}
                       </p>
                     </div>
-                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/20 shrink-0">
+                    <span className="inline-flex max-w-full shrink-0 whitespace-nowrap text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/20">
                       {avatarUrl ? t('settingsUi.customPictureActive') : t('settingsUi.defaultAvatar')}
                     </span>
                   </div>
@@ -1545,7 +1565,7 @@ export default function SettingsPage() {
                     {/* Actions */}
                     <div className="space-y-3 flex-1 text-center sm:text-left">
                       <div>
-                        <p className="text-sm font-semibold text-foreground">
+                        <p className="max-w-full truncate whitespace-nowrap text-sm font-semibold text-foreground" title={profile?.username ? "@" + profile.username : userEmail}>
                           {profile?.username ? `@${profile.username}` : userEmail}
                         </p>
                         <p className="text-xs text-muted-foreground mt-0.5">
@@ -1608,8 +1628,8 @@ export default function SettingsPage() {
 
                   return (
                     <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-                      <div className="flex items-center justify-between pb-3 border-b border-border">
-                        <div>
+                      <div className="flex flex-col gap-2 pb-3 border-b border-border sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0 flex-1">
                           <h2 className="text-base font-bold text-foreground">{t('settingsUi.changeUsername')}</h2>
                           <p className="text-xs text-muted-foreground mt-0.5">
                             {isUsernameLocked
@@ -1627,7 +1647,7 @@ export default function SettingsPage() {
                           <span className="flex items-center gap-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
                             <X className="w-3.5 h-3.5" /> {<LocalizedText value={"Taken / Invalid"} />}</span>
                         ) : (
-                          <span className="text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full border border-primary/20">
+                          <span className="inline-flex w-fit max-w-full shrink-0 whitespace-nowrap text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full border border-primary/20">
                             {t('settingsUi.oneChangeAvailable')}
                           </span>
                         )}
@@ -1697,7 +1717,7 @@ export default function SettingsPage() {
                 {/* Personal Information: Full Name, Date of Birth, Email, Name Visibility & Save Button */}
                 {/* Note: Full Name & DOB are disabled when KYC verified according to KYC document */}
                 <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-                  <div className="pb-3 border-b border-border flex items-center justify-between">
+                  <div className="pb-3 border-b border-border flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <h2 className="text-base font-bold text-foreground">{t('settingsUi.personalInformation')}</h2>
                       <p className="text-xs text-muted-foreground mt-0.5">
@@ -1903,6 +1923,20 @@ export default function SettingsPage() {
                     </button>
                   </div>
                 </div>
+              <section className="rounded-2xl border border-rose-500/25 bg-rose-500/[0.035] p-5 sm:p-6 space-y-3">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                    <Trash2 className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-sm font-bold text-foreground">Close your account</h2>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">You can request account closure after all open trades and disputes are resolved. Access is locked immediately and your public name, profile email, avatar and address details are hidden immediately. After the 20-day grace period, the public username is replaced with a neutral account reference. Trade history, feedback, blocks, disputes and required financial records are retained.</p>
+                  </div>
+                </div>
+                <Button type="button" variant="destructive" onClick={() => { setAccountClosureError(null); setIsAccountClosureModalOpen(true); }} className="min-h-10 w-full sm:w-auto active:scale-[0.98] transition-transform">
+                  <Trash2 className="mr-2 h-4 w-4" /> Close account and anonymise profile
+                </Button>
+              </section>
               </div>
             )}
 
@@ -2379,6 +2413,7 @@ export default function SettingsPage() {
                   {/* Expanded 2FA Setup Form */}
                   {activeSecSub === '2fa' && (
                     <div className="p-5 sm:p-6 border-t border-border bg-card/60 space-y-4 animate-fadeIn">
+                      <SupabaseMfaManager />
                       {is2faEnabled ? (
                         <div className="space-y-4">
                           <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-start gap-3">
@@ -2492,23 +2527,16 @@ export default function SettingsPage() {
                               ) : (
                                 <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 p-4 rounded-xl border border-border bg-card">
                                   <div className="bg-white p-2.5 rounded-xl border border-gray-200 shadow-xs shrink-0 flex items-center justify-center min-w-[150px] min-h-[150px]">
-                                    {qrCodeSvg && qrCodeSvg.includes('<svg') ? (
-                                      <div
-                                        className="w-36 h-36 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:block"
-                                        dangerouslySetInnerHTML={{ __html: qrCodeSvg }}
-                                      />
-                                    ) : (
-                                      <QRCode
-                                        value={
-                                          totpUri ||
-                                          `otpauth://totp/P2P%20Platform:${encodeURIComponent(
-                                            username || userEmail || 'User'
-                                          )}?secret=${manualSecret || twoFactorSecret}&issuer=P2P%20Platform`
-                                        }
-                                        size={140}
-                                        level="M"
-                                      />
-                                    )}
+                                    <QRCode
+                                      value={
+                                        totpUri ||
+                                        `otpauth://totp/P2P%20Platform:${encodeURIComponent(
+                                          username || userEmail || 'User'
+                                        )}?secret=${manualSecret || twoFactorSecret}&issuer=P2P%20Platform`
+                                      }
+                                      size={140}
+                                      level="M"
+                                    />
                                   </div>
                                   <div className="space-y-2 w-full min-w-0">
                                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -2983,7 +3011,7 @@ export default function SettingsPage() {
 
                 {/* Submit Identification Documents (Regional Country with search + Permanent Save) */}
                 <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-                  <div className="pb-3 border-b border-border flex items-center justify-between">
+                  <div className="pb-3 border-b border-border flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <h2 className="text-base font-bold text-foreground">
                         {<LocalizedText value={"\n                        Submit Identification Documents\n                      "} />}</h2>
@@ -2991,7 +3019,7 @@ export default function SettingsPage() {
                         {<LocalizedText value={"\n                        Select your regional country with flags, enter document details, and upload scans. Once submitted, records are permanently saved and locked.\n                      "} />}</p>
                     </div>
                     {isKycSubmitted && (
-                      <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 flex items-center gap-1 shrink-0">
+                      <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 flex items-center gap-1 shrink-0 whitespace-nowrap">
                         <Check className="w-3.5 h-3.5" /> {<LocalizedText value={" Permanently Saved\n                      "} />}</span>
                     )}
                   </div>
@@ -3170,156 +3198,12 @@ export default function SettingsPage() {
                     </div>
                   ) : (
                     <form onSubmit={handleSubmitKycPermanent} className="space-y-4 sm:space-y-5">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-                        {/* Regional Country Selection with Search & Flags */}
-                        <div className="space-y-1.5 relative">
-                          <label className="block text-xs font-semibold text-foreground">
-                            {<LocalizedText value={"\n                            Regional Country "} />}<span className="text-rose-500">*</span>
-                          </label>
-                          <button
-                            type="button"
-                            id="country-select-trigger"
-                            onClick={() => {
-                              setIsCountryModalOpen(!isCountryModalOpen);
-                              setCountrySearchQuery('');
-                            }}
-                            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm text-left hover:border-primary transition-all cursor-pointer"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <FlagIcon countryCode={selectedCountryObj.code} className="h-4 w-5 shrink-0 rounded-xs" />
-                              <span className="font-bold text-foreground">{selectedCountryObj.name}</span>
-                              <span className="text-xs text-muted-foreground">({selectedCountryObj.code})</span>
-                            </div>
-                            <Search className="w-4 h-4 text-muted-foreground shrink-0 ml-2" />
-                          </button>
-
-                          {/* Searchable Countries Popup */}
-                          {isCountryModalOpen && (
-                            <div className="absolute z-40 left-0 right-0 top-full mt-1.5 bg-card border border-border rounded-2xl shadow-xl p-3 space-y-2 max-h-72 flex flex-col">
-                              <div className="relative">
-                                <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                                <LocalizedInput
-                                  type="text"
-                                  autoFocus
-                                  placeholder="Search country by name or code..."
-                                  value={countrySearchQuery}
-                                  onChange={(e) => setCountrySearchQuery(e.target.value)}
-                                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-input bg-background focus:outline-none focus:ring-1 focus:ring-primary"
-                                />
-                              </div>
-                              <div className="overflow-y-auto space-y-1 flex-1 pr-1">
-                                {filteredCountries.map((c) => (
-                                  <button
-                                    key={c.code}
-                                    type="button"
-                                    onClick={() => {
-                                      setKycCountry(c.code);
-                                      setIsCountryModalOpen(false);
-                                    }}
-                                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                                      kycCountry === c.code
-                                        ? 'bg-primary/10 text-primary font-bold'
-                                        : 'hover:bg-muted/60 text-foreground'
-                                    }`}
-                                  >
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      <FlagIcon countryCode={c.code} className="h-3.5 w-5 shrink-0 rounded-xs" />
-                                      <span className="font-medium truncate">{c.name}</span>
-                                    </div>
-                                    <span className="font-mono text-muted-foreground shrink-0">{c.code}</span>
-                                  </button>
-                                ))}
-                                {filteredCountries.length === 0 && (
-                                  <p className="text-xs text-muted-foreground text-center py-4">
-                                    {<LocalizedText value={"\n                                    No countries found matching &quot;"} />}{countrySearchQuery}{<LocalizedText value={"&quot;\n                                  "} />}</p>
-                                )}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Document Type */}
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-semibold text-foreground">
-                            {<LocalizedText value={"\n                            Document Type "} />}<span className="text-rose-500">*</span>
-                          </label>
-                          <select
-                            id="select-kyc-doctype"
-                            value={kycDocType}
-                            onChange={(e) => setKycDocType(e.target.value)}
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none cursor-pointer"
-                          >
-                            {KYC_DOC_TYPES.map((t) => (
-                              <option key={t.id} value={t.id}>
-                                {t.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        {/* Document ID Number */}
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-semibold text-foreground">
-                            {<LocalizedText value={"\n                            Document ID Number "} />}<span className="text-rose-500">*</span>
-                          </label>
-                          <LocalizedInput
-                            type="text"
-                            id="input-kyc-docnum"
-                            value={kycDocNumber}
-                            onChange={(e) => setKycDocNumber(e.target.value)}
-                            placeholder="e.g. A12345678"
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none"
-                            required
-                          />
-                        </div>
-
-                        {/* Residential Street Address */}
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-semibold text-foreground">
-                            {<LocalizedText value={"\n                            Residential Street Address "} />}<span className="text-rose-500">*</span>
-                          </label>
-                          <LocalizedInput
-                            type="text"
-                            id="input-kyc-street"
-                            value={kycStreet}
-                            onChange={(e) => setKycStreet(e.target.value)}
-                            placeholder="Street address"
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none"
-                            required
-                          />
-                        </div>
-
-                        {/* City */}
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-semibold text-foreground">
-                            {<LocalizedText value={"\n                            City "} />}<span className="text-rose-500">*</span>
-                          </label>
-                          <LocalizedInput
-                            type="text"
-                            id="input-kyc-city"
-                            value={kycCity}
-                            onChange={(e) => setKycCity(e.target.value)}
-                            placeholder="City"
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none"
-                            required
-                          />
-                        </div>
-
-                        {/* Postal / ZIP Code */}
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-semibold text-foreground">
-                            {<LocalizedText value={"\n                            Postal / ZIP Code\n                          "} />}</label>
-                          <LocalizedInput
-                            type="text"
-                            id="input-kyc-zip"
-                            value={kycPostalCode}
-                            onChange={(e) => setKycPostalCode(e.target.value)}
-                            placeholder="Postal code"
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-input bg-background text-sm focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none"
-                          />
-                        </div>
+                      <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-2">
+                        <h3 className="text-sm font-semibold text-foreground">Your identity documents stay in the secure verification session</h3>
+                        <p className="text-xs leading-relaxed text-muted-foreground">
+                          After you start, you will be redirected to the secure hosted verification page to provide your identity document, address and liveness checks. This form does not collect document numbers, address details or raw ID images.
+                        </p>
                       </div>
-
                       {/* Biometric & Identity Verification Flow (No file upload on Wayones) */}
                       <div className="p-4 rounded-xl border border-primary/20 bg-primary/5 space-y-3">
                         <div className="flex items-center gap-2 text-xs font-bold text-foreground">
@@ -3348,14 +3232,41 @@ export default function SettingsPage() {
                       <div className="p-3.5 rounded-xl bg-secondary/60 border border-border flex items-start gap-2.5 text-xs text-foreground">
                         <Info className="w-4 h-4 shrink-0 text-primary mt-0.5" />
                         <span>
-                          <strong>{<LocalizedText value={"Verification Policy:"} />}</strong> {<LocalizedText value={" Submitting your residential address initiates your biometric verification. Once approved, your legal name and date of birth are permanently saved and locked for regulatory compliance.\n                        "} />}</span>
+                          <strong>{<LocalizedText value={"Verification Policy:"} />}</strong> {<LocalizedText value={" Your identity documents and address are entered in the secure hosted verification session. Wayones records only your declaration and verification outcome, not raw document scans in this form.\n                        "} />}</span>
+                      </div>
+
+                      <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+                        <p className="text-xs font-semibold text-foreground">Regulatory declarations</p>
+                        <label htmlFor="declaration-non-us-resident" className="flex items-start gap-3 text-sm leading-relaxed cursor-pointer">
+                          <input
+                            id="declaration-non-us-resident"
+                            type="checkbox"
+                            checked={declaredNonUsResident}
+                            onChange={(event) => setDeclaredNonUsResident(event.target.checked)}
+                            className="mt-0.5 h-4 w-4 shrink-0 rounded border-input accent-primary"
+                          />
+                          <span>I confirm that I am not a resident of the United States.</span>
+                        </label>
+                        <label htmlFor="declaration-not-pep" className="flex items-start gap-3 text-sm leading-relaxed cursor-pointer">
+                          <input
+                            id="declaration-not-pep"
+                            type="checkbox"
+                            checked={declaredNotPep}
+                            onChange={(event) => setDeclaredNotPep(event.target.checked)}
+                            className="mt-0.5 h-4 w-4 shrink-0 rounded border-input accent-primary"
+                          />
+                          <span>I confirm that I am not a politically exposed person (PEP), nor a close family member or known close associate of a PEP.</span>
+                        </label>
+                        <p className="text-[11px] leading-relaxed text-muted-foreground">
+                          Confirm only if both statements are accurate. These self-declarations do not replace identity checks, independent PEP/sanctions screening, or any additional compliance review.
+                        </p>
                       </div>
 
                       <div className="pt-2">
                         <button
                           type="submit"
                           id="submit-kyc-btn"
-                          disabled={submittingKyc}
+                          disabled={submittingKyc || !declaredNonUsResident || !declaredNotPep}
                           className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
                         >
                           {submittingKyc ? (
@@ -3363,7 +3274,7 @@ export default function SettingsPage() {
                           ) : (
                             <ShieldCheck className="w-4 h-4" />
                           )}
-                          <span>{<LocalizedText value={"Save Address & Start Verification"} />}</span>
+                          <span>{<LocalizedText value={"Agree & Start Secure Verification"} />}</span>
                         </button>
                       </div>
                     </form>
@@ -3608,6 +3519,27 @@ export default function SettingsPage() {
               ) : (
                 <span>{<LocalizedText value={"Delete Account"} />}</span>
               )}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isAccountClosureModalOpen} onOpenChange={(open) => { if (!isClosingAccount) setIsAccountClosureModalOpen(open); }}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400">
+              <AlertTriangle className="h-6 w-6" />
+            </div>
+            <DialogTitle className="text-base font-bold">Request account closure?</DialogTitle>
+            <DialogDescription className="pt-1 text-xs leading-relaxed">
+              This immediately locks your account and hides your public name, profile email, avatar and address details. After the 20-day grace period, your public username is replaced with a neutral account reference. Your trade history, feedback, blocked-user records, disputes and required financial records remain for safety and recordkeeping. Your sign-in email remains privately reserved and is not shown publicly.
+            </DialogDescription>
+          </DialogHeader>
+          {accountClosureError && <p role="alert" className="rounded-lg border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400">{accountClosureError}</p>}
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="outline" disabled={isClosingAccount} onClick={() => setIsAccountClosureModalOpen(false)}>Keep my account</Button>
+            <Button type="button" variant="destructive" disabled={isClosingAccount} onClick={handleRequestAccountClosure}>
+              {isClosingAccount ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Submitting...</> : 'Confirm account closure'}
             </Button>
           </div>
         </DialogContent>

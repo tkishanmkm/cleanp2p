@@ -50,26 +50,38 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    // 1. Fetch blocker & target profile
+    // Resolve the target with typed equality filters only. Never interpolate a
+    // caller-controlled username into a PostgREST OR expression.
     const isTargetUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetId);
-    let profileQuery = admin
-      .from('profiles')
-      .select('id, username, blocked_users');
-
-    if (isTargetUuid) {
-      profileQuery = profileQuery.or(`id.eq.${user.id},id.eq.${targetId},username.eq.${targetId}`);
-    } else {
-      profileQuery = profileQuery.or(`id.eq.${user.id},username.eq.${targetId}`);
+    if (!isTargetUuid && !/^[A-Za-z0-9_.]{2,32}$/.test(targetId)) {
+      return NextResponse.json({ error: 'A valid user ID or username is required.' }, { status: 400 });
     }
 
-    const { data: profiles } = await profileQuery;
+    const [myResult, targetResult] = await Promise.all([
+      admin.from('profiles')
+        .select('id, username, blocked_users')
+        .eq('id', user.id)
+        .maybeSingle(),
+      admin.from('profiles')
+        .select('id, username, blocked_users')
+        .eq(isTargetUuid ? 'id' : 'username', targetId)
+        .maybeSingle(),
+    ]);
 
-    const myProfile = profiles?.find((p) => p.id === user.id);
-    const targetProfile = profiles?.find((p) => p.id === targetId || p.username === targetId);
+    if (myResult.error || targetResult.error) {
+      return NextResponse.json({ error: 'Unable to verify block relationships.' }, { status: 503 });
+    }
+    const myProfile = myResult.data;
+    const targetProfile = targetResult.data;
+    if (!myProfile || !targetProfile) {
+      return NextResponse.json({ error: 'Target user not found.' }, { status: 404 });
+    }
+    if (targetProfile.id === user.id) {
+      return NextResponse.json({ error: 'You cannot check a block relationship with yourself.' }, { status: 400 });
+    }
 
-    const targetRealId = targetProfile?.id || targetId;
-
-    const myBlocked: string[] = Array.isArray(myProfile?.blocked_users) ? myProfile.blocked_users : [];
+    const targetRealId = targetProfile.id;
+    const myBlocked: string[] = Array.isArray(myProfile.blocked_users) ? myProfile.blocked_users : [];
     const targetBlocked: string[] = Array.isArray(targetProfile?.blocked_users) ? targetProfile.blocked_users : [];
 
     // Check user_blocks table too
@@ -134,13 +146,11 @@ export async function GET(request: NextRequest) {
       blockedByCount,
       usersBlockedCount,
     });
-  } catch (err: any) {
+  } catch (err) {
+    console.error('[BLOCK_STATUS] Relationship lookup failed:', err instanceof Error ? err.name : 'unknown');
     return NextResponse.json({
-      status: 'NOT_BLOCKED',
-      isBlockedByMe: false,
-      blockedByCount: 0,
-      usersBlockedCount: 0,
-      error: err?.message,
-    });
+      error: 'Block status could not be verified safely.',
+      code: 'BLOCK_STATUS_UNAVAILABLE',
+    }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
   }
 }

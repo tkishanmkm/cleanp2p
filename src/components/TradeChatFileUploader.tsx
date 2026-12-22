@@ -155,7 +155,7 @@ export default function TradeChatFileUploader({
               {uploading ? 'Uploading...' : 'Attach File'}
               <input
                 type="file"
-                accept="image/*,video/mp4,video/webm,application/pdf,.doc,.docx"
+                accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,application/pdf,.doc,.docx"
                 className="hidden"
                 onChange={handleFileUpload}
                 disabled={uploading}

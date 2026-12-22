@@ -12,6 +12,8 @@ const migration = read('supabase/migrations/20261102195301_repair_withdrawal_end
 assert.ok(quote.includes('getWithdrawalFeeMultiplier'));
 assert.ok(quote.includes('withdrawal_fee_multiplier'));
 assert.ok(quote.includes('getLiveUsdPrice'));
+assert.ok(quote.includes('multiplyPositiveDecimalStringsCeil(amount, String(price), 2)'));
+assert.ok(quote.includes('Promise<string>'));
 assert.ok(quote.includes("cache: 'no-store'"));
 assert.ok(quote.includes('AbortSignal.timeout'));
 assert.ok(quote.includes('feeCryptoText'));
@@ -39,6 +41,8 @@ assert.ok(service.includes('strictAmount.decimal'));
 assert.ok(service.includes('p_fee: feeInfo.feeCryptoText'));
 assert.ok(service.includes('WITHDRAWAL_FEE_QUOTE_UNAVAILABLE'));
 assert.ok(service.includes('calculateWithdrawalUsdEquivalent(assetSymbol, strictAmount.decimal)'));
+assert.ok(service.includes('p_usd_equivalent: usdEquivalentText'));
+assert.ok(service.includes("BigInt(usdEquivalentText.replace('.', '')) < 500n"));
 assert.ok(migration.includes('v_settings.withdrawal_fee_multiplier'));
 assert.ok(activeDialog.includes('const ENABLED_WITHDRAWAL_NETWORKS: Record<string, string[]> = {};'));
 

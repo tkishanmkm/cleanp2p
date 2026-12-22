@@ -49,6 +49,7 @@ async function resolveUserId(req: NextRequest): Promise<string | null> {
 }
 
 import { getOrDeriveUserDepositAddresses } from '@/lib/hd-derivation-engine';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
@@ -56,6 +57,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'wallet:get_deposit_address',
+      userId,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     const result = await getOrDeriveUserDepositAddresses(userId);
 
@@ -76,8 +85,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         USDT_TRC20: result.addresses.USDT_TRC20,
       },
     });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message || 'Failed to retrieve deposit address' }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to retrieve deposit address' }, { status: 500 });
   }
 }
 

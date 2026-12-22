@@ -1,0 +1,76 @@
+name: WayOnes disposable PostgreSQL 17 custody and production migration rehearsal
+
+on:
+  push:
+    branches:
+      - wayones/full-app-production-closure-20261219
+      - wayones/full-app-production-closure-reconciled-20261220
+    paths:
+      - ".github/workflows/wayones-custody-pg17-rehearsal.yml"
+      - "supabase/migrations/**"
+      - "supabase/rollbacks/**"
+      - "tests/rehearsal-*.pg17.mjs"
+      - "tests/pg17-runtime.mjs"
+      - "tests/custody-approval-*.test.mjs"
+      - "tests/custody-schema-migration-preflight.test.mjs"
+      - "tests/p2p-helper-rpc-least-privilege.test.mjs"
+      - "tests/p2p-anti-spam-and-fraud-controls.test.ts"
+      - "tests/withdrawal-usd-equivalent.test.ts"
+      - "src/lib/p2p-safety/**"
+      - "src/lib/security/decimal-currency.ts"
+      - "package.json"
+      - "package-lock.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wayones-custody-pg17-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  custody-pg17:
+    name: Disposable PostgreSQL 17 custody and migration rehearsals
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      PG17_BIN: /usr/lib/postgresql/17/bin
+      PG17_BIN_DIR: /usr/lib/postgresql/17/bin
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.20.0
+          cache: npm
+
+      - name: Install PostgreSQL 17 server binaries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get update
+          sudo apt-get install -y postgresql-17
+
+      - name: Install locked project dependencies
+        run: npm ci
+
+      - name: Validate migration version prefixes
+        run: node scripts/check-migration-versions.mjs
+
+      - name: Run two-phase approval and lock-order contracts
+        run: node --test tests/custody-approval-two-phase-reservation.test.mjs tests/custody-approval-consumption-lock-order.test.mjs tests/custody-schema-migration-preflight.test.mjs
+
+      - name: Run disposable PostgreSQL 17 custody migration rehearsal
+        run: node --test tests/rehearsal-mainnet-custody-signer.pg17.mjs
+
+      - name: Run custody Vault export-control rehearsal
+        run: node --test tests/rehearsal-custody-vault-deny-exportable-secrets.pg17.mjs
+
+      - name: Run complete PostgreSQL 17 migration and release rehearsal matrix
+        run: npm run test:pg17

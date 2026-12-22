@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { runDepositIngestion } from '@/jobs/depositIngestion';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,17 @@ async function runCanonicalDepositListener(request: NextRequest) {
 
   if (!auth.authorized) {
     return NextResponse.json({ success: false, error: 'Unauthorized worker invocation.' }, { status: 401 });
+  }
+
+  if (!resolveWorkerFeatureFlags(process.env).depositIngestion) {
+    return NextResponse.json(
+      {
+        success: false,
+        code: 'DEPOSIT_INGESTION_DISABLED',
+        error: 'Deposit candidate ingestion is disabled until the ingestion worker is explicitly enabled.',
+      },
+      { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+    );
   }
 
   try {

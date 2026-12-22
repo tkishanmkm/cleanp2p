@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { readBoundedJsonObject } from "@/lib/security/bounded-json";
+import { enforceApiRateLimit } from "@/lib/security/api-rate-limit";
 import {
   pauseAllAds,
   resumeAllAds,
@@ -25,7 +27,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json().catch(() => ({}));
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'admin:platform_controls_bulk',
+      userId: auth.adminId,
+      maxRequests: 20,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
+    const parsedBody = await readBoundedJsonObject(req, 8192);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ success: false, error: parsedBody.error }, { status: parsedBody.status });
+    }
+    const body = parsedBody.data;
     const { action } = body;
 
     const adminEmail = auth.adminEmail || "";
@@ -33,6 +47,12 @@ export async function POST(req: NextRequest) {
 
     if (!action || typeof action !== "string") {
       return NextResponse.json({ success: false, error: "Missing or invalid bulk action parameter." }, { status: 400 });
+    }
+
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    if (["ban_all_users", "restrict_all_users"].includes(action) &&
+        (reason.length < 10 || reason.length > 2000)) {
+      return NextResponse.json({ success: false, error: "A reason between 10 and 2000 characters is required for account restrictions." }, { status: 400 });
     }
 
     switch (action) {
@@ -83,7 +103,7 @@ export async function POST(req: NextRequest) {
       }
 
       case "ban_all_users": {
-        const res = await banAllUsers(adminId, adminEmail, body.reason);
+        const res = await banAllUsers(adminId, adminEmail, reason);
         return NextResponse.json({
           success: res.success,
           action,
@@ -117,7 +137,7 @@ export async function POST(req: NextRequest) {
       }
 
       case "restrict_all_users": {
-        const res = await restrictAllUsers(adminId, adminEmail, body.reason);
+        const res = await restrictAllUsers(adminId, adminEmail, reason);
         return NextResponse.json({
           success: res.success,
           action,
@@ -155,6 +175,6 @@ export async function POST(req: NextRequest) {
     }
   } catch (err: any) {
     console.error("[POST /api/admin/platform-controls/bulk] Error:", err);
-    return NextResponse.json({ success: false, error: err.message || "Internal server error" }, { status: 500 });
+    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 });
   }
 }

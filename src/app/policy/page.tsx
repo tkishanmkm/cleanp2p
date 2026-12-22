@@ -97,7 +97,7 @@ export default function PolicyPage() {
                   <li>{<LocalizedText value={"Facial verification information;"} />}</li>
                   <li>{<LocalizedText value={"Verification status and related compliance information."} />}</li>
                 </ul>
-                <p className="mt-2 text-xs text-slate-500">
+                <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
                   {<LocalizedText value={"\r\n                  KYC information may be processed by our identity-verification providers on our behalf and in accordance with applicable data-processing arrangements and applicable law.\r\n                "} />}</p>
               </div>
 
@@ -136,7 +136,7 @@ export default function PolicyPage() {
                   <li>{<LocalizedText value={"Off-chain ledger transactions;"} />}</li>
                   <li>{<LocalizedText value={"Escrow settlement records."} />}</li>
                 </ul>
-                <p className="mt-2 text-xs text-slate-500">
+                <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
                   {<LocalizedText value={"\r\n                  Blockchain transactions may be publicly visible on the relevant blockchain network and may be permanent or difficult to remove. Information recorded on a public blockchain may therefore remain accessible independently of Wayones.\r\n                "} />}</p>
               </div>
 
@@ -156,7 +156,7 @@ export default function PolicyPage() {
                   <li>{<LocalizedText value={"Other files uploaded to a trade or dispute;"} />}</li>
                   <li>{<LocalizedText value={"Communications submitted during dispute resolution."} />}</li>
                 </ul>
-                <p className="mt-2 text-xs text-slate-500">{<LocalizedText value={"Users should not submit unnecessary sensitive information through trade rooms, chat, support tickets, or dispute submissions."} />}</p>
+                <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">{<LocalizedText value={"Users should not submit unnecessary sensitive information through trade rooms, chat, support tickets, or dispute submissions."} />}</p>
               </div>
 
               <div className="bg-slate-50 dark:bg-[#151a2d] p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800">
@@ -184,7 +184,7 @@ export default function PolicyPage() {
                   <li>{<LocalizedText value={"Security events;"} />}</li>
                   <li>{<LocalizedText value={"Information relating to suspicious or abnormal activity."} />}</li>
                 </ul>
-                <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">
                   {<LocalizedText value={"\r\n                  We use this information primarily to secure accounts, detect fraud, prevent abuse, investigate suspicious activity, and protect Wayones and its users.\r\n                "} />}</p>
               </div>
             </div>
@@ -257,7 +257,7 @@ export default function PolicyPage() {
               </ul>
               <p className="pt-2 font-medium text-amber-600 dark:text-amber-400">
                 {<LocalizedText value={"\r\n                Users are responsible for providing complete and accurate evidence within the applicable dispute deadline.\r\n              "} />}</p>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 {<LocalizedText value={"\r\n                If a user fails to provide requested evidence or documentation within the required timeframe, Wayones may make a determination based on the information available at that time. Wayones does not guarantee that a particular party will receive a favorable dispute outcome and does not act as a court, arbitrator, bank, payment institution, or legal representative of either party merely by providing a platform-based dispute process.\r\n              "} />}</p>
             </div>
           </section>
@@ -276,7 +276,7 @@ export default function PolicyPage() {
               <li><strong>{<LocalizedText value={"Consent:"} />}</strong> {<LocalizedText value={" where we request and obtain your consent for a particular processing activity;"} />}</li>
               <li><strong>{<LocalizedText value={"Protection of rights and safety:"} />}</strong> {<LocalizedText value={" where processing is necessary to protect users, Wayones, or other persons."} />}</li>
             </ul>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               {<LocalizedText value={"\r\n              Where we rely on consent, you may withdraw consent where permitted by law. Withdrawal of consent does not affect the lawfulness of processing carried out before withdrawal.\r\n            "} />}</p>
           </section>
 
@@ -342,7 +342,7 @@ export default function PolicyPage() {
               <li>{<LocalizedText value={"Fraud and abuse detection;"} />}</li>
               <li>{<LocalizedText value={"Secure infrastructure and storage controls."} />}</li>
             </ul>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               {<LocalizedText value={"\r\n              Sensitive authentication secrets, including applicable TOTP/2FA information, are stored using appropriate security controls. You should use a strong, unique password, enable 2FA where available, protect your authentication credentials, and immediately notify Wayones if you suspect unauthorized access to your account.\r\n            "} />}</p>
           </section>
 
@@ -354,7 +354,7 @@ export default function PolicyPage() {
               <span className="text-amber-500 font-mono">10.</span> {<LocalizedText value={" Data Retention\r\n            "} />}</h2>
             <p>
               {<LocalizedText value={"\r\n              We retain Personal Data for as long as reasonably necessary to provide the Services, maintain account and transaction records, resolve disputes, prevent fraud and abuse, meet legal and regulatory obligations, maintain financial and accounting records, enforce agreements and policies, protect our legitimate interests, or resolve claims or legal proceedings.\r\n            "} />}</p>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               {<LocalizedText value={"\r\n              Certain information may be retained after account closure where required by law or reasonably necessary for compliance, fraud prevention, dispute resolution, security, accounting, or legal purposes. Blockchain transactions may be permanently recorded on public blockchain networks and generally cannot be deleted or modified by Wayones.\r\n            "} />}</p>
           </section>
 
@@ -375,7 +375,7 @@ export default function PolicyPage() {
               <li>{<LocalizedText value={"The right to withdraw consent where processing is based on consent;"} />}</li>
               <li>{<LocalizedText value={"The right to lodge a complaint with an applicable data-protection authority."} />}</li>
             </ul>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               {<LocalizedText value={"\r\n              These rights are not absolute and may be subject to legal, regulatory, security, fraud-prevention, contractual, or other legitimate restrictions (for example, retention of certain transaction and compliance records).\r\n            "} />}</p>
           </section>
 
@@ -457,7 +457,7 @@ export default function PolicyPage() {
                   {<LocalizedText value={"\r\n                  support@wayones.com\r\n                "} />}</a>
               </p>
             </div>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               {<LocalizedText value={"\r\n              When submitting a privacy request, we may request sufficient information to verify your identity and protect your account and Personal Data from unauthorized disclosure. Information collected solely to verify a privacy request will be used for verification and related security purposes.\r\n            "} />}</p>
           </section>
 
@@ -482,13 +482,13 @@ export default function PolicyPage() {
                 {<LocalizedText value={"\r\n                Wayones collects and processes Personal Data primarily to provide a secure P2P trading, escrow, transaction, identity-verification, and dispute-resolution environment.\r\n              "} />}</p>
               <p className="text-slate-600 dark:text-slate-400 text-xs leading-relaxed">
                 {<LocalizedText value={"\r\n                Wayones does not sell, rent, or monetize Personal Data as a commercial data product. However, information may be disclosed or processed where reasonably necessary to operate the Services, comply with legal and regulatory obligations, prevent fraud and abuse, protect users and the platform, resolve disputes, enforce our agreements, or use authorized service providers.\r\n              "} />}</p>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 {<LocalizedText value={"\r\n                Nothing in this Privacy Notice is intended to exclude, restrict, or waive any right, remedy, liability, or obligation that cannot lawfully be excluded or restricted under applicable law.\r\n              "} />}</p>
             </div>
           </section>
 
           {/* Bottom Back to Home / Terms Link */}
-          <div className="border-t border-slate-200 dark:border-[#1e2640] pt-6 flex flex-wrap justify-between items-center gap-4 text-xs text-slate-500">
+          <div className="border-t border-slate-200 dark:border-[#1e2640] pt-6 flex flex-wrap justify-between items-center gap-4 text-xs text-slate-600 dark:text-slate-400">
             <Link href="/" className="hover:text-amber-600 dark:hover:text-amber-400 underline">
               {<LocalizedText value={"\r\n              &larr; Back to Home\r\n            "} />}</Link>
             <div className="flex gap-4">

@@ -71,7 +71,7 @@ export async function getAuthoritativeAssetUsdPrice(cryptoCode: string): Promise
 
     const res = await fetch(
       `https://api.coingecko.com/api/v3/simple/price?ids=${coinGeckoId}&vs_currencies=usd`,
-      { next: { revalidate: 60 } }
+      { next: { revalidate: 60 }, signal: AbortSignal.timeout(8_000) }
     );
 
     if (res.ok) {
@@ -87,7 +87,9 @@ export async function getAuthoritativeAssetUsdPrice(cryptoCode: string): Promise
 
   // 3. Try live Binance API
   try {
-    const res = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${asset}USDT`);
+    const res = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${asset}USDT`, {
+      signal: AbortSignal.timeout(8_000),
+    });
     if (res.ok) {
       const data = await res.json();
       if (data && data.price) {

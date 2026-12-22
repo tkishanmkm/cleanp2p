@@ -13,6 +13,7 @@ function mockFetch(options: {
   tip?: number;
   blockHash?: string;
   canonicalBlockHash?: string;
+  vin?: unknown[];
 } = {}) {
   const calls: string[] = [];
   const defaultBlockHash = 'c'.repeat(64);
@@ -32,6 +33,10 @@ function mockFetch(options: {
         block_height: options.height ?? 100,
         block_hash: options.blockHash ?? defaultBlockHash,
       },
+      vin: options.vin ?? [
+        { prevout: { scriptpubkey_address: 'bc1qsourcewallet1' } },
+        { prevout: { scriptpubkey_address: 'bc1qsourcewallet2' } },
+      ],
       vout: [{ scriptpubkey_address: options.address ?? address, value: options.value ?? 250_000_000 }],
     });
   };
@@ -41,8 +46,27 @@ function mockFetch(options: {
 test('verifies chain-derived address, output amount, block and confirmations', async () => {
   const { fetcher, calls } = mockFetch();
   const result = await verifyUtxoDepositOutput('BTC', txid, address, 0, fetcher);
-  assert.deepEqual(result, { txid, address, outputIndex: 0, amount: '2.5', confirmations: 21, blockHeight: 100, blockHash: 'c'.repeat(64) });
+  assert.deepEqual(result, {
+    txid,
+    address,
+    outputIndex: 0,
+    amount: '2.5',
+    confirmations: 21,
+    blockHeight: 100,
+    blockHash: 'c'.repeat(64),
+    fromAddresses: ['bc1qsourcewallet1', 'bc1qsourcewallet2'],
+  });
   assert.match(calls[0], /^https:\/\/mempool\.space\/api\/tx\//);
+});
+
+test('rejects a UTXO transaction when any input prevout source address is missing', async () => {
+  const { fetcher } = mockFetch({
+    vin: [
+      { prevout: { scriptpubkey_address: 'bc1qsourcewallet1' } },
+      { prevout: {} },
+    ],
+  });
+  assert.equal(await verifyUtxoDepositOutput('BTC', txid, address, 0, fetcher), null);
 });
 
 test('rejects unconfirmed transactions even when caller claims confirmations', async () => {

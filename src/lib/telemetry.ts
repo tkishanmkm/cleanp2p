@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { buildPseudonymizedIpHint } from '@/lib/security/client-ip';
 
 export interface SecurityTelemetryPayload {
   userId?: string | null;
@@ -28,11 +29,7 @@ export function extractClientTelemetry(req: NextRequest | Request): Partial<Secu
 
   if ('headers' in req) {
     const headers = req.headers;
-    ip = 
-      headers.get('cf-connecting-ip') ||
-      headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-      headers.get('x-real-ip') ||
-      '127.0.0.1';
+    ip = buildPseudonymizedIpHint(req);
     
     userAgent = headers.get('user-agent') || 'unknown';
     language = headers.get('accept-language')?.split(',')[0] || 'en';

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { hasAnyWorkerFeatureEnabled, resolveWorkerFeatureFlags } from '../src/jobs/worker-config';
 
 const off = {
@@ -26,6 +27,15 @@ test('the generic standalone-worker switch cannot enable financial workers', () 
   assert.deepEqual(flags, off);
 });
 
+test('standalone worker launch through the package node -e wrapper actually enters the daemon', () => {
+  const workerSource = readFileSync('src/worker.ts', 'utf8');
+  const packageJson = JSON.parse(readFileSync('package.json', 'utf8')) as { scripts?: Record<string, string> };
+  assert.match(workerSource, /process\.env\.RUN_STANDALONE_WORKER === 'true'/);
+  assert.doesNotMatch(workerSource, /require\.main === module/);
+  assert.match(packageJson.scripts?.['start:worker'] || '', /RUN_STANDALONE_WORKER='true'.*require\('\.\/dist\/worker\.js'\)/);
+  assert.match(packageJson.scripts?.['workers:start'] || '', /RUN_STANDALONE_WORKER='true'.*require\('\.\/dist\/worker\.js'\)/);
+});
+
 test('withdrawal requires explicit enable, broadcast approval and settlement approval', () => {
   assert.equal(resolveWorkerFeatureFlags({ WAYONES_WORKER_ENABLE_WITHDRAWAL: 'true' }).withdrawal, false);
   assert.equal(resolveWorkerFeatureFlags({
@@ -47,6 +57,26 @@ test('deposit confirmation requires a distinct approval to credit user balances'
     WAYONES_WORKER_ENABLE_DEPOSIT_CONFIRMATIONS: 'true',
     WAYONES_WORKER_DEPOSIT_CREDIT_APPROVED: 'true',
   }).depositConfirmations, true);
+});
+
+test('production funds-moving workers remain disabled until signer and screening integrations are released', () => {
+  const flags = resolveWorkerFeatureFlags({
+    NODE_ENV: 'production',
+    WAYONES_WORKER_ENABLE_DEPOSIT_CONFIRMATIONS: 'true',
+    WAYONES_WORKER_DEPOSIT_CREDIT_APPROVED: 'true',
+    WAYONES_WORKER_ENABLE_WITHDRAWAL: 'true',
+    WAYONES_WORKER_WITHDRAWAL_BROADCAST_APPROVED: 'true',
+    WAYONES_WORKER_WITHDRAWAL_SETTLEMENT_APPROVED: 'true',
+    WAYONES_WORKER_ENABLE_DEPOSIT_SWEEPER: 'true',
+    WAYONES_WORKER_SWEEP_BROADCAST_APPROVED: 'true',
+    WAYONES_WORKER_ENABLE_P2P_EXPIRY: 'true',
+    WAYONES_WORKER_P2P_SETTLEMENT_APPROVED: 'true',
+  });
+  assert.equal(flags.p2pExpiry, false);
+  assert.equal(flags.depositConfirmations, false);
+  assert.equal(flags.withdrawal, false);
+  assert.equal(flags.depositSweeper, false);
+  assert.equal(flags.p2pExpiry, false);
 });
 
 test('sweeps and expiry settlement need distinct approval gates', () => {

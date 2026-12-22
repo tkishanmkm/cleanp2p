@@ -26,20 +26,20 @@ export function UserProfileCard({ userId }: { userId: string }) {
   }
 
   return (
-    <div className="space-y-4 border border-border p-6 rounded-xl bg-card text-card-foreground">
-      <div>
-        <h3 className="text-lg font-bold">@{profile?.username || "trader"}</h3>
+    <div className="min-w-0 space-y-4 border border-border p-6 rounded-xl bg-card text-card-foreground transition-all duration-200 motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-md">
+      <div className="min-w-0">
+        <h3 className="min-w-0 max-w-full truncate whitespace-nowrap text-base sm:text-lg font-bold" title={`@${profile?.username || "trader"}`}>@{profile?.username || "trader"}</h3>
         <p className="text-sm text-muted-foreground">{<LocalizedText value="Member Since" after=" " />}{profile?.created_at ? new Date(profile.created_at).toLocaleDateString(appLocaleForFormatting) : "N/A"}</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 pt-4 border-t border-border">
-        <div>
+      <div className="grid min-w-0 grid-cols-2 gap-4 pt-4 border-t border-border">
+        <div className="min-w-0">
           <span className="text-xs text-muted-foreground">{<LocalizedText value={"Username"} />}</span>
-          <p className="font-medium">@{profile?.username || "trader"}</p>
+          <p className="min-w-0 max-w-full truncate whitespace-nowrap font-medium" title={`@${profile?.username || "trader"}`}>@{profile?.username || "trader"}</p>
         </div>
-        <div>
+        <div className="min-w-0">
           <span className="text-xs text-muted-foreground">{<LocalizedText value={"Country"} />}</span>
-          <p className="font-medium">{profile?.country || "Global"}</p>
+          <p className="min-w-0 truncate font-medium">{profile?.country || "Global"}</p>
         </div>
         <div>
           <span className="text-xs text-muted-foreground">{<LocalizedText value={"Member Since"} />}</span>

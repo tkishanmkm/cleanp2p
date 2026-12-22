@@ -413,8 +413,8 @@ export default function ProfilePage() {
       </Link>
       {/* Account Owner Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-6 bg-card border border-border rounded-3xl gap-4 shadow-xl">
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="min-w-0 w-full flex-1">
+          <div className="flex min-w-0 items-center gap-2.5 flex-wrap">
             <h1 className="text-2xl font-bold text-foreground">{t('profilePage.accountOwner')}</h1>
             <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
               {t('profilePage.privateProfile')}
@@ -427,7 +427,7 @@ export default function ProfilePage() {
               <ExternalLink className="h-3 w-3" />
             </Link>
           </div>
-          <p className="text-xs text-muted-foreground mt-1">
+          <p className="mt-1 max-w-full truncate whitespace-nowrap text-xs text-muted-foreground" title={t('profilePage.loggedInAs').replace('{username}', account.username).replace('{email}', account.email)}>
             {t('profilePage.loggedInAs').replace('{username}', account.username).replace('{email}', account.email)}
           </p>
         </div>
@@ -506,9 +506,9 @@ export default function ProfilePage() {
                 <span className="text-muted-foreground">{t('profilePage.legalName')}</span>
                 <span className="font-semibold text-foreground">{account.full_name}</span>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-border">
-                <span className="text-muted-foreground">{t('profilePage.usernameHandle')}</span>
-                <span className="font-mono font-semibold text-primary">@{account.username}</span>
+              <div className="flex min-w-0 items-center justify-between gap-3 py-1.5 border-b border-border">
+                <span className="shrink-0 text-muted-foreground">{t('profilePage.usernameHandle')}</span>
+                <span className="min-w-0 max-w-[65%] truncate text-right font-mono font-semibold text-primary" title={"@" + account.username}>@{account.username}</span>
               </div>
               <div className="flex justify-between py-1.5 border-b border-border">
                 <span className="text-muted-foreground">{t('profilePage.emailAddress')}</span>

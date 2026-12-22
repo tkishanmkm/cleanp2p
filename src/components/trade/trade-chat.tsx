@@ -14,6 +14,7 @@ import { addReceiptToTrade, claimFundsForTrade } from '@/lib/wallet';
 import { compressImage } from '@/lib/media-compression';
 import { cn, toDate } from '@/lib/utils';
 import { insertPaxonesSystemMessage, checkOffPlatformMessage, extractUrls, formatCryptoAmount } from '@/lib/trade-system-messages';
+import { analyzeP2PMessageFraudSignals } from '@/lib/p2p-safety/chat-fraud-signals';
 import {
   formatLocalizedTradeSystemMessage,
   getTradeSystemMessageBadge,
@@ -669,13 +670,32 @@ export function TradeChat({
 
   const getMediaDisplayUrl = (url?: string) => {
     if (!url) return '';
-    if (url.startsWith('/api/') || url.startsWith('data:') || url.startsWith('blob:')) {
-      return url;
+    const trimmed = url.trim();
+    if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return '';
+    if (trimmed.startsWith('/api/')) {
+      return trimmed;
     }
-    if (url.includes('backblazeb2.com') || url.startsWith('trades/')) {
-      return `/api/trade/media?url=${encodeURIComponent(url)}`;
+    if (trimmed.startsWith('blob:')) {
+      return trimmed;
     }
-    return url;
+    if (/^data:image\/(?:png|jpeg|jpg|gif|webp);base64,/i.test(trimmed)) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('trades/')) {
+      return `/api/trade/media?url=${encodeURIComponent(trimmed)}`;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' && (parsed.hostname.endsWith('.backblazeb2.com') || parsed.hostname === 'backblazeb2.com')) {
+        return `/api/trade/media?url=${encodeURIComponent(trimmed)}`;
+      }
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return trimmed;
+      }
+    } catch {
+      return '';
+    }
+    return '';
   };
 
   const { timezone } = useUserTimezone();
@@ -1071,15 +1091,25 @@ export function TradeChat({
       return;
     }
 
-    // Security Check: Off-platform communication detection
+    // Security Check: Off-platform communication & P2P scam signal detection
     const offPlatformCheck = checkOffPlatformMessage(newMessage);
-    if (offPlatformCheck.isBlocked) {
+    const scamSignals = analyzeP2PMessageFraudSignals(newMessage);
+    if (offPlatformCheck.isBlocked || scamSignals.length > 0) {
+      const scamWarning = scamSignals.includes('UPI_PIN_OR_QR_TRAP')
+        ? t('p2pSafety.goldenRuleUpiPin')
+        : scamSignals.includes('REMOTE_ACCESS_SCAM')
+          ? t('p2pSafety.goldenRuleUpiPin')
+          : scamSignals.includes('SUPPORT_OR_ESCROW_IMPERSONATION')
+            ? t('p2pSafety.goldenRuleSupportAuth')
+            : scamSignals.includes('CANCEL_AFTER_PAYMENT_PRESSURE')
+              ? t('p2pSafety.goldenRuleNoCancelPaid')
+              : offPlatformCheck.matchedTerm
+                ? t('tradeChat.blockedContactTerm').replace('{term}', String(offPlatformCheck.matchedTerm))
+                : t('tradeChat.offPlatformProhibited');
       toast({
         variant: 'destructive',
         title: t('tradeChat.messageBlockedTitle'),
-        description: offPlatformCheck.matchedTerm
-          ? t('tradeChat.blockedContactTerm').replace('{term}', String(offPlatformCheck.matchedTerm))
-          : t('tradeChat.offPlatformProhibited')
+        description: scamWarning,
       });
 
       // Insert official Wayones System Message warning to chat

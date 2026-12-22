@@ -17,10 +17,13 @@ test('provider probe configuration is fetched separately from custody readiness'
   assert.equal(source.includes("custodyReadiness.provider_endpoints"), false);
 });
 
-test('worker invocation validates a dedicated Vault token before claiming the lease', () => {
-  assert.match(source, /x-wayones-cron-token/);
-  assert.match(source, /validate_wallet_cron_token/);
-  assert.ok(source.indexOf('validate_wallet_cron_token') < source.indexOf('claim_wallet_cron_lease'));
+test('worker invocation validates a timestamped, one-time HMAC before claiming the lease', () => {
+  assert.match(source, /x-wayones-cron-timestamp/);
+  assert.match(source, /x-wayones-cron-request-id/);
+  assert.match(source, /x-wayones-cron-signature/);
+  assert.match(source, /verify_wallet_cron_signature/);
+  assert.doesNotMatch(source, /x-wayones-cron-token|validate_wallet_cron_token/);
+  assert.ok(source.indexOf('verify_wallet_cron_signature') < source.indexOf('claim_wallet_cron_lease'));
   assert.match(source, /claim_wallet_cron_lease/);
   assert.match(source, /release_wallet_cron_lease/);
 });

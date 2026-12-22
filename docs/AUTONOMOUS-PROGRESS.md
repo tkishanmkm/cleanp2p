@@ -1,6 +1,60 @@
 # Paxones Autonomous Production-Readiness Progress
 
-## Additional financial/custody regression and remote security audit — 2026-12-12
+## Phase V ├óΓé¼ΓÇ¥ Didit Test-Webhook Handling, KYC Data Minimisation & Monotonic State Hardening ├óΓé¼ΓÇ¥ 2026-12-17
+
+- **Didit Readiness Verdict:** `NOT READY` (`https://wayones.onrender.com/api/webhooks/didit` on live commit `445458fd` still returns HTTP `410 KYC_PROVIDER_RETIRED`; PR #112 / release branch not yet merged/deployed; `20261217100000` migration & `KYC_DOCUMENT_FINGERPRINT_SECRET` pending rollout; `WAYONES_DISABLE_DIDIT_KYC` stays `true`; live webhook disabled in Didit Console until deployment).
+- **Changes Applied Locally on `wayones/production-hardening-20261215`:**
+  - `src/app/api/webhooks/didit/route.ts`: added signed `X-Didit-Test-Webhook: true` acknowledgment (HTTP `200`, `{ received: true, test_webhook: true }`) strictly after `WAYONES_DISABLE_DIDIT_KYC`, rate limit, bounded body check (2 MiB / fatal UTF-8), timestamp freshness, HMAC V2 canonical / V1 raw signature, `DIDIT_APPLICATION_ID`, `DIDIT_WORKFLOW_ID` (stable ID, rejecting version UUID substitution), and `DIDIT_ENVIRONMENT` validation ├óΓé¼ΓÇ¥ strictly before DB connection, session lookup, event claim, or state mutation.
+  - `src/lib/security/kyc-fingerprint.ts` + `supabase/migrations/20261217100000_kyc_identity_fingerprint_minimisation.sql`: stopped persisting raw `profiles.id_document_number` and unnecessary street addresses (`address`, `address_street`, `is_address_locked`); computes normalized keyed HMAC-SHA256 via `KYC_DOCUMENT_FINGERPRINT_SECRET` (>= 32 bytes, fail-closed `503` if absent when `document_number` present) checked against & atomically persisted in private service-role-only `public.kyc_identity_fingerprints`; enforced out-of-order non-expiry downgrade protection in both `webhooks/didit/route.ts` and `apply_didit_webhook_state`.
+  - Documented `KYC_DOCUMENT_FINGERPRINT_SECRET=` in `.env.example`, `docs/environment-configuration.md`, and updated `docs/production/22-didit-only-environment-setup-20261215.md` with published Didit app (`fe1fdfcb-...`) and stable workflow (`5558747f-...`).
+  - Added runtime Didit webhook & PII minimisation suite `tests/didit-webhook-runtime.test.ts` (9/9), updated `tests/didit-webhook-security-contract.test.mjs`, and added PG17 SQL rehearsal `tests/rehearsal-kyc-fingerprint-minimisation.pg17.mjs`.
+
+## Phase IV ├óΓé¼ΓÇ¥ P2P Anti-Spam, Three-Active-Trade Cap, Advertiser Reliability, Fraud Defense & Localized Safety Guides ├óΓé¼ΓÇ¥ 2026-12-17
+
+- **Launch Verdicts:**
+  - `WAYONES P2P ANTI-SPAM AND FRAUD PROTECTION: COMPLETE` (local implementation, DB rehearsals, 11-locale guides, and automated tests verified)
+  - `WAYONES P2P COMMERCIAL READINESS: NOT READY` (`2026121709*` & `20261216*` DDL not yet applied to prod `eaiwgfxoiwxepinvcykg`, new build not deployed to Render `wayones`, live `prevent_transfers`/`prevent_new_trades` drift, plus external custody/KYT/TRON 2nd RPC/backup/HIBP/Didit gates)
+- **PostgreSQL & Security Work Applied Locally (`638` valid migration files checked):**
+  - `supabase/migrations/20261217090000_p2p_three_active_trade_cap_and_capacity_ads.sql`: overrides `>= 20` forward-only with atomic **3-active-trade limit** across buyer/seller roles, coins, fiats, disputes, and inconsistent terminal states (`p2p_is_trade_consistently_terminal`, deterministic profile lock ordering, `ACTIVE_TRADE_LIMIT_REACHED`, capacity-only ad pause `active_trade_cap` & automatic restore only when healthy and not manually/admin/cooldown paused). Preserves `20261020100000_enforce_user_active_trade_limit.sql` intact.
+  - `supabase/migrations/20261217091000_p2p_reliability_strikes_cancellations_reputation_appeals.sql`: adds `p2p_policy_config`, `p2p_responsibility_events`, `p2p_user_restrictions`, `p2p_appeals`, `p2p_enforcement_audit_logs`; implements 3-strike 7d seller non-response (`6h` -> `12h` -> `24h + admin review`), buyer 3 at-fault cancels in 24h (`24h` `buy_only`), consecutive unpaid timeouts, no-fault exclusion (`p2p_no_fault_excluded_from_strikes`), `compute_user_p2p_30d_reputation(uuid)` (`80%` floor after `5` orders), and penalty-free `submit_p2p_appeal`. Preserves separate `record_ad_offline_open_attempt(text,text)`.
+  - `supabase/migrations/20261217092000_p2p_ad_spam_guard_and_fraud_evidence_registry.sql`: enforces max `3` active ads per direction/asset/fiat pair, configurable total cap (`10`), duplicate price+limit blocking, and SHA-256 UTR/receipt reuse + payer-name mismatch tracking (`p2p_payment_reference_claims`).
+- **Application Runtime, UI, Console & 11-Locale Guide Work:**
+  - Created `src/lib/p2p-safety/p2p-policy.ts` and client-safe `src/lib/p2p-safety/chat-fraud-signals.ts`; wired trade creation guards, `recordP2PCancellationAttribution`, ad publish guards, error scrubbing, and `enforceApiRateLimit` across trade-create, ad-create/edit/toggle, and P2P action alias routes; added `/api/p2p/safety-status`, `/api/p2p/appeals`, `/api/trades/[tradeId]/payment-proof`, `/api/admin/p2p/risk` (full-admin 2FA + `FULL_ADMIN_REQUIRED` + audit log), and `/adminnarayan/p2p-risk`.
+  - Wired `analyzeP2PMessageFraudSignals` into `src/components/trade/trade-chat.tsx` and mounted `P2PSafetyBanner` on `/buy`, `/sell`, `/my-ads`, `/ad/[adId]`, and `/trade/[id]`.
+  - Authored `src/lib/guides/p2p-scam-guides.ts`, `ScamSafetyGuideTemplate.tsx`, `GuidesHubContent.tsx`, `CoreGuideSafetyFooter.tsx`, upgraded all 6 core guides, created 10 new dedicated scam & P2P policy guides (`/guides/*`), translated all `p2pSafety` & `p2pGuides` keys across all 11 locales (including Arabic RTL) with official Binance/Bybit/Bitget/NPCI/RBI citations (`Last reviewed: December 17, 2026`).
+  - Created tests (`tests/p2p-anti-spam-and-fraud-controls.test.ts`, `tests/rehearsal-p2p-safety-controls.pg17.mjs`, `e2e/p2p-safety-guides.spec.ts`) and all 6 Section 14 audit/policy docs (`WAYONES-P2P-ANTI-SPAM-AND-RATE-LIMIT-AUDIT.md`, `WAYONES-P2P-FRAUD-AND-SCAM-THREAT-MODEL.md`, `WAYONES-ADVERTISER-RELIABILITY-AND-COOLDOWN-AUDIT.md`, `WAYONES-P2P-ACTIVE-TRADE-CAP-REHEARSAL.md`, `WAYONES-P2P-USER-SAFETY-POLICY.md`, `WAYONES-P2P-RESTRICTION-AND-APPEAL-POLICY.md`).
+
+## Phase III ├óΓé¼ΓÇ¥ Master Custodial Wallet Signing, KYT/Rate-Limit Hardening & PG17 Lifecycle Rehearsal ├óΓé¼ΓÇ¥ 2026-12-16
+
+- **Launch Verdict:** `WAYONES COMMERCIAL CUSTOMER-FUNDS STATUS: NOT READY` (see [WAYONES-CUSTODIAL-WALLET-FINAL-AUDIT.md](file:///c:/Users/theki/wayones-release-audit-20261215/docs/audits/WAYONES-CUSTODIAL-WALLET-FINAL-AUDIT.md) and all Section 26 deliverables).
+- **Phase III Code, Custody & Security Repairs Applied Locally:**
+  - Upgraded `src/lib/custody/non-exportable-signer.ts`: added `SECP256K1_ORDER`, `SECP256K1_HALF_ORDER`, `LITECOIN_MAINNET_PARAMS`, `isCanonicalLowSEcdsa`, policy rules in `verifySigningIntentPolicy` (KYT ID, per-tx/daily USD caps, destination allowlist, dual non-support admin 2FA quorum above `$2,000`, decoded EVM `transfer` calldata rejecting `approve`, UTXO output/change validation, TRON `raw_data_hex` SHA-256 binding), `verifyReconstructedSignedEnvelope`, and envelope re-verification in `RemoteKmsSignerAdapter`.
+  - Created independent chain signers/verifiers: `src/lib/blockchain/tron-protobuf-signer.ts` (protobuf `txPbToRawDataHex` SHA-256 -> low-S 65-byte `r||s||v` + pubkey recovery + `verifyTronSignedWithdrawalPayload`) and `src/lib/blockchain/chain-signing-rehearsal.ts` (BTC/LTC BIP174 P2WPKH PSBT + EVM EIP-1559 signer harness); upgraded `src/jobs/sweeperWorker.ts` BTC/LTC PSBT checks (`setVersion(2)`, `setLocktime(0)`, `0xfffffffd`, `validateSignaturesOfAllInputs`), `src/lib/blockchain/tron.ts` (`prepareSignedTrc20Transfer` digest/recovery checks & `probeAndVerifyTronQuorum` genesis hash + height convergence).
+  - Hardened `src/lib/compliance/onchain-kyt-screening.ts` (`evaluateKytRiskPolicy` rejects malformed/`NaN` `riskScore` fail-closed as `SCREENING_UNAVAILABLE`) and wired `screenOnchainOperation` in `src/lib/services/withdrawalService.ts` prior to `request_withdrawal_idempotent`.
+  - Hardened `src/lib/platform-guard.ts` (removed caller `userRole === 'admin'` fallback; added suspension/ban/restriction/hold/freeze checks + `is_active_admin_identity`), scrubbed raw `err.message` leak in `src/app/api/wallet/withdraw/route.ts`, and wired `src/lib/security/api-rate-limit.ts` across **29** critical routes.
+  - Enriched `supabase/migrations/20261216100000_create_asset_networks_canonical_registry.sql` with `native_gas_asset`, `address_format`, and `memo_tag_required`; added `tests/custody-chain-signing-psbt-evm-tron.test.ts`, `tests/custody-attack-and-kyt-rehearsal.test.ts`, `tests/api-distributed-rate-limit-wiring.test.mjs`, and `tests/rehearsal-custodial-lifecycle.pg17.mjs` (from-zero HD provisioning, 6-asset deposit/reorg ledger, 4-row orphan quarantine, 10-way concurrent rate limit, 8-role `expire_p2p_trade` RBAC matrix).
+  - Authored all 9 Section 26 custodial audit & production readiness deliverables (`WAYONES-CUSTODIAL-WALLET-FINAL-AUDIT.md`, `WAYONES-CHAIN-SPECIFIC-SIGNING-VERIFICATION.md`, `WAYONES-DEPOSIT-AND-WITHDRAWAL-REHEARSAL.md`, `WAYONES-CUSTODY-ATTACK-TEST-REGISTER.md`, `WAYONES-CUSTODY-SIGNER-PROVIDER-COMPATIBILITY.md`, `WAYONES-FINANCIAL-LEDGER-RECONCILIATION.md`, `WAYONES-CUSTOMER-FUNDS-LAUNCH-CHECKLIST.md`, `WAYONES-CUSTODY-KEY-CEREMONY.md`, `WAYONES-PRODUCTION-DEPLOYMENT-AND-ROLLBACK.md`).
+  - Verified full post-edit local suite (`.\scripts\agentic-quality-gate.ps1`, 11 PG17 rehearsals, unit/contract suites, worker/Next.js builds, dev-free prod `npm audit`, and `git diff --check`; see `local-audit-logs/` for final report). Production launch gates remain blocked pending external HSM/KMS, KYT vendor, secondary TRON RPC, live admin `prevent_transfers`/`prevent_new_trades` toggle & Render deploy, Supabase `tier_free` backup/restore, `exec-sql` removal, HIBP password protection, and Didit Stage G.
+
+## Master Commercial Security Audit, Remediation & Phase II Hardening ├óΓé¼ΓÇ¥ 2026-12-16
+
+- **Launch Verdict:** `WAYONES COMMERCIAL PRODUCTION STATUS: NOT READY` (see master report [WAYONES-COMPLETE-SECURITY-AUDIT.md](file:///c:/Users/theki/wayones-release-audit-20261215/docs/audits/WAYONES-COMPLETE-SECURITY-AUDIT.md) and all 16 deliverables under `docs/audits/WAYONES-*.md` and `docs/production/WAYONES-*.md`).
+- **Fixes & Hardening Applied Locally (Branch `wayones/production-hardening-20261215`):**
+  - Fixed runtime SQL crash (`42703`, undeclared `v_is_elevated`) in `supabase/migrations/20261216090000_trade_chat_server_side_security_guards.sql`.
+  - Fixed live `expire_p2p_trade(uuid)` stale `raw_app_meta_data->>'role'` trust via forward-only `20261216103000_harden_expire_p2p_trade_admin_identity.sql`.
+  - Resolved missing `public.asset_networks` schema & `withdrawalService.ts` numeric `min_withdrawal` coercion (`20261216100000`, `tests/withdrawal-asset-network-account-contract.test.mjs` **5/5 PASS**).
+  - Filtered inactive/orphaned deposit addresses in `src/lib/wallet/deposit-address-owner*.ts` (`wallet-address-owner-resolution.test.ts` PASS, `deposit-address-registry-reconciliation.test.ts` **30/30 PASS**) and quarantined the 4 legacy `8925fed8-...` rows (`0` ledger entries) via immutable `20261216101000_archive_legacy_orphaned_deposit_addresses.sql`.
+  - Added PostgreSQL atomic multi-instance rate limiting (`20261216102000_distributed_api_rate_limiting.sql` + `src/lib/security/distributed-rate-limit.ts`), non-exportable remote signer abstraction (`src/lib/custody/non-exportable-signer.ts`), fail-closed KYT adapter (`src/lib/compliance/onchain-kyt-screening.ts`), and 2-provider TRON quorum check (`src/lib/blockchain/tron.ts`, `tests/custody-signer-kyt-tron-quorum.test.ts` **4/4 PASS**).
+  - Eliminated PostgREST `.or()` filter injection (`src/lib/security/postgrest-filter.ts`), removed `app_metadata.role` admin bypasses in `src/middleware.ts` & `EXPIRE_TRADE`, exempted `/api/health` & `/api/ready`, aligned 2FA/OAuth checks, removed `dangerouslySetInnerHTML` SVG in `src/app/settings/page.tsx`, and scrubbed 24 raw error message leaks (`tests/postgrest-and-error-leak-hardening.test.mjs`, **PASS 4/4**).
+  - Fixed WCAG 2.1 AA dark-mode contrast in `src/app/policy/page.tsx`, `src/components/layout/footer.tsx`, `src/app/globals.css` (`.dark` `--primary: 250 92% 75%` / `--primary-foreground: 240 10% 3.9%` fixing `/faq`), localized `button-name` `aria-label`s + emerald/rose contrast in `src/app/(dashboard)/{buy,sell}/page.tsx`, and `320x640` horizontal overflow in `src/app/settings/page.tsx`.
+- **Verification Executed:**
+  - `.\scripts\agentic-quality-gate.ps1`: **5/5 PASS** (`local-audit-logs/agentic-quality-gate-20261216-213704.md`), including **21/21 Playwright E2E** (`e2e/full-app-ui-wcag-audit.spec.ts` **4/4 PASS** across `/contact`, `/merchants`, `/support`, `/faq`, `/adminnarayan/login`, 12+ customer routes across `320x640`..`1920x1080`, core axe-core WCAG 2.1 A/AA, Hindi/French/Spanish/Arabic RTL).
+  - Local PG17 rehearsals: **10/10 PASS** (`rehearsal-20261216-infra-migrations.pg17.mjs`, `rehearsal-escrow-dispute-adversarial.pg17.mjs`, `rehearsal-financial-concurrency.pg17.mjs`, `rehearsal-20261216-migrations.pg17.mjs`, plus 5 security rehearsals and custody-vault rehearsal).
+  - Unit/Contract/Builds: `typecheck` PASS, `lint` PASS, `test:all` PASS (`test:financial-integration` skipped cleanly for lack of disposable remote Supabase URL/key), `test:production-hardening` PASS (`19/19`), `test:didit` + `test:didit-webhook` PASS, `test:deposit-confirmation-safety` (`22/22`) PASS, `test:wallet-migration-candidates` (`10/10`) PASS, `build:worker` PASS, `build` PASS, `check-migration-versions` (`635` unique valid) PASS, `npm audit --omit=dev --audit-level=moderate` 0 vulns.
+- **Blocking Open Items Requiring Owner / External Setup Before Funds Activation:**
+  - External HSM/KMS/MPC signer provisioning (`nonExportableSigner=false`), live KYT screening vendor (`onchainScreening=false`), distinct `TRON_SECONDARY_RPC_URL` endpoint, `prevent_transfers=true` & `prevent_new_trades=true` in live `system_settings` while `445458fd` remains on Render, Supabase `tier_free` backup/restore verification before applying `2026121609*`/`2026121610*` migrations, removal of `exec-sql` v9 (`supabase_mcp` lacks delete tool), Auth leaked-password protection, PR #112 / Render upgrade & deploy (`gh` & Render deploy creds absent on host), and Didit Gate 9 last (`WAYONES_DISABLE_DIDIT_KYC=true`).
+
+## Additional financial/custody regression and remote security audit ├óΓé¼ΓÇ¥ 2026-12-12
 
 - Fixed stale regression expectations to match the current security implementation: transfer and trade clients send normalized strict-decimal strings (`exactTransferAmount.decimal`, `exactCryptoAmount.decimal`, `exactFiatAmount.decimal`); admin settings update exclusively through service-role-only atomic settings/audit RPCs; UTXO source-slice regression test now normalizes Windows CRLF before inspecting the branch. Focused fixes passed **11/11**.
 - Expanded local financial/custody/worker regression run passed **109/109** across wallet provisioning/fingerprints, hot-wallet config, strict amount validation, append-only financial audit, RPC search-path, custody readiness, Cron/worker contracts, provider quorum, UTXO receipt/refund safety, withdrawal idempotency, and broadcast/settlement approval gates.
@@ -10,43 +64,43 @@
 - Production migration ledger remains 333 applied versions through `20261211171845`; the pending internal-worker RLS migration is absent. The five target internal worker tables still have RLS disabled. Staging remains at only five migrations and is not schema-matched. The custody-readiness RPC could not be called through the read-only connector SQL role because it explicitly requires service_role.
 - The local PostgreSQL 17 RLS rehearsal remains unverified in this RDC process because its Windows identity has enabled local Administrators membership; the rehearsal is now safely marked SKIP under that identity, with PostgreSQL startup stderr captured for standard-user executions. No production/staging mutation, real environment update, wallet operation, Cron activation, Vault secret read, or financial operation occurred.
 
-## RDC independent release-candidate verification — 2026-12-12
+## RDC independent release-candidate verification ├óΓé¼ΓÇ¥ 2026-12-12
 
-- Fresh local quality-gate report: `local-audit-logs/agentic-quality-gate-20261212-013109.md` — **5/5 PASS** (TypeScript, ESLint, Playwright **15/15**, Next.js production build, and high-severity dependency audit).
+- Fresh local quality-gate report: `local-audit-logs/agentic-quality-gate-20261212-013109.md` ├óΓé¼ΓÇ¥ **5/5 PASS** (TypeScript, ESLint, Playwright **15/15**, Next.js production build, and high-severity dependency audit).
 - Additional verification: i18n **62/62 PASS**; deposit confirmation safety **22/22 PASS**; wallet migration candidates **10/10 PASS**; worker bundle build **PASS**; final `git diff --check` **PASS**.
 - The RLS/API/header contract batch recorded **6 PASS, 1 SKIP**. The runtime PostgreSQL 17 rehearsal is skipped from this RDC session because Windows reports the local Administrators SID as enabled and PostgreSQL refuses to start under an administrator account. A previous Antigravity execution reported the rehearsal passing 1/1, but this RDC session did not independently reproduce that runtime result. The rehearsal harness now reports this environment restriction explicitly and captures PostgreSQL startup diagnostics on supported non-admin runs.
 - The authenticated Playwright workflows use local mock Supabase/Auth responses; they verify UI and mocked access contracts, not live OAuth, real database mutations, chain providers, settlement, or KYC vendor integrations. The three schema-dependent Supabase HTTP suites remain blocked pending a schema-matched disposable Supabase/PostgREST target.
 - Dependency audit still reports five moderate `glob` findings through the ESLint development dependency chain; the configured high-severity audit passes with no high/critical findings. No breaking force-upgrade was applied.
 - Work remains local and uncommitted on `main`; no production/staging SQL, Vault, Render settings, Cron schedules, wallet provisioning, financial worker activation, commit, push, or deployment was performed. This is a tested local release candidate, **not production approval**.
 
-## Final functional completion & release candidate audit — 2026-12-12
+## Final functional completion & release candidate audit ├óΓé¼ΓÇ¥ 2026-12-12
 
-- **TASK 1 & 5 — Functional & Authenticated Playwright Workflows (`e2e/functional-workflows.spec.ts`)**:
+- **TASK 1 & 5 ├óΓé¼ΓÇ¥ Functional & Authenticated Playwright Workflows (`e2e/functional-workflows.spec.ts`)**:
   - Added CORS-enabled local `127.0.0.1:54321` mock Supabase RPC/Auth server (`get_public_platform_control_flags`, `enforce_and_list_device_sessions`, `wallet_assets`, `crypto_market_prices`) and verified signup validation, `/wallets` asset display, `/transfer` `1.5%` fee, `/trades` 5-tab filters (`All`, `Active`, `Completed`, `Cancelled`, `Disputed`), `/ads/create` `-50%` to `+150%` margin bounds, `/notifications`, and `/support`. **PASS (2/2)**.
   - Serialized Playwright workers (`workers: 1`, `timeout: 60_000`) in `playwright.config.ts` so all 15 E2E tests run reliably without `next dev` compilation starvation.
-- **TASK 2 — Backend API Error Sanitization**:
+- **TASK 2 ├óΓé¼ΓÇ¥ Backend API Error Sanitization**:
   - Sanitized remaining raw `err.message` 500 responses in `src/app/api/ads/[adId]/route.ts` (GET, DELETE, PATCH, PUT) and `src/app/api/p2p/ads/[id]/route.ts` (GET, PATCH, DELETE), verified by `tests/api-error-sanitization-and-validation.test.mjs` (**PASS 4/4**).
-- **TASK 3 — Supabase Migration Review Document**:
+- **TASK 3 ├óΓé¼ΓÇ¥ Supabase Migration Review Document**:
   - Published `docs/audits/internal-worker-rls-migration-review-20261212.md` covering `20261211180000_enable_rls_on_internal_worker_tables.sql`, all 5 `internal.*` tables, all 7 dependent `SECURITY DEFINER` routines, grants, RLS behavior, rollback, and staging/production prerequisites.
-- **TASK 4 — Blocked DB Integration Suites**:
+- **TASK 4 ├óΓé¼ΓÇ¥ Blocked DB Integration Suites**:
   - Confirmed `tests/p2p-trade-flow.test.ts`, `tests/security-verification.test.ts`, and `tests/canonical-deposit-cutover.test.ts` require a PostgREST/Supabase HTTP endpoint + GoTrue Auth (unavailable locally without Docker/Supabase CLI; `cleanp2p-staging` `tazvjyrdondcrdrkggqe` has only 5 migrations) and reference legacy `wallet_assets` columns (`wallet_id`, `asset_code`, `available`, `locked_escrow`). Kept safely blocked by `tests/helpers/test-supabase.ts`.
 
-## Next completion phase — 2026-12-12 (all 7 PG17 RLS functions, authenticated E2E, 6-asset & API hardening)
+## Next completion phase ├óΓé¼ΓÇ¥ 2026-12-12 (all 7 PG17 RLS functions, authenticated E2E, 6-asset & API hardening)
 
-- **TASK 1 — Complete PostgreSQL 17 RLS rehearsal (`tests/rehearsal-internal-rls.pg17.mjs`)**:
+- **TASK 1 ├óΓé¼ΓÇ¥ Complete PostgreSQL 17 RLS rehearsal (`tests/rehearsal-internal-rls.pg17.mjs`)**:
   - Extended the disposable local PostgreSQL 17 rehearsal to cover all **7** `postgres`-owned `SECURITY DEFINER` routines identified by the production catalog (`validate_wallet_cron_token`, `claim_wallet_cron_lease`, `release_wallet_cron_lease`, `record_wallet_cron_run`, `verify_deposit_confirmation_worker_signature`, `claim_pending_deposit_confirmations`, `process_deposit_atomic_with_lease`).
   - Verified rollback safety, idempotency, `relrowsecurity = true` on all 5 `internal.*` tables, direct `SELECT` denied for `anon`, `authenticated`, and `service_role`, `EXECUTE` denied for `anon` and `authenticated`, `service_role` execution of all 7 RPCs (including HMAC signature verification, replay rejection, and deposit lease claim/credit), and preserved `postgres` ownership + `search_path=""`. **PASS (1/1, 9.58s)**.
-- **TASK 2 — Authenticated UI E2E (`e2e/authenticated-workflows.spec.ts`)**:
+- **TASK 2 ├óΓé¼ΓÇ¥ Authenticated UI E2E (`e2e/authenticated-workflows.spec.ts`)**:
   - Added serial Playwright E2E tests backed by an isolated `127.0.0.1:54321` mock Supabase server covering 12 authenticated customer routes (`/dashboard`, `/wallets`, `/transfer`, `/buy`, `/sell`, `/ads/create`, `/trades`, `/support`, `/profile`, `/settings`, `/notifications`, `/settings/identity`), responsive layout at mobile (`375x812`), tablet (`768x1024`), and desktop (`1280x800`), and non-admin access denial on `/adminnarayan/dashboard`, `/api/admin/support-admins`, and `/api/admin/disputes/resolve`. **PASS (3/3)**. (Mocked local Supabase auth does not validate live OAuth providers.)
-- **TASK 3 & 5 — API error sanitization & security**:
+- **TASK 3 & 5 ├óΓé¼ΓÇ¥ API error sanitization & security**:
   - Sanitized 500 error responses (no raw `error.message` / `err.message`) in `src/app/api/wallet/route.ts`, `src/app/api/cron/update-prices/route.ts`, and `src/app/api/workers/deposit-sweep/route.ts`, extending `tests/api-error-sanitization-and-validation.test.mjs`.
   - Confirmed 5 moderate `npm audit` findings (`glob <=14.0.5` via dev-only `eslint@8.57.0`) are unreachable in Next.js/worker runtime and not force-upgraded.
-- **TASK 4 — Financial & 6-asset code completeness**:
+- **TASK 4 ├óΓé¼ΓÇ¥ Financial & 6-asset code completeness**:
   - Ran 6-asset derivation, key/address binding, transfer, withdrawal validation, UTXO/TRON/EVM deposit/withdrawal verification, quorum, approval-gate, and reconciliation suites (`tests/verify-evm-deposit.test.ts` 10/10 and `tests/withdrawal-validation.test.ts` 8/8 via `esbuild` `server-only` shim; `FIN_MJS` 28/28; `xpub-address-derivation` 5/5; `hd-key-management-validation` 6/6; `verify-tron-deposit` 3/3; `verify-tron-withdrawal` 3/3; `verify-utxo-deposit` 7/7; `transfer-rpc-validation` 6/6; `withdrawal-idempotency-store` 7/7). BTC/LTC payout signing and withdrawal release gates remain disabled.
-- **TASK 7 — Environment readiness documentation**:
+- **TASK 7 ├óΓé¼ΓÇ¥ Environment readiness documentation**:
   - Audited all `process.env.*` references in `src/` and documented missing worker, atomic feature-flag, UTXO, TRON, and gas-funding variables in `docs/environment-configuration.md` (names/purpose/storage/validation only).
 
-## Database security rehearsal & completion batch — 2026-12-11
+## Database security rehearsal & completion batch ├óΓé¼ΓÇ¥ 2026-12-11
 
 - **Disposable PostgreSQL 17 RLS rehearsal (`tests/rehearsal-internal-rls.pg17.mjs`)**:
   - Bootstrapped an isolated, temporary local PostgreSQL 17 cluster (`127.0.0.1`, port `55432 + pid % 500`, cleaned up in `finally`; refuses production/staging hosts).
@@ -63,7 +117,7 @@
   - Triaged the 5 moderate `npm audit` findings (`glob <=14.0.5` via dev-only `eslint@8.57.0` -> `rimraf`); unreachable in Next.js/worker runtime and not force-upgraded.
   - Documented Supabase Auth (`auth_leaked_password_protection`, `auth_insufficient_mfa_options`), `exec-sql`, and pending `internal.*` RLS migration in `docs/environment-configuration.md`.
 
-## Master audit and repair batch — 2026-12-11 (Phase A–I full-application audit)
+## Master audit and repair batch ├óΓé¼ΓÇ¥ 2026-12-11 (Phase A├óΓé¼ΓÇ£I full-application audit)
 
 - Verified workspace `C:\Users\theki\cleanp2p-wayones-clean-main-20261211` on `main` at baseline commit `149c19c4bd370f6e8655b0901cc857a05c54b165`, clean worktree, remote `tkishanmkm/cleanp2p`. No unrelated repository or `cleanp2p-wayones-work` was modified.
 - **Supabase read-only audit (`eaiwgfxoiwxepinvcykg`)**:
@@ -83,17 +137,17 @@
   - Updated 4 stale UI/balance regex assertions in `tests/auth-branding-layout.test.mjs`, `tests/auth-oauth-signup-buttons.test.mjs`, `tests/auth-oauth-verified-email-trigger.test.mjs`, and `tests/wallet-route-available-balance.test.mjs` to match the localized `t('authPage.*')` keys and `normalizePrimaryWalletAssetBalance` helper (13/13 pass).
 - **Safety boundaries preserved**: No production data, schema, Vault secrets, RLS policies, Cron schedules, or Edge Functions were modified. Financial workers and withdrawal/UTXO gates remain disabled.
 
-## Current audit batch ├óΓé¼ΓÇ¥ 2026-11-28 (withdrawal failures, browser setup, and next wallet checks)
+## Current audit batch ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ 2026-11-28 (withdrawal failures, browser setup, and next wallet checks)
 
 - Verified checkout `tkishanmkm/cleanp2p`, branch `main`, at `c9e113613cef622bd3224da6596eb7fe3c7b71ee`. Supabase project discovery and details identify `paxonesflows`, ref `eaiwgfxoiwxepinvcykg`, `ACTIVE_HEALTHY`. The account's production-versus-staging designation is still not independently established. No other repository was accessed.
 - Investigated the five failures from the previous 15-check batch individually. Four were stale source assertions: tests expected a retired global withdrawal lease, old reconciliation query shape/boundary, and direct scheduling update instead of the current scheduling RPC. Rewrote them against the current durable migration and worker. The fifth was a mislabeled manual audit script: direct `tsx` could not resolve Next's compile-time `server-only`; it silently reported 3/5 and derived reserved index 0. Replaced it with a real three-case positive-index derivation test and ran it through the repository's existing esbuild `server-only` alias. No wallet implementation defect was found in those five failures.
 - Withdrawal/reconciliation/sweep-adjacent regression set now **PASS 23/23**; the server-only derivation test **PASS 3/3**. The Playwright browser binary was installed locally using the free Chromium headless-shell distribution. Playwright now uses fixed localhost-only Supabase test configuration, never configured project credentials or URL; E2E **PASS 3/3**.
 - Continued deposit registration/ownership checks. Aligned stale tests with the actual current migration filenames, per-worker lease fields, service-role helper, and six-confirmation LTC policy. Focused address/deposit contract suite **PASS 45/45**. The legacy `canonical-deposit-cutover` integration test was blocked by its own guard because no disposable database variables are configured; it was not pointed at the live project.
-- Read-only live checks against `eaiwgfxoiwxepinvcykg`: `check_is_admin(uuid,uuid)` remains `authenticated_execute=true` (blocker remains open); `process_deposit_atomic` reports the LTC threshold of six and authenticated EXECUTE=false. Wallet/address tables have RLS enabled, but catalog constraints show no chain-address compound uniqueness and no discovered immutable-identity trigger. `wallets` has unique `(user_id, chain)` and address; `deposit_addresses` unique address and `(user_id, crypto, network)`; `user_deposit_addresses` unique `(user_id, asset_code, network_code)`. Steps 29├óΓé¼ΓÇ£30 remain open; no schema changes were made.
+- Read-only live checks against `eaiwgfxoiwxepinvcykg`: `check_is_admin(uuid,uuid)` remains `authenticated_execute=true` (blocker remains open); `process_deposit_atomic` reports the LTC threshold of six and authenticated EXECUTE=false. Wallet/address tables have RLS enabled, but catalog constraints show no chain-address compound uniqueness and no discovered immutable-identity trigger. `wallets` has unique `(user_id, chain)` and address; `deposit_addresses` unique address and `(user_id, crypto, network)`; `user_deposit_addresses` unique `(user_id, asset_code, network_code)`. Steps 29├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬ú30 remain open; no schema changes were made.
 - Runtime source scan found no KYT/blockchain sanctions-screening integration in server routes, libraries, or jobs. Keep withdrawal risk-screening readiness open pending an approved provider/attested free screening method; no provider credential or paid service was introduced.
-- Full required gate report `local-audit-logs/agentic-quality-gate-20261128-152337.md`: **5/5 PASS** (typecheck, lint, Playwright, Next build, high-severity dependency audit). `git diff --check` passes. No production migration/write, real key access, worker activation, or financial operation occurred. Step 06 stays **IN PROGRESS**, Step 27 stays **OPEN**, and the admin RPC issue remains unresolved. Next: continue wallet identity/uniqueness and risk-screening audits, then steps 31├óΓé¼ΓÇ£70 in bounded batches; keep schema verification isolated from production.
+- Full required gate report `local-audit-logs/agentic-quality-gate-20261128-152337.md`: **5/5 PASS** (typecheck, lint, Playwright, Next build, high-severity dependency audit). `git diff --check` passes. No production migration/write, real key access, worker activation, or financial operation occurred. Step 06 stays **IN PROGRESS**, Step 27 stays **OPEN**, and the admin RPC issue remains unresolved. Next: continue wallet identity/uniqueness and risk-screening audits, then steps 31├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬ú70 in bounded batches; keep schema verification isolated from production.
 
-## Current repair batch ├óΓé¼ΓÇ¥ 2026-11-28 (withdrawal fencing and deposit verification contracts)
+## Current repair batch ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ 2026-11-28 (withdrawal fencing and deposit verification contracts)
 
 - Continued from `main` commit `8f5b374ada5d411dc8000608111bb2844de0fc7b`; preserved prior status. Step 06 remains **IN PROGRESS** and Step 27 remains **OPEN** for custodian approved key-ceremony evidence and public known-index address fixtures. `check_is_admin(uuid,uuid)` authenticated EXECUTE remains a confirmed security blocker; no fix or production migration is claimed.
 - Investigated the two withdrawal lease assertion failures. They asserted a retired queue-wide `ownerToken` worker interface; current code uses a per-withdrawal `workerId` and database expiry fence. Updated the two tests to assert current claims and broadcast callsites. No worker or migration implementation was changed.
@@ -103,25 +157,25 @@
 - Verified commit `e1ba0e07f496776039e71229d7be7efe73622bc1` was pushed to `main` after a fresh fetch confirmed `origin/main` at parent `8f5b374a`; post-push local `HEAD` matched `origin/main` and the worktree was clean.
 - Further read-only audit attempt: a neighboring 15-test withdrawal/reconciliation/sweep batch reported **10 pass / 5 fail**. Failures are in source-contract assumptions for the retired global withdrawal lease, old reconciliation query boundaries/state selection, and confirmation scheduling; the sweep test runner also cannot resolve the `server-only` package. No source defects are confirmed by these assertion/setup failures. Keep these checks open and inspect their exact current contracts before changing expectations or implementation. No production DB write, migration application, secrets/keys access, worker activation, or real financial/chain operation occurred. Next: reconcile these test contracts; then continue KYT/AML, reservation/sign/broadcast recovery, gas and sweep audits in bounded batches.
 
-## Current repair batch ├óΓé¼ΓÇ¥ 2026-11-28 (withdrawal fencing tests and Step 27 evidence)
+## Current repair batch ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ 2026-11-28 (withdrawal fencing tests and Step 27 evidence)
 
 - Confirmed the checkout is `tkishanmkm/cleanp2p`, `main`, at `8f5b374ada5d411dc8000608111bb2844de0fc7b`, matching freshly fetched `origin/main`; no other repository was accessed. Preserved existing 100-step statuses and Step 06 remains **IN PROGRESS**.
 - Investigated the two old withdrawal lease assertions. They described a process-wide lease API (`processWithdrawalQueue(ownerToken)`) that was retired. Current worker code claims each withdrawal with `p_worker_id`, persists per-row ownership, and uses `worker_id` plus `lease_expires_at` fences in SQL before recording normal/ambiguous broadcasts. The helper module `withdrawalWorkerLease.ts` labels itself deprecated and current batch processing calls the per-withdrawal worker directly. Therefore the failures were stale test contracts, not evidence that the current worker should be changed.
 - Updated the withdrawal fencing and direct-payout safety tests to match the current per-withdrawal worker ID contract. `npx tsx --test tests/withdrawal-worker-database-fencing.test.mjs tests/withdrawal-worker-direct-payout-safety.test.mjs`: **PASS 7/7**. No withdrawal worker or migration code changed.
 - Expanded Step 27 evidence requirements in the original plan: custodian-approved path/coin-account attestation and approved public address-only fixtures for multiple indexes across BTC, LTC, EVM and TRON. Verification must not receive/store a mnemonic, seed, private key, xprv, or recovery material. Step 27 remains **OPEN** pending that evidence; test keys used in local fixtures are disposable only.
 - Continued to preserve the security blocker: active `check_is_admin(uuid,uuid)` remains executable by `authenticated`; no remediation is claimed. Isolated PostgreSQL verification remains blocked; production migration gate stays closed. No production financial state, database schema, secrets, worker flags, chain operations, or customer keys were touched.
-- This small batch is locally verified but not yet committed or pushed. Next: run withdrawal/refund and durable-broadcast contract tests against existing exact migrations; then continue checks 28├óΓé¼ΓÇ£50 (address/registration/deposit/ledger) and 51├óΓé¼ΓÇ£70 (withdrawals/gas/sweeps) in separately documented batches. Migration-dependent failures should be investigated against the current repository source/history before classifying them as code defects.
+- This small batch is locally verified but not yet committed or pushed. Next: run withdrawal/refund and durable-broadcast contract tests against existing exact migrations; then continue checks 28├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬ú50 (address/registration/deposit/ledger) and 51├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬ú70 (withdrawals/gas/sweeps) in separately documented batches. Migration-dependent failures should be investigated against the current repository source/history before classifying them as code defects.
 
-## Current repair batch ├óΓé¼ΓÇ¥ 2026-11-28 (six-asset derivation vectors)
+## Current repair batch ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ 2026-11-28 (six-asset derivation vectors)
 
 - Continued the saved WAYONES plan on `main`; Step 06 remains **IN PROGRESS**. The active production `check_is_admin(uuid,uuid)` authenticated EXECUTE finding remains a security blocker and is not marked fixed. No production database or financial state was changed.
-- Completed plan checks 23├óΓé¼ΓÇ£26 using a disposable published BIP-39 test mnemonic and independent HD-root derivation in tests: BTC BIP84 mainnet, EVM BIP44 mainnet, LTC BIP84 mainnet, and TRON BIP44/Base58Check. Confirmed the six product views individually: BTC, ETH, LTC, USDT ERC20 (same EVM address), USDT BEP20 (same EVM address), and USDT TRC20. Used child indices 1, 7 and 316. Step 24 documents that USDC/BNB are unsupported and outside the current supported asset set.
+- Completed plan checks 23├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬ú26 using a disposable published BIP-39 test mnemonic and independent HD-root derivation in tests: BTC BIP84 mainnet, EVM BIP44 mainnet, LTC BIP84 mainnet, and TRON BIP44/Base58Check. Confirmed the six product views individually: BTC, ETH, LTC, USDT ERC20 (same EVM address), USDT BEP20 (same EVM address), and USDT TRC20. Used child indices 1, 7 and 316. Step 24 documents that USDC/BNB are unsupported and outside the current supported asset set.
 - Added deterministic parity coverage to `tests/xpub-address-derivation.test.ts`. Updated `tests/hd-key-management-validation.test.ts`: its prior test incorrectly expected wallet index 0 to pass, contradicting the existing positive-index validator and shared allocator policy. The test now explicitly verifies index zero is rejected.
 - Checks: `npx tsx --test tests/xpub-address-derivation.test.ts` **PASS 4/4**; `npx tsx --test tests/hd-key-management-validation.test.ts` **PASS 6/6**; `npx tsx --test tests/canonical-usdt-contract-allowlist.test.mjs` **PASS 2/2**; `npm run typecheck` **PASS**. The derivation vectors use a test-only standard mnemonic, do not read production secrets or create addresses in Supabase.
-- Updated the plan: checks 23├óΓé¼ΓÇ£26 are complete with disposable fixture evidence; check 27 remains open until production key-ceremony and approved known-index address evidence is available. Isolated DB verification for the admin ACL migration remains blocked, and production execution remains disallowed without approval.
-- No commit or push yet. Next independently testable audit: inspect UTXO deposit confirmation identity/reorg and duplicate-output handling (plan checks 38├óΓé¼ΓÇ£40, 43├óΓé¼ΓÇ£44) or withdrawal/sweep recovery contracts; select the smallest issue-backed batch. No PostgreSQL reinstall attempts were made.
+- Updated the plan: checks 23├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬ú26 are complete with disposable fixture evidence; check 27 remains open until production key-ceremony and approved known-index address evidence is available. Isolated DB verification for the admin ACL migration remains blocked, and production execution remains disallowed without approval.
+- No commit or push yet. Next independently testable audit: inspect UTXO deposit confirmation identity/reorg and duplicate-output handling (plan checks 38├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬ú40, 43├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬ú44) or withdrawal/sweep recovery contracts; select the smallest issue-backed batch. No PostgreSQL reinstall attempts were made.
 
-## Current session ├óΓé¼ΓÇ¥ 2026-11-28 (wallet ACL blocker and isolated PostgreSQL options)
+## Current session ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ 2026-11-28 (wallet ACL blocker and isolated PostgreSQL options)
 
 - Preserved the existing 100-step plan and Step 06 record. Step 06 remains **IN PROGRESS**; this session did not reset or mark completed any checklist item.
 - Re-fetched `origin/main`: checkout is `main` at `73fa47e62b53c025bc882eef007d01089a7304b7`, matching remote. The only pre-existing local change is this progress log update from the prior reconnect session.
@@ -131,10 +185,10 @@
 - No additional wallet repair was made because the highest-priority isolated ACL migration cannot yet be engine-verified, and the nearby source changes require a schema-matched database to avoid speculative SQL. The existing `check-is-admin-acl-migration.test.mjs` passed 1/1 in the prior session; no tests were rerun here. No migration, schema, data, secrets, worker controls, or production state were changed.
 - Current next action: resolve the stalled PostgreSQL package install or provide an initialized disposable PostgreSQL target. Then create only minimal roles and a fixture `check_is_admin(uuid,uuid)`, run the migration there, and assert effective EXECUTE grants and function search_path. Continue independent wallet-only source/test audits once the isolated database is ready. Production approval gate remains enabled.
 
-## Current repair batch ├óΓé¼ΓÇ¥ 2026-11-28 (six-asset vectors and wallet safety regression review)
+## Current repair batch ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ 2026-11-28 (six-asset vectors and wallet safety regression review)
 
 - Preserved the 100-step status and Step 06 **IN PROGRESS**. The `check_is_admin(uuid,uuid)` authenticated EXECUTE issue remains a confirmed production security blocker, explicitly **not fixed**. No PostgreSQL installation retries were made.
-- Added independent disposable-key BIP-84/BIP-44 parity checks for BTC, LTC, ETH, USDT ERC20, USDT BEP20 and USDT TRC20 at wallet indices 1, 7 and 316. Corrected a stale test which expected reserved child index 0 to pass even though the shared validator rejects non-positive wallet indices. Plan checks 23├óΓé¼ΓÇ£26 now have disposable-vector evidence; check 27 remains open for approved production key-ceremony/index fixtures.
+- Added independent disposable-key BIP-84/BIP-44 parity checks for BTC, LTC, ETH, USDT ERC20, USDT BEP20 and USDT TRC20 at wallet indices 1, 7 and 316. Corrected a stale test which expected reserved child index 0 to pass even though the shared validator rejects non-positive wallet indices. Plan checks 23├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬ú26 now have disposable-vector evidence; check 27 remains open for approved production key-ceremony/index fixtures.
 - Audited local BTC/LTC deposit verification: checks txid, exact vout index/address/value, confirmed block identity, active-chain hash at that height, and recomputes confirmations from live tip; integrity monitor needs two distinct HTTPS provider origins and reports mismatches for manual review (no automatic balance reversal). Internal-transfer contract tests confirm service-role-only RPC, session-bound sender, account restriction guard, and authoritative fee receipt behavior. Withdrawal refund path validates canonical/finalized receipts and exact durable signer/nonce/payload before settlement/refund.
 - Test cleanup: `tests/withdrawal-refund-broadcast-safety-regression.test.ts` expected obsolete variable `p_is_verified_revert` and older confirmation branch forms. Updated the contract assertions to the current fail-closed interface (`p_is_verified_unbroadcast` plus configured finality thresholds); the worker and SQL refund semantics were not changed.
 - Verification: derivation/xpub **4/4**, mnemonic/index **6/6**, fixed USDT contract allowlist **2/2**; UTXO, deposit-ingestion, withdrawal-refund, internal-transfer, account-status focused suite **22/22**; `npm run typecheck` **PASS**; `git diff --check` **PASS**. Initial focused attempts also exposed absent migration sources referenced by tests (`20261101160000_fence_deposit_confirmation_workers.sql`, `20261104130000_deposit_confirmation_contract.sql`) and one stale wallet-worker test assertion; these checks were excluded from the final focused pass pending migration reconciliation and test-callsite review. No security rule was weakened.
@@ -142,7 +196,7 @@
 - Additional withdrawal worker lease tests were tried and revealed their old contract assertions still expect `processWithdrawalQueue(ownerToken)` even though current code uses the database lease receipt/owner token through a newer path. Six neighboring assertions passed, two stale caller-shape assertions failed. This was outside the repair batch; worker code was not changed and those checks are not reported green.
 - Verified commit `829c99e2508e7a710783575af48fefc938c82236` was pushed to `main` after targeted tests, TypeScript, staged diff review, and a fresh pre-push `origin/main` check. Post-push `HEAD` equals `origin/main`; worktree is clean.
 
-## Current session ├óΓé¼ΓÇ¥ 2026-11-28 (reconnect and admin ACL verification)
+## Current session ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ 2026-11-28 (reconnect and admin ACL verification)
 
 - Reconnected to the intended `tkishanmkm/cleanp2p` checkout. Branch `main` is clean at `73fa47e62b53c025bc882eef007d01089a7304b7`, identical to freshly fetched `origin/main`. No unrelated repository was accessed.
 - Read the existing `docs/audits/wayones-100-step-completion-plan-20261122.md` and Step 06 record `docs/audits/wayones-step-06-wallet-provisioning-integration-20261121.md`. Step 06 remains **IN PROGRESS**; the existing 100-step checklist is preserved and no step status was reset.
@@ -304,7 +358,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Post-audit-fix verification completed: production dependency audit still fails with 75 vulnerabilities (57 moderate, 17 high, 1 critical); typecheck **PASS, 0 errors**; 2FA Edge regression test **PASS**; full lint **PASS, warnings only**; production build **PASS** on Next.js 14.2.35; `git diff --check` **PASS** with Windows line-ending warnings. The build generated 123 static pages. The dependency tree was updated without `--force`; no major Next.js migration was attempted.
 
 
-## 2026-10-18 ├óΓé¼ΓÇ¥ Production hardening follow-up (read-only live audit + local SQL corrections)
+## 2026-10-18 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ Production hardening follow-up (read-only live audit + local SQL corrections)
 
 - Read-only inspection of the configured Supabase projects found `cleanp2p-staging` has no listed migrations or public tables, so it is not currently a usable isolated clone for migration execution. No migrations were applied to either project.
 - Read-only schema checks on `paxonesflows` confirmed the profile status/presence fields and canonical/legacy ad identifier fields referenced by the pending SQL exist.
@@ -322,7 +376,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Static assertions for the KYC grant migration passed; `git diff --check` passed with only Windows line-ending warnings. No database writes, commits, pushes, or deployments were made.
 
 
-## 2026-10-18 ├óΓé¼ΓÇ¥ transfer/ad write-permission hardening (local-only)
+## 2026-10-18 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ transfer/ad write-permission hardening (local-only)
 
 - Read-only inspection of the connected Supabase project found that `p2p_ads` had an INSERT policy granted to `PUBLIC` (with an `auth.uid()` owner check), and `transfers` had a public-role INSERT policy that only checked `sender_id`. That check is insufficient for financial rows because a client could attempt to forge transfer amount, fee, status, or other fields if direct table insertion were allowed.
 - Added `supabase/migrations/20261018110000_restrict_public_financial_write_policies.sql` locally:
@@ -333,28 +387,28 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Production project remains not production-ready: security/performance advisors reported many RLS/policy warnings and duplicate indexes; findings need triage rather than bulk policy/index deletion.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ dependency patching and live transfer-policy audit
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ dependency patching and live transfer-policy audit
 
 - Read-only audit of the connected `paxonesflows` database confirmed the current transfer table still has a PUBLIC-scoped insert policy checking only `auth.uid() = sender_id`, plus duplicate service-role policies assigned to PUBLIC. Although the transfer RPC itself is restricted to `service_role`, direct table insert grants/policies are an unnecessary financial-record integrity risk.
 - Refined local-only migration `20261018110000_restrict_public_financial_write_policies.sql`: direct transfer inserts are revoked from PUBLIC/anon/authenticated; the trusted service role gets one explicitly role-scoped write policy; duplicate participant-read policies are consolidated into one authenticated sender/recipient policy; ad creation stays authenticated-owner-only. Static checks confirm transaction boundaries, expected policy/grant changes, and no table/data-destructive statements.
 - No live migration was applied. `cleanp2p-staging` remains empty (no public tables or migration history), so there is still no safe full-schema staging target for integration validation.
-- Updated `tronweb` within the existing compatible semver range (6.3.0 ├óΓÇáΓÇÖ 6.5.1). The production-only dependency audit improved from 75 findings (1 critical, 17 high, 57 moderate) to 73 (1 critical, 16 high, 56 moderate). This does **not** clear the critical Next.js advisory; do not use `npm audit fix --force`. A deliberate Next/React major migration and regression run are still required.
+- Updated `tronweb` within the existing compatible semver range (6.3.0 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├âΓÇí├â┬í├ÄΓÇ£├âΓÇí├âΓÇô 6.5.1). The production-only dependency audit improved from 75 findings (1 critical, 17 high, 57 moderate) to 73 (1 critical, 16 high, 56 moderate). This does **not** clear the critical Next.js advisory; do not use `npm audit fix --force`. A deliberate Next/React major migration and regression run are still required.
 - TypeScript typecheck passed (0 errors); `tests/2fa-session-edge.test.ts` passed; `git diff --check` passed with Windows LF/CRLF warnings. Full lint/build were started for this updated dependency tree and must be confirmed in their logs before marking the gate complete.
 - The full remote-backed test suite cannot pass in the current local environment: requests resolve to a placeholder Supabase host, and the required service-role credential is absent. Tests reported fetch failures and zero integration cases passing. Do not put secrets into logs or commit them; configure valid local test credentials against an isolated project before rerunning. No live user data was changed.
 - Current production blockers remain: critical/high dependency advisories; live transfer-write policy fix not deployed; pending SQL migrations not engine-tested; empty staging project; remote financial integration tests unavailable; full ZAP scan incomplete; no production load/reconciliation drill. App is **not production-ready**.
 
 - Updated-tree final gate completed: `npm run lint` **PASS** (warnings only), `npm run build` **PASS** on Next.js 14.2.35 with 123 static pages, `npm run typecheck` **PASS**, and the 2FA Edge regression test **PASS**. `git diff --check` passes apart from Windows line-ending notices. Remaining ESLint warnings include object-injection patterns, unsafe-regex notices, missing React hook dependencies, and unoptimized `<img>` usage; these need targeted review rather than blanket suppression.
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ Next.js security upgrade validation
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ Next.js security upgrade validation
 
 - Upgraded Next.js and `eslint-config-next` to **15.5.28** (security-patched 15.x), keeping React 18 within Next's declared peer range. No `--force` upgrade was used. `npm dedupe` refreshed compatible transitive dependencies.
 - Migrated affected server-cookie access to `await cookies()` and updated dynamic route/page params to Next 15's Promise-based contract, including the four P2P trade action handlers.
 - Final Next.js 15.5.28 production build **PASS**: compiled successfully, type validation passed, static generation completed (47 static pages; remaining routes dynamic), and route manifests/traces finalized. Lint passes with existing warnings; 2FA Edge regression test passed after the dependency upgrade.
-- Current production-only audit: **73 findings ├óΓé¼ΓÇ¥ 0 critical, 15 high, 58 moderate**. The critical Next.js finding is no longer present. Remaining high findings include Genkit/OpenTelemetry dependency chains, `axios`, `tronweb`, and Tailwind-related packages; safe non-major fixes will be investigated next. Do not force Tailwind CSS 4 or a Next 16 jump without a planned migration.
+- Current production-only audit: **73 findings ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ 0 critical, 15 high, 58 moderate**. The critical Next.js finding is no longer present. Remaining high findings include Genkit/OpenTelemetry dependency chains, `axios`, `tronweb`, and Tailwind-related packages; safe non-major fixes will be investigated next. Do not force Tailwind CSS 4 or a Next 16 jump without a planned migration.
 - These results are local only. The source tree remains uncommitted on the existing feature branch; no GitHub push/merge/deployment and no live Supabase migration occurred. Existing lint warnings and all database/integration/security blockers still prevent a production-ready declaration.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ safe dependency overrides and Supabase advisor follow-up
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ safe dependency overrides and Supabase advisor follow-up
 
 - Applied compatible, pinned npm overrides for Axios and PostCSS using the root dependency versions: `axios@1.20.0` and `postcss@8.5.31`. Verified `npm ls axios tronweb postcss --all` resolves cleanly; TronWeb now dedupes to Axios 1.20.0 and Next.js 15.5.28 uses the patched PostCSS 8.5.31.
 - Production-only dependency audit improved again to **69 findings: 0 critical, 12 high, 57 moderate**. Remaining high findings are primarily Genkit/OpenTelemetry chains with no compatible fix reported by npm, plus Tailwind CSS 3 transitive findings whose advertised fix requires Tailwind CSS 4. Do not force a major update; investigate a separate Genkit/OpenTelemetry compatibility plan and Tailwind 4 migration.
@@ -364,7 +418,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No GitHub commit/push/merge/deployment or live Supabase DDL was performed. The current local branch still contains the working batch uncommitted. Production readiness remains blocked by the 12 production high-severity advisories, remaining moderate advisories, SQL migrations not validated/applied through a safe staging environment, missing valid local Supabase test credentials, incomplete financial end-to-end/load tests, and incomplete ZAP scanning.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ database guard review follow-up
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ database guard review follow-up
 
 - Read-only inspected the connected `paxonesflows` Supabase schema and migration history. No SQL was applied to either connected project. The separate `cleanp2p-staging` project currently reports no public tables/migrations through the connector, so it is not yet a usable isolated test database.
 - Supabase security advisor currently reports 18 `SECURITY DEFINER` functions executable by `authenticated`, including trade/admin RPCs. These need function-by-function authorization/grant review; the warning alone is not proof of exploitability. It also reports three RLS-enabled service/security tables without policies; confirm service-only grants and access paths.
@@ -373,16 +427,16 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Working tree remains local/uncommitted on `fix/production-typecheck-batch-1`; no push, merge, deployment, or live database change was made.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ admin identity disclosure hardening
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ admin identity disclosure hardening
 
 - Read-only review of the live paxonesflows function definition found that public.verify_admin_login(p_user_uuid, user_uuid) trusted a caller-supplied UUID when evaluating admin status. An authenticated user could supply another user's UUID and probe whether that account had admin privileges or was suspended. This is an information-disclosure issue; the UI's intended flow passes the signed-in user's own ID.
 - Added local-only migration 20261019110000_harden_verify_admin_login_identity.sql. Non-service callers must be authenticated and any supplied UUID must match auth.uid(); service-role callers retain trusted backend lookup behavior. Anonymous/PUBLIC execution is revoked while the authenticated own-account login check remains available. The migration preserves the live four-column RPC return signature.
 - Added tests/verify-admin-login-migration.test.ts static contract checks. Test PASS; npm run typecheck PASS; git diff --check PASS with Windows line-ending warnings only.
 - This was not tested by executing the migration against PostgreSQL because the connected cleanp2p-staging project currently has no schema/migration history. The migration is NOT applied to paxonesflows; no live data or permissions were changed.
-- Latest local production-only npm audit: 69 findings ├óΓé¼ΓÇ¥ 0 critical, 12 high, 57 moderate. High findings remain, mainly Genkit/OpenTelemetry and Tailwind 3 dependency chains. Do not force major upgrades to suppress the audit.
+- Latest local production-only npm audit: 69 findings ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ 0 critical, 12 high, 57 moderate. High findings remain, mainly Genkit/OpenTelemetry and Tailwind 3 dependency chains. Do not force major upgrades to suppress the audit.
 - Next required validation: provision a real isolated Supabase test database with the project's schema/migrations, apply migrations there in order, and test admin login for (1) authenticated self UUID, (2) another user's UUID, (3) anonymous invocation, and (4) service-role lookup. Then review the remaining callable SECURITY DEFINER RPCs individually.
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ financial write boundary follow-up
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ financial write boundary follow-up
 
 - Tightened local-only migration `20261018110000_restrict_public_financial_write_policies.sql`: anonymous `INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER` privileges are revoked for canonical `ads` and legacy `p2p_ads`; `transfers` write privileges are revoked from `PUBLIC`, `anon`, and `authenticated`, while authenticated sender/recipient history reads and trusted `service_role` inserts remain granted. The direct client-insert RLS policy is removed and the service-role policy is role-scoped.
 - Added `tests/financial-write-guard-migration.test.ts`; static migration contract checks **PASS**. `tests/verify-admin-login-migration.test.ts` and `tests/2fa-session-edge.test.ts` **PASS**.
@@ -393,7 +447,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No GitHub push/commit/merge/deployment and no live Supabase DDL was performed. Production readiness remains blocked by pending migration execution/validation, integration test environment setup, remaining high/moderate dependency findings, and incomplete external security/load testing.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ internal-transfer account-status guard
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ internal-transfer account-status guard
 
 - Read-only inspection of the live `execute_internal_transfer` RPC confirmed it is `SECURITY DEFINER` but executable only by `service_role`, and it already checks sender/recipient ban, restriction, emergency-freeze, and `account_status` values. The app route still compared status strings case-sensitively and did not explicitly check `is_suspended` or `is_minor_restricted`.
 - Updated `src/app/api/wallet/transfer/route.ts` to fetch the relevant sender/recipient status flags and use a shared `src/lib/transfer-account-status.ts` guard. The guard normalizes status values, blocks any explicit non-`ACTIVE` account status, and denies banned, restricted, suspended, minor-restricted, emergency-frozen, deletion-pending, deleted, closed, and inactive accounts for both sender and recipient. Existing user-facing text was not changed.
@@ -402,7 +456,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Production-only `npm audit` remains at 69 findings (0 critical, 12 high, 57 moderate). Read-only Supabase advisors still show 18 authenticated-callable `SECURITY DEFINER` functions requiring function-by-function review, three RLS-enabled tables with no policies, five unindexed foreign keys (a local migration is prepared), and numerous RLS performance/policy warnings. These are triage items, not blanket proof of exploitability.
 - No database migration was applied; `cleanp2p-staging` still has no schema and cannot validate these SQL migrations. No GitHub push/commit/merge/deployment was performed. Paxones remains **not production-ready** until SQL is tested in a full isolated database, financial integration/concurrency tests run against valid test credentials, remaining high dependency findings are resolved or accepted with documented risk, and external security/load testing is completed.
 
-## 2026-10-19 ├»┬┐┬╜ Database security and integration-test checkpoint
+## 2026-10-19 ├óΓÇ¥┼ô├é┬╗├óΓÇ¥┬¼├óΓÇ¥┬É├óΓÇ¥┬¼├óΓÇó┼ô Database security and integration-test checkpoint
 
 - Read-only project discovery: `cleanp2p-staging` (`tazvjyrdondcrdrkggqe`) currently exposes no public tables and no migration history through the Supabase connector, so it is not yet a usable isolated schema for testing these app migrations. The populated project `paxonesflows` (`eaiwgfxoiwxepinvcykg`) has the app schema and migration history through `20261016013425`; treat it as live/production-sensitive and do not apply local migrations without explicit approval.
 - Supabase security advisor on `paxonesflows`: 3 RLS-enabled 2FA/security tables have no policies (likely fail-closed; verify table grants), and 18 SECURITY DEFINER functions are executable by `authenticated`. The advisor is a review queue, not proof all 18 are exploitable. High-priority functions reviewed include `verify_admin_login` (current DB version accepts a caller-supplied UUID without binding it to `auth.uid()`), `initiate_didit_kyc` (function body checks self identity but still has unnecessary direct client execute), and escrow/admin RPCs that need per-function authorization review.
@@ -413,7 +467,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No live database changes, commits, pushes, merges, or deployments were made. Next: confirm which project should be used for isolated SQL tests, establish a reachable disposable DB, run migrations there in order, then test the high-risk RPC authorization and transfer-write protections before considering production rollout.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ Supabase live security review (read-only)
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ Supabase live security review (read-only)
 
 - Inspected connected projects. `cleanp2p-staging` currently reports no public tables and no migration history through the Supabase connector, so it is not a usable validation target in its current state.
 - Reviewed the active `paxonesflows` project's Supabase security/performance advisors. Security advisor reports 18 `SECURITY DEFINER` functions executable by authenticated users (each requires authorization/grant review; this warning alone does not prove exploitation). Performance advisor reports 74 multiple-permissive-policy findings, 38 auth-RLS init-plan findings, 5 unindexed foreign keys, and 5 duplicate indexes.
@@ -424,7 +478,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No live schema, data, grants, migrations, or policies were changed. No financial operations were performed. Next work: inspect transfer API/RPC call paths, prepare a least-privilege local migration, test its assumptions, then independently review all exposed SECURITY DEFINER functions.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ Security-definer grant review and financial-index regression checks
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ Security-definer grant review and financial-index regression checks
 
 - Read-only production inspection confirmed the live verify_admin_login(uuid, uuid) SECURITY DEFINER function currently chooses COALESCE(p_user_uuid, user_uuid, auth.uid()) without requiring a non-service caller's target UUID to equal auth.uid(). Its ACL permits authenticated execution. This is a real identity/role-probing risk; local migration 20261019110000_harden_verify_admin_login_identity.sql now enforces caller identity and reserves arbitrary-target inspection for service_role. The migration is NOT applied.
 - Read-only production inspection also confirmed initiate_didit_kyc(uuid, text) is currently executable by authenticated, accepts a caller-supplied user ID/session ID, and has no matching application caller in the local source tree. Local migration 20261018100000_restrict_didit_kyc_rpc_execution.sql revokes client execution and sets an empty search_path. This migration is NOT applied; verify any out-of-repository integration before deployment.
@@ -434,7 +488,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No production/staging SQL was changed, no migrations were applied, and no commit/push/deployment occurred. The available cleanp2p-staging project still has no migration history and is not a valid baseline for safely testing these migrations.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ Financial integration-test fail-closed guard
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ Financial integration-test fail-closed guard
 
 - Fixed a test-safety problem discovered when running `npm run test:all`: the financial integration suites previously fell back to `https://placeholder.supabase.co` and a placeholder/anon key, still attempted RPCs, and could print failed test counts while exiting with code 0. Those tests seed or mutate wallet, trade, deposit, and withdrawal records, so an explicit disposable database is mandatory.
 - Added `tests/helpers/test-supabase.ts`; the P2P escrow, blockchain/deposit/withdrawal, reconciliation, and security/chaos suites now require `PAXONES_TEST_SUPABASE_URL`, `PAXONES_TEST_SUPABASE_SERVICE_ROLE_KEY`, and `PAXONES_TEST_DB_ALLOW_MUTATIONS=1`, and refuse the known `paxonesflows` production project. Test suites now set `process.exitCode = 1` on assertion failures or uncaught errors; the security/chaos suite no longer counts a failed concurrency request as a passed test.
@@ -443,7 +497,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No live Supabase changes, real financial operations, GitHub commits/pushes, or deployments were performed.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ transfer table least-privilege follow-up
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ transfer table least-privilege follow-up
 
 - Tightened local-only migration `20261018110000_restrict_public_financial_write_policies.sql`: in addition to denying direct transfer writes to `PUBLIC`, `anon`, and `authenticated`, it now revokes `SELECT` on `transfers` from `PUBLIC` and `anon`; only authenticated participants retain history reads, and `service_role` retains trusted access. This is defense-in-depth alongside RLS, not proof the migration has been applied.
 - Expanded `tests/financial-write-guard-migration.test.ts` to assert the new SELECT revoke and explicit authenticated write revokes.
@@ -451,7 +505,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No live Supabase DDL/data changes, financial operations, commits, pushes, or deployment occurred.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ offline-ad seller-owner resolution hardening
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ offline-ad seller-owner resolution hardening
 
 - Continued the read-only Supabase review of `paxonesflows`. The live schema confirms `public.ads.id` is text while legacy `public.p2p_ads.id` is UUID, and trades may carry `ad_id` as text. The prepared offline-ad guard previously resolved the owner only through canonical `public.ads`; a legacy-only ad could therefore fail with `AD_OWNER_UNAVAILABLE` even when its owner profile existed.
 - Updated local-only migration `20261017170800_deactivate_ads_after_offline_attempts.sql` so `guard_trade_seller_online()` resolves the owner from canonical `public.ads` first and then falls back to `public.p2p_ads` using legacy ID/public ID. It still fails closed if neither table resolves an owner and rejects stale presence.
@@ -470,7 +524,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Not yet done: no isolated PostgreSQL engine test, no runtime impersonation test, no live migration. The production database remains unchanged. Before deployment, run the migration in a disposable schema and verify that forged user metadata cannot authorize either action while legitimate participant actions still work.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ trade-chat direct-write authorization review
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ trade-chat direct-write authorization review
 
 - Read-only catalog inspection of the populated `paxonesflows` project found **no non-internal triggers** attached to `public.trade_messages` or `public.trade_chat_messages` in the live database. The live `trade_chat_messages` INSERT policy checks only that `sender_id = auth.uid()`; it does not itself verify that the caller participates in the target trade. Authenticated users currently have table INSERT grants, so this is a concrete direct-RPC/table authorization gap unless another external layer prevents those writes.
 - The prepared local-only migration `20261017170500_trade_chat_message_limits_and_retention.sql` adds database trigger guards to both chat tables, including sender identity, participant membership, restricted-account checks, closed-trade checks, and a serialized per-table cap of 100 human-message rows. Review found that deduplicating cross-table messages by sender/body/client-supplied timestamp could be forged, so the migration now counts rows in the table receiving the insert rather than trusting that deduplication key. A strict 100-message global cap across both legacy tables remains pending until writes use a shared server-trusted logical message ID or one table is made authoritative. The live migration history does not include this migration; **the fix is not deployed**.
@@ -479,7 +533,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No live SQL, data, grants, policies, or triggers were changed. No commit, push, merge, or deployment occurred. Keep the chat guard migration pending until it runs against a populated disposable schema and tests verify a nonparticipant cannot write to either chat table.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ Trade participant account-status guard (local only)
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ Trade participant account-status guard (local only)
 
 - Added `supabase/migrations/20261019080000_guard_trade_participant_account_status.sql` as defense in depth. Read-only inspection of the connected `paxonesflows` database confirmed `initiate_trade_with_escrow` already checks both the authenticated caller and ad owner for banned/restricted/suspended/minor-restricted/non-active status. However, the live `trades` table had no corresponding participant-status INSERT trigger, leaving direct/alternate insertion paths to be reviewed.
 - The new BEFORE INSERT trigger verifies both participant profiles exist, rejects self-trades, and fails closed unless both profiles are active and not banned, restricted, suspended, or minor-restricted. It applies to service-role inserts too, preventing privileged route mistakes from bypassing participant restrictions.
@@ -494,7 +548,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Dependency audit rerun on 2026-10-19: `npm audit --omit=dev` reports 69 findings (57 moderate, 12 high, 0 critical); full-tree `npm audit` reports 72 (58 moderate, 14 high, 0 critical). High findings include Genkit/OpenTelemetry dependency chains and Tailwind 3.4.x transitive packages; npm suggests major upgrades for some items, so no force-upgrade was applied. The previous 75/1-critical count is stale for the current dependency tree.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ idempotency replay account-status guard (local only)
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ idempotency replay account-status guard (local only)
 
 - Read-only inspection of the installed `public.initiate_trade_with_escrow` definition confirmed the account eligibility guard occurs after the early idempotency lookup. A participant whose account is later disabled could therefore receive a successful replay response for an old trade, even though new trade creation is blocked later in the RPC.
 - Added local-only migration `20261019140000_block_disabled_account_idempotency_replay.sql`. It obtains the installed RPC body with `pg_get_functiondef` and inserts a fail-closed check before the idempotency lookup. It preserves the currently installed function body, search-path configuration, and ACLs rather than replacing the RPC with an older source snapshot. It refuses to proceed if the function signature or unique insertion marker differs, and is idempotent if the early guard is already present.
@@ -504,7 +558,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No live Supabase DDL/data changes, financial operations, commits, pushes, merges, or deployment occurred. Continue to treat the local migration as pending until it passes against a populated disposable database and tests cover active, banned, restricted, suspended, minor-restricted, missing-profile, and legitimate idempotent-retry cases.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ reviewed SECURITY DEFINER search-path hardening (local only)
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ reviewed SECURITY DEFINER search-path hardening (local only)
 
 - Read the live `paxonesflows` function definitions and confirmed the following six SECURITY DEFINER RPCs use `search_path=public, pg_temp`: `cancel_p2p_trade`, `get_emergency_mode`, `get_user_2fa_status`, `initiate_didit_kyc`, `mark_p2p_trade_paid`, and `raise_trade_dispute`. Their table and auth-helper references were reviewed as schema-qualified.
 - Added `supabase/migrations/20261019150000_harden_security_definer_search_paths.sql` to set an empty search path for those six functions. It changes no function bodies, grants, or financial logic.
@@ -516,7 +570,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - **Not deployed:** no live SQL writes, migrations, data changes, financial actions, commits, pushes, merges, or deployments.
 
 
-## Production-readiness batch ├óΓé¼ΓÇ¥ chat-retention migration static correction (2026-10-19)
+## Production-readiness batch ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ chat-retention migration static correction (2026-10-19)
 
 - Reviewed `supabase/migrations/20261017170500_trade_chat_message_limits_and_retention.sql` against the repository's base chat/trade schema.
 - Fixed the UUID/text sender comparison in the `trade_messages` trigger (`NEW.sender_id::text`), and changed participant comparisons to use UUID values rather than comparing UUID columns to text.
@@ -528,7 +582,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Remaining blockers: validate all prepared migrations against an initialized isolated schema and run SQL behavior tests for chat caps/retention, ad caps, offline-attempt pausing, account deletion queue, and canonical escrow account-status guards before any production rollout.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ Live database security checkpoint
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ Live database security checkpoint
 - Read-only Supabase catalog/advisor review completed for `paxonesflows`; no production SQL or financial changes were made.
 - Confirmed live `public.transfers` grants include anon SELECT/INSERT and authenticated INSERT/UPDATE, alongside broad PUBLIC policies; high-priority financial integrity blocker.
 - Confirmed anon INSERT grants exist on `public.ads` and `public.p2p_ads`; local migration `20261018110000_restrict_public_financial_write_policies.sql` prepares the defense-in-depth lockdown but is not applied.
@@ -539,7 +593,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Release status remains NOT READY. Do not apply migrations until isolated-database replay and negative/positive financial RPC tests pass.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ canonical public-ad visibility hardening
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ canonical public-ad visibility hardening
 
 - Read-only live Supabase review found `public.ads` policy `Allow public read access for ads` uses `USING (true)`, unlike the active/non-deleted guard on `public.p2p_ads`.
 - Prepared local-only migration `supabase/migrations/20261019160000_restrict_public_ad_reads.sql`: public users can read only active, non-deleted ads; authenticated owners retain read access to their own non-deleted ads, including paused/draft ads.
@@ -549,7 +603,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Release remains **NOT PRODUCTION READY**. Before deploying this policy, validate it against a schema-matched disposable database and verify the admin ads dashboard can still review paused/deleted ads through its intended trusted path.
 
 
-## Production-readiness step ├óΓé¼ΓÇ¥ 2026-10-19: active-ad limit correction
+## Production-readiness step ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ 2026-10-19: active-ad limit correction
 - Corrected the prepared local-only `20261017170600_enforce_user_active_ad_limit.sql` from 20 to **10 active advertisements per user**, matching the product requirement. The rule still counts logical ads across both `public.ads` and legacy `public.p2p_ads`, and serializes account activation checks.
 - Added `tests/active-ad-limit-migration.test.ts` to assert the 10-ad limit, both ad stores, trigger coverage, and disabled-account checks.
 - Validation: targeted migration contract test PASS (1/1); `npm run typecheck` PASS; `git diff --check` PASS (only existing Windows LF/CRLF warnings).
@@ -558,7 +612,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Safety: no production SQL writes, migrations, commits, pushes, merges, deployments, or financial operations were performed. The local changes remain uncommitted. App remains **NOT production-ready** until the SQL migrations run successfully in a schema-matched isolated database, runtime authorization/financial regression tests pass, and dependency vulnerabilities are remediated or formally assessed.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ trade RPC trusted-caller fallback hardening (local only)
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ trade RPC trusted-caller fallback hardening (local only)
 
 - Read-only catalog inspection of `paxonesflows` found the installed SECURITY DEFINER trade RPCs `initiate_trade_with_escrow`, `mark_p2p_trade_paid`, `cancel_p2p_trade`, and `raise_trade_dispute` accept a caller-supplied ID in the `auth.uid() IS NULL` fallback path. Each is executable by `authenticated`; anonymous EXECUTE was not granted. This should fail closed unless the database role is explicitly `service_role`.
 - Added local-only migration `supabase/migrations/20261019100100_restrict_trusted_caller_id_fallback_to_service_role.sql`. It retrieves the installed function definitions with `pg_get_functiondef`, checks the expected fallback occurs exactly once, and inserts a service-role-only guard without replacing the rest of the function bodies or ACLs. It aborts if function signatures or expected source shape drift.
@@ -567,7 +621,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No live SQL writes, commits, pushes, merges, deployments, or financial operations occurred. Production remains **NOT READY** until this migration passes against a schema-matched disposable database and positive/negative RPC authorization tests pass.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ trade RPC account and price hardening (local only)
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ trade RPC account and price hardening (local only)
 - Hardened `public.initiate_trade_with_escrow` in `20260928070000_canonical_p2p_state_machine_and_rpcs.sql`: the RPC now rejects banned, restricted, suspended, deletion-pending, or deleted accounts for both the initiating caller and ad owner before wallet creation or escrow mutation.
 - Removed the caller-supplied `p_price` as the authoritative trade price for both canonical `p2p_ads` and legacy `ads`; the selected database ad row now supplies the price. Invalid/non-positive stored prices fail closed instead of silently substituting `1.0`.
 - Hardened `20261017170600_enforce_user_active_ad_limit.sql`: changing `public_ad_id` now re-runs the limit guard for both ad tables, and public-ID duplicate checks also cover updates while excluding the row being updated.
@@ -576,7 +630,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No commit, push, merge, deployment, or financial operation was performed. Production remains **NOT READY** until migrations replay cleanly on an initialized schema-matched disposable database, and positive/negative financial RPC tests pass. Price-policy compatibility for dynamic-margin ads must be verified before rollout.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ internal-transfer RPC response integrity
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ internal-transfer RPC response integrity
 
 - Added `src/lib/transfer-rpc-validation.ts` to reject successful RPC payloads unless sender, recipient, asset, requested amount, net amount, fee, total deduction, status, and optional balance fields are internally consistent and finite.
 - Wired the validation into `src/app/api/wallet/transfer/route.ts`. The route now fails closed if the trusted RPC's returned receipt does not match the authenticated sender, resolved recipient, requested asset, and requested amount. It also rejects non-finite input amounts before calling the RPC.
@@ -586,7 +640,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No live SQL writes, migration, commit, push, merge, deployment, or real financial operation occurred. This change is local and uncommitted. The app remains **NOT PRODUCTION READY** because transfer-table grants remain too broad in the live project until the prepared migration is validated and approved, and schema-matched SQL/financial regression tests are still outstanding.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ offline-ad canonical ID compatibility correction
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ offline-ad canonical ID compatibility correction
 
 - Read-only live catalog inspection confirmed `public.ads` has both `public_ad_id` and `public_id`, while the legacy `public.p2p_ads` schema uses `public_ad_id`.
 - Corrected the local-only offline-ad attempt migration so canonical `public.ads` attempt counters reset/update and ads pause matching both `public_ad_id` and `public_id`. Without this, a mirrored canonical ad identified by `public_id` could fail to receive the pause/reset when the attempt was initiated against its legacy counterpart.
@@ -594,7 +648,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - These are static/source checks only. The prepared migration has not been run by PostgreSQL. The staging project is still empty; the populated `paxonesflows` project was inspected read-only. No live migration, commit, push, merge, deployment, or financial action occurred.
 
 
-## 2026-10-19 ├óΓé¼ΓÇ¥ Profile access privilege validation
+## 2026-10-19 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ Profile access privilege validation
 - Confirmed read-only against `paxonesflows`: neither `anon` nor `authenticated` has table-level SELECT privilege on `public.profiles`; a permissive SELECT RLS policy does not grant that privilege. No `public_profiles` view was found in the public schema.
 - Local source inventory found 144 files/paths containing profile table access patterns (includes server/service-role usage; browser-only subset still needs classification). Do not solve by granting broad table SELECT because `profiles` contains sensitive fields.
 - Ran all discovered `*migration.test.ts` contract tests: PASS; `npm run typecheck`: PASS; `git diff --check`: PASS (only Windows LF/CRLF warnings).
@@ -603,7 +657,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No live database changes, commits, pushes, merges, or deployments were made. Status remains NOT PRODUCTION READY.
 
 
-## 2026-10-20 ├óΓé¼ΓÇ¥ canonical active-trade limit (local only)
+## 2026-10-20 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ canonical active-trade limit (local only)
 
 - Reviewed the trade creation entry points: `/api/trades/initiate`, `/api/trades/create`, `/api/p2p/trade/initiate`, and `/api/p2p/orders/create` all call the canonical `initiate_trade_with_escrow` RPC; a GET limit alone would not enforce a creation cap.
 - Added `supabase/migrations/20261020100000_enforce_user_active_trade_limit.sql`. Its `BEFORE INSERT` trigger on canonical `public.trades` enforces at most **20 simultaneous non-terminal trades per participant**, for buyer and seller. It locks participant profile rows in sorted UUID order before counting, so concurrent inserts for the same user serialize; completed/cancelled/expired/resolved/refunded trade history is not intended to be a lifetime cap.
@@ -613,7 +667,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No commit, push, merge, or deployment occurred. Production remains **NOT READY** until isolated database replay and concurrent participant-cap tests pass, alongside remaining security, financial, dependency, and build gates.
 
 
-## 2026-10-20 ├óΓé¼ΓÇ¥ moderator-only attachment display privacy (local only)
+## 2026-10-20 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ moderator-only attachment display privacy (local only)
 
 - Found a specific disclosure path: the trade chat's Realtime INSERT handler added every `trade_messages` row directly to the UI without applying the moderator-only visibility filter. Initial direct table reads also mapped all returned rows into chat state.
 - Updated `src/components/trade/trade-chat.tsx` so both initial reads and Realtime INSERTs hide `moderator_only` messages from the other trader while allowing the sender and moderator/admin to see them.
@@ -622,7 +676,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - No live DB changes, commit, push, merge, or deployment occurred. Production remains **NOT READY**.
 
 
-## 2026-10-20 ├óΓé¼ΓÇ¥ 100-message chat-limit support escalation (local only)
+## 2026-10-20 ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ 100-message chat-limit support escalation (local only)
 
 - Added `src/app/api/trades/[tradeId]/chat-limit-support/route.ts`. It requires a valid signed-in user, verifies buyer/seller participation using the server-side admin client, and creates a moderator-visible row in the existing `support_tickets` queue with the trade ID, authenticated user ID, and support contact.
 - Added `supabase/migrations/20261020110000_trade_chat_limit_support_requests.sql` for a private service-role-only idempotency table with a unique `(trade_id, user_id)` constraint. This prevents duplicate tickets after the request is successfully linked.
@@ -631,26 +685,26 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Important limitations: no actual email is sent by this flow; it creates a ticket in the existing moderator queue. The staging project has no public tables and cannot validate this schema. The new migration is local only and has not been applied to any database. The existing `support_tickets` column contract also needs schema confirmation before this route is deployed.
 - No live DB changes, commits, pushes, merges, or deployment occurred. Production remains **NOT READY**.
 
-## Current execution update ├óΓé¼ΓÇ¥ 2026-11-28 (withdrawal audit contracts and live blockers)
+## Current execution update ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ 2026-11-28 (withdrawal audit contracts and live blockers)
 
 - Preserved the original 100-step plan. Step 06 remains **IN PROGRESS** and Step 27 remains **OPEN** until approved key-ceremony evidence is supplied. `check_is_admin(uuid,uuid)` remains a confirmed live security blocker: `authenticated` still has EXECUTE. No database permissions or production state were changed.
 - Reconciled the five failures from the broader 15-check audit individually. The withdrawal lease assertions described a removed process-wide lease; current code uses a stable worker ID and atomic per-withdrawal `worker_id`/`lease_expires_at` fences. Reconciliation checks expected the former query pattern instead of the current aggregate RPC. The no-tx stale-withdrawal assertion used an obsolete source boundary. Confirmation schedule assertions expected direct updates rather than the scheduling RPC. The sweep/HD audit was a manual script that failed on Next.js `server-only` resolution and counted forbidden index zero; it was replaced in the earlier batch with executable Node tests. These were test/setup drift, not confirmed worker logic defects.
 - Updated withdrawal static contracts to the current code and migrations: per-row lease claims; durable signed-payload/nonce persistence; `record_onchain_withdrawal_broadcast` and `mark_withdrawal_ambiguous_broadcast`; exact replay RPC and idempotency status; streamed 4 KiB request-body limits; atomic database velocity checks; and current refund flags. Updated the RPC call-graph inventory to retain current names while keeping legacy names for identifying old call sites. No financial application logic changed in this batch.
 - The withdrawal verification group passes **32/32**. Required `scripts/agentic-quality-gate.ps1` passes **5/5**: TypeScript, ESLint, Playwright (Chromium headless), Next.js production build, and high-severity dependency audit. Latest report: `local-audit-logs/agentic-quality-gate-20261128-154740.md`. `git diff --check` passes.
-- Exact connected Supabase identity remains project `paxonesflows`, ref `eaiwgfxoiwxepinvcykg`, ACTIVE_HEALTHY; `cleanp2p-staging` is INACTIVE and empty. The project├óΓé¼Γäós production-versus-staging label is not independently established. Live migration/catalog reads show `20261105260000_withdrawal_replay_before_market_checks` is absent and `get_withdrawal_idempotency_replay(uuid,text,text,numeric,text,text)` is absent. The application therefore fails closed with HTTP 503 before reservation. Keep this as an operational/schema blocker; do not apply a migration to production.
-- The earlier live audit also found RLS enabled on `wallets`, `deposit_addresses`, and `user_deposit_addresses`, but per-table uniqueness does not prove immutable cross-registry user/index/address ownership. No immutable ownership trigger was observed. No server-side wallet KYT/sanctions screening adapter was found. Steps 29├óΓé¼ΓÇ£30 and the KYT/compliance controls remain open pending isolated schema tests and an approved screening design.
+- Exact connected Supabase identity remains project `paxonesflows`, ref `eaiwgfxoiwxepinvcykg`, ACTIVE_HEALTHY; `cleanp2p-staging` is INACTIVE and empty. The project├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├â┬ñ├â┬│s production-versus-staging label is not independently established. Live migration/catalog reads show `20261105260000_withdrawal_replay_before_market_checks` is absent and `get_withdrawal_idempotency_replay(uuid,text,text,numeric,text,text)` is absent. The application therefore fails closed with HTTP 503 before reservation. Keep this as an operational/schema blocker; do not apply a migration to production.
+- The earlier live audit also found RLS enabled on `wallets`, `deposit_addresses`, and `user_deposit_addresses`, but per-table uniqueness does not prove immutable cross-registry user/index/address ownership. No immutable ownership trigger was observed. No server-side wallet KYT/sanctions screening adapter was found. Steps 29├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬ú30 and the KYT/compliance controls remain open pending isolated schema tests and an approved screening design.
 - Safe verification only: no key material, production SQL writes/migrations, financial activity, signing, broadcasts, sweeps, worker activation, or deployment occurred. Continue with the next incomplete address/deposit ownership checks and then confirmation/reorg/KYT/ledger and withdrawal/sweep/gas steps. Record each independently verified batch; do not infer overall readiness from static tests.
 
 - Verified withdrawal audit/test batch commit: 7b50f3cfede9c7bb9f3ad643cf550142899e5e74.
 
-## Additional safe checks ├óΓé¼ΓÇ¥ 2026-11-28 (deposit confirmation, reorg and reconciliation)
+## Additional safe checks ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ 2026-11-28 (deposit confirmation, reorg and reconciliation)
 
-- Continued the independent Steps 31├óΓé¼ΓÇ£50 and reconciliation/scheduling review after the withdrawal contract batch. Confirmation worker, chain-verification, credit-RPC response, ingestion single-flight, UTXO output-index, webhook trust, deposit lease, EVM scanner finality, withdrawal scheduling, and disabled-until-verified ledger reconciliation tests pass **37/37**.
+- Continued the independent Steps 31├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬ú50 and reconciliation/scheduling review after the withdrawal contract batch. Confirmation worker, chain-verification, credit-RPC response, ingestion single-flight, UTXO output-index, webhook trust, deposit lease, EVM scanner finality, withdrawal scheduling, and disabled-until-verified ledger reconciliation tests pass **37/37**.
 - The checks confirm credit is withheld when chain evidence or stored thresholds are missing/mismatched; BTC/LTC output indexes and TRON event indexes are required; EVM token scans validate actual chain and fixed contract; deposit claims use expiring owner tokens; and confirmation scheduling is persistent and deterministic. No implementation changes were needed in this test batch.
 - `canonical-deposit-cutover.test.ts` remains unrun because its safety guard requires an isolated disposable database configuration. It was not pointed at Supabase. Production database identity and blockers remain as recorded above; Step 06, Step 27, and the `check_is_admin` ACL blocker remain unchanged.
 - No live database access beyond prior read-only catalog checks, financial operation, signing, broadcast, sweep, or worker activation occurred.
 
-## Current execution update ├óΓé¼ΓÇ¥ 2026-11-28 (Bech32 address ownership normalization)
+## Current execution update ├óΓÇ¥┼ô├â┬│├ÄΓÇ£├â┬⌐├é┬╝├ÄΓÇ£├âΓÇí├é┬Ñ 2026-11-28 (Bech32 address ownership normalization)
 
 - Continued the address-ownership audit using the independent review findings. Corrected normalizeDepositAddressForLookup so EVM hex and Bech32 (bc1, tb1, bcrt1, ltc1) compare case-insensitively when Bech32 casing is valid, while mixed-case Bech32 is rejected and TRON/Base58 remains exact-case.
 - Added regression assertions for all-lower/all-upper Bech32 equivalence, mixed-case rejection, and TRON Base58 case sensitivity. The focused ownership test passes **9/9**; git diff --check passes.
@@ -658,7 +712,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - The SQL hardening remains blocked: migration 20261118154249 is schema-incompatible and is now archived outside the active migration root; migration 20261122180000 remains unapplied and requires exact index-expression/ownership review. Neither was applied because no schema-matched disposable PostgreSQL database is available.
 - No Supabase writes/migrations, secrets, key access, financial operations, worker activation, deployment, commit, or push occurred. Step 30 and the broader address-ownership/database-invariant work remain OPEN; production remains NOT READY.
 
-## Current execution update ├»┬┐┬╜ 2026-11-28 (wallet address writer-path audit)
+## Current execution update ├óΓÇ¥┼ô├é┬╗├óΓÇ¥┬¼├óΓÇ¥┬É├óΓÇ¥┬¼├óΓÇó┼ô 2026-11-28 (wallet address writer-path audit)
 - Traced signup-trigger and user-facing address provisioning routes. They converge on `getOrDeriveUserDepositAddresses()` and the atomic `provision_user_wallets_atomic` RPC; no direct insert/upsert/update/delete writes to `wallets`, `user_deposit_addresses`, or `deposit_addresses` were found in the inspected provisioning routes.
 - Identified a legacy October migration definition that uses `ON CONFLICT (address, network) DO UPDATE SET user_id = EXCLUDED.user_id`; do not replay this historical definition. Live RPC was separately inspected in the prior read-only audit and has additional ownership checks; migration history and source/live drift still need reconciliation in an isolated database.
 - `PROVISION_SERVICE_KEY` fallback is documented as an existing internal-provisioning compatibility contract and is also referenced by worker/gas-oracle routes. No secret value was read. Do not remove or rotate it without environment-level dependency review.
@@ -690,7 +744,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - This is source-level parity coverage only; it does not execute PostgreSQL or prove the live RPC against rows in the production database. Isolated PostgreSQL integration remains blocked by missing local DB runtime and no disposable schema-matched database.
 - No SQL/function changes, DB writes/migrations, secrets, financial operations, worker activation, deployment, commit, or push. Step 30 remains OPEN; production remains NOT READY.
 
-## 2026-11-28 ΓÇö Wallet step: confirmation and atomic balance-credit review
+## 2026-11-28 ├ÄΓÇ£├âΓÇí├â┬╢ Wallet step: confirmation and atomic balance-credit review
 - Audited `src/jobs/confirmationsWorker.ts`, the leased confirmation RPC migration, and the canonical `process_deposit_atomic` definition.
 - Confirmed the worker claims bounded batches with `FOR UPDATE SKIP LOCKED` leases, verifies chain evidence independently, rejects unsupported networks or threshold mismatches, and does not call credit until the observed confirmation count reaches the network threshold.
 - Confirmed worker and canonical RPC thresholds agree: BTC 3, LTC 6, ETH/ERC20 12, BEP20 15, TRC20 19.
@@ -701,7 +755,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Remaining limitation: no PostgreSQL integration/concurrency/reorg test can be run locally because PostgreSQL tooling and a schema-matched disposable database are unavailable. Static tests and read-only live metadata are not a substitute.
 - No database writes, migrations, secret access, financial operations, worker activation, deployment, commit, or push. Production remains NOT READY; Step 30 remains OPEN and Step 06 remains IN PROGRESS.
 
-## 2026-11-28 ΓÇö Wallet step: post-credit chain integrity and reorganisation monitoring
+## 2026-11-28 ├ÄΓÇ£├âΓÇí├â┬╢ Wallet step: post-credit chain integrity and reorganisation monitoring
 - Audited `src/jobs/depositIntegrityWorker.ts`, `src/jobs/worker-config.ts`, `src/worker.ts`, and migration `20261123153824_deposit_chain_integrity_monitor.sql`.
 - Confirmed the monitor re-reads the canonical block at the persisted inclusion height and requires a two-provider quorum from distinct HTTPS origins for EVM, BTC/LTC explorers, and TRON solidity nodes. Missing/disagreeing providers are INCONCLUSIVE and retried; they are not treated as proof of a reorganisation.
 - Confirmed a two-provider canonical hash mismatch creates/updates a deduplicated CRITICAL `DEPOSIT_CHAIN_INTEGRITY` alert and a persistent integrity event. The SQL explicitly records `automatic_balance_reversal=false`; no customer wallet/balance table is modified. This is intentionally alert/manual-review only.
@@ -711,7 +765,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Integration/reorg simulation remains unavailable without a schema-matched disposable PostgreSQL environment and representative confirmed deposits. No migration execution, alert creation, worker activation, secret access, financial operations, deployment, commit, or push.
 - Step 30 remains OPEN; Step 06 remains IN PROGRESS; production remains NOT READY.
 
-## 2026-11-28 ΓÇö Wallet step: ledger reconciliation and canonical balance audit
+## 2026-11-28 ├ÄΓÇ£├âΓÇí├â┬╢ Wallet step: ledger reconciliation and canonical balance audit
 - Audited `src/jobs/reconciliationWorker.ts`, `src/lib/security/reconciliation.ts`, `/api/admin/reconcile`, and `/api/cron/reconcile-ledger`.
 - Read-only live Supabase schema confirms `wallet_assets` uses `user_id`, `asset_symbol`, `balance`, `locked_balance`, `reserved_balance`, `in_escrow`, and `in_withdrawal`. It does not contain the legacy `wallet_id`, `asset_code`, or `available` columns used by `runFinancialReconciliation()`.
 - The admin reconciliation endpoint was still calling that legacy routine. Repaired the endpoint to preserve admin/cron authentication but return HTTP 503 `LEDGER_RECONCILIATION_UNAVAILABLE` until a canonical, schema-matched read-only audit is implemented. It no longer invokes the incompatible routine or performs financial mutations. The cron reconciliation endpoint was already fail-closed.
@@ -721,7 +775,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 - Live `wallet_assets` and `onchain_withdrawals` row counts are both zero at this time; no customer balances or withdrawals were changed.
 - No database writes, migration application, secrets access, worker activation, deployment, commit, or push. Step 30 remains OPEN; Step 06 remains IN PROGRESS; production remains NOT READY.
 
-## 2026-11-28 ΓÇö Wallet step: withdrawal reservation, broadcast, settlement and refund audit
+## 2026-11-28 ├ÄΓÇ£├âΓÇí├â┬╢ Wallet step: withdrawal reservation, broadcast, settlement and refund audit
 - Read-only reviewed withdrawal request/lock, worker lease and durable signed-payload recovery, broadcast recording, confirmation, completion, and failure/refund SQL paths.
 - The canonical model reserves `amount + fee` in `wallet_assets.in_withdrawal`; completion releases that exact liability without crediting spendable balance; verified refund returns the exact reserved total to `balance` and releases `in_withdrawal`. The current live completion RPC additionally requires a matching durable signed payload/hash, rejects hash reuse, validates amount/fee metadata and available reserved liability, updates both canonical and mirror withdrawal rows, and writes an idempotent ledger row. Repeated completion is hash-bound and idempotent.
 - The live failure/refund RPC is materially out of sync with the repository's hardened migration contract. Live Supabase exposes only `process_failed_withdrawal(uuid,text,numeric,text,boolean)` with the parameter `p_is_verified_unbroadcast`; the expected hardened six-argument signature with separate `p_is_verified_revert` and `p_is_verified_unbroadcast` is absent. The repository migration `20261026141000_fail_closed_withdrawal_refunds.sql` explicitly refuses to proceed unless that six-argument signature exists and the legacy five-argument overload is absent. Read-only migration history confirms neither `20261024100000` nor `20261026141000` is applied.
@@ -907,7 +961,7 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 ## 2026-11-28 - Audit of confirmed-sweep finality monitor, migration ledger, and Step 34/37 webhook identity hardening
 - Verified Git checkout `tkishanmkm/cleanp2p`, branch `main`, at `2e58902bbf10343c8767807b76c88974276bedc7` (worktree `.git` pointer `C:/Users/theki/cleanp2p/.git/worktrees/cleanp2p-wayones-work`), preserving all existing uncommitted modifications and untracked files.
 - Verified connected Supabase project `paxonesflows` (ref `eaiwgfxoiwxepinvcykg`, `ACTIVE_HEALTHY`, Postgres 17).
-- Read-only migration ledger comparison: **156** remote applied migrations vs **450** local `.sql` files; **0** applied remote migrations are missing locally; **294** local migration files remain unapplied (including `20261105150000_require_utxo_finality_proof.sql`, `20261129053613_persist_tron_withdrawal_receipt_proofs.sql`, `20261128130000_confirmed_sweep_finality_monitor.sql`, and **4** zero-byte placeholder files from `20261118140009`ΓÇô`20261118140221`).
+- Read-only migration ledger comparison: **156** remote applied migrations vs **450** local `.sql` files; **0** applied remote migrations are missing locally; **294** local migration files remain unapplied (including `20261105150000_require_utxo_finality_proof.sql`, `20261129053613_persist_tron_withdrawal_receipt_proofs.sql`, `20261128130000_confirmed_sweep_finality_monitor.sql`, and **4** zero-byte placeholder files from `20261118140009`├ÄΓÇ£├âΓÇí├â┬┤`20261118140221`).
 - Read-only live schema audit of `paxonesflows`: `sweep_operations` exists (0 total rows, 0 `CONFIRMED` rows); `utxo_sweep_finality_proofs`, `confirmed_sweep_finality_monitor`, `confirmed_sweep_finality_incidents`, `record_utxo_sweep_finality_proof(...)`, `claim_confirmed_sweep_finality_check(...)`, and `seed_sweep_finality_baseline_before_confirmation(...)` are all absent. Confirmed `check_is_admin(uuid,uuid)` still has `authenticated EXECUTE = true`. Local PostgreSQL/Docker/Supabase CLI binaries remain absent, so SQL compile/replay/rollback rehearsal is still blocked.
 - Audited `20261128130000_confirmed_sweep_finality_monitor.sql`, `src/jobs/sweeperWorker.ts`, `src/worker.ts`, and `src/jobs/worker-config.ts`. Confirmed `runConfirmedSweepFinalityMonitor` is observation-only, default-off (`WAYONES_WORKER_ENABLE_CONFIRMED_SWEEP_MONITOR=false`), and all supported networks (`ERC20`, `BEP20`, `ETH`, `BSC`, `TRC20`, `TRON`, `BTC`, `LTC`) leave `BROADCASTED` sweeps for `reconcileAmbiguousSweep` which seeds `seed_sweep_finality_baseline_before_confirmation` before `CONFIRMED`. Existing monitor/sweep/worker-config tests pass (**28/28** + **8/8**).
 - Implemented **Step 34** (deposit webhook chain/asset/contract/destination/block-height validation): added shared `src/lib/deposit-webhook-validation.ts` (`parsePositiveBlockNumber`, `isValidDestinationForNetwork`, `isSuppliedTokenContractValid`) and wired it into `src/app/api/webhooks/deposit/route.ts` and `src/app/api/webhooks/alchemy/route.ts`. Generic deposit and Alchemy webhooks now reject invalid EVM/TRON destination formats, zero/malformed block heights (preventing `NaN` RPC inputs), non-canonical token contracts, and any token contract supplied on native `ETH`, and normalize `p_from_address` safely.
@@ -919,36 +973,36 @@ Codex CLI is authenticated (`Logged in using ChatGPT`) but the autonomous runner
 ## 2026-11-28 - Steps 31, 32 & 38: Deposit Address Registry Reconciliation and Chain-Specific Amount Precision Audit
 
 ### Context
-Continuing the WAYONES 100-step audit from HEAD `2e58902bbf10343c8767807b76c88974276bedc7`, branch `main`. Supabase project `paxonesflows` (ref `eaiwgfxoiwxepinvcykg`, `ACTIVE_HEALTHY`). All changes are local only ΓÇö no commits, pushes, deployments, or production writes.
+Continuing the WAYONES 100-step audit from HEAD `2e58902bbf10343c8767807b76c88974276bedc7`, branch `main`. Supabase project `paxonesflows` (ref `eaiwgfxoiwxepinvcykg`, `ACTIVE_HEALTHY`). All changes are local only ├ÄΓÇ£├âΓÇí├â┬╢ no commits, pushes, deployments, or production writes.
 
-### Step 31 ΓÇö Authoritative Address Registry Analysis (COMPLETE)
+### Step 31 ├ÄΓÇ£├âΓÇí├â┬╢ Authoritative Address Registry Analysis (COMPLETE)
 
 Traced all deposit-address creation and retrieval paths across three tables:
 
 **Registry table map:**
 | Table | Network identifier column | Format | Authoritative for |
 |---|---|---|---|
-| `deposit_addresses` | `network` (varchar) | Long-form names (`litecoin`, `ethereum`, `bitcoin`) or short (`TRC20`) | Legacy HD-derived addresses ΓÇö `derivation_index`, `xpub_fingerprint` |
+| `deposit_addresses` | `network` (varchar) | Long-form names (`litecoin`, `ethereum`, `bitcoin`) or short (`TRC20`) | Legacy HD-derived addresses ├ÄΓÇ£├âΓÇí├â┬╢ `derivation_index`, `xpub_fingerprint` |
 | `user_deposit_addresses` | `network` (USER-DEFINED enum) | Canonical codes only (enum values) | Current provisioning output of `getOrDeriveUserDepositAddresses` |
 | `wallets` | `chain` (varchar) | Mixed (chain name or code) | Custody-side per-user chain wallet (no asset separation) |
 
-**Live `deposit_addresses.network` values (read-only):** `'litecoin'`, `'ethereum'`, `'bitcoin'`, `'TRC20'` ΓÇö three of four rows use long-form names, NOT canonical codes. `network_code` column is NULL for all 4 rows.
+**Live `deposit_addresses.network` values (read-only):** `'litecoin'`, `'ethereum'`, `'bitcoin'`, `'TRC20'` ├ÄΓÇ£├âΓÇí├â┬╢ three of four rows use long-form names, NOT canonical codes. `network_code` column is NULL for all 4 rows.
 
 **Code mismatch in `/api/wallet/deposit/route.ts`:**
-- Queries `deposit_addresses` by `.eq('network_code', normNet)` ΓåÆ returns empty for all 4 live rows (network_code is NULL)
-- Queries `user_deposit_addresses` by `.eq('network', normNet)` ΓåÆ correct for enum column
-- Net effect: fallback lookup silently fails for the 4 legacy orphan rows. Those rows have no matching `auth.users`/`profiles` entry, so no mis-credit occurs ΓÇö but it is a data hygiene gap.
+- Queries `deposit_addresses` by `.eq('network_code', normNet)` ├ÄΓÇ£├â┬Ñ├âΓÇá returns empty for all 4 live rows (network_code is NULL)
+- Queries `user_deposit_addresses` by `.eq('network', normNet)` ├ÄΓÇ£├â┬Ñ├âΓÇá correct for enum column
+- Net effect: fallback lookup silently fails for the 4 legacy orphan rows. Those rows have no matching `auth.users`/`profiles` entry, so no mis-credit occurs ├ÄΓÇ£├âΓÇí├â┬╢ but it is a data hygiene gap.
 
 **ERC20/BEP20 not separately registered:** EVM-derived addresses serve ETH, ERC20, and BEP20 from the same address at the same derivation index (confirmed from live schema: 4 rows, all from index 327, covering ETH/USDT separately via `crypto` column). HD engine provisions all 6 asset/network views correctly.
 
-**Orphan owner:** 4 live `deposit_addresses` rows reference `user_id = 8925fed8-c8bf-44a3-97fa-bd806aade05a` with no matching `auth.users` or `profiles` entry. Ingestion correctly skips them (profile lookup returns null ΓåÆ no credit path).
+**Orphan owner:** 4 live `deposit_addresses` rows reference `user_id = 8925fed8-c8bf-44a3-97fa-bd806aade05a` with no matching `auth.users` or `profiles` entry. Ingestion correctly skips them (profile lookup returns null ├ÄΓÇ£├â┬Ñ├âΓÇá no credit path).
 
-### Step 32 ΓÇö Cross-Registry Collision Detection (COMPLETE)
+### Step 32 ├ÄΓÇ£├âΓÇí├â┬╢ Cross-Registry Collision Detection (COMPLETE)
 
 **Live collision check (read-only SQL, non-modifying):**
 - `deposit_addresses`: 4 rows, all same `user_id` (the orphan), 4 unique addresses. No cross-owner collision.
 - `user_deposit_addresses`: 0 rows. No collisions possible.
-- Cross-registry: no overlap (both registries have distinct address sets; EVM addresses at different derivation paths would only conflict if the HD engine generated duplicates ΓÇö no evidence of that).
+- Cross-registry: no overlap (both registries have distinct address sets; EVM addresses at different derivation paths would only conflict if the HD engine generated duplicates ├ÄΓÇ£├âΓÇí├â┬╢ no evidence of that).
 
 **Conflict detection implementation verified:**
 - `resolveDepositAddressOwnerFromRows` in `src/lib/wallet/deposit-address-owner.ts`: combines rows from both registries, detects multi-owner conflicts, throws `DepositAddressOwnershipConflictError` with code `DEPOSIT_ADDRESS_OWNER_CONFLICT`. Fail-closed.
@@ -956,31 +1010,31 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Ingestion worker queries both registries before crediting.
 
 **Regression tests added:** `tests/deposit-address-registry-reconciliation.test.ts` (30 tests):
-- `normalizeDepositAddressForLookup` for EVM (checksum/lower/upper), BTC Bech32 (all-lower, all-upper, mixed-caseΓåÆnull), LTC Bech32, TRON Base58, invalid inputs
-- `resolveDepositAddressOwnerFromRows`: same-owner rows from either/both registries ΓåÆ returns owner
-- Cross-registry same address different owner ΓåÆ throws conflict error (most critical safety test)
+- `normalizeDepositAddressForLookup` for EVM (checksum/lower/upper), BTC Bech32 (all-lower, all-upper, mixed-case├ÄΓÇ£├â┬Ñ├âΓÇánull), LTC Bech32, TRON Base58, invalid inputs
+- `resolveDepositAddressOwnerFromRows`: same-owner rows from either/both registries ├ÄΓÇ£├â┬Ñ├âΓÇá returns owner
+- Cross-registry same address different owner ├ÄΓÇ£├â┬Ñ├âΓÇá throws conflict error (most critical safety test)
 - Error code on conflict = `DEPOSIT_ADDRESS_OWNER_CONFLICT` verified
 - Null user_id rows (orphans) skipped correctly
-- No matching rows ΓåÆ null
+- No matching rows ├ÄΓÇ£├â┬Ñ├âΓÇá null
 - Documentary test recording live network column format findings
 
-### Step 38 ΓÇö Chain-Specific Minimums, Amount Precision, Asset/Contract Allow-lists (COMPLETE ΓÇö no code bugs)
+### Step 38 ├ÄΓÇ£├âΓÇí├â┬╢ Chain-Specific Minimums, Amount Precision, Asset/Contract Allow-lists (COMPLETE ├ÄΓÇ£├âΓÇí├â┬╢ no code bugs)
 
 **BEP20 decimals audit result:**
 
 | Path | BEP20 decimals used | Correct? |
 |---|---|---|
-| `src/app/api/internal/chain-ingest/route.ts` `getNetworkRules()` | 18 | Γ£à |
-| `src/lib/blockchain/providers.ts` `SUPPORTED_EVM_CHAINS.BEP20.usdtDecimals` | 18 | Γ£à |
-| `src/app/api/webhooks/deposit/route.ts` `resolveUniqueEvmTransferEvidence({ decimals: normNet === 'ERC20' ? 6 : 18 })` | 18 for BEP20 | Γ£à |
-| `src/app/api/webhooks/deposit/route.ts` `positiveDecimalText(item.value, 6)` | 6 (all networks) | Γ£à ΓÇö only used as `verifiedAmount` for TRC20 (which is 6 dp); EVM/ETH amounts come from on-chain verification, not this field |
-| `src/jobs/depositIngestion.ts` EVM transfer log parsing | `chainConfig.usdtDecimals ?? 6` = 18 for BEP20 | Γ£à |
+| `src/app/api/internal/chain-ingest/route.ts` `getNetworkRules()` | 18 | ├ÄΓÇ£├é┬ú├â┬á |
+| `src/lib/blockchain/providers.ts` `SUPPORTED_EVM_CHAINS.BEP20.usdtDecimals` | 18 | ├ÄΓÇ£├é┬ú├â┬á |
+| `src/app/api/webhooks/deposit/route.ts` `resolveUniqueEvmTransferEvidence({ decimals: normNet === 'ERC20' ? 6 : 18 })` | 18 for BEP20 | ├ÄΓÇ£├é┬ú├â┬á |
+| `src/app/api/webhooks/deposit/route.ts` `positiveDecimalText(item.value, 6)` | 6 (all networks) | ├ÄΓÇ£├é┬ú├â┬á ├ÄΓÇ£├âΓÇí├â┬╢ only used as `verifiedAmount` for TRC20 (which is 6 dp); EVM/ETH amounts come from on-chain verification, not this field |
+| `src/jobs/depositIngestion.ts` EVM transfer log parsing | `chainConfig.usdtDecimals ?? 6` = 18 for BEP20 | ├ÄΓÇ£├é┬ú├â┬á |
 
-**Previous audit note in context summary was misleading**: the `positiveDecimalText(..., 6)` for BEP20 is not a bug ΓÇö it only validates the TRC20 pending amount from webhook payload (6 dp is correct for TRC20 USDT). EVM amounts are always re-derived from on-chain logs at the correct decimal precision.
+**Previous audit note in context summary was misleading**: the `positiveDecimalText(..., 6)` for BEP20 is not a bug ├ÄΓÇ£├âΓÇí├â┬╢ it only validates the TRC20 pending amount from webhook payload (6 dp is correct for TRC20 USDT). EVM amounts are always re-derived from on-chain logs at the correct decimal precision.
 
-**Minimum deposit thresholds:** No per-network minimum deposit dust threshold is enforced at the webhook/API layer. The only constraint is `CHECK (amount > 0)` in the DB. A 1-wei ETH deposit (`0.000000000000000001 ETH`) would pass. This is a **known gap** (no blocker for current production ΓÇö 0 live deposits ΓÇö but should be addressed before launch via the `register_pending_deposit` RPC). Gap documented; no code change made.
+**Minimum deposit thresholds:** No per-network minimum deposit dust threshold is enforced at the webhook/API layer. The only constraint is `CHECK (amount > 0)` in the DB. A 1-wei ETH deposit (`0.000000000000000001 ETH`) would pass. This is a **known gap** (no blocker for current production ├ÄΓÇ£├âΓÇí├â┬╢ 0 live deposits ├ÄΓÇ£├âΓÇí├â┬╢ but should be addressed before launch via the `register_pending_deposit` RPC). Gap documented; no code change made.
 
-**Contract allow-lists:** `CANONICAL_USDT_CONTRACTS` is a hardcoded frozen object, not operator-overridable via environment. All webhook and ingestion paths validate against it. Γ£à
+**Contract allow-lists:** `CANONICAL_USDT_CONTRACTS` is a hardcoded frozen object, not operator-overridable via environment. All webhook and ingestion paths validate against it. ├ÄΓÇ£├é┬ú├â┬á
 
 ### Verification
 - `npx tsx --test tests/deposit-address-registry-reconciliation.test.ts`: **PASS 30/30**
@@ -989,12 +1043,12 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - `git diff --check`: **PASS** (LF-to-CRLF notices only, pre-existing)
 
 ### Outstanding Items
-- Step 29/30: schema migration reconciliation (unapplied) ΓÇö wallet identity immutability and address uniqueness
-- Step 27: HD key-ceremony evidence ΓÇö OPEN
-- `check_is_admin(uuid,uuid)` authenticated EXECUTE ΓÇö confirmed security blocker, unresolved
-- No minimum deposit dust threshold ΓÇö documented gap
-- Network column mismatch in legacy `deposit_addresses` rows ΓÇö data hygiene gap, no mis-credit risk currently
-- PostgreSQL compile/replay rehearsal unavailable ΓÇö mandatory before any migration deployment
+- Step 29/30: schema migration reconciliation (unapplied) ├ÄΓÇ£├âΓÇí├â┬╢ wallet identity immutability and address uniqueness
+- Step 27: HD key-ceremony evidence ├ÄΓÇ£├âΓÇí├â┬╢ OPEN
+- `check_is_admin(uuid,uuid)` authenticated EXECUTE ├ÄΓÇ£├âΓÇí├â┬╢ confirmed security blocker, unresolved
+- No minimum deposit dust threshold ├ÄΓÇ£├âΓÇí├â┬╢ documented gap
+- Network column mismatch in legacy `deposit_addresses` rows ├ÄΓÇ£├âΓÇí├â┬╢ data hygiene gap, no mis-credit risk currently
+- PostgreSQL compile/replay rehearsal unavailable ├ÄΓÇ£├âΓÇí├â┬╢ mandatory before any migration deployment
 - No production writes, migrations, commits, pushes, or deployments occurred. Step 06 remains IN PROGRESS. Steps 27, 29, 30 remain OPEN. Production NOT READY.
 
 
@@ -1061,7 +1115,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Added docs/audits/cleanp2p-staging-schema-reconciliation-20261128.md. Step 8 migration/object reconciliation and Step 92 isolated staging schema remain OPEN. Do not replay all local migrations or run financial integration tests against this old partial schema.
 - PostgreSQL version check: production reports 17.6.1.166; staging reports 17.11.0.003. Track the managed production minor-version update through Supabase maintenance; no upgrade action was triggered.
 - No SQL writes, DDL, DML, project reset, secret access, financial operations, worker activation, chain broadcast, commit, push, or deployment occurred.
-## Current execution update ΓÇö 2026-11-29 (custodial address identity and cross-registry ownership)
+## Current execution update ├ÄΓÇ£├âΓÇí├â┬╢ 2026-11-29 (custodial address identity and cross-registry ownership)
 
 - Confirmed the correct Supabase targets: production paxonesflows (eaiwgfxoiwxepinvcykg) and existing staging cleanp2p-staging (tazvjyrdondcrdrkggqe). Staging remains an old partial schema (27 public tables before the narrow test setup, no migration baseline, 91 public table/column-set differences), so no blanket production migration replay or full app DB suite was run against it.
 - Production migration ledger is now 169 applied versions. Every remote-applied version has a local source in supabase/migrations or the deliberately isolated archive. There are 293 unique local-only versions still to reconcile; no duplicate local version identifiers were found. Four zero-byte legacy placeholders remain quarantined in supabase/migrations-archive/20261128-zero-byte-placeholders; they were not applied. Step 8 remains OPEN.
@@ -1090,7 +1144,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 ## 2026-11-29 - Deposit lease claim return and at-most-once ledger credit
 
 - Found a live database defect in claim_pending_deposit_confirmations: the UPDATE CTE correctly set confirmation_worker_id and confirmation_lease_expires_at, but its final SELECT re-read onchain_deposits under the same statement snapshot and returned pre-update NULL lease fields. The stored row had the real owner token/expiry while the RPC result did not.
-- Applied forward migration 20261128192214_fix_pending_deposit_claim_return_row. The CTE now returns d.* directly from UPDATE and the RPC returns claimed.*, retaining bounded FOR UPDATE SKIP LOCKED batches, 30ΓÇô900 second leases and service-role-only grants.
+- Applied forward migration 20261128192214_fix_pending_deposit_claim_return_row. The CTE now returns d.* directly from UPDATE and the RPC returns claimed.*, retaining bounded FOR UPDATE SKIP LOCKED batches, 30├ÄΓÇ£├âΓÇí├â┬┤900 second leases and service-role-only grants.
 - Verified with a production-schema rollback fixture that the returned lease row contains the expected worker token and unexpired lease; the stored row and returned row now agree.
 - Ran a full production-schema rollback-only financial integration path: created a synthetic auth/profile/EVM wallet and USDT wallet asset with starting balance 7; registered a zero-confirmation BEP20 pending candidate; claimed its lease; confirmed with 15 confirmations and canonical block number/hash; the wrapper credited balance once to 32 and created exactly one type=deposit ledger reference; the wrapper persisted block identity and consumed/released the lease.
 - Identical replay returned ALREADY_CREDITED, credited=false, already_credited=true with no second balance mutation. A changed-amount replay failed with EXISTING_DEPOSIT_IDENTITY_MISMATCH. The consumed lease could not be reused. A manual duplicate deposit-ledger insert hit the unique reference index. The available balance increased by exactly 25; locked/reserved (which the live sync trigger mirrors to 3), in_escrow and in_withdrawal remained unchanged.
@@ -1229,7 +1283,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Local migrations found but not recorded as applied include 20261129053222_record_evm_gas_funding_receipts.sql, 20261129053233_require_persisted_evm_withdrawal_receipts.sql, 20261129053244_record_unresolved_evm_withdrawal_nonce_incidents.sql, 20261129053505_fence_shared_evm_nonce_recovery_claims.sql, and 20261129053613_persist_tron_withdrawal_receipt_proofs.sql. The shared EVM recovery migration explicitly depends on all four EVM/gas-funding tables and RPC families. The gas-funding receipt migration is also missing, so the dependency chain must be audited and applied in strict order with preflights before Step 56 can close.
 - Existing worker regression tests: 28/28 pass, including lease ownership, broadcast fencing, same-worker ambiguous recovery, paired-row dispatch safety, refund RPC argument contract, EVM/TRON proof-before-settlement behavior, and disabled legacy endpoints. These are static/source contract tests; no live worker execution or chain broadcast was attempted.
 - No production schema/data writes were made during this Step 56 audit. Production has zero withdrawal rows and no proof rows to exercise. Worker remains fail-closed where required proof RPCs are missing. Step 56 remains OPEN/BLOCKED until the migration dependency chain is safely reconciled, applied, and live ACL/signature/function behavior is verified. Step 57-58 remain open; no push, deploy, worker enablement or chain broadcast occurred.
-## 2026-11-29 ΓÇö Step 56 complete: withdrawal worker lease ownership and database fencing
+## 2026-11-29 ├ÄΓÇ£├âΓÇí├â┬╢ Step 56 complete: withdrawal worker lease ownership and database fencing
 
 - Resumed Step 56 after the read-only audit exposed that the production withdrawal confirmation scheduler was not an atomic claim: it only advanced next_confirmation_check_at, with no worker owner token, and settlement/refund RPCs did not require a confirmation lease.
 - Reconciled and applied the missing dependency chain in production using additive transactions, then renamed each local migration file to the exact generated version in the Supabase migration ledger. All 22 new applied versions have matching local source files: 20261129053222, 29053233, 29053244, 29053249, 29053258, 29053306, 29053416, 29053425, 29053433, 29053441, 29053449, 29053505, 29053557, 29053605, 29053613, 29053733, 29053742, 29053750, 29053857, 29054712, 29055223, 29055347.
@@ -1239,12 +1293,12 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Fixed a PostgreSQL 63-byte identifier truncation: the first TRON invalidation wrapper name exceeded the identifier limit. Added a forward migration exposing the shorter invalidate_tron_withdrawal_receipt_proof_lease RPC and dropped the truncated function; catalog confirms the exact short RPC exists and the truncated name no longer exists.
 - Disabled the legacy worker-secret manual refund route with HTTP 410; the active confirmation worker now uses lease-bound wrappers. The old src/lib/withdrawal-processor.ts still exists as an unreferenced legacy module, but no active source imports it; its direct unleased settlement RPCs are no longer executable by service_role. Keep it in the separate legacy-path retirement audit.
 - Live production verification: the confirmation claim RPC returned 0 rows under service_role; stale/no-lease calls to settlement, refund, EVM/TRON receipt write/invalidation and nonce-incident wrappers were rejected with SQLSTATE 42501; service_role cannot execute the old unleased functions; all new wrappers are service_role-only; browser roles cannot execute them. All financial tables remain empty: sweep_operations, gas_funding_operations, onchain_withdrawals, withdrawals, ledger_entries, EVM receipt proofs and TRON receipt proofs all count 0; no confirmation leases exist. No customer financial row, balance, ledger entry or chain transaction was created or changed.
-- Verification: Steps 51ΓÇô56 combined focused suite PASS 115/115; npm run typecheck PASS; targeted ESLint PASS with 0 errors and 4 existing security/dynamic-object warnings in withdrawalWorker.ts; git diff --check PASS. The 22 new local migration filenames match the exact production ledger versions.
-- Evidence limitation: production has no withdrawal rows, so a valid row-backed claimΓåÆproofΓåÆsettlement path, lease expiry takeover and concurrent two-worker runtime race could not be exercised without an owner-controlled isolated database fixture. Live stale/no-lease fail-closed behavior and empty claim were verified. Do not describe this as a successful customer-withdrawal integration test.
+- Verification: Steps 51├ÄΓÇ£├âΓÇí├â┬┤56 combined focused suite PASS 115/115; npm run typecheck PASS; targeted ESLint PASS with 0 errors and 4 existing security/dynamic-object warnings in withdrawalWorker.ts; git diff --check PASS. The 22 new local migration filenames match the exact production ledger versions.
+- Evidence limitation: production has no withdrawal rows, so a valid row-backed claim├ÄΓÇ£├â┬Ñ├âΓÇáproof├ÄΓÇ£├â┬Ñ├âΓÇásettlement path, lease expiry takeover and concurrent two-worker runtime race could not be exercised without an owner-controlled isolated database fixture. Live stale/no-lease fail-closed behavior and empty claim were verified. Do not describe this as a successful customer-withdrawal integration test.
 - Separate open migration/security item found but not part of Step 56: 20261106060000_harden_withdrawal_admin_review_identity_and_paired_state.sql remains unapplied and requires its own preflight/audit before admin-review release. Step 8 remains open because the entire historical migration ledger has not yet been reconciled, although all 22 migrations applied in this batch are aligned.
 - Step 56 is marked complete at the deployed schema/catalog and local worker-contract level. The matching application code is still local only: no commit, main push, Render deployment, worker enablement or production chain activity occurred. Keep the withdrawal kill switch OFF until code and SQL are released together and the isolated runtime evidence gap is closed. Checklist progress: 50 complete / 50 open. Step 57 remains open.
 
-## 2026-11-29 ΓÇö Step 57 complete: exact signed bytes, hash, nonce and payout intent
+## 2026-11-29 ├ÄΓÇ£├âΓÇí├â┬╢ Step 57 complete: exact signed bytes, hash, nonce and payout intent
 
 - Read-only audit found a gap despite the existing durable-before-broadcast ordering: persist_signed_onchain_withdrawal stored signed_tx, tx_hash and nonce, but did not bind the signed payload to the paired customer withdrawal intent. The initial EVM and TRON dispatch branches broadcast immediately after persistence without re-reading and fully verifying the persisted payload. TRON persistence checked JSON txID/raw_data presence but did not independently recompute txID = SHA-256(raw_data_hex).
 - Applied migration 20261129060714_bind_signed_withdrawal_bytes_to_payout_intent. onchain_withdrawal_broadcasts now has NOT NULL, 64-hex signed_tx_sha256 and payout_intent_hash fields. The database computes signed_tx_sha256 over exact EVM raw bytes or exact serialized TRON JSON. The payout-intent hash is computed from the canonical onchain_withdrawals row plus its paired withdrawals row.
@@ -1252,46 +1306,46 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Worker EVM path now reads the just-persisted broadcast row back, requires exact byte-for-byte equality with the locally signed payload, checks network/hash/nonce/status and both stored integrity hashes, then decodes the exact durable bytes to verify Keccak tx hash, recovered signer, chain ID, nonce, destination, native value or token contract/transfer calldata before broadcast. It broadcasts the exact bytes read from the database, not a local unverified copy.
 - Worker TRON path now reads the durable broadcast record back and verifies exact serialized signed JSON, SHA-256 signed-payload digest, txID from raw_data_hex, signer/signature, destination, token contract and exact token amount before broadcast. Recovery paths require both integrity hashes and repeat the corresponding EVM/TRON verification before rebroadcast.
 - Live production verification: new columns exist and are NOT NULL; the broadcast table remains service_role SELECT-only; the trigger/helper functions are postgres-owned SECURITY DEFINER with no browser/service-role direct execution; the new migration is present in the production ledger. A live transaction-scoped probe confirmed the payout-intent helper rejects a missing canonical row and the broadcast trigger rejects an orphan signed payload; the transaction was rolled back and no row remained.
-- Verification: Steps 51ΓÇô57 combined focused suite PASS 123/123; npm run typecheck PASS; targeted ESLint PASS with 0 errors (5 warnings, no new blocking errors); git diff --check PASS. No customer withdrawal, signed transaction, balance change, ledger row or chain broadcast was created.
+- Verification: Steps 51├ÄΓÇ£├âΓÇí├â┬┤57 combined focused suite PASS 123/123; npm run typecheck PASS; targeted ESLint PASS with 0 errors (5 warnings, no new blocking errors); git diff --check PASS. No customer withdrawal, signed transaction, balance change, ledger row or chain broadcast was created.
 - Evidence limitation: production withdrawal and broadcast tables are empty, so a valid row-backed signed EVM/TRON transaction through persistence and first broadcast could not be exercised. The database fail-closed trigger path and source-level verification contracts were checked; valid signed-byte end-to-end integration still needs an owner-controlled isolated fixture and chain simulator. No main push or Render deployment occurred. Keep the withdrawal kill switch OFF until the local code is released with the applied SQL and integration evidence is closed.
 - Step 57 is marked complete at the production schema/catalog and local worker-contract level. Checklist progress: 51 complete / 49 open. Step 58 remains open.
 
-## 2026-11-29 ΓÇö Step 58 complete: ambiguous broadcast recovery without blind replacement
+## 2026-11-29 ├ÄΓÇ£├âΓÇí├â┬╢ Step 58 complete: ambiguous broadcast recovery without blind replacement
 
 - Audited the live claim and broadcast recovery path. Existing durable broadcast rows are claimed only when the canonical on-chain withdrawal is READY_TO_BROADCAST or AMBIGUOUS_BROADCAST, the stored signed payload is non-empty, the durable tx hash matches the canonical withdrawal hash, and the network/nonce reservation state is eligible. The worker checks the existing broadcast row before any new signing or nonce allocation; recovery uses the same persisted EVM bytes or exact TRON JSON and re-verifies the payload before rebroadcast.
 - Ambiguous provider responses and post-broadcast recording errors do not enter the verified-unbroadcast refund path. mark_withdrawal_ambiguous_broadcast requires the current dispatch worker lease and exact persisted payload/hash, moves the broadcast to RECOVERY_REQUIRED and the canonical withdrawal to AMBIGUOUS_BROADCAST, retains the EVM nonce reservation as RECOVERY_REQUIRED, and clears the lease for later recovery. The legacy two-argument broadcast RPC remains postgres-only; the active three-argument RPC is service_role-only and lease-fenced.
 - Found and fixed a stale PROCESSING edge: the previous claim predicate allowed a canonical EVM nonce with no matching nonce-reservation row because it only rejected reservations in non-RESERVED states. A fresh signing worker could then allocate a new nonce for an inconsistent canonical record. Applied migration 20261129061544_require_exact_reserved_nonce_for_stale_processing_claims. The claim now permits a stale PROCESSING retry only when the canonical nonce is absent and there is no non-RESERVED/mismatched reservation, or when the exact same network+nonce reservation is still RESERVED. The allocator independently rejects a canonical nonce that does not match its reservation and rejects allocating a new nonce when a canonical nonce exists without a reservation.
 - Shared nonce recovery remains blocked by lower unresolved nonce operations, same-nonce collisions and OPEN withdrawal/gas-funding nonce incidents. Confirmation worker can record a nonce incident under its own current confirmation lease; claim recovery does not skip earlier unresolved hot-wallet operations.
 - Live catalog verification confirms the new claim identity gate and allocator checks are installed; claim/allocator/ambiguous/broadcast RPCs remain service_role-only and browser roles cannot execute them. A direct service-role claim probe returned the existing platform withdrawal dispatch pause error, confirming the kill switch is active; no claim was made. Production has zero withdrawals, onchain withdrawals, durable broadcasts, nonce reservations, withdrawal nonce incidents, gas-funding nonce incidents and ledger entries.
-- Verification: Steps 51ΓÇô58 combined focused suite PASS 131/131; npm run typecheck PASS; targeted ESLint PASS with 0 errors and 5 warnings in withdrawalWorker.ts; git diff --check PASS. No financial row, nonce reservation, balance, ledger entry or chain transaction was created.
+- Verification: Steps 51├ÄΓÇ£├âΓÇí├â┬┤58 combined focused suite PASS 131/131; npm run typecheck PASS; targeted ESLint PASS with 0 errors and 5 warnings in withdrawalWorker.ts; git diff --check PASS. No financial row, nonce reservation, balance, ledger entry or chain transaction was created.
 - Evidence limitation: no row-backed ambiguous transaction or nonce-collision scenario can be executed because production has no rows and dispatch pause is active. Live function/catalog checks and source-contract tests confirm fail-closed gates; a valid pending/recovery transaction still needs an owner-controlled isolated fixture and chain simulator. No main push or Render deployment occurred. Keep the withdrawal kill switch OFF until the matching local code is released and end-to-end fixture evidence is complete.
 - Step 58 is marked complete at the production catalog and local worker-contract level. Checklist progress: 52 complete / 48 open. Step 59 remains open.
 
-## 2026-11-29 ΓÇö Step 59 complete: canonical receipt/finality and exact payout evidence
+## 2026-11-29 ├ÄΓÇ£├âΓÇí├â┬╢ Step 59 complete: canonical receipt/finality and exact payout evidence
 
-- EVM receipt proof gap closed. Production EVM receipt proof rows now carry payout kind, exact sender, exact destination, integer amount units, token contract and event index. The lease-bound database recorder rejects an EVM success receipt unless the current confirmation worker owns the row lease, the tx hash/network match, sender equals the recorded signer, destination equals the reserved withdrawal, and network/asset/amount/token contract/event details match the supported native ETH, native BNB, ERC20 USDT or BEP20 USDT payout. Reverted receipts cannot carry successful payout event details. The prior lease wrapper that did not require payout event evidence was dropped; the base recorder is postgres-only. The DB completion function requires the exact evidence on both first-time and idempotent completion. EVM provider evidence also verifies tx, receipt and every log share the same block hash/number, and the transactionΓÇÖs mined block identity equals the receiptΓÇÖs block identity before canonical block/finality checks.
+- EVM receipt proof gap closed. Production EVM receipt proof rows now carry payout kind, exact sender, exact destination, integer amount units, token contract and event index. The lease-bound database recorder rejects an EVM success receipt unless the current confirmation worker owns the row lease, the tx hash/network match, sender equals the recorded signer, destination equals the reserved withdrawal, and network/asset/amount/token contract/event details match the supported native ETH, native BNB, ERC20 USDT or BEP20 USDT payout. Reverted receipts cannot carry successful payout event details. The prior lease wrapper that did not require payout event evidence was dropped; the base recorder is postgres-only. The DB completion function requires the exact evidence on both first-time and idempotent completion. EVM provider evidence also verifies tx, receipt and every log share the same block hash/number, and the transaction├ÄΓÇ£├âΓÇí├âΓÇôs mined block identity equals the receipt├ÄΓÇ£├âΓÇí├âΓÇôs block identity before canonical block/finality checks.
 - BTC/LTC receipt-proof system installed in production: private RLS table, service-role-only lease-bound proof/invalidation RPCs, no direct service-role table writes, postgres-only terminal trigger, and database completion/terminal-state gates requiring current canonical proof, exact tx hash/network/destination/amount/output index/actual fee and minimum confirmations (BTC 3, LTC 6; environment may raise the threshold). Merkle migration adds NOT NULL block header, root, branch and position; DB verifier independently re-computes block ID from the 80-byte header and folds the transaction Merkle branch to the header root. Old weaker proof recorder was dropped; new 15-argument recorder is service_role/postgres only; browser roles have no execute grants.
 - BTC/LTC worker path is now cryptographically bound end-to-end. Each confirmation pass invalidates any prior UTXO proof first; fetches indexed transaction status and raw serialized tx hex; bitcoinjs-lib parses and reserializes the raw bytes, recomputes the txid, converts the reserved destination to its BTC/LTC output script and finds exactly one matching output with the exact 8-decimal satoshi value. Duplicate outputs, invalid address/network, malformed raw bytes or txid mismatch all fail closed. Worker also checks current tip, canonical hash at height, best-chain block status and transaction status; fetches the Electrum Merkle proof and 80-byte header; verifies SPV inclusion; persists the full proof/output/fee while holding the confirmation lease before invoking the lease-bound completion RPC. Litecoin mainnet Base58/Bech32 network parameters are explicit.
 - Source evidence and tests updated. BTC/LTC raw tx vectors exercise BTC and LTC address encoding, exact raw txid and output script, changed txid, malformed bytes, wrong amount, duplicate destination output, and malformed amount inputs. Synthetic SPV vectors validate header/branch success and reject tampered txid, branch, height, position and block header. EVM verifier vectors reject mismatching tx/receipt/block hash and mismatching receipt log/block identity. Database live synthetic Merkle vector passed, while tampered transaction and branch were rejected.
 - Live production catalog verified: three Step59 migrations applied with exact local filenames/ledger versions 20261129064947, 20261129065646 and 20261129070734. EVM/TRON/UTXO proof tables have RLS enabled. New UTXO recorder is service-role executable and not browser-executable; Merkle verifier is not executable by service_role or browser roles (postgres-owned only). UTXO Merkle NOT NULL columns and validated Merkle check constraint are present. DB completion contains the UTXO proof guard and EVM payout evidence guard.
 - Live financial counts remain zero: withdrawals, onchain withdrawals, durable broadcasts, ledger entries, financial idempotency keys, withdrawal/gas nonce reservations/incidents and EVM/TRON/UTXO proof rows all zero. platform_settings confirms withdrawals_enabled=false and global_kill_switch_active=true. No customer rows or balances changed; no chain transaction was broadcast.
-- Combined Steps 51ΓÇô59 focused regression suite PASS 165/165; npm run typecheck PASS; targeted ESLint PASS with 0 errors and 13 security/dynamic-object warnings; git diff --check PASS. New migration local file names match production ledger.
+- Combined Steps 51├ÄΓÇ£├âΓÇí├â┬┤59 focused regression suite PASS 165/165; npm run typecheck PASS; targeted ESLint PASS with 0 errors and 13 security/dynamic-object warnings; git diff --check PASS. New migration local file names match production ledger.
 - Evidence limitation: production has no pending/confirmed withdrawals, so no real row-backed proof-to-settlement or refund integration could be exercised. Live SQL Merkle verifier was tested with synthetic vector; proof table is empty. Full valid chain/RPC integration and lease-expiry takeover remain an isolated test fixture requirement. No Git commit/main push/Render deployment occurred; withdrawal dispatch remains globally paused.
 - Step 59 marked complete at deployed schema/catalog, source-contract, raw transaction parsing and cryptographic proof-verifier level. Checklist progress: 53 complete / 47 open. Step 60 remains open.
 
 
-## 2026-11-29 ΓÇö Step 60 complete: definitive failure evidence before refunds
+## 2026-11-29 ├ÄΓÇ£├âΓÇí├â┬╢ Step 60 complete: definitive failure evidence before refunds
 
 - Audited live refund primitives and lease wrappers. The canonical internal `process_failed_withdrawal(uuid,text,numeric,text,boolean)` remains postgres-only, SECURITY DEFINER with empty search_path; customer/browser roles cannot invoke it. Confirmation refund wrapper remains service_role-only, checks row lock, exact active confirmation worker, unexpired lease and exact transaction hash before calling the internal primitive. Existing EVM receipt-status=0 and canonical finality proof gate remains, as do both TRON failed-receipt first-write and idempotent-replay proof gates with measured TRX cost and durable raw_data/txID binding.
 - Identified a protocol-specific gap: the refund primitive had no explicit BTC/LTC broadcast-hash guard. BTC/LTC do not provide EVM-style reverted execution receipts; provider 404, mempool absence, conflict, orphan/reorg or provider unavailability cannot prove a safe customer refund after a transaction hash exists. Applied additive production migration `20261129073430_block_utxo_broadcast_refunds_without_revert_proof.sql`. It rejects automatic refund whenever the canonical withdrawal has a hash and network BTC/LTC, both before first refund and before failed-state replay. It deliberately leaves the verified zero-hash pre-broadcast path intact, with prior durable broadcast-row, unreleased EVM nonce, paired-hash and reservation-liability checks. Any hashed UTXO case now remains reserved for operator/manual reconciliation; no synthetic failure classification is accepted.
 - Found and fixed an RPC contract mismatch in the active confirmation worker: TRON and EVM failed-receipt refund calls omitted required `p_tx_hash`, while the live lease wrapper required and checked that exact hash. Both calls now pass `p_tx_hash: w.tx_hash` along with the exact worker lease token. This is local source code only.
 - Live production verification: migration ledger contains version 20261129073430; live refund function contains the UTXO fail-closed marker and manual-reconciliation detail, while EVM failed-receipt and TRON first-write/replay proof guards remain. Base refund function owner is postgres, SECURITY DEFINER and `search_path=""`; confirmation wrapper is executable by service_role but not anon/authenticated. Financial tables remain empty: onchain withdrawals 0, paired withdrawals 0, durable broadcasts 0, ledger entries 0, UTXO proofs 0. Platform controls remain `withdrawals_enabled=false` and `global_kill_switch_active=true`.
 - Regression results: Step60/evidence MJS suite PASS 47/47; TypeScript UTXO/lease/refund suite PASS 18/18; `npm run typecheck` PASS; targeted ESLint PASS with 0 errors and 5 existing security/dynamic-object warnings; `git diff --check` PASS. Updated stale source-contract tests to refer to the active refund primitive, current lease boundary and actual paired-withdrawal migration sequence; test coverage now explicitly checks UTXO hash refund denial and exact EVM/TRON hash arguments.
-- Evidence limitation: production has no withdrawal or proof rows and dispatch is globally paused, so a valid row-backed terminal failure ΓåÆ refund ΓåÆ ledger/balance transaction could not be exercised. Such flow still requires an owner-controlled isolated database fixture and provider/chain simulator. Unknown, pending or reorged withdrawals stay reserved; no customer financial row, balance, ledger entry or chain transaction was created.
+- Evidence limitation: production has no withdrawal or proof rows and dispatch is globally paused, so a valid row-backed terminal failure ├ÄΓÇ£├â┬Ñ├âΓÇá refund ├ÄΓÇ£├â┬Ñ├âΓÇá ledger/balance transaction could not be exercised. Such flow still requires an owner-controlled isolated database fixture and provider/chain simulator. Unknown, pending or reorged withdrawals stay reserved; no customer financial row, balance, ledger entry or chain transaction was created.
 - Step 60 marked complete at production migration/catalog/ACL and source-contract-test level. Checklist progress: 54 complete / 46 open. Branch remains main at the existing local HEAD; no commit, push, Render deployment or worker activation occurred. Keep withdrawals disabled and global kill switch active until isolated integration evidence and a separately reviewed release gate are complete.
 
 
-## 2026-11-29 ΓÇö Step 61 audit: hot-wallet addresses and chain configuration (open: live deployment environment mismatch)
+## 2026-11-29 ├ÄΓÇ£├âΓÇí├â┬╢ Step 61 audit: hot-wallet addresses and chain configuration (open: live deployment environment mismatch)
 
 - Confirmed Render resource identity: the live `wayones` service is attached to `https://github.com/tkishanmkm/cleanp2p`, branch `main`, plan `free`, region Singapore, not suspended. Render service metadata does not expose environment-variable values; the Render CLI is not installed on the connected PC, so I could not validate the actual deployed environment against the local saved file.
 - Audited the saved local `C:\Users\theki\OneDrive\Documents\test env\Paxones.env` without printing private-key/API-key values. It contains EVM, TRON, BTC and LTC public wallet address values and dedicated private-key entries. The EVM/TRON/BTC/LTC public address formats validate; private-key/address equality was not directly inspected because secret material was not read or printed. New runtime code now rejects EVM/TRON signing if the derived signer differs from the explicitly configured public hot-wallet address.
@@ -1303,7 +1357,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - **Step 61 remains open.** Required closure: verify the actual Render environment for the live service, replace the saved/local and deployed testnet endpoints with owner-approved mainnet RPC endpoints (Ethereum chain ID 1, BNB chain ID 56, TRON mainnet), then have the application validate the derived private-key addresses against the configured public addresses in that deployed environment. Do not enable withdrawals before these checks pass.
 
 
-## 2026-11-29 ΓÇö Step 62 complete locally: hot-wallet-only custody and retired direct payout paths
+## 2026-11-29 ├ÄΓÇ£├âΓÇí├â┬╢ Step 62 complete locally: hot-wallet-only custody and retired direct payout paths
 
 - Audited transaction signing/broadcast call sites and scheduled API routes. The canonical withdrawal route `/api/cron/withdrawals/dispatch` is worker-secret protected and delegates to `src/jobs/withdrawalWorker.ts`, whose EVM/TRON signers use server environment keys, verify configured public hot-wallet address equality, persist signed bytes/payout intent and broadcast only while the database worker lease is held. The alternate internal legacy processor endpoint is authenticated and returns 410 without DB or chain side effects; the duplicate worker endpoint remains disabled. `/api/jobs/blockchain-sync` is separately worker-secret protected and delegates to the same canonical worker and confirmation paths.
 - Found and removed callable direct-payout bypasses that sat outside this canonical path: the old `src/lib/withdrawal-processor.ts` contained six direct exports accepting raw private-key arguments or dispatching directly from the legacy queue. The module is now a small typed compatibility surface whose six legacy methods throw `LEGACY_DIRECT_WITHDRAWAL_DISABLED` before key access, DB reads or network activity. `src/lib/wallets/evmWithdrawal.ts` is now a hard-fail stub; its direct EVM transfer cannot broadcast. The former `P2PEscrowService.releaseTradeEscrow` direct hot-wallet send was removed and replaced with an explicit disabled result; the atomic escrow lock remains separate.
@@ -1313,9 +1367,9 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Step 62 marked complete at local implementation, runtime-stub and source-contract level only. Step 61 remains open due the verified testnet RPC endpoints saved locally and inability to verify the actual Render environment with the current connector. No commit, main push, deployment or worker activation occurred. Checklist progress: 55 complete / 45 open. Keep all withdrawals disabled until Step61 mainnet configuration is corrected and verified and the full isolated payout integration gate is complete.
 
 
-## 2026-11-29 ΓÇö Step 63 complete locally and verified against live Supabase: atomic EVM nonce stream
+## 2026-11-29 ├ÄΓÇ£├âΓÇí├â┬╢ Step 63 complete locally and verified against live Supabase: atomic EVM nonce stream
 
-- Audited the production EVM transaction signers and all nonce acquisition paths. Canonical withdrawal EVM sends call `allocateEvmNonce` ΓåÆ `allocate_onchain_withdrawal_nonce`; central hot-wallet gas-funding sends call `allocate_gas_funding_nonce`; EVM deposit-address sweeps are signed by derived per-deposit-address keys and use the separate `allocate_deposit_address_nonce` registry keyed by normalized address+network. Ambiguous recovery rebroadcasts exact persisted signed bytes and never request a fresh nonce.
+- Audited the production EVM transaction signers and all nonce acquisition paths. Canonical withdrawal EVM sends call `allocateEvmNonce` ├ÄΓÇ£├â┬Ñ├âΓÇá `allocate_onchain_withdrawal_nonce`; central hot-wallet gas-funding sends call `allocate_gas_funding_nonce`; EVM deposit-address sweeps are signed by derived per-deposit-address keys and use the separate `allocate_deposit_address_nonce` registry keyed by normalized address+network. Ambiguous recovery rebroadcasts exact persisted signed bytes and never request a fresh nonce.
 - The shared hot-wallet design was already installed by migration `20261129053441_serialize_shared_evm_hot_wallet_nonce_stream.sql`. It serializes withdrawals and gas-funding operations against the same `hot_wallet_nonces(chain_id)` row under `SELECT ... FOR UPDATE`; both directions check the other operation class for unresolved lower/current reservations before allocating a new nonce. Retries can reuse only the exact reserved nonce and reject signed/durable payloads or a nonce already consumed by the chain. The older generic allocator is revoked from API roles and reserved for postgres internal execution.
 - Tightened the child-address EVM sweep helper: removed its unreachable RPC-only pending-nonce fallback, validated the provider pending nonce, and rejected a DB allocator result lower than provider pending. The public sweep entry point already requires a DB-claimed sweep ID and worker lease, so this makes the invariant explicit inside the nonce helper as well. Tightened gas-funding result validation to reject a nonce below the provider pending value.
 - Live Supabase read-only verification: migrations `20261129053425`, `20261129053433`, `20261129053441`, `20261129053449`, `20261129053750` and `20261129053857` are applied. Both operation-bound hot-wallet allocators are postgres-owned SECURITY DEFINER functions with empty `search_path`; `service_role` can execute those allocators but anon/authenticated cannot. The old generic hot-wallet allocator is not executable by service_role/authenticated/anon. `service_role` has no direct INSERT/UPDATE/DELETE privileges on `hot_wallet_nonces`. Live function-definition checks confirm both directions consult the other operation table and lock the shared registry row. Deposit-address allocator is service-only.
@@ -1324,7 +1378,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Step 63 marked complete at live schema/ACL and local source-validation level. Step 61 remains open due saved local ETH Sepolia, BSC testnet and TRON testnet RPC configuration and unavailable live Render env readback. No commit, main push or deployment; withdrawals remain disabled with the global kill switch active. Checklist progress: 56 complete / 44 open.
 
 
-## 2026-11-29 ΓÇö Step 64 complete: EVM gas-funding intent and signed-payload durability
+## 2026-11-29 ├ÄΓÇ£├âΓÇí├â┬╢ Step 64 complete: EVM gas-funding intent and signed-payload durability
 
 - Audited the full EVM gas-funding path. The worker requires an active database sweep lease, creates/claims one gas-funding operation, reserves a hot-wallet nonce through the shared chain nonce lock, signs the native funding transfer, persists exact signed bytes + deterministic transaction hash + nonce + hot-wallet identity + fee estimates using `persist_signed_gas_funding`, and only then broadcasts those exact bytes. Ambiguous outcomes retain the exact signed payload and nonce for recovery. Receipt recording re-reads the receipt, verifies canonical block identity and configured chain finality (12 Ethereum / 15 BSC confirmations), and stores actual gas used/effective gas price/fee plus receipt status/block identity before terminal confirmation.
 - Added migration `20261129080000_bind_evm_gas_funding_payload_to_intent.sql`, applied successfully to live Supabase project `paxonesflow`. New `signed_tx_sha256` and `funding_intent_hash` columns are populated by the existing BEFORE INSERT/UPDATE signed-material trigger. The payload digest is SHA-256 of the exact stored signed transaction text. The intent fingerprint binds sweep ID, lowercased deposit address, network, exact amount text, lowercased funding hot-wallet address and reserved nonce. Trigger verifies supplied fingerprints, computes missing ones, prevents mutation of the signed bytes/digest/intent fingerprint, requires nonce+wallet identity for signed EVM material and requires both fingerprints for READY_TO_BROADCAST/BROADCASTED/CONFIRMED EVM states. TRON rows are not required to carry EVM fingerprints.
@@ -1333,7 +1387,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Validation: focused gas-funding/shared-nonce/recovery source suite PASS 30/30; TypeScript PASS; standalone worker bundle build PASS; targeted ESLint PASS with 0 errors/11 warnings; `git diff --check` PASS. One first test run exposed a stale test selector after the worker query expanded; updated the assertion and reran the complete focused suite successfully.
 - Live safety flags reconfirmed: `withdrawals_enabled=false`, `global_kill_switch_active=true`. No transaction signed/broadcast by this work; no commit, push or deployment. Step 64 marked complete at database-trigger, source-contract and isolated SQL fixture level. Full isolated end-to-end worker/RPC receipt lifecycle remains outstanding. Step 61 mainnet RPC configuration blocker remains unresolved. Checklist progress: 64 complete / 36 open (counted directly from all 100 numbered checklist entries).
 
-## 2026-11-29 ΓÇö Step 65 complete locally and verified against live Supabase: EVM gas-funding receipt and nonce reconciliation
+## 2026-11-29 ├ÄΓÇ£├âΓÇí├â┬╢ Step 65 complete locally and verified against live Supabase: EVM gas-funding receipt and nonce reconciliation
 
 - Audited the EVM gas-funding receipt path, durable recovery path and background ambiguous-sweep reconciliation. The receipt helper requires the returned receipt hash to equal the persisted transaction hash, validates execution status and block identity, fetches the canonical block and enforces 12 Ethereum / 15 BSC confirmations. The receipt writer independently re-reads the receipt and canonical block immediately before calling the database RPC; it persists exact gas used, effective gas price, execution status, block number/hash and confirmation count.
 - Confirmed the receipt RPC computes actual fee as `gasUsed * effectiveGasPrice / 10^18` and atomically updates receipt evidence with status. A successful receipt becomes `CONFIRMED`; a reverted receipt records the actual fee but remains `RECOVERY_REQUIRED` for operator action. The database rejects unproven receipt payloads, mismatched transaction identity and insufficient confirmation depth, and only the service role can execute the receipt/incident RPCs.
@@ -1343,7 +1397,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Validation: focused gas-funding intent/reconciliation, sweep receipt-integrity and nonce guard suite PASS 21/21; `npm run typecheck` PASS; `npm run build:worker` PASS; targeted ESLint PASS; `git diff --check` PASS. No real chain transaction or reorg was induced; a provider-backed end-to-end reorg/nonce-consumption test requires an isolated RPC/test environment and remains a release gate.
 - Step 65 marked complete at source-contract, build/typecheck and live-schema/ACL verification level only. No commit, main push, deployment or worker activation. Step 61 mainnet RPC configuration blocker remains unresolved; withdrawals remain disabled. Checklist progress: 65 complete / 35 open (counted directly from all 100 numbered checklist entries).
 
-## 2026-11-29 ΓÇö Step 66 complete locally and verified against live Supabase: TRON resource delegation ownership and reclamation
+## 2026-11-29 ├ÄΓÇ£├âΓÇí├â┬╢ Step 66 complete locally and verified against live Supabase: TRON resource delegation ownership and reclamation
 
 - Found and fixed a stale-state reuse gap: the worker previously trusted a database `DELEGATED` state without proving the pool still had the corresponding live on-chain Energy allocation. Added `hasVerifiedTronEnergyDelegation`, which queries `getDelegatedResourceV2(pool, receiver)`, sums only ENERGY allocations and requires the returned SUN balance to cover the exact persisted expected amount. RPC errors fail closed.
 - Existing `DELEGATED` rows are now reused only after that live check. Both the fresh delegation path and the recovery path for a previously signed `DELEGATING` transaction require the transaction outcome to be confirmed and the expected Energy allocation to be visible on-chain before the database can transition to `DELEGATED`.
@@ -1352,7 +1406,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Live Supabase read-only verification: `resource_delegation_operations` total=0, active=0, unverified active=0, verified undelegated=0. Claim, persist delegation, update status, persist undelegation and confirm undelegation RPCs are executable by `service_role` and denied to `authenticated`. No live delegation rows, financial rows or chain state were changed.
 - Step 66 marked complete at source-contract, typecheck/build and live-schema/ACL verification level. No actual TRON delegation/undelegation transaction was broadcast; a provider-backed testnet exercise remains an integration/release gate. No commit, main push or deployment. Step 61 mainnet RPC configuration blocker remains unresolved; withdrawals remain disabled. Checklist progress: 66 complete / 34 open (counted directly from all 100 numbered checklist entries).
 
-### Step 69 audit ΓÇö BTC/LTC UTXO inputs, outputs, fees and conflict-proof release (2026-11-29)
+### Step 69 audit ├ÄΓÇ£├âΓÇí├â┬╢ BTC/LTC UTXO inputs, outputs, fees and conflict-proof release (2026-11-29)
 - Step 69 remains OPEN. Read-only inspection of live Supabase project `paxonesflow` found `sweep_operations`, `utxo_reservations`, and `onchain_utxo_withdrawal_receipt_proofs` exist but each currently has 0 rows. `utxo_sweep_conflict_proofs` is MISSING, and live `sweep_operations` lacks `signed_utxo_intent`; live `utxo_reservations` lacks `value_sat`.
 - The required local migrations `20261105120000_bind_btc_ltc_sweep_intent`, `20261105130000_protect_signed_utxo_reservations`, `20261105140000_proven_utxo_conflict_resolution`, and `20261105160000_bind_reserved_utxo_values` are NOT present in the live migration ledger. The local worker already depends on their schema/RPC contracts, including `record_utxo_sweep_conflict_proofs`; live catalog confirms that RPC is absent. `reserve_utxos_for_sweep` exists with service-role execute and authenticated denied, but the legacy overload also exists without service-role execute.
 - Local worker inspection confirms previous-output raw-transaction hash/value/script matching, signed input/output/fee intent checks, and dual-explorer conflict proof logic requiring every signed input to be spent by a different transaction, canonical block hash agreement and 6 BTC / 12 LTC confirmations before failure/release. Existing focused tests cover finality proof and no-auto-refund, but do not validate the missing production conflict-proof schema/RPC.
@@ -1360,7 +1414,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - No source code or database changes were made in this audit. No chain requests/broadcasts, financial writes, migration application, commit, push or deploy. Withdrawals remain disabled and global kill switch remains active.
 - Required next work: reconcile the four unapplied migration dependencies against the exact live schema and migration order, resolve missing `signed_utxo_intent` / `value_sat` / conflict-proof table+RPC safely, then add live-schema/lease/complete-proof rollback tests before Step 69 can be marked complete. Do not release any signed UTXO reservation on absence or single-provider evidence.
 
-### Step 69 continuation ΓÇö restore missing live UTXO safeguards (2026-11-29)
+### Step 69 continuation ├ÄΓÇ£├âΓÇí├â┬╢ restore missing live UTXO safeguards (2026-11-29)
 - Preflight confirmed zero live sweep rows, zero UTXO reservations and zero UTXO receipt-proof rows before schema repair. The live `sweep_operations` schema lacked all five EVM signed-intent fields as well as `signed_utxo_intent`; `utxo_reservations` lacked `value_sat`; the conflict-proof table and recorder RPC were absent.
 - Applied the missing migration sequence to live `paxonesflow`, in dependency order: `20261105110000_bind_evm_sweep_intent` (ledger version 20261129091918), `20261105120000_bind_btc_ltc_sweep_intent` (20261129091923), `20261105130000_protect_signed_utxo_reservations` (20261129091927), `20261105140000_proven_utxo_conflict_resolution` (20261129091931), and `20261105160000_bind_reserved_utxo_values` (20261129091935).
 - Live post-check confirms all six signed-intent columns on `sweep_operations`, `utxo_reservations.value_sat`, `utxo_sweep_conflict_proofs`, and the intended `persist_signed_btc_ltc_transaction` and `record_utxo_sweep_conflict_proofs` signatures. `service_role` can execute the conflict-proof recorder and signed-persistence/reservation RPCs; `authenticated` cannot. Trigger functions for immutable signed intent, signed-sweep failure prevention, reservation lifecycle protection, complete-proof reservation release, and signed input-value matching are postgres-only. Relevant triggers are present on both tables.
@@ -1368,7 +1422,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Step 69 remains OPEN pending isolated rollback-backed database fixture tests for complete proof acceptance/rejection, duplicate/missing input rejection, active-lease enforcement, and the actual atomic reservation-release trigger. No provider-backed conflicting-spend scenario was run. Withdrawals remain disabled and global kill switch remains active.
 - No source-code edits, commit, push or deploy. Migration DDL is live and recorded in `supabase_migrations.schema_migrations` under the generated versions listed above.
 
-### Step 69 complete ΓÇö BTC/LTC UTXO inputs, outputs, fees and conflict-proof reservation release (2026-11-29)
+### Step 69 complete ├ÄΓÇ£├âΓÇí├â┬╢ BTC/LTC UTXO inputs, outputs, fees and conflict-proof reservation release (2026-11-29)
 - Restored the five missing live database migrations in dependency order and verified the generated migration ledger entries, signed EVM/UTXO intent columns, `value_sat`, conflict-proof table, RPC signatures, trigger definitions and server-only permissions.
 - Ran live rollback-backed fixture tests against `paxonesflow`. Rejected incomplete proof sets, duplicate proof entries, insufficient BTC confirmations, proof references outside the immutable signed intent, wrong worker identity and expired worker lease. Accepted a complete independent two-source proof with six BTC confirmations; transitioning the signed sweep to FAILED atomically released its matching reservation.
 - The fixture transaction was rolled back. Post-test live counts are zero for `onchain_deposits`, `sweep_operations`, `utxo_reservations` and `utxo_sweep_conflict_proofs`; no test records remain.
@@ -1376,7 +1430,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Step 69 marked complete. A real provider-backed conflicting-spend/reorg scenario remains an external integration/release gate; no live chain broadcast or wallet movement was performed. Withdrawals remain disabled and the global kill switch remains active.
 - No application source changes, commit, push or deploy. Continue with Step 70: sweep failures, retries, reorgs and manual recovery audit records.
 
-### Step 70 complete ΓÇö sweep failures, retries, reorgs and manual recovery audit trail (2026-11-29)
+### Step 70 complete ├ÄΓÇ£├âΓÇí├â┬╢ sweep failures, retries, reorgs and manual recovery audit trail (2026-11-29)
 - Confirmed the existing worker uses the lease-bound `update_sweep_operation_status` state machine, refuses FAILED when nonce/signed payload/hash exists, preserves signed BTC/LTC identity in RECOVERY_REQUIRED, and leaves finality reorg financial state unchanged while writing durable incidents.
 - Found that the legacy `sweep_logs` table is not keyed to `sweep_operations` and is not written by the current sweeper. Added `sweep_operation_audit_events` with immutable append-only rows for sweep creation, status transitions, signed transaction identity updates and recovery-note changes. Added bounded service-only read RPC; direct table access is denied to service_role and authenticated browser roles.
 - Added lease-bound `record_sweep_recovery_attempt` RPC and integrated it into `reconcileAmbiguousSweep`, so every recovery/retry attempt is recorded even when the status does not change. If the audit write fails, automatic recovery stops rather than continuing without a record.
@@ -1386,7 +1440,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Step 70 marked complete. Real chain-provider reorg/retry exercise remains an external release gate; no broadcasts, balances or wallet records changed. Withdrawals remain disabled and global kill switch remains active.
 - No commit, push or deploy. Continue to Step 71.
 
-### Step 75 complete ΓÇö internal transfer participant and asset eligibility (2026-11-29)
+### Step 75 complete ├ÄΓÇ£├âΓÇí├â┬╢ internal transfer participant and asset eligibility (2026-11-29)
 - Live `execute_internal_transfer` previously rejected self-transfers and some restricted accounts, but did not enforce mutual block lists, all suspension/hold flags or the canonical enabled-asset registry. The route did not load either user's `blocked_users` list and omitted `is_on_hold` from its shared transfer guard.
 - Added service-role-only `validate_internal_transfer_participants` with empty search_path. It resolves recipient identity, locks sender and recipient profiles in deterministic UUID order, rejects self-transfer, blocks either-direction block-list relationships, and rejects banned/restricted/suspended/minor-restricted/emergency-frozen/on-hold or non-active accounts. It allows only USDT/BTC/ETH/LTC and requires the matching `public.assets.is_enabled=true` row.
 - Integrated the preflight into the canonical transfer RPC after the idempotent replay branch and before any new financial writes. This preserves completed replay receipts while protecting new debits. Added structured `UNSUPPORTED_TRANSFER_ASSET` response code.
@@ -1396,7 +1450,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Focused internal-transfer tests PASS 9/9; TypeScript check PASS; targeted ESLint PASS with no output/errors; `git diff --check` PASS.
 - Step 75 marked complete. No balances, transfers or ledger rows were changed; no commit, push or deploy. Continue with Step 76: escrow lock creation and participant/amount/asset identity.
 
-### Step 76 complete ΓÇö escrow lock creation and participant/amount/asset identity (2026-11-29)
+### Step 76 complete ├ÄΓÇ£├âΓÇí├â┬╢ escrow lock creation and participant/amount/asset identity (2026-11-29)
 - Live preflight found the local `20261118135339_p2p_trade_creation_invariants` migration absent from the live ledger; `enforce_trade_creation_invariants()` and its BEFORE INSERT trigger were missing, and API roles still had direct INSERT privilege on `public.trades`. Restored the invariant through an adapted additive migration while preserving the canonical escrow RPC's empty `search_path`. Direct INSERT is now granted only to postgres; service_role/authenticated have no INSERT grant; the insert policy is WITH CHECK (FALSE).
 - Hardened the trigger/RPC to reject mutual participant block relationships, minor-restricted and blocked profile states, disabled assets, non-finite amounts, crypto precision beyond 8 decimals, fiat precision beyond 2 decimals, null/negative/NaN seller balance or escrow state, and unsuccessful wallet lock updates.
 - Aligned the invariant trigger to the exact canonical `public.ads` source and to the RPC's `asset_symbol`, `fiat_symbol`, and `price`/`unit_price` precedence. The RPC now persists the same asset into `crypto`, `asset`, `asset_code`, and `crypto_currency`; this fixed a real BTC identity bug where the `asset` column defaulted to USDT and a later trigger overwrote `crypto`.
@@ -1406,7 +1460,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Relevant P2P/escrow tests PASS 12/12; `git diff --check` PASS. A separate `configurable-transfer-escrow-fees.test.mjs` in the combined test run still fails on its existing `expected.feeRate` assertion against the current transfer response interface; it is outside this P2P escrow step and remains a separate test repair item.
 - Step 76 marked complete. No live trade or wallet rows remain, and no commit, push or deploy occurred. Continue to Step 77.
 
-### Step 77 complete ΓÇö seller-release authorization and atomic escrow settlement (2026-11-29)
+### Step 77 complete ├ÄΓÇ£├âΓÇí├â┬╢ seller-release authorization and atomic escrow settlement (2026-11-29)
 - Hardened live `release_trade_escrow(uuid,uuid)` with canonical participant/asset identity checks across `crypto`, `asset`, `asset_code`, and `crypto_currency`; rejects self-trades, unsupported/mismatched assets, invalid/non-finite crypto amount or fee, and corrupt seller/buyer wallet balances. Rechecks locked/paid/disputed escrow state before first settlement.
 - Hardened idempotent replay: already-released trades only return success when the seller and buyer settlement ledger entries exist with exact participant, asset and amount identity. Mismatched release status or missing settlement ledgers now fail closed. Kept the releasable-state guard after the replay branch so legitimate idempotent replay remains possible.
 - Live RPC is postgres-owned, SECURITY DEFINER with empty `search_path`; `service_role` can execute while `authenticated` cannot. The seller API route authenticates the user, loads canonical trade ownership server-side, verifies sensitive-action TOTP when enabled, and passes only the authenticated seller ID to the service-role RPC. The administrative route has its own admin/dispute checks.
@@ -1414,7 +1468,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Focused P2P/escrow/admin-settlement contract tests PASS 30/30; `git diff --check` PASS. Static tests are not a substitute for external concurrency or provider tests, but the atomic database path was exercised with isolated transactional fixtures.
 - Step 77 marked complete. No commit, push or deploy occurred; production withdrawals remain disabled and the global kill switch remains active.
 
-### Step 78 complete ΓÇö mutually exclusive, ledger-proven cancel/expiry/dispute settlement (2026-11-29)
+### Step 78 complete ├ÄΓÇ£├âΓÇí├â┬╢ mutually exclusive, ledger-proven cancel/expiry/dispute settlement (2026-11-29)
 - `cancel_p2p_trade` now validates canonical participant/asset/amount identity, rejects invalid/non-finite refund totals, and blocks a paid-trade refund unless an active dispute exists and the caller is an authorized admin. Terminal cancellation/expiry replay returns success only after finding the exact seller refund ledger entry; cancellation and expiry are distinguished instead of treating both as the same cancelled result.
 - `expire_p2p_trade` now distinguishes an already-cancelled trade from an already-expired trade and requires the matching seller refund ledger before replay success. Corrected the actual deployed expiry ledger key (`trade_expire:<trade_id>`) and the deployed ledger `user_id` text-vs-UUID comparison. A rollback fixture initially caught both mismatches before any persistent writes; the follow-up migrations repaired them.
 - `resolve_trade_dispute` now locks the associated trade during replay and verifies the immutable winner, terminal trade state, exact buyer-release or seller-refund ledger entries, and matching `RESOLVE_TRADE_DISPUTE` admin audit log before returning idempotent success. Buyer-winner and seller-winner settlement paths were both exercised.
@@ -1423,7 +1477,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Post-checks show zero trades, zero wallet_assets rows, zero step78 fixture users, zero step78 refund ledger rows and zero fixture disputes. Live grants confirm canonical cancel/expiry/dispute functions are service_role-only; retired legacy functions deny service_role; all modified security-definer functions retain empty `search_path`.
 - Focused P2P/escrow/admin-settlement tests PASS 30/30; `git diff --check` PASS. No commit, push or deploy occurred.
 
-### Step 79 complete ΓÇö escrow lifecycle ledger reconciliation (2026-11-29)
+### Step 79 complete ├ÄΓÇ£├âΓÇí├â┬╢ escrow lifecycle ledger reconciliation (2026-11-29)
 - Added `public.reconcile_trade_escrow_ledger(uuid)`, a read-only, postgres-owned SECURITY DEFINER RPC with an empty `search_path`; execute is restricted to service_role/postgres and denied to anon/authenticated. It verifies trade participant and asset identity, exact total escrow, the unique escrow-lock ledger, paired seller/buyer release ledgers, cancellation/expiry refund ledgers, open-dispute records, and mutually exclusive terminal settlement evidence.
 - The reconciliation contract distinguishes active/paid, disputed, released, cancelled and expired trade/escrow state pairs. It returns structured `consistent` and `issues` fields and does not mutate wallet, trade or ledger data.
 - Live rollback-backed full lifecycle fixture verified reconciliation at active lock, buyer release, participant cancellation, automatic expiry, open dispute, buyer-win resolution and seller-win resolution. Every state returned `consistent=true`; aggregate seller balance/escrow after all six parallel lifecycle examples matched the expected values.
@@ -1431,7 +1485,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Live preflight currently has zero persisted trades, wallet_assets rows, trade escrow ledger rows or disputes, so there were no historical production rows to reconcile. All synthetic fixture rows were rolled back; post-check counts remain zero.
 - Focused escrow/dispute/reconciliation tests PASS 39/39; `git diff --check` PASS. No commit, push or deploy occurred.
 
-### Step 80 complete ΓÇö receipts, notifications, chat events and trade history (2026-11-29)
+### Step 80 complete ├ÄΓÇ£├âΓÇí├â┬╢ receipts, notifications, chat events and trade history (2026-11-29)
 - Fixed live schema mismatch: `trade_messages` stores attachment content in `media_url`/`media_type`, not `attachment_url`/`file_url`. Trade-detail API no longer selects a nonexistent column; it maps `media_url` into the legacy API `attachment_url` shape. Chat send/fetch/realtime adapters and external-link upload now write/read the deployed columns. Binary receipt/evidence uploads already use `trade_files` plus a `trade_messages.media_url` message and roll back B2 object/metadata if the chat insert fails.
 - Fixed a second live mismatch: `trade_files.trade_id` previously had an FK only to `p2p_trades(id)`, while the canonical escrow RPC creates `trades` rows. The upload route therefore could not register evidence for canonical trades. The table now validates the parent against either canonical `trades` or legacy `p2p_trades` using a postgres-owned SECURITY DEFINER trigger with empty `search_path`; parent-delete cleanup triggers preserve cascade semantics. A live rollback fixture confirmed canonical `trades` can now own a `trade_files` row.
 - Added `notifications.dedupe_key` and unique `(user_id,dedupe_key)` index. Trade-created, marked-paid, released, cancelled, expired and disputed notifications now use deterministic per-recipient upserts, preventing retries/concurrent requests from generating duplicate lifecycle notifications.
@@ -1441,7 +1495,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Live post-checks show zero trades, trade_files, trade_messages, trade_system_events and Step 80 fixture notifications/users. The `trade_files` FK to `p2p_trades` is removed and both parent validation/cascade triggers are installed. All new triggers/functions are postgres-owned with empty search_path; trigger functions are not directly executable by API roles.
 - Focused P2P/escrow/chat/receipt/notification/history tests PASS 45/45; `npm run typecheck` PASS; `git diff --check` PASS. No commit, push or deploy occurred.
 
-### Step 81 complete ΓÇö financial table RLS and grants (2026-11-29)
+### Step 81 complete ├ÄΓÇ£├âΓÇí├â┬╢ financial table RLS and grants (2026-11-29)
 - Audited all public wallet, deposit, withdrawal, ledger, escrow, sweep, nonce, custody and trade tables. RLS was enabled on the audited tables, but many retained broad anon SELECT grants and authenticated INSERT/UPDATE/DELETE grants. Removed anonymous access across financial/operational tables and removed client-side mutation grants from canonical `wallet_assets`, `wallets`, `user_wallets`, `wallet_balances`, `wallet_transactions`, `ledger_entries`, `deposits`, `withdrawals`, `onchain_deposits`, `trades` and legacy `p2p_trades`.
 - Canonical/legacy trade state is now read-only to participants; financial mutations must use the trusted RPC/server paths. Dropped the participant `p2p_trades` UPDATE policy and admin-only direct `trades` UPDATE policy; direct INSERT/UPDATE/DELETE grants are revoked.
 - Legacy `trade_chat_messages` is read-only for authenticated clients; removed its weak INSERT policy (it checked only `sender_id = auth.uid()` without proving trade participation). Canonical `trade_messages` remains SELECT/INSERT for authenticated users, with UPDATE/DELETE revoked and a tighter INSERT policy binding `sender_id` to `auth.uid()` for both participants and moderators. Legacy `trade_attachments`, `trade_files`, `trade_disputes` and `trade_reports` are server-route-only.
@@ -1450,7 +1504,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Post-audit grant scan shows no anon privileges on any wallet/deposit/withdrawal/ledger/escrow/trade table in scope. Authenticated DML remains only for canonical `trade_messages` INSERT and `trade_moderator_participations` (whose RLS policies are admin-only); all other sensitive table DML is revoked. Service-role privileges remain intact for server workers/RPCs.
 - All Step 81 fixture users, trades, wallet rows, deposits, withdrawals, escrow rows, admin wallet rows and chat messages rolled back; post-checks show zero fixture residue. Focused tests PASS 50/50; `npm run typecheck` PASS; `git diff --check` PASS. No commit, push or deploy occurred.
 
-### Step 82 complete ΓÇö SECURITY DEFINER ownership, search paths and execution boundaries (2026-11-29)
+### Step 82 complete ├ÄΓÇ£├âΓÇí├â┬╢ SECURITY DEFINER ownership, search paths and execution boundaries (2026-11-29)
 - Live catalog inventory covered all 240 public SECURITY DEFINER functions. All 240 are owned by `postgres`; zero grant EXECUTE to `anon`. Seven are executable by `authenticated`; reviewed each body for its principal binding: `create_buy_ad_atomic` (`auth.uid()`), `initiate_trade_with_escrow` (session UID must match supplied caller ID, or service role is required), `is_admin` (active admin identity for `auth.uid()`), `raise_trade_dispute` (session UID must match supplied user ID and caller must be a participant/admin), `record_ad_offline_open_attempt` (`auth.uid()`), `set_my_presence` (`auth.uid()`), and `verify_admin_login` (requested user must match `auth.uid()` except on service-role calls).
 - After hardening, 231/240 functions have an empty `search_path`. `process_deposit_atomic` is deliberately pinned to `pg_catalog` only and has no anon/authenticated/service-role EXECUTE grant; the worker reaches the guarded credit path through the leased wrapper. Eight remaining public/temporary-path functions are legacy or owner-only routines: `acquire_withdrawal_worker_lock`, `credit_confirmed_deposit`, `execute_wallet_transfer`, `ingest_and_credit_deposit`, both live `process_user_deposit` overloads in that group, `release_withdrawal_worker_lock`, and the four-argument `reserve_utxos_for_sweep`. They have no anon/authenticated/service-role grants; the caller-graph audit found no installed function callers for these legacy helpers (the six-argument legacy `process_user_deposit` is retained as postgres-only and can invoke the raw deposit primitive). They are not user-callable; keep them retired and do not restore grants.
 - Applied the reviewed profile/trigger empty-path batch, with preconditions adapted to functions already hardened before the batch and to their actual service-role ACLs. Applied the legacy financial mutation helper retirement, updated to validate the three exact postgres-owned callers of `record_platform_ledger_entry` (`complete_onchain_withdrawal`, `process_failed_withdrawal`, `release_trade_escrow`); revoked direct service execution of admin-balance, wallet-provisioning, gas/sweep marker and platform-ledger helper RPCs. Canonical `execute_internal_transfer` remains postgres-owned, empty-path and service-role-only.
@@ -1460,8 +1514,8 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Focused static tests PASS 5/5; `npm run typecheck` PASS; `git diff --check` PASS. Final live catalog counts: 240 postgres-owned SECURITY DEFINER functions; 231 empty-path, one pg_catalog-only, eight retired/owner-only legacy path exceptions; zero anon EXECUTE; seven authenticated EXECUTE with reviewed UID checks; 139 service-role EXECUTE (16 trigger-bound, 123 non-trigger RPCs). Step 83 will verify the user-facing routes and their service-role RPC payloads; service-role EXECUTE alone is not treated as proof of user identity validation.
 - Applied migrations were recorded in `supabase_migrations.schema_migrations` as `20261129102723`, `20261129102841`, `20261129102917`, and `20261129102935`. No commit, push or deploy occurred; production withdrawals remain disabled and the global kill switch remains active.
 
-### Step 83 complete ΓÇö user-facing identity and privileged target boundaries (2026-11-29)
-- Traced the API route ΓåÆ service-role RPC call graph for P2P trade creation/payment/release/cancel/disputes, internal transfers, wallet provisioning, KYC, Didit webhooks, user 2FA, admin user actions, admin dispute settlement and support-admin management. Ordinary financial/trade RPC actor IDs come from the Supabase-verified `user.id`; admin actor IDs come only from `verifyServerAdmin().adminId`; target-user IDs are separately validated and accepted only for full-admin or internal service workflows.
+### Step 83 complete ├ÄΓÇ£├âΓÇí├â┬╢ user-facing identity and privileged target boundaries (2026-11-29)
+- Traced the API route ├ÄΓÇ£├â┬Ñ├âΓÇá service-role RPC call graph for P2P trade creation/payment/release/cancel/disputes, internal transfers, wallet provisioning, KYC, Didit webhooks, user 2FA, admin user actions, admin dispute settlement and support-admin management. Ordinary financial/trade RPC actor IDs come from the Supabase-verified `user.id`; admin actor IDs come only from `verifyServerAdmin().adminId`; target-user IDs are separately validated and accepted only for full-admin or internal service workflows.
 - Hardened shared admin route callers to require the explicit verified `auth.adminId` instead of falling back to `auth.user.id`. Admin alerts, withdrawal review/approval, user-block changes, admin trade actions, platform settings, bulk platform controls and metrics now bind actor/audit IDs to that dedicated field. Global/security writes reject support-admin/read-only sessions where full admin is required. `verifyServerAdmin` itself validates one credential source: an explicit Authorization header must contain a valid Bearer token and cannot switch to a different cookie user.
 - KYC initiation remains self-only by default. A different target requires a verified full administrator and passes the authenticated actor separately to `initiate_didit_kyc_secure`; KYC sync likewise requires a full administrator to read another user's status. Didit webhooks verify HMAC, resolve exactly one registered user from the provider session and exactly one `kyc_verifications` row, and reject a payload user ID that differs from the registered owner.
 - Tightened wallet-address authentication across `/api/wallet/deposit-addresses`, `/api/wallet/deposit-address`, `/api/wallets/provision-address`, `/api/wallets/deposit-address`, and `/api/auth/provision-wallets`: an explicit malformed/invalid Bearer token cannot fall back to a different cookie identity. The same strict credential-source rule now applies to trade initiation, trade feedback, user block, KYC sync, password recovery and the privileged ad owner-management routes.
@@ -1470,7 +1524,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Added `tests/user-facing-privileged-id-boundary-step83.test.mjs`: PASS 10/10. It checks the admin-auth source, admin actor/target split, KYC/Didit owner binding, wallet/internal provisioning, trade/transfer caller IDs, strict explicit-Bearer handling and absence of live direct legacy escrow callsites. `npm run typecheck` PASS. Targeted ESLint reports 0 errors and 5 warnings (security object-injection/nonliteral-test-file warnings in existing patterns). `git diff --check` PASS (line-ending normalization warnings only).
 - No live financial/customer data was modified in this step. Git remains `main` at HEAD `2e58902b`; no commit, push or deployment occurred. Withdrawals remain disabled and the global kill switch remains active.
 
-### Step 84 partial ΓÇö internal service-secret hardening (2026-11-29; external secret-store verification pending)
+### Step 84 partial ├ÄΓÇ£├âΓÇí├â┬╢ internal service-secret hardening (2026-11-29; external secret-store verification pending)
 - Added `isStrongInternalSecret` and `MIN_INTERNAL_SECRET_BYTES = 32` to the shared worker authenticator. Missing, placeholder, whitespace-containing and sub-32-byte UTF-8 credentials fail closed. Accepted tokens are still compared with constant-time equality; this minimum-length check does not itself prove randomness.
 - Applied the shared minimum to the dedicated chain-ingest endpoint and account-deletion cleanup cron. The gas-oracle refresh endpoint now requires a distinct `GAS_ORACLE_SECRET` with the same 32-byte minimum and timing-safe comparison; it no longer accepts chain-ingest or provisioning credentials.
 - Signup-trigger/internal wallet provisioning now accepts only `WALLET_PROVISIONING_SECRET`, enforces the 32-byte minimum and timing-safe comparison, and no longer falls back to `PROVISION_SERVICE_KEY` or `CHAIN_INGEST_SECRET`. Removed `PROVISION_SERVICE_KEY` from the deposit-listener accepted secrets and from `.env.example`; it is now a deprecated, unused local credential. The corresponding Step 06 note was updated.
@@ -1479,7 +1533,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Render environment values were not inspected because the workspace has not been confirmed for this session. The account lists `My Workspace` (`tea-d6ueupffte5s738buu20`); do not modify Render secrets until the workspace is explicitly confirmed and the current env-variable reference/consumer dependencies are reviewed. No secret was generated, rotated, written to Render or stored in Vault. Until the same dedicated high-entropy wallet-provisioning value is configured in Render and Supabase Vault as required by the signup trigger, internal signup provisioning remains fail-closed; Step 84 stays OPEN.
 - No commit, push or deployment occurred. Withdrawals remain disabled and the global kill switch remains active.
 
-### Step 85 partial ΓÇö append-only admin audit and transaction-bound actions (2026-11-29; moderator trade audit path remains open)
+### Step 85 partial ├ÄΓÇ£├âΓÇí├â┬╢ append-only admin audit and transaction-bound actions (2026-11-29; moderator trade audit path remains open)
 - Applied `20261129164500_admin_audit_append_only_and_atomic_admin_audits.sql` to live `paxonesflow`: `admin_audit_logs.admin_id`, `action`, `created_at`, `details` are NOT NULL; `created_at` and `details` have safe defaults; the admin actor FK now uses `ON DELETE RESTRICT`; action must be non-empty; enabled `trg_admin_audit_logs_append_only` rejects UPDATE/DELETE. `service_role` retains SELECT/INSERT but has no UPDATE/DELETE/TRUNCATE. anon/authenticated have no execute grants on the trigger function or direct table privileges.
 - Replaced `resolve_system_alert(uuid,uuid)` with a service-role-only, postgres-owned, empty-search-path SECURITY DEFINER routine. It verifies the supplied admin using `verify_admin_login`, locks the alert, updates it, and inserts the immutable `SYSTEM_ALERT_RESOLVED` audit record in the same transaction. Removed the API direct-update fallback.
 - Added `admin_unblock_user_block_atomic(uuid,uuid,uuid,uuid)` to verify full admin identity and atomically delete the block, synchronize `profiles.blocked_users`, and append `USER_UNBLOCKED_BY_ADMIN`. Rewired `/api/admin/user-blocks` and its helper to this RPC; request identifiers are UUID-validated.
@@ -1491,7 +1545,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - No live user/financial rows were altered. Current live counts: `admin_audit_logs` 0 rows; `user_blocks` 0 rows; `system_alerts` 281 total / 281 unresolved / 0 resolved. The platform flags remain `withdrawals_enabled=false` and `global_kill_switch_active=true`. Because the target database has no profile/user-block fixtures, a successful row-backed unblock/append-only-trigger mutation test was not run; no production fixture user was created. Moderator chat join/message and escrow intervention in `src/app/api/admin/trades/[tradeId]/route.ts` still perform audit inserts after separate chat/settlement writes (they report bookkeeping failure explicitly); atomic moderation/settlement audit coverage remains an open Step 85 gate. Step 85 is therefore intentionally NOT marked complete.
 - No commit, push or deployment occurred. Branch remains `main`; production withdrawals remain disabled and the global kill switch remains active.
 
-### Step 86 partial ΓÇö 2FA lifecycle and recovery hardening (2026-11-29; deployed key verification remains open)
+### Step 86 partial ├ÄΓÇ£├âΓÇí├â┬╢ 2FA lifecycle and recovery hardening (2026-11-29; deployed key verification remains open)
 - Live preflight found the user/admin 2FA lifecycle functions were missing even though the application routes called them. Applied the two forward restoration migrations to live `paxonesflow`: `20261108031000_restore_atomic_user_2fa_contracts.sql` and `20261108032000_restore_atomic_admin_2fa_contracts.sql`. All user enrollment/disable/recovery and admin enable/disable/recover/recovery-rotation functions now exist.
 - Restored functions are postgres-owned `SECURITY DEFINER` with `search_path=''`, no `anon` or `authenticated` EXECUTE, and `service_role` EXECUTE only. User enrollment locks profile and unexpired pending enrollment, validates the encrypted secret and exactly eight distinct SHA-256-shaped recovery-code hashes, then commits flags, encrypted secret, one-time hashes, pending-row deletion and user-security audit together. User disable locks the profile, requires TOTP or a one-time recovery-code proof, clears all enabled flags/secret fields, invalidates outstanding recovery codes, removes pending enrollment and audits in one transaction. Admin operations use `verify_admin_login`, lock profile state, preserve full-admin/active-account rules, update or clear recovery version/hash and append immutable admin-audit rows in one transaction.
 - Applied `20261129170000_user_2fa_recovery_alias_consumption.sql`: the recovery consume RPC now treats current HMAC and legacy SHA-256 hashes as aliases for one logical recovery credential. It consumes one or both matching active aliases atomically, refuses unexpected cardinality above two, and writes one audit event. The active `(user_id,code_hash)` partial unique index is present.
@@ -1502,7 +1556,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Release blocker: the local OneDrive `Paxones.env` has neither `USER_2FA_ENCRYPTION_KEY` nor `ADMIN_2FA_ENCRYPTION_KEY` (presence-only scan, values never displayed). Code intentionally fails closed if either dedicated 32-byte key is missing/invalid. Render secret values were not inspected because the workspace has not been explicitly confirmed for this session; no keys were generated, rotated, printed or written to Render/Vault. Step 86 remains OPEN until both distinct cryptographically random 32-byte keys are confirmed present in the deployed `wayones` service and validated without exposing their values.
 - No commit, push or deployment occurred. Branch remains `main`, HEAD remains `2e58902b`; withdrawals remain disabled and the global kill switch remains active.
 
-### Step 87 partial ΓÇö Didit KYC webhook hardening (2026-11-29; live delivery and secret alignment remain open)
+### Step 87 partial ├ÄΓÇ£├âΓÇí├â┬╢ Didit KYC webhook hardening (2026-11-29; live delivery and secret alignment remain open)
 - Reviewed live Didit V3 destination: enabled and subscribed to `status.updated` + `data.updated`; delivery counter was zero over the last 30 days. Didit connector session search for the live application also returned no recent sessions. The destination's redacted secret last-four did not match the local saved `Paxones.env` secret's last-four; deployed Render secret values are not exposed by the available Render tools, so the deployed key is unverified. No secret value was printed or changed.
 - Confirmed the production `kyc_webhook_events` table and `claim_didit_webhook_event`, `finish_didit_webhook_event`, `apply_didit_webhook_state` RPCs. All three are postgres-owned SECURITY DEFINER, `search_path=''`, executable by service_role only (anon/authenticated denied). Live event, verification and session-bound profile counts are all zero; no KYC account/session records changed.
 - Hardened `src/app/api/webhooks/didit/route.ts`: reject malformed UTF-8 rather than replacement-decode; require a strong (>=32-byte) current signing secret; optional previous secret must be strong and distinct; validate the documented `X-Signature-V2-Previous` only with the previous secret and previous header; keep current V2 and raw-body V1 verification separate and constant-time. Did not implement undocumented `X-Signature-Previous` behavior.
@@ -1511,7 +1565,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Step 87 remains OPEN: no live provider delivery/test event has been sent; the live Didit signing secret and deployed Render `DIDIT_WEBHOOK_SECRET` are not proven equal; no safe end-to-end sandbox delivery or duplicate resend was exercised; out-of-order status delivery is not proven to be fenced by provider event ordering. Do not mark KYC webhook integration production-ready until these are closed.
 - No migration applied, no KYC customer rows changed, no provider webhook configuration changed, no Render secrets changed, no commit/push/deploy. Branch remains `main`, HEAD `2e58902b`; withdrawals remain disabled and global kill switch active.
 
-### Step 88 ΓÇö Emergency freeze and withdrawal disable controls (2026-11-29)
+### Step 88 ├ÄΓÇ£├âΓÇí├â┬╢ Emergency freeze and withdrawal disable controls (2026-11-29)
 - Fixed `assertUserNotEmergencyFrozen`: missing user ID, missing profile, database error or non-boolean `is_emergency_frozen` now throws `USER_FREEZE_STATE_UNAVAILABLE` (503); a confirmed freeze still throws `USER_EMERGENCY_FROZEN` (403). The prior catch-and-continue path was fail-open for non-withdrawal financial operations and is removed.
 - Hardened `withdrawal-security.ts` legacy helpers: missing governance settings default to `withdrawalsEnabled=false` and `globalKillSwitch=true`; nullable flags are interpreted conservatively; missing user ID or unavailable pending-approval lookups throw instead of returning false.
 - Audited canonical withdrawal request ordering: explicit `ENABLE_WITHDRAWALS === 'true'` interlock is checked before the platform-settings read or any reservation path; `assertPlatformControlAllowed('withdrawal')` is a separate gate; authoritative `platform_settings` row must exist and read successfully; global kill switch or `withdrawals_enabled=false` rejects; profile read failure rejects; account eligibility rejects ban/restriction/suspension/hold/withdrawal lock/emergency freeze/minor restriction and non-approved KYC.
@@ -1520,13 +1574,13 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Added `tests/emergency-freeze-controls-step88.test.mjs`: PASS 6/6. TypeScript PASS; targeted ESLint 0 errors; `git diff --check` PASS. No withdrawal or financial rows were changed, no user state was changed, no withdrawal switch was enabled.
 - Step 88 marked complete with the zero-profile fixture limitation recorded. Step 87 remains open for live Didit delivery, deployed secret alignment, duplicate resend and out-of-order event verification. No commit, push or deployment; branch `main`, HEAD `2e58902b`.
 
-### Step 89 partial ΓÇö dependency/security advisory audit (2026-11-29)
+### Step 89 partial ├ÄΓÇ£├âΓÇí├â┬╢ dependency/security advisory audit (2026-11-29)
 - Ran both `npm audit --omit=dev` and full `npm audit`. Initial findings: Next.js 15.5.28 (moderate advisories affecting SVG rejection, Edge response headers and response forwarding) and tiny-secp256k1 2.2.4 (moderate stale-WASM-buffer/infinity-tweak issue). No high/critical issues were reported.
 - Applied patch-only dependency updates, no force upgrade: `next` 15.5.29 and matching `eslint-config-next` 15.5.29; `tiny-secp256k1` 2.2.5. `npm ls` confirms all three exact versions are installed. Both production-only and full npm audit now report `found 0 vulnerabilities`.
 - npm emitted deprecation warnings for transitive `rimraf@3`, `glob@7` and `eslint@8`; these are not reported as active npm audit vulnerabilities. Do not perform major ESLint/toolchain upgrades without compatibility tests.
 - Step 89 remains OPEN while the full repository privileged-code-path inventory and removal of any remaining unused privileged entry points are completed. No unrelated packages were upgraded, no commit/push/deploy.
 
-### Step 91 ∩┐╜ PARTIAL (2026-11-29)
+### Step 91 ├ó╦å┬⌐├óΓÇ¥┬É├óΓÇó┼ô PARTIAL (2026-11-29)
 - Read-only live catalog comparison performed for custody worker RPCs and local RPC names.
 - Core worker-fenced withdrawal/sweep RPCs reviewed are present with service_role-only grants; legacy overloads are not service executable.
 - Found six active non-wallet RPC caller/function mismatches plus three names in an unreferenced deprecated worker lease module.
@@ -1535,29 +1589,29 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - No DB writes, migrations, commit, push, or deployment.
 
 
-### Step 92 partial ΓÇö staging parity reassessment (2026-11-29)
+### Step 92 partial ├ÄΓÇ£├âΓÇí├â┬╢ staging parity reassessment (2026-11-29)
 - Rechecked existing cleanp2p-staging read-only: 29 public base tables, one view and five migration-ledger entries through 20261129030108. The old 2026-11-28 baseline (27 tables/no ledger) is superseded; the five entries do not establish production migration parity.
 - Missing custody integration tables include sweep operations, gas-funding operations, UTXO reservations, withdrawal broadcasts, withdrawal nonce reservations and KYC webhook events. Profiles/wallets/wallet_assets remain structurally incomplete.
 - Current staging security advisor: ERROR for RLS disabled on platform_settings and hot_wallet_nonces, and SECURITY DEFINER user_wallets view; nine anon-executable and ten authenticated-executable SECURITY DEFINER routines. Do not reuse staging for wallet integration until repaired and reviewed.
 - Current production advisor: no ERROR-level security findings; 13 informational RLS-enabled/no-policy findings and seven authenticated-executable SECURITY DEFINER routines remain for per-function review.
 - No database writes, fixture data, migrations, resets, project creation, key access, financial operations, commits, pushes or deployments. Step 92 remains OPEN.
 
-### Step 94 partial ΓÇö deposit registration, confirmation, reorg and duplicate-credit regression batch (2026-11-29)
+### Step 94 partial ├ÄΓÇ£├âΓÇí├â┬╢ deposit registration, confirmation, reorg and duplicate-credit regression batch (2026-11-29)
 - Ran 12 targeted deposit test files with `npx tsx --test`: PASS 62/62, covering pending-only registration, spoofed confirmation rejection, exact EVM/TRON/BTC/LTC destination and amount evidence, canonical block/finality checks, lease ownership, idempotent credit contract, duplicate-output identity, reorg/orphan rejection and alert-only post-credit integrity monitoring.
 - These are deterministic unit/source-contract tests. They explicitly do not replace row-backed integration against a disposable schema-matched database. The existing cleanp2p-staging project remains structurally incomplete and has staging security advisor ERRORs, so the required isolated database fixture has not yet been executed.
 - Step 94 remains OPEN pending a safe schema-matched fixture run; no chain provider calls, customer credit, DB writes, migrations, or financial changes occurred. Withdrawals remain disabled and global kill switch active.
 
-### Step 95 partial ΓÇö withdrawal reservation, replay, broadcast recovery, refunds and gas accounting (2026-11-29)
+### Step 95 partial ├ÄΓÇ£├âΓÇí├â┬╢ withdrawal reservation, replay, broadcast recovery, refunds and gas accounting (2026-11-29)
 - Ran 15 targeted withdrawal/gas-funding test files with npx tsx --test: PASS 86/86. Coverage includes atomic reservation contracts, user-scoped idempotency/replay, exact signed-byte and payout-intent binding, EVM/TRON/UTXO receipt proof, worker leases, ambiguous broadcast recovery, refund fail-closed behavior, shared nonce allocation and gas-funding receipt/recovery.
-- The tests are unit/source-contract checks. A row-backed reservationΓåÆsignΓåÆbroadcastΓåÆreceiptΓåÆsettlement/refund integration remains unrun because production contains no financial fixtures and the existing staging project is not schema-faithful. No live transaction or customer balance change was attempted.
+- The tests are unit/source-contract checks. A row-backed reservation├ÄΓÇ£├â┬Ñ├âΓÇásign├ÄΓÇ£├â┬Ñ├âΓÇábroadcast├ÄΓÇ£├â┬Ñ├âΓÇáreceipt├ÄΓÇ£├â┬Ñ├âΓÇásettlement/refund integration remains unrun because production contains no financial fixtures and the existing staging project is not schema-faithful. No live transaction or customer balance change was attempted.
 - Step 95 remains OPEN pending owner-controlled isolated database/chain-simulator integration. Withdrawals remain disabled and global kill switch active.
 
-### Step 96 partial ΓÇö sweeps, nonce/UTXO/resource recovery and finality proofs (2026-11-29)
+### Step 96 partial ├ÄΓÇ£├âΓÇí├â┬╢ sweeps, nonce/UTXO/resource recovery and finality proofs (2026-11-29)
 - Ran seven targeted sweep/finality/nonce/delegation test files with npx tsx --test: PASS 49/49. Coverage includes canonical EVM receipts, sweep transition/audit events, finality regression monitor, shared EVM nonce fencing, TRON live-resource verification contracts and fail-closed recovery transitions.
 - These are deterministic unit/source-contract checks. Full row-backed isolated database lifecycle plus provider-backed EVM/TRON/BTC/LTC recovery/finality simulation remains outstanding; staging is currently unsafe/incomplete for that role.
 - Step 96 remains OPEN pending the isolated integration environment. No provider broadcast, wallet key access, financial write, commit, push or deployment occurred.
 
-### Step 97 partial ΓÇö local quality gates (2026-11-29)
+### Step 97 partial ├ÄΓÇ£├âΓÇí├â┬╢ local quality gates (2026-11-29)
 - npm run typecheck: PASS (tsc --noEmit).
 - npm run lint: PASS, with existing warnings (object-injection, unsafe-regex, React hook dependencies and img optimization); no lint errors. The first invocation returned exit 1 without actionable errors; rerun with captured output completed exit 0.
 - npm run build: PASS, exit 0; Next.js production compilation and route generation completed.
@@ -1567,7 +1621,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - git diff --check: PASS (only line-ending warnings).
 - Step 97 remains OPEN pending safe DB-backed integration tests and a final post-review rerun. No production DB writes, migrations, commits, pushes or deployment occurred.
 
-### Step 98 partial ΓÇö final diff, migration provenance and secret-pattern review (2026-11-29)
+### Step 98 partial ├ÄΓÇ£├âΓÇí├â┬╢ final diff, migration provenance and secret-pattern review (2026-11-29)
 - Final local diff summary at this checkpoint: 178 tracked files changed, approximately 5,412 insertions and 10,790 deletions, plus new untracked reports, tests, helper modules and migration candidates. The diff is still uncommitted on main; no reset/clean/stash/commit/push was performed.
 - Reviewed the 31 migration files currently shown as deleted from the active migration directory. Their content is not being discarded: 15 have byte-identical Git-blob replacements under the canonical/reconciled timestamp; four were zero-byte placeholders with corresponding non-empty applied source files under the actual Supabase timestamps; the old stale-schema wallet-provisioning candidate remains archived; the prior archive contains the documented zero-byte, duplicate and superseded candidates. This is a rename/reconciliation pattern, not approval to replay any SQL.
 - The remote production migration ledger was re-read. Several applied entries have canonical Supabase timestamps that differ from the old local draft timestamps; active migration names and content must continue to be reconciled by exact source/hash and applied version, not by filename similarity alone. The stale wallet identity candidate is not applicable to the live chain/address/derivation_index schema.
@@ -1575,7 +1629,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - No database migration, DDL/DML, financial operation, provider broadcast, key access, Render secret change, commit, push or deployment occurred during this review.
 - Step 98 remains OPEN: the complete 178-file diff requires a per-area review, the active/local-only migration set still needs full exact reconciliation (Step 8 remains open), and the production environment/secret checks remain outstanding. Do not approve release based on this partial audit.
 
-### Step 98 continuation ∩┐╜ active RPC mismatch cross-check (2026-11-29)
+### Step 98 continuation ├ó╦å┬⌐├óΓÇ¥┬É├óΓÇó┼ô active RPC mismatch cross-check (2026-11-29)
 - Rechecked the six active non-wallet RPC mismatches from the Step 91 report against the live production `public` function catalog and the production migration ledger using read-only queries.
 - `admin_adjust_balance_atomic` is still called by `src/lib/admin-balance-adjustment.ts`, but the live canonical function is `admin_adjust_wallet_asset_balance(p_admin_id uuid, p_target_user_id uuid, p_asset_symbol text, p_action text, p_amount numeric, p_reason text, p_idempotency_key text) -> jsonb`, postgres-owned SECURITY DEFINER, empty search_path, service_role-only. The caller uses a different RPC name and payload keys (`p_asset` etc.); this is a confirmed active caller-contract defect, not a safe rename assumption.
 - `admin_resolve_trade_dispute_atomic` remains an active call in `src/lib/admin-dispute-settlement.ts` but is absent from the live catalog. The only similarly named live `admin_resolve_dispute` has service_role EXECUTE denied and is a distinct retired/restricted contract. Do not alias or re-enable it.
@@ -1583,15 +1637,15 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Live catalog query returned only the canonical admin balance function and the restricted legacy dispute helper among the eight queried names; no matching active caller replacement was proven for the other five. No source or database change was made in this cross-check.
 - Step 91 remains OPEN; Step 98 remains OPEN. These active administrative/ads workflow mismatches are release blockers independent of the custodial wallet checks. No migration, DDL/DML, customer-state change, commit, push or deployment occurred. Withdrawals remain disabled and the global kill switch remains active.
 
-### Step 98 continuation ∩┐╜ canonical admin wallet adjustment caller repair (2026-11-29)
+### Step 98 continuation ├ó╦å┬⌐├óΓÇ¥┬É├óΓÇó┼ô canonical admin wallet adjustment caller repair (2026-11-29)
 - Confirmed production migration ledger entry `20261103105556_create_atomic_admin_wallet_asset_adjustment` and live function `admin_adjust_wallet_asset_balance(p_admin_id uuid, p_target_user_id uuid, p_asset_symbol text, p_action text, p_amount numeric, p_reason text, p_idempotency_key text) -> jsonb`. Function is postgres-owned SECURITY DEFINER, empty search_path and service_role-only; the SQL inserts the wallet ledger entry and admin audit in the same transaction before returning success.
 - Fixed `src/lib/admin-balance-adjustment.ts` to call that exact deployed RPC and exact named arguments; request UUID is now bound as `admin_balance_adjust:<UUID>` per the SQL contract. Caller verifies success, asset, action and non-null `new_balance` (the actual returned shape); only then does the API adapter expose `audit_logged=true`, since the function transaction has completed its audit insert before success return.
-- Aligned client-side limits to the SQL function: amount at most 500000, reason length 10∩┐╜500. The `PAXONES_ATOMIC_ADMIN_BALANCE_ENABLED` gate remains default-off and is checked before acquiring the service-role client. No admin adjustment was executed and no balance/ledger/audit row changed.
+- Aligned client-side limits to the SQL function: amount at most 500000, reason length 10├ó╦å┬⌐├óΓÇ¥┬É├óΓÇó┼ô500. The `PAXONES_ATOMIC_ADMIN_BALANCE_ENABLED` gate remains default-off and is checked before acquiring the service-role client. No admin adjustment was executed and no balance/ledger/audit row changed.
 - Added `tests/admin-balance-adjustment-live-rpc-contract.test.mjs`. The canonical RPC contract, fail-closed feature gate and existing atomic-balance static suite pass 11/11. `git diff --check` passes. Typecheck and targeted lint were invoked with no reported errors; final exit-code capture is recorded separately.
 - Updated the Step 91 RPC report: this one local caller mismatch is resolved in the working tree; five active non-wallet mismatches remain (trade dispute, support-admin emergency, bulk ads, ad status and ad content). Full transaction-level PostgreSQL replay/idempotency/balance fixtures remain unrun, so the feature stays disabled and this does not close Step 91 or Step 98.
 - No production migration, DDL/DML, customer state change, commit, push, deployment or withdrawal enablement occurred. Withdrawals remain disabled and global kill switch active.
 
-### Step 98 continuation ∩┐╜ dispute resolver migration candidate preflight (2026-11-29)
+### Step 98 continuation ├ó╦å┬⌐├óΓÇ¥┬É├óΓÇó┼ô dispute resolver migration candidate preflight (2026-11-29)
 - Read-only production catalog review found `resolve_trade_dispute(p_dispute_id uuid, p_resolution text, p_winner_id uuid, p_caller_id uuid)`, postgres-owned SECURITY DEFINER with an empty search_path and service_role-only EXECUTE. Its body binds the caller to an active administrator, locks dispute and trade, restricts winner to buyer/seller, delegates buyer release/seller refund to the canonical escrow RPCs, and validates settlement plus immutable admin audit on idempotent replay.
 - The application caller intentionally targets `admin_resolve_trade_dispute_atomic`; that wrapper is defined in local candidate migration `20261108043000_restore_atomic_admin_dispute_settlement.sql`, which also supplies the full-admin actor boundary and expected audit/trade-event/notification/message result contract. The wrapper is absent from the live function catalog and its migration version is not in the production applied-migration list. Do not remap the app directly to the lower-level resolver because that would change the expected side-effect/result contract.
 - Verified candidate preflight dependencies read-only: `is_active_full_admin_actor(uuid)` exists as a SECURITY DEFINER routine with empty search_path; `trade_system_events` exists with RLS enabled and not forced, is not in `supabase_realtime`, and grants no SELECT/INSERT to anon or authenticated. These checks do not apply the migration or establish successful row-backed settlement tests.
@@ -1599,7 +1653,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Admin balance live-RPC caller fix: focused contract suites PASS 11/11; `npm run typecheck` exit 0; targeted ESLint exit 0; `git diff --check` passed (line-ending warning only in progress log). Local integration DB tooling is unavailable on the PC (Docker, Supabase CLI and psql absent; no local Supabase config), so the disposable DB requirement remains unmet.
 - Step 91 and Step 98 remain OPEN. No production migration, DDL/DML, customer data mutation, commit, push or deployment occurred. Withdrawals remain disabled and the global kill switch active.
 
-### Step 91 / Step 96 continuation ∩┐╜ AST RPC inventory and live missing sweep contracts (2026-11-29)
+### Step 91 / Step 96 continuation ├ó╦å┬⌐├óΓÇ¥┬É├óΓÇó┼ô AST RPC inventory and live missing sweep contracts (2026-11-29)
 - Used the TypeScript compiler API across 622 source files: 205 `.rpc()` call sites, 122 distinct literal RPC names, zero dynamic RPC names. Saved complete call locations/argument keys in `docs/audits/wayones-rpc-caller-ast-20261129.json`; the earlier simple scan had under-counted 40 names (82 vs 122).
 - Compared all 122 caller names against the live production `pg_proc` catalog, including overload signatures, return type and anon/authenticated/service_role EXECUTE. Missing active wallet-worker contracts: `persist_signed_tron_sweep_transaction_with_amount`, `record_utxo_sweep_finality_proof`, `claim_confirmed_sweep_finality_check`, `record_confirmed_sweep_finality_observation`, and `seed_sweep_finality_baseline_before_confirmation`.
 - Confirmed live state read-only: `sweep_operations` exists and has zero rows; `utxo_sweep_finality_proofs` and `confirmed_sweep_finality_monitor` tables are absent; all the corresponding RPCs are absent. The underlying `persist_signed_tron_sweep_transaction` is present. Candidate order: `20261105150000_require_utxo_finality_proof.sql` before `20261128130000_confirmed_sweep_finality_monitor.sql`; install/review `20261121210000_persist_tron_sweep_amount_with_signed_payload.sql` independently before TRON sweep enablement. `20261128130000` explicitly requires the UTXO proof table/function and performs confirmed-operation baseline/proof preflight.
@@ -1608,14 +1662,14 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Deprecated `acquire/renew/release_withdrawal_worker_lease` names are confined to an unimported legacy module. They are not active wallet-worker paths.
 - No production migration, DDL/DML, financial operation, provider broadcast, key access, commit, push or deployment occurred. PC still lacks Docker/Supabase CLI/psql/local Supabase; staging remains unsafe for integration. Withdrawals stay disabled and the global kill switch remains active. Step 91 and Step 96 remain OPEN.
 
-### Step 89 / Step 91 continuation ∩┐╜ remove obsolete singleton withdrawal lease path (2026-11-29)
+### Step 89 / Step 91 continuation ├ó╦å┬⌐├óΓÇ¥┬É├óΓÇó┼ô remove obsolete singleton withdrawal lease path (2026-11-29)
 - Repo-wide reference review confirmed `src/jobs/withdrawalWorkerLease.ts` was deprecated, unused by runtime workers, and imported only by the old `tests/blockchain-worker.test.ts`. Removed the legacy helper, which contained unavailable `acquire_withdrawal_worker_lease`, `renew_withdrawal_worker_lease`, and `release_withdrawal_worker_lease` RPC calls.
 - Replaced the old blockchain integration script (which directly upserted wallet/deposit/withdrawal fixtures and relied on the retired singleton lease) with deterministic tests for the current per-withdrawal `claim_pending_withdrawals(p_limit,p_worker_id)` fence, persist-before-broadcast contract, ambiguous-broadcast reservation retention and explicit default-off worker flags.
 - `npm run test:blockchain`: PASS 5/5; targeted ESLint: exit 0; `npm run typecheck`: exit 0; `git diff --check`: pass (line-ending notice only). The new tests are source-contract tests, not chain/database integration.
 - Regenerated AST inventory after cleanup: 621 source files, 202 RPC call occurrences, 119 unique literal RPC names, zero dynamic names. Machine-readable report regenerated. Step 91 still requires argument/result/permissions comparison for every remaining call site.
 - No production DB writes, provider transactions, migration application, commit, push or deployment. Withdrawals remain disabled and global kill switch remains active.
 
-### Step 39 partial ∩┐╜ canonical deposit history, stable pagination and live refresh (2026-11-29)
+### Step 39 partial ├ó╦å┬⌐├óΓÇ¥┬É├óΓÇó┼ô canonical deposit history, stable pagination and live refresh (2026-11-29)
 - Replaced the wallet dashboard's single-page `getUserDeposits` loader with the verified-session `/api/wallet/history/deposits` endpoint. The dashboard now consumes 100-row pages, shows total count/page controls, surfaces the endpoint's truncation indicator, and handles empty/error states without trusting a browser-supplied user ID.
 - The API's merged history order is now deterministic across equal timestamps: created_at descending, then network, lowercase transaction hash, output/log index and row ID. Canonical `onchain_deposits` remains first; the legacy `deposits` mirror is deduplicated by network + transaction hash + output index. API pagination can address the full 5,000-row cap in each source at 100 records per page.
 - Removed the unused `getUserDeposits` helper and `DepositRecord` type from `src/lib/supabase/db.ts`; that obsolete helper contained an unbounded direct-table fallback. No remaining source/test references.
@@ -1625,7 +1679,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Added `tests/deposit-history-pagination-realtime.test.mjs`: 5/5 PASS. Existing blockchain worker contract suite also PASS 5/5. Targeted ESLint PASS with existing security/detect-object-injection warnings. A prior fresh typecheck caught nullable rendering paths; those were fixed with `depositRows = deposits ?? []`, and a post-fix typecheck is being run separately.
 - Step 39 remains OPEN pending publication deployment and live authenticated Realtime delivery verification. No production SQL/DDL, data mutation, commit, push or deploy occurred. Withdrawals remain disabled and global kill switch remains active.
 
-### Step 40 complete ∩┐╜ reorg, replaced transaction and duplicate output safety (2026-11-29)
+### Step 40 complete ├ó╦å┬⌐├óΓÇ¥┬É├óΓÇó┼ô reorg, replaced transaction and duplicate output safety (2026-11-29)
 - Pending deposits are credited only after fresh chain-provider verification, exact destination/asset/amount and output/log index match, configured confirmation threshold, and canonical block identity checks. The confirmation worker does not fall back to stale stored confirmation counts when live verification is unavailable or mismatched.
 - EVM verifier requires transaction/receipt hash identity, successful receipt, receipt and transaction block hashes matching the independently fetched canonical block, and exact ERC20 Transfer log index/contract/destination/amount. The EVM scanner separately rejects logs whose block hash differs from the canonical hash at that height.
 - TRON verifier requires successful transaction identity, a solidified Solidity-node block containing the transaction, exact canonical USDT Transfer event/destination/raw amount/event index and block. BTC/LTC verifier requires confirmed transaction, exact txid/address/output index/value, canonical block hash at height and valid tip-derived confirmation count.
@@ -1634,7 +1688,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Focused tests: 35 pass across deposit lifecycle, EVM/TRON/UTXO verification and integrity monitor; 2/2 EVM scanner canonical-block tests pass (37 total). Tests cover orphaned receipt/block rejection, exact output/log index, missing/unconfirmed output, wrong chain/amount/address, duplicate idempotency and no automatic balance reversal.
 - Production currently has zero `onchain_deposits` rows and zero integrity events; no live reorg/replacement incident has been exercised. Step 40 is marked complete for implementation/contract regression; isolated row-backed/provider integration remains open under Steps 92/94. No customer data or balance changed.
 
-### Step 46 complete ∩┐╜ canonical available / escrow / withdrawal / total formula (2026-11-29)
+### Step 46 complete ├ó╦å┬⌐├óΓÇ¥┬É├óΓÇó┼ô canonical available / escrow / withdrawal / total formula (2026-11-29)
 - Canonical formula is now singular and consistent: `available = wallet_assets.balance` (already spendable after reserve debits); `inEscrow = wallet_assets.in_escrow`; `inWithdrawal = wallet_assets.in_withdrawal`; `total = available + inEscrow + inWithdrawal`. Deprecated `locked_balance` and `reserved_balance` aliases are not independently added, preventing stale mirror values from double-counting liabilities.
 - `src/lib/wallet-balance-normalization.ts` no longer accepts an active-trade fallback. `/api/wallet/balance` now reads only authenticated user's `wallet_assets` rows for balances and liability buckets. Removed active seller trade / legacy `p2p_trades` synthesis, which could inflate locked/total amounts from duplicate or stale trade rows. A failed authoritative read now returns HTTP 503 instead of reporting successful all-zero balances.
 - Confirmed wallet context, wallet direct fallback, Realtime wallet hook, wallet page and WalletBalances component all use canonical `balance`, `in_escrow`, and `in_withdrawal` bucket semantics. Admin user-detail and metrics tests confirm reserved liabilities are not subtracted from already-spendable `balance` and totals add canonical liabilities only.
@@ -1648,7 +1702,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Focused tests: balance normalization/API 5/5 plus admin bucket regressions 4/4 (9/9 total). `npm run typecheck` exit 0. Targeted ESLint exit 0, 0 errors and 9 object-injection warnings on validated currency-key indexing; `git diff --check` passed with line-ending notices only.
 - Production `wallet_assets`, `trades`, and `p2p_trades` currently each contain zero rows; therefore these are live schema/function contract checks plus local regression tests, not row-backed real-customer reconciliation. No balance mutation, withdrawal, transfer, or escrow operation was executed.
 
-### Step 84 partial ∩┐╜ internal service secret hygiene / Render metadata (2026-11-29)
+### Step 84 partial ├ó╦å┬⌐├óΓÇ¥┬É├óΓÇó┼ô internal service secret hygiene / Render metadata (2026-11-29)
 - Source scan across 647 TS/TSX/JS files inventoried secret-like env references. The local `Paxones.env` exists outside the repo under the user's OneDrive Documents path; `.gitignore` ignores `.env`/`.env.*`, and Git tracks no local env/private-key/certificate file (only `.env.example`). Secret values were never printed, copied, hashed or stored in this report.
 - `isStrongInternalSecret` rejects placeholders and whitespace and enforces >=32 UTF-8 bytes. Targeted local worker/cron secrets present pass this length gate, but length does not prove randomness or uniqueness. `CRON_SECRET`, `CRON_SECRET_KEY`, and `WORKER_SECRET` have identical values locally; routes accept overlapping combinations across cron, admin reconciliation, worker, and withdrawal paths, causing a shared credential blast radius. Needs coordinated service-specific separation rather than uncoordinated local rotation.
 - Local required key gaps: `USER_2FA_ENCRYPTION_KEY`, `ADMIN_2FA_ENCRYPTION_KEY`, `B2_PRIVATE_DATA_ENCRYPTION_KEY`, `KYC_DATA_ENCRYPTION_KEY`, `WALLET_PROVISIONING_SECRET`. Source code confirms the 2FA/B2/KYC crypto helpers fail closed without dedicated 32-byte keys; wallet provisioning requires its own strong service secret. `Paxones.env` does not prove production Render state.
@@ -1656,7 +1710,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Step10 service metadata cross-check: service `wayones`, ID `srv-dc1eip942hec73a581n0`, repository `tkishanmkm/cleanp2p`, branch `main`, URL `https://wayones.onrender.com`, region Singapore, plan Free, one instance, not suspended. `autoDeploy=yes`, trigger `commit`; a later push to main can automatically deploy. Environment variables and custom domain/health verification remain outstanding. No Render setting changed.
 - Canonical detailed report: `docs/audits/wayones-secret-hygiene-render-audit-20261129.md`. Step84 and Step10 remain OPEN. No secret creation/rotation, DB/Render mutation, commit, push or deployment. Withdrawals remain disabled and global kill switch active.
 
-### Step 85 complete ∩┐╜ authenticated admin actor and immutable audit trail (2026-11-29)
+### Step 85 complete ├ó╦å┬⌐├óΓÇ¥┬É├óΓÇó┼ô authenticated admin actor and immutable audit trail (2026-11-29)
 - Read-only production check: `admin_audit_logs` has RLS enabled; `admin_id`, `action`, and `created_at` are NOT NULL; `admin_id` FK references `profiles(id) ON DELETE RESTRICT`; trigger `trg_admin_audit_logs_append_only` runs BEFORE UPDATE OR DELETE. `service_role` has SELECT/INSERT only and no UPDATE/DELETE/TRUNCATE; `anon` and `authenticated` cannot SELECT.
 - Live catalog/body checks confirm `resolve_system_alert`, `admin_unblock_user_block_atomic`, `admin_update_user_role`, `admin_update_user_status_secure`, `admin_update_app_settings_atomic`, `admin_update_withdrawal_governance_atomic` and `admin_set_platform_controls_authorized` are postgres-owned SECURITY DEFINER routines with empty search_path and service_role-only EXECUTE. Their definitions verify caller actor via canonical admin identity/database predicate and write `admin_audit_logs` in the same transaction as privileged setting/profile/alert mutation. `admin_set_emergency_mode_authorized` is a thin wrapper delegating to `admin_set_platform_controls_authorized`, inheriting its actor validation and atomic audit.
 - `verifyServerAdmin` routes use the canonical server-side `verify_admin_login`, verified user ID, active-account checks and admin 2FA session; user-editable metadata/body actor IDs are not accepted. Support-admin/read-only sessions are explicitly denied from withdrawal approvals/reviews, merchant control, bulk platform settings and full-admin-only trade interventions. Approval/refund RPC calls pass the verified `auth.adminId`, never `body.adminId`.
@@ -1664,10 +1718,10 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Regression tests: admin audit/financial contracts PASS 25/25; admin identity/support/session routes PASS 9/9; targeted ESLint 0 errors (one static nonliteral test path warning); `git diff --check` PASS. These are source/migration contract tests. Production has zero profile and admin_audit_logs rows, so there is no active admin fixture to perform a row-backed successful operation; controlled integration remains part of Steps 92/97.
 - No admin action executed, no audit row/profile changed, no production migration or DDL/DML, no commit, push or deployment. Step 85 is complete for deployed schema/ACL and local contract verification; row-backed integration gap is explicitly retained.
 
-### Step 89 partial ∩┐╜ retire unused direct admin audit writer (2026-11-29)
+### Step 89 partial ├ó╦å┬⌐├óΓÇ¥┬É├óΓÇó┼ô retire unused direct admin audit writer (2026-11-29)
 - Deleted unused `src/lib/audit.ts`, a direct `admin_audit_logs` writer that accepted a caller-supplied administrator UUID and had no imports/call sites. Active audit writers remain server-scoped and use authenticated session identities; protected mutations use atomic DB audit RPCs. Full privileged-path inventory and dependency advisory closure still remain open.
 
-### Step 87 continuation ∩┐╜ live Didit destination and traffic check (2026-11-29)
+### Step 87 continuation ├ó╦å┬⌐├óΓÇ¥┬É├óΓÇó┼ô live Didit destination and traffic check (2026-11-29)
 - Re-queried the verified live Didit application (paxo / My Application, mode=live). Destination `e5a14143-43b7-4fda-a5b5-18a03d95f605` remains enabled, V3, subscribed to `status.updated` and `data.updated`, destination `https://paxones.com/<configured-token>/webhook/didit`. Provider reports zero deliveries and zero failed deliveries for the 30-day window ending 2026-11-29; no session results exist for the same 30-day window. The provider's healthy status is a zero-failure/zero-streak metric, not evidence of a successful delivery.
 - Provider redacted signing-secret metadata was rechecked against the local env only by a boolean suffix comparison; no secret bytes/suffix were emitted. The working tree's previous note already established key alignment must be verified at Render deployment and that the prior local secret was not proven equal to provider metadata. This check still does not expose or prove the deployed Render `DIDIT_WEBHOOK_SECRET`.
 - No Didit destination setting, API key, KYC session, delivery, review decision or webhook secret was changed. No test event was sent. Step 87 remains OPEN until the deployed Render key is proven aligned and a safe provider sandbox/live test delivery plus duplicate/out-of-order event handling is exercised.
@@ -1693,7 +1747,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Staging is not a safe schema-matched target for current wallet lifecycle fixtures. Its migration ledger is incomplete relative to production; applying the whole migration folder or cherry-picking DDL without reconstructing prerequisites would produce an unsafe partial test environment. No migration or fixture was applied.
 - Detailed evidence: docs/audits/wayones-staging-wallet-parity-20261129.md. Step 92 remains open pending a disposable schema-matched database or reviewed staging baseline.
 
-### Step 96 / Step 98 continuation ΓÇö sweep finality migration preflight and confirmation guard (2026-11-29)
+### Step 96 / Step 98 continuation ├ÄΓÇ£├âΓÇí├â┬╢ sweep finality migration preflight and confirmation guard (2026-11-29)
 - Read-only production checks confirm `public.sweep_operations` exists with the required worker lease, status, transaction-hash and amount columns; its status constraint includes the active lifecycle states. The live table currently has zero rows, so there are no existing confirmed sweeps to backfill or use as test fixtures.
 - Production does not yet contain `utxo_sweep_finality_proofs`, `record_utxo_sweep_finality_proof(...)`, `persist_signed_tron_sweep_transaction_with_amount(...)`, or the confirmed-sweep finality monitor tables/functions. The migration ledger does not include the candidate migrations `20261105150000`, `20261121210000`, or `20261128130000`.
 - Dependency order is explicit: apply and validate the BTC/LTC proof contract (`20261105150000`) before the confirmed-sweep monitor (`20261128130000`). The TRON signed-payload amount wrapper (`20261121210000`) depends on the already-applied durable TRON persistence RPC. No candidate migration was applied.
@@ -1702,20 +1756,20 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - No production DDL/DML, migration, financial operation, chain-provider call, key access, commit, push, deployment, or release action occurred. `main` remains at `2e58902b`; the pre-existing 373-path worktree is preserved. Withdrawals remain disabled and the global kill switch remains active.
 - Step 96 and Step 98 remain PARTIAL/OPEN pending isolated DB-backed integration, exact migration provenance/order review, provider-backed proof, and full release checks. Step 99/100 remain blocked.
 
-### Step 96 / Step 98 continuation ΓÇö TRON wrapper ACL and migration contract tests (2026-11-29)
+### Step 96 / Step 98 continuation ├ÄΓÇ£├âΓÇí├â┬╢ TRON wrapper ACL and migration contract tests (2026-11-29)
 - Confirmed PostgreSQL default function privileges for `postgres` in `public` currently grant EXECUTE only to `postgres`; still tightened the local TRON wrapper migration to explicitly revoke `supabase_auth_admin` as defense in depth while granting only `service_role` (owner remains `postgres`).
 - Added `tests/tron-sweep-amount-migration.test.mjs` for SECURITY DEFINER/empty-search-path/service-only access, finite positive six-decimal amount validation, and atomic signed-payload/hash/lease/amount binding.
 - Combined TRON wrapper, confirmed-sweep finality, and wallet/deposit sensitive-logging tests PASS 22/22. No live migration was applied and no sweep row exists in production.
 - Step 96/98 remain OPEN/PARTIAL; this is static contract coverage, not PostgreSQL execution or provider-backed wallet evidence.
 
-### Step 91 / Step 98 continuation ΓÇö retire stale wallet-index batch RPC caller (2026-11-29)
+### Step 91 / Step 98 continuation ├ÄΓÇ£├âΓÇí├â┬╢ retire stale wallet-index batch RPC caller (2026-11-29)
 - Production catalog review confirmed the shared `user_wallet_index_seq` allocator is active: `claim_next_wallet_index()` and `handle_new_user_wallet_init()` are postgres-owned SECURITY DEFINER functions with empty search paths; `handle_new_user()` allocates from the same sequence. The profile BEFORE INSERT trigger is the canonical allocation path.
 - Read-only production count: `profiles` has 0 rows, 0 NULL wallet indexes, and 0 non-positive wallet indexes. The old `assign_missing_profile_wallet_indexes()` RPC is absent and its migration draft depends on the retired allocator sequence.
 - Removed the admin route's call to the absent legacy RPC. The endpoint now performs read-only counts for NULL/non-positive indexes, reports no-op success when there are no legacy gaps, and fails closed with a reconciliation code if any gap is found. It does not mutate profiles, call `nextval`, or invent an allocation fallback. Updated the admin page to accurately describe a verification-only action.
 - Added route/UI contract tests. Combined wallet-index, TRON sweep, confirmed-sweep finality, and wallet/deposit logging tests PASS 25/25. `npm run typecheck` completed without errors.
 - This removes one live-missing RPC caller from source but does not close Step 91: remaining missing RPC callers and return-shape contracts still need reconciliation. No production write, migration, commit, push, or deployment occurred.
 
-### Step 91 continuation ΓÇö regenerate RPC caller inventory after wallet-index retirement (2026-11-29)
+### Step 91 continuation ├ÄΓÇ£├âΓÇí├â┬╢ regenerate RPC caller inventory after wallet-index retirement (2026-11-29)
 - Added reusable AST audit script `scripts/audit-all-rpc-calls.mjs` and regenerated the machine-readable RPC caller inventory after the wallet-index route change.
 - Current inventory: 621 source files scanned, 201 `.rpc()` call occurrences, 118 unique literal RPC names, zero dynamic RPC names. The retired `assign_missing_profile_wallet_indexes` caller is absent. This is one fewer call occurrence and one fewer unique RPC than the prior 202/119 inventory.
 - Corrected the wallet-index UI contract to consume `missingCount`, `invalidCount`, and `remainingCount` rather than stale allocation fields. It no longer displays a fictitious number of indexes assigned or a last allocated index. The UI now reports verification-only status and logs only the exception class.
@@ -1786,7 +1840,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Production safety gates remain withdrawals_enabled=false, global_kill_switch_active=true, prevent_withdrawals=true. No deposit credits, sweeps, broadcasts, withdrawals, refunds or escrow settlement were performed. The 100-step checklist is not marked complete; custodial production readiness remains blocked.
 - Local targeted regression set PASS 59/59 JS contracts; readiness/safe-log PASS 6/6; TypeScript PASS; git diff --check PASS. Final deployed Edge source is mirrored in supabase/functions/wallet-cron-runner/index.ts and finality observation tests in tests/supabase-wallet-cron-finality-observation.test.mjs.
 
-## 2026-11-30 ΓÇö wallet Cron, custody and recovery follow-up
+## 2026-11-30 ├ÄΓÇ£├âΓÇí├â┬╢ wallet Cron, custody and recovery follow-up
 
 - Verified six consecutive scheduled Supabase Cron job 14 executions succeeded; latest run 07:00 UTC and database clock 07:07 UTC. ETH/BSC/BTC/LTC provider quorum passed; TRON remains single-source/unkeyed.
 - Latest run had zero ledger anomalies, zero open finality incidents, zero financial mutations and zero broadcasts. It remains an observation/reconciliation job, not a deposit, signing, sweep or withdrawal worker.
@@ -1798,7 +1852,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 
 - Follow-up whole-project TypeScript check: `bun run typecheck` **PASS** (exit 0). No environment placeholders were created because the verified read-only checks require none; dummy signing keys would not establish mainnet custody and could create accidental-use risk.
 
-## 2026-11-30 ΓÇö hot-wallet key separation and address attestation
+## 2026-11-30 ├ÄΓÇ£├âΓÇí├â┬╢ hot-wallet key separation and address attestation
 
 - EVM signer/sweeper/reconciliation now require the dedicated EVM private key and explicit EVM address. TRON signer/sweeper/verification now require the dedicated TRON private key and explicit TRON address. Removed the generic shared private-key fallback and EVM/TRON generic address aliases from active custody paths; BTC/LTC aliases unchanged.
 - TRON verification utility now fails closed on missing address or key/address mismatch. `.env.example` no longer advertises the deprecated shared private key or generic EVM public address.
@@ -1806,7 +1860,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Tests: **14/14 PASS** across signer config, runtime address binding and custody-only guards. `bun run typecheck` PASS; `git diff --check` PASS.
 - Production custody still blocked on Vault key custody/attestation, TRON provider API key, production wallet/address fixtures, approved xpub/derivation checks and isolated lifecycle tests. Financial flags remain unchanged. No generated fake credentials, DB financial writes, commit, push or deployment.
 
-## 2026-11-30 ΓÇö production xpub-only derivation guard and ceremony verifier
+## 2026-11-30 ├ÄΓÇ£├âΓÇí├â┬╢ production xpub-only derivation guard and ceremony verifier
 
 - Production canonical deposit-address derivation now fails closed unless `PUBLIC_XPUB_DERIVATION_ENABLED=true`; it cannot fall back to the master mnemonic. Non-production remains feature-flag controlled. Sweep signing path unchanged.
 - Added offline `scripts/verify-deposit-xpubs.ts`; verifies four account xpubs against the configured BIP-39 mnemonic and checks derived addresses at indices 1, 7, 316 and 327 without printing secrets or addresses.
@@ -1815,7 +1869,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Do not activate public xpub mode or create deposit addresses until the TRON xpub is reconciled to the approved custody ceremony and all four production xpubs are attested. No DB financial writes, commit, push or deployment.
 
 
-## 2026-11-30 ΓÇö production deposit provisioning route audit
+## 2026-11-30 ├ÄΓÇ£├âΓÇí├â┬╢ production deposit provisioning route audit
 
 - Audited the repository call graph for deposit address derivation. The API routes that create or provision addresses converge on `getOrDeriveUserDepositAddresses` in `src/lib/hd-derivation-engine.ts`; the only other mnemonic-derived helper found in `src/lib/crypto/hd-engine.ts` has no production callers in `src`.
 - Found and fixed a legacy shortcut in `src/app/api/wallets/deposit-address/route.ts`: it could return an existing active `deposit_addresses` row without invoking canonical derivation, bypassing the production public-xpub guard and canonical atomic provisioning.
@@ -1824,7 +1878,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - No database writes, wallet creation, key changes, commits, pushes, or deployments were performed. Production remains fail-closed because the TRON account xpub does not match the approved mnemonic-derived account xpub; do not enable `PUBLIC_XPUB_DERIVATION_ENABLED` until the mismatch is resolved.
 
 
-## 2026-11-30 ΓÇö remaining provisioning endpoints and signup path
+## 2026-11-30 ├ÄΓÇ£├âΓÇí├â┬╢ remaining provisioning endpoints and signup path
 
 - Audited the remaining deposit-address routes and signup-trigger provisioning call path.
 - Found a second legacy bypass in `src/app/api/wallets/provision-address/route.ts`: it returned a matching active `deposit_addresses` row before canonical derivation. Removed that direct return; requests now always invoke `getOrDeriveUserDepositAddresses`, which applies the production xpub guard and validates the atomic RPC response.
@@ -1834,7 +1888,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Validation: `bun run typecheck` passed; focused route/auth/xpub tests passed (19/19); `git diff --check` passed (existing CRLF conversion warnings only).
 - No production DB writes, key changes, commits, pushes, or deployments. TRON xpub mismatch remains unresolved; public-xpub mode stays disabled.
 
-### Step ΓÇö wallet-index allocator and provisioning boundary (2026-11-30)
+### Step ├ÄΓÇ£├âΓÇí├â┬╢ wallet-index allocator and provisioning boundary (2026-11-30)
 
 - Audited the production user_wallet_index_seq, claim_next_wallet_index(), handle_new_user_wallet_init(), and provision_user_wallets_atomic(...) contracts.
 - Confirmed allocator and provisioning RPC execution are denied to anon and authenticated; service_role is the only API role granted execution. The profile insert trigger invokes the sequence allocator under its SECURITY DEFINER owner context.
@@ -1843,9 +1897,9 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Live verification: anon_usage=false, authenticated_usage=false, service_role_usage=true; RPC execution remains false for anon/authenticated and true for service_role.
 - No sequence values were consumed by the audit, no users/wallets were created, and no financial controls were changed. Existing production safety flags remain untouched.
 - Local migration and regression test mirror the applied production change. No commit, push, or deployment was performed.
-`n## Wallet-index allocation and atomic provisioning audit ù 2026-11-30`n`n- Read-only production inspection of paxonesflow confirmed the active auth.users signup trigger calls public.handle_new_user(); the active profiles BEFORE INSERT trigger calls public.handle_new_user_wallet_init(); both converge on public.user_wallet_index_seq. The sequence is non-cycling, increments by one, and currently reports last value 412. No user/profile/wallet fixtures were created.`n- claim_next_wallet_index() is postgres-owned SECURITY DEFINER with empty search_path, checks the positive int4 range, and is executable only by service_role (plus owner). provision_user_wallets_atomic() is likewise postgres-owned, SECURITY DEFINER, empty search_path, and service-role-only.`n- Atomic provisioning locks per user and locks supplied addresses in deterministic sorted order, locks the profile row, verifies the profile's assigned index, checks cross-user address conflicts, validates existing registry rows for idempotency, inserts all wallet/address registry records in one transaction, and updates profile address mirrors. Any conflict raises and rolls back the complete RPC transaction.`n- Production constraints/indexes confirmed: unique profile wallet index; unique (user_id, chain) wallets; globally unique and normalized canonical wallet/deposit addresses; unique (user_id, asset/network) registry identities; unique per-network derivation index for deposit_addresses; enabled cross-registry ownership guards and immutable custody identity triggers. The signup, profile allocator, provisioning, ownership and immutability triggers are enabled.`n- Existing duplicate/legacy registry rows are not reactivated or rewritten. Production remains empty for Auth users/profiles/wallets and financial processing remains disabled.`n- Focused tests: 19 passed, 0 failed across wallet-index signup hardening, canonical address owner uniqueness, registry grants, and privileged identity boundary tests.`n- No production writes, fixture creation, code changes, commits, pushes, or deployments were performed. Concurrency behavior was assessed from transaction/locking/unique-index contracts; no live concurrent write test was run because production has no approved test fixtures.`n- Result: no allocator race or ownership bypass found in the inspected active database path. Next audit target: end-to-end profile signup to canonical xpub provisioning lifecycle, including retry/duplicate trigger dispatch and reconciliation of partially provisioned records without enabling financial processing.`n
+`n## Wallet-index allocation and atomic provisioning audit ├â┬╣ 2026-11-30`n`n- Read-only production inspection of paxonesflow confirmed the active auth.users signup trigger calls public.handle_new_user(); the active profiles BEFORE INSERT trigger calls public.handle_new_user_wallet_init(); both converge on public.user_wallet_index_seq. The sequence is non-cycling, increments by one, and currently reports last value 412. No user/profile/wallet fixtures were created.`n- claim_next_wallet_index() is postgres-owned SECURITY DEFINER with empty search_path, checks the positive int4 range, and is executable only by service_role (plus owner). provision_user_wallets_atomic() is likewise postgres-owned, SECURITY DEFINER, empty search_path, and service-role-only.`n- Atomic provisioning locks per user and locks supplied addresses in deterministic sorted order, locks the profile row, verifies the profile's assigned index, checks cross-user address conflicts, validates existing registry rows for idempotency, inserts all wallet/address registry records in one transaction, and updates profile address mirrors. Any conflict raises and rolls back the complete RPC transaction.`n- Production constraints/indexes confirmed: unique profile wallet index; unique (user_id, chain) wallets; globally unique and normalized canonical wallet/deposit addresses; unique (user_id, asset/network) registry identities; unique per-network derivation index for deposit_addresses; enabled cross-registry ownership guards and immutable custody identity triggers. The signup, profile allocator, provisioning, ownership and immutability triggers are enabled.`n- Existing duplicate/legacy registry rows are not reactivated or rewritten. Production remains empty for Auth users/profiles/wallets and financial processing remains disabled.`n- Focused tests: 19 passed, 0 failed across wallet-index signup hardening, canonical address owner uniqueness, registry grants, and privileged identity boundary tests.`n- No production writes, fixture creation, code changes, commits, pushes, or deployments were performed. Concurrency behavior was assessed from transaction/locking/unique-index contracts; no live concurrent write test was run because production has no approved test fixtures.`n- Result: no allocator race or ownership bypass found in the inspected active database path. Next audit target: end-to-end profile signup to canonical xpub provisioning lifecycle, including retry/duplicate trigger dispatch and reconciliation of partially provisioned records without enabling financial processing.`n
 
-### 2026-11-30 ΓÇö retire unsafe bearer-based signup wallet dispatch
+### 2026-11-30 ├ÄΓÇ£├âΓÇí├â┬╢ retire unsafe bearer-based signup wallet dispatch
 
 - Live audit found that `public.trigger_provision_user_wallets()` read the reusable Vault secret `wallet_provisioning_bearer` and placed it in a `pg_net` HTTP Authorization header. The credential was missing from Vault; more importantly, request headers are part of pg_net request records, so this is not an appropriate channel for a reusable provisioning secret.
 - Confirmed existing session-bound retry paths: both OAuth callbacks call `/api/auth/provision-wallets` with the access token returned by Supabase Auth, and the authenticated deposit-address endpoint calls the canonical derivation/provisioning engine. Ordinary sessions are self-bound to their own user ID.
@@ -1856,7 +1910,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - No private credential was placed into pg_net, no wallet address/key was generated, no deposit/withdrawal/signing/broadcast occurred, and no commit/push/deployment was made.
 - Production custody is still blocked by missing Vault signing/address material, missing TRON API key, no authenticated test users/fixtures, and the TRON account-xpub mismatch. Do not enable public-xpub mode or financial controls until those gates are attested.
 
-### 2026-11-30 ΓÇö production readiness now gates real worker coverage
+### 2026-11-30 ├ÄΓÇ£├âΓÇí├â┬╢ production readiness now gates real worker coverage
 
 - Confirmed active withdrawal processor has durable EVM and TRON signing/broadcast branches only. BTC/LTC payout methods in the legacy withdrawal processor are disabled; no active BTC/LTC hot-wallet withdrawal signer exists. BTC/LTC deposit sweeping is not the same capability as BTC/LTC withdrawal.
 - Live Supabase Cron inventory: only the 15-minute read-only reconciliation is active for wallets. No active Supabase Cron dispatch exists for the sweeper or withdrawal worker.
@@ -1868,7 +1922,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Full wallet readiness remains blocked; do not claim completion or enable withdrawals until custody setup, TRON root mismatch, BTC/LTC payout support, Supabase worker schedules and full mainnet end-to-end tests are resolved.
 
 
-## 2026-11-30 ΓÇö AUTH phase
+## 2026-11-30 ├ÄΓÇ£├âΓÇí├â┬╢ AUTH phase
 
 - Applied Supabase migration `20261130095232_auth_verified_registration_proof_guard` to project `eaiwgfxoiwxepinvcykg`. It adds an independent `auth.users` BEFORE INSERT guard for platform signup controls, adult identity metadata, and a one-time proof. It does not replace the profile creator or wallet-index allocator.
 - Verified the new trigger and function grants in production; proof tables have RLS enabled with no direct anon/authenticated/service_role SELECT grant. Existing `on_auth_user_created` and `trg_init_user_wallet` triggers remain active.
@@ -1879,7 +1933,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Detailed evidence and operator setup steps: `docs/audits/wayones-auth-readiness-20261130.md`.
 
 
-## 2026-11-30 ΓÇö AUTH first-login consent, Google OAuth and database gates
+## 2026-11-30 ├ÄΓÇ£├âΓÇí├â┬╢ AUTH first-login consent, Google OAuth and database gates
 
 - Applied production migrations `20261130102415_auth_first_login_legal_consent_oauth_permit`, `20261130104029_auth_gate_sensitive_rpc_until_first_login_setup`, and `20261130104451_auth_require_hashed_security_answer_first_login` after the email registration proof guard.
 - Google/Discord new OAuth identities now require provider-confirmed email and an expiring, service-role-issued email-hash permit following hCaptcha validation; email signup retains the separate adult identity proof flow.
@@ -1891,7 +1945,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Google and hCaptcha are reported configured by the operator. Confirm app runtime variables `NEXT_PUBLIC_HCAPTCHA_SITE_KEY`, `HCAPTCHA_SECRET_KEY`, and `SUPABASE_AUTH_CAPTCHA_ENABLED=true` before deployment. No Render dashboard variables were inspected.
 - No commit, push or deploy. Production end-to-end acceptance remains pending because the code has not been deployed and no production test user was created.
 
-## 2026-12-04 ΓÇö Step 55A withdrawal retry-key atomicity
+## 2026-12-04 ├ÄΓÇ£├âΓÇí├â┬╢ Step 55A withdrawal retry-key atomicity
 
 - Reconciled the current GitHub `main` tip (`53ca7de0`) in a separate clean detached worktree because the original local `main` checkout was 273 commits behind and contained pre-existing modified/deleted/untracked migration files. The original worktree was preserved unchanged.
 - Hardened `src/lib/withdrawal-idempotency-store.ts`: Web Locks are now mandatory before a withdrawal retry key can be created. Browsers without `navigator.locks.request` fail closed with an explicit message that no withdrawal was submitted; the previous unsynchronized localStorage fallback was removed.
@@ -1902,21 +1956,21 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Supabase security check: production project `eaiwgfxoiwxepinvcykg` returned no critical security findings. Staging project `tazvjyrdondcrdrkggqe` has critical findings: RLS disabled on `public.platform_settings` and `public.hot_wallet_nonces`, plus SECURITY DEFINER view `public.user_wallets`. Do not auto-enable RLS without designing and validating the intended policies.
 - Step 55A is complete. Step 55B remains open for an isolated, row-backed PostgreSQL concurrency/replay integration test; no such live database concurrency result is claimed.
 
-### 2026-12-04 ΓÇö Step 55B staging parity and production RPC ACL preflight
+### 2026-12-04 ├ÄΓÇ£├âΓÇí├â┬╢ Step 55B staging parity and production RPC ACL preflight
 
 - Read-only Supabase inspection of production `eaiwgfxoiwxepinvcykg`: `financial_idempotency_keys`, `request_withdrawal_idempotent(...)`, and `get_withdrawal_idempotency_replay(...)` exist. Both RPCs are postgres-owned SECURITY DEFINER functions with an empty `search_path`; `anon` and `authenticated` cannot execute them, while `service_role` can.
 - Read-only inspection of staging `tazvjyrdondcrdrkggqe`: only 5 migrations are recorded; `financial_idempotency_keys`, `request_withdrawal_idempotent(...)`, and `get_withdrawal_idempotency_replay(...)` are absent. Staging exposes only two older `request_withdrawal(...)` overloads. It is not schema-matched and cannot host the current row-backed replay/concurrency test safely.
 - Staging security linter reports critical RLS-disabled findings on `public.platform_settings` and `public.hot_wallet_nonces`, plus a SECURITY DEFINER view `public.user_wallets`. Production critical security check returned no findings. Staging findings are recorded for remediation planning; no RLS or view changes were applied because intended policies and callers must be reviewed first.
 - Step 55B remains blocked pending an approved schema-matched isolated database fixture. Do not apply the missing production migrations to staging as a shortcut: the staging schema is materially behind and requires a separate parity audit first. No SQL writes or test fixtures were created.
 
-### 2026-12-04 ΓÇö Step 56 staging wallet-data exposure detail (read-only)
+### 2026-12-04 ├ÄΓÇ£├âΓÇí├â┬╢ Step 56 staging wallet-data exposure detail (read-only)
 
 - Verified the staging exposure beyond the linter summary: `anon` and `authenticated` have broad table privileges (SELECT/INSERT/UPDATE/DELETE/TRUNCATE/etc.) on `platform_settings` and `hot_wallet_nonces`, both have RLS disabled, and neither has any RLS policy. This is a critical future-data exposure and tampering risk in staging.
 - `public.user_wallets` is owned by `postgres`, has no `security_invoker=true` option, and its definition joins `wallet_assets` to `wallets` while projecting user ID, available balance and combined locked balance. `anon` and `authenticated` have broad privileges on this view. Because it is a SECURITY DEFINER view, it can bypass the base tables' owner-scoped SELECT policies and expose other users' wallet balances if rows are added.
 - `wallets` and `wallet_assets` themselves have RLS enabled and owner-scoped SELECT policies, but the SECURITY DEFINER view bypasses that boundary. The inspected staging tables currently report zero rows; this does not make the configuration safe for future test/customer data.
 - No SQL remediation was applied. RLS must not be enabled blindly without designing service-role/admin policies and removing/replacing the view's broad public grants or converting it to a verified security-invoker design. Staging should remain isolated from real user data until repaired.
 
-### 2026-12-04 ù Step 56A staging RLS, grants, and wallet-view caller audit (read-only)
+### 2026-12-04 ├â┬╣ Step 56A staging RLS, grants, and wallet-view caller audit (read-only)
 
 - Compared the exact live catalogs for staging `tazvjyrdondcrdrkggqe` and production `eaiwgfxoiwxepinvcykg`. Production has RLS enabled on `platform_settings`, `hot_wallet_nonces`, `wallets`, `wallet_assets`, and `user_wallets`; production `user_wallets` is a base table, not a view. Staging has RLS disabled on `platform_settings` and `hot_wallet_nonces`, and `user_wallets` is a default SECURITY DEFINER view without `security_invoker=true`.
 - Staging `platform_settings` and `hot_wallet_nonces` grant broad privileges to `anon` and `authenticated`, including SELECT and write/DDL-adjacent table privileges (INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER); there are no RLS policies on either table. Staging `service_role` also has direct write grants on `hot_wallet_nonces`, unlike production where no API role, including `service_role`, has direct privileges on the nonce registry.
@@ -1927,7 +1981,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Remediation decision: do not apply a generic `ENABLE ROW LEVEL SECURITY` patch or convert the staging view in isolation. Staging must first be brought to a reviewed, schema-matched baseline in ascending migration order, with preflights for the actual wallet table/view contract, service-role RPC dependencies, and client grants. Keep staging isolated from real user data. No production or staging SQL writes, fixtures, code changes, commits, pushes, or deployments were performed in this audit.
 - Step 56A audit is complete; staging remediation remains blocked by schema drift and requires a migration-parity plan. Step 55B live concurrency/replay test remains blocked for the same staging parity reason.
 
-### 2026-12-04 ù Step 56B migration-lineage reconciliation and safe staging plan
+### 2026-12-04 ├â┬╣ Step 56B migration-lineage reconciliation and safe staging plan
 
 - Re-fetched GitHub `main` and confirmed the clean audit worktree matches it at `3baced8f`; the original dirty local checkout remains untouched.
 - Live migration ledgers: production `eaiwgfxoiwxepinvcykg` has **325** versions (`20261011152650` through `20261203115634`); staging `tazvjyrdondcrdrkggqe` has **5** versions (`20261128175038` through `20261129030108`). The production count supersedes older historical notes that reported 156; those were snapshots from November 28, before the subsequent migration rollout.
@@ -2059,7 +2113,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Step 70 validation: GitHub Actions reports zero runs and zero status checks for commit aa8f133d0c0a84cd7027cb098ad14f3704a847bf; the committed focused regression test, typecheck and build have not been run. Code is not deployed. Continue to keep production pause controls closed.
 
 
-### 2026-12-05 — Step 71 withdrawal approval gate validation and workspace recovery
+### 2026-12-05 ├óΓé¼ΓÇ¥ Step 71 withdrawal approval gate validation and workspace recovery
 
 - Reproduced the Step 70 focused test result on a clean GitHub-main source snapshot: 3/4 tests passed; the fourth assertion failed because the test sliced the first `withdrawal:` occurrence in the TypeScript interface instead of the runtime `resolveWorkerFeatureFlags()` object. The implementation itself contained all three independent approvals.
 - Corrected the test to locate the runtime flag object after `export function resolveWorkerFeatureFlags`, then isolate the `withdrawal` property through `hotWalletMonitor`. Focused regression result: **4/4 PASS**. The correction is committed on `main` as `a5306c4a8daaf69f9b07ec799c53a996676aab96`.
@@ -2177,9 +2231,9 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Focused automated regressions: first-deposit/candidate **10/10**, lifecycle safety **11/11**, lease migration **3/3**, pending registration **9/9**, chain verification **7/7**, no-direct-credit **2/2**; **42/42 total PASS**. `git diff --check`: PASS.
 - The fixture is not a full production-schema clone and did not exercise the complete `process_deposit_atomic_with_lease` wrapper against every production constraint, live provider RPCs, HMAC/Vault dispatch, Supabase Cron, or deployment. Production/staging remained untouched; no secret reads, migrations, financial operations, or deployments occurred. Deposits/confirmation remain gated; withdrawals remain disabled and the global kill switch remains active.
 - Added `docs/step81-disposable-postgres-rehearsal-2026-12-05.md` with detailed methods, results, limits, and release gates. Original dirty checkout remains untouched.
-- Next: Step 82 — extend the disposable fixture to exercise `process_deposit_atomic_with_lease` end-to-end (lease token, exact pending identity, block identity, atomic credit, rollback/retry) before considering any worker dispatch or activation work.
+- Next: Step 82 ├óΓé¼ΓÇ¥ extend the disposable fixture to exercise `process_deposit_atomic_with_lease` end-to-end (lease token, exact pending identity, block identity, atomic credit, rollback/retry) before considering any worker dispatch or activation work.
 
-### 2026-12-05 — Step 82 end-to-end deposit confirmation and lease-fenced credit rehearsal
+### 2026-12-05 ├óΓé¼ΓÇ¥ Step 82 end-to-end deposit confirmation and lease-fenced credit rehearsal
 
 - Refreshed the GitHub `main` reference and created a clean isolated checkout at `49543c88`; the older local checkout and all its uncommitted changes were left untouched.
 - Created a new disposable PostgreSQL 17.12 cluster bound only to `127.0.0.1:55433`. The existing Windows PostgreSQL service on port 5432 was not modified.
@@ -2190,7 +2244,7 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Source-contract tests: `tests/deposit-confirmation-worker-lease-migration.test.ts` **3/3 PASS**; `tests/deposit-credit-worker-response-migration.test.mjs` **3/3 PASS**.
 - Added `docs/step82-deposit-confirmation-lease-credit-rehearsal-2026-12-05.md` and reusable SQL assertions `supabase/tests/deposit_confirmation_lease_credit_step82_rehearsal.sql`.
 - Scope limitation: this is a targeted fixture, not a full production schema clone. It does not validate live chain-provider quorum/finality, HMAC/Vault dispatch, deployed HTTP route, Supabase Cron runtime, or production migration ordering. No production/staging writes, secret reads, Cron activation, worker invocation, customer financial operation, or deployment occurred. Deposits/confirmation remain gated; withdrawals remain disabled and the global kill switch remains active.
-- Step 82 targeted rehearsal is complete. Next: Step 83 — isolated worker/route integration with deterministic provider fixtures, verifying chain-evidence failure/retry, HMAC request validation and no-credit behavior before any deployment or activation discussion.
+- Step 82 targeted rehearsal is complete. Next: Step 83 ├óΓé¼ΓÇ¥ isolated worker/route integration with deterministic provider fixtures, verifying chain-evidence failure/retry, HMAC request validation and no-credit behavior before any deployment or activation discussion.
 
 
 ## Step 83 - Confirmation worker and HTTP integration audit (2026-12-05)
@@ -2277,3 +2331,1534 @@ Traced all deposit-address creation and retrieval paths across three tables:
 - Required next: verify actual Supabase API exposed schemas in authoritative project settings. If `net` is exposed, remove it from API exposure under approval; do not blindly revoke extension-owned grants. Rehearse ACL remediation on an isolated branch and verify pg_net/Cron compatibility.
 - Future observability collector must read only request id/status/timeout/timestamp and sanitized error classification; never persist/return body, headers, URL or raw error.
 - No production changes. Branch quote remains $0.01344/hour; explicit cost approval not received, no branch created. Deposit confirmation Cron inactive and wallet processing remains disabled.
+
+
+## Supplemental release-hardening pass ├óΓé¼ΓÇ¥ 2026-12-15 (not a numbered step)
+
+- Audited current deployed source 445458fd1e053df2b6eb1213ad93d636576ac539 in isolated worktree C:\Users\theki\wayones-release-audit-20261215 on branch wayones/production-hardening-20261215; the original dirty workspace was preserved untouched.
+- Fixed untranslated KYC provider-disabled notices across all 11 locales, hardened KYCAML final case/decision mapping to fail closed, and gated Support Admin retry grants on live KYCAML provider readiness.
+- Final checks: TypeScript PASS; lint exit 0 with unresolved warnings; worker build PASS; Next.js production build PASS (33 static pages); migration prefix preflight PASS (624 unique); git diff --check PASS.
+- Focused unit/source-contract suites passed, including i18n, KYCAML, deposit confirmation, wallet migration candidates, blockchain worker, 2FA/admin and marketplace checks. The full financial integration suite remains gated by the absence of a schema-matched disposable DB; no live production DB was used.
+- Read-only production audit still finds zero wallets, zero ledger rows, zero hot-wallet configuration, four orphan deposit-address rows, 333 recorded migration versions versus 624 source migration files, custody keys retrieved into the application process rather than isolated HSM/KMS/MPC signing, and blocked KYCAML engines/sanctions/PEP readiness.
+- No production/staging SQL, Vault values, Cron jobs, wallet flags, Render configuration, funds, push or deployment changed. Global kill switch remains active; withdrawals and UTXO withdrawals remain disabled.
+- Release classification remains **NOT PRODUCTION READY**. See docs/production/21-live-readiness-addendum-20261215.md for evidence and required release gates.
+
+## Didit-only KYC correction and source build ├óΓé¼ΓÇ¥ 2026-12-15
+
+- User confirmed WAYONES uses Didit as its only KYC provider. The self-hosted KYCAML client adapter and its client test were removed from active source; the previous KYCAML status discussion is superseded by the Didit-only addendum and environment handoff in docs/production/21-live-readiness-addendum-20261215.md and docs/production/22-didit-only-environment-setup-20261215.md.
+- Restored and hardened Didit V3 hosted-session initiation, server-only configuration/readiness, signed raw-body webhook verification, event leasing/idempotency, application/workflow/environment/session/user binding, five-feature KYC+AML approval gating, DOB/18+ and duplicate-identity checks, read-only status polling, support retry gating and translated customer UI.
+- Current connected Didit application ID: 81119e4a-6634-4ad9-af2e-02cda01559aa. Candidate KYC + AML workflow ID: 237880ce-0fd1-4313-8d1c-0e5fb6e499fa, still draft; do not set it live until published. Existing published Compliance flow lacks liveness and AML and is not a substitute.
+- Current Didit webhook destination still points to the old Paxones host; proposed WAYONES endpoint is https://wayones.onrender.com/api/webhooks/didit. It was not updated. Didit application allowed_domains is empty. The Didit workspace key list is empty, and balance is $0/no monthly credit. No API key values were read; no session or paid check was created.
+- Final verification: TypeScript PASS; Didit core 22/22; Didit webhook 15/15; KYC/support 21/21; i18n 34/34 + 18/18 + 8/8 + 2/2; deposit confirmation 22/22; wallet migration contracts 10/10; blockchain worker 5/5; reconciliation 1/1; auth, Node/Edge 2FA and private-media contracts PASS; targeted Didit ESLint PASS.
+- Worker build PASS (dist/worker.js approximately 470.7 KB). Migration filename/version preflight PASS (624/624 unique prefixes). Full Next.js 15.5.29 production build PASS, all 33 static pages generated, route optimization and build traces completed; exit 0.
+- Global lint exits 0 with remaining project-wide warnings (object injection, unsafe regex, React hook dependencies and image optimization); Didit security webhook/initiation route targeted lint is clean. npm audit high+ exits 0; five moderate findings remain in the legacy ESLint 8 dependency chain. No breaking ESLint major upgrade applied.
+- Production Didit database RPCs were checked read-only: secure initiation, event claim, atomic state application and event finalization are present with service_role-only execution and empty search_path. No production RPC was called and no DB state changed.
+- No production/staging SQL, Vault secrets, Render settings, wallet keys, cron jobs, financial flags, push or deployment was changed. Original dirty worktree remains untouched. Didit environment and console steps remain for operator configuration; keep emergency KYC stop enabled until workflow publication, API key, app domain, webhook destination and sandbox verification.
+- This is a successful Didit-only production source build, not a live verification, customer-funds or launch certification. Separate wallet custody, deposit registry/migrations, financial integration, testnet, restoration and operational release gates remain.
+
+
+## Final Didit source-build verification and CI correction ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Final npm commands used by the manual GitHub Actions workflow were exercised locally: npm run test:didit (22/22), npm run test:didit-webhook (15/15), npm run test:i18n (34/34 + 18/18 + 8/8 + 2/2). KYC/Support Admin source contracts also passed 21/21.
+- The manual-only quality-security workflow was updated to remove the deleted test:kycaml-client command and run the Didit-only config/session/decision, webhook security/persistence and KYC/Support Admin contracts instead. No push/pull-request/scheduled Actions trigger was added.
+- Final TypeScript check PASS. Full Next.js 15.5.29 production build PASS; all 33 static pages generated; optimized bundle, route graph and traces completed; exit code 0.
+- Worker build PASS. Migration preflight PASS (624 files / 624 unique valid versions). git diff --check PASS.
+- Full ESLint exits 0 with 372 existing project-wide warnings and zero errors. The Didit webhook/initiation critical routes were run through targeted ESLint cleanly. Remaining warnings are outside those Didit routes and remain tracked as project-wide remediation work.
+- npm audit --package-lock-only --audit-level=high exits 0; five moderate issues remain in the legacy ESLint 8 dependency chain. npm audit fix --force was not run because it would force a breaking ESLint 10 upgrade.
+- Didit application still has zero API keys in its metadata list. Operator must create an app-scoped key with session-creation and read:sessions permissions, publish the KYC + AML draft workflow, add the Wayones allowed domain, update the webhook destination and configure Render variables. Keep emergency KYC switch true until all steps are verified. No key/session/check/webhook update was performed.
+- This is a successful Didit-only production source build in an isolated local branch. No deployment or push. Real-money custody/financial release gates remain separate and closed.
+
+
+## Production worker-table RLS applied and verified ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Read-only production preflight identified that five internal worker/cron tables had RLS disabled and zero policies, despite existing postgres-only table ACLs. Five associated worker functions were verified postgres-owned SECURITY DEFINER routines with empty search_path and service_role-only execute.
+- Hardened the source migration with fail-closed preflight/postflight checks for exact table/function signatures, ownership, RLS policy shape, schema/table ACLs and worker RPC execution boundaries.
+- PostgreSQL 17 disposable-cluster rehearsal passed 1/1. It covered rollback, idempotent re-application, direct table access denial, untrusted RPC execution denial, service-role RPC operation and preserved function security settings. Ran under a temporary NETWORK SERVICE scheduled task because the interactive Windows user is Administrator; temporary task, ProgramData artifacts and recursive worktree ACL grants were removed.
+- Applied production migration `20261215064453_enable_rls_on_internal_worker_tables` through Supabase. Postflight confirms RLS enabled on all five tables, one restrictive deny-all policy each, no direct service_role/anon/authenticated/PUBLIC table DML, no internal schema USAGE for app roles/PUBLIC, and the five worker RPC security boundaries preserved.
+- Local migration file was renamed to exact production version `supabase/migrations/20261215064453_enable_rls_on_internal_worker_tables.sql`. Production ledger snapshot refreshed to 334 entries; all 334 applied version/name pairs match source. There remain 291 source-only historical/interleaved files; do not bulk replay. Staging still has only five migrations and is not schema matched.
+- Current regression evidence: Node 831 pass/0 fail/16 skipped (847 cases), Bun 6/6, focused migration contracts 5/5, migration filename check 625 valid unique. Prior TypeScript/Playwright/build results remain as recorded in the final validation report.
+- This closes the internal worker-table RLS gap only. Wallet provisioning, hot-wallet custody/recovery, real financial transaction E2E, chain testnet lifecycle, Didit workflow/API key/domain/webhook setup, and operational/monitoring gates remain. Global kill switch, withdrawals and UTXO withdrawals remain closed; deposit confirmation dispatch remains inactive. No push or Render deployment.
+
+
+## Production RLS and postgres-only SECURITY DEFINER search-path hardening ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Applied and verified three narrow production migrations after fresh catalog checks and local disposable PostgreSQL 17 rehearsals:
+  - `20261215064453_enable_rls_on_internal_worker_tables`: RLS + restrictive deny-all policy on all 5 internal worker/cron tables; verified the five postgres-owned SECURITY DEFINER worker functions remain service-role executable only with empty search_path.
+  - `20261215070417_explicit_deny_policies_for_private_service_tables`: added explicit restrictive deny-all policies to 24 already-private public-schema service tables. Preflight/postflight require owner postgres, RLS on, FORCE RLS off, no anon/authenticated/PUBLIC direct grants, and the expected BYPASSRLS roles. No grants were changed.
+  - `20261215071752_harden_legacy_postgres_only_secdef_search_paths`: pinned eight audited postgres-only legacy SECURITY DEFINER functions to `search_path=pg_catalog`; exact pre-change source MD5 fingerprints, expected prior search path, postgres owner, SECDEF and postgres-only ACL are preflighted. Postflight verifies source hashes, owner, ACL and no app/PUBLIC EXECUTE are unchanged.
+- Local PostgreSQL 17 rehearsals passed 1/1 each: internal RLS (rollback, repeatability, access/RPC denial, worker calls); 24 private-table policies (restrictive denial even with synthetic post-migration app grants, BYPASSRLS service role only where an explicit grant exists); eight legacy functions loaded from exact captured production definitions (body hashes/ACL/owner unchanged, search paths narrowed, lock/unlock pair still works).
+- Temporary NETWORK SERVICE scheduled tasks, ProgramData artifacts and recursive worktree ACL grants were removed after tests; verified no task/temp directory remains and repo root ACL is restricted to SYSTEM, Administrators and the current user.
+- Production migration ledger snapshot now contains 336 migrations through `20261215071752`. Local source has 627 SQL files; all 336 production-applied versions/names match source; 291 source-only historical/interleaved candidates remain. No bulk replay was performed. The staging project still records only five migrations and is not schema matched.
+- Current Supabase security advisor categories after policy changes: insufficient MFA options; leaked-password protection disabled; ten authenticated SECURITY DEFINER RPCs. The ten RPCs were reviewed as intentional self-bound app operations (auth.uid()/auth.role()/ownership/admin gates), not anon/PUBLIC executable. Their current execute grants remain intentionally in place. The RLS-enabled/no-policy category is no longer listed.
+- Reports: `docs/production/24-production-migration-ledger-reconciliation-20261215.md`, `25-internal-worker-table-rls-production-review-20261215.md`, and `26-production-security-advisor-triage-20261215.md`. Migration source for every applied change is in `supabase/migrations/` with the exact recorded production version.
+- This does not close commercial live-funds gates: wallets/address registry/hot-wallet provisioning absent, no independent HSM/KMS/MPC custody or recovery evidence, no full DB-backed financial E2E/testnet cycle, Didit KYC+AML workflow and operator setup unpublished/unconfigured, deposit confirmation dispatch inactive. Global kill switch active; withdrawals and UTXO withdrawals remain disabled. No push or Render deployment.
+
+
+## Withdrawal admin review paired-identity guard applied ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Strengthened the forward-only guard candidate with a fail-closed type preflight for all 23 columns dereferenced by the pair guard (UUID/numeric/text/varchar/jsonb).
+- Added a reusable local PostgreSQL 17 rehearsal: valid approval/rejection passes; mismatched legacy destination is rejected on both paths; inconsistent metadata total is rejected; existing canonical/legacy broadcast IDs are rejected; reserved network_fee=2 is used even when the unrelated legacy fee alias=99; service-only RPC grants, postgres owner, SECURITY DEFINER and empty search_path are preserved.
+- Rehearsal passed 1/1 after correcting an explicit text/varchar cast in the synthetic fixture; no production data was used. Temporary scheduled task, ProgramData directory and recursive NETWORK SERVICE worktree ACL grant were removed. Final root ACL was verified limited to SYSTEM, Administrators and current user.
+- Applied production migration `20261215073413_harden_withdrawal_admin_review_paired_identity_totals`. Live postflight verifies both approval/rejection RPCs contain the guard marker, remain postgres-owned SECURITY DEFINER, keep empty search_path and service_role-only EXECUTE (anon/authenticated/PUBLIC remain denied).
+- Refreshed live settings read-only: withdrawals_enabled=false, global_kill_switch_active=true, utxo_withdrawals_enabled=false. No withdrawal/refund/sign/broadcast was executed.
+- Migration ledger snapshot refreshed: 337 production migrations through 20261215073413. Source has 627 SQL migrations, 337 exact production matches, 290 source-only historical/interleaved candidates. No bulk replay.
+- Report: `docs/production/27-withdrawal-admin-review-paired-identity-hardening-20261215.md`.
+
+## Final source/build validation after fourth production migration ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Full Node regression suite: 836 passed, 0 failed, 16 skipped (852 cases across 210 `.test.mjs` files).
+- Bun-only suite: 6/6 passed.
+- Focused migration/ledger/withdrawal tests: 21/21 passed.
+- `npm run typecheck`: passed.
+- `bun run build:worker`: passed, 470.7 KB.
+- `npm run build`: passed; all 33/33 pages generated. Existing lint warnings remain, no build error.
+- `node scripts/check-migration-versions.mjs`: 627 valid unique migration versions.
+- `git diff --check`: passed.
+- Four narrowly scoped production hardenings are applied and postflight verified. No push/deploy was performed. Live customer funds remain blocked by the release gates above.
+
+## Trade active-admin identity and participant hold guards applied ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Read-only review of ten authenticated SECURITY DEFINER RPC definitions/ACLs found `initiate_trade_with_escrow` used a maintenance-mode admin bypass based on profile flag columns rather than the canonical active-admin helper, and its final caller/counterparty eligibility checks omitted explicit `is_on_hold` and `profiles.status` checks.
+- Added migration `20261215080607_harden_trade_admin_identity_and_account_hold` with exact main-function source hash, helper source hash, owner/SECDEF/search_path/ACL, schema-column and text-anchor preflight. The migration only replaces those three exact source fragments; grants remain unchanged.
+- PostgreSQL 17 rehearsal using the exact production function and canonical helper definitions passed 1/1. Static contracts passed 3/3. Rehearsal checked original/post-patch body/ACL/security metadata and active vs held administrator/participant eligibility.
+- Production postflight confirms canonical active-admin helper use, both caller/counterparty hold/status guards and removal of the former maintenance shortcut; main RPC remains postgres-owned SECURITY DEFINER with empty search_path and the existing authenticated + service_role grants; anon/PUBLIC remain denied. Helper remains postgres-only.
+- Live financial controls rechecked read-only: withdrawals false, global kill switch true, UTXO withdrawals false.
+- Production migration ledger refreshed to 338 records through 20261215080607; source migration files 628; 338 exact matches; 290 source-only historical/interleaved candidates remain. No bulk replay.
+- Temporary NETWORK SERVICE task, ProgramData test directory and recursive worktree ACL grants were removed; root ACL verified without NETWORK SERVICE.
+- Report: `docs/production/28-trade-admin-identity-account-hold-hardening-20261215.md`.
+
+## Final validation after fifth production hardening ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Full Node regression: 839 pass, 0 fail, 16 skip (855 cases across 211 `.test.mjs` files).
+- Bun-only suite: 6/6 pass.
+- Focused security migration/ledger/authorization contracts: 24/24 pass.
+- TypeScript compiler: pass.
+- Worker build: pass, 470.7 KB.
+- Optimized Next.js production build: pass, 33/33 static pages; project-wide lint warnings remain, no build errors.
+- Migration version check: 628 valid and unique; `git diff --check` passed.
+- Five production migrations are applied and postflight verified; latest `20261215080607`. Production ledger: 338 exact source matches, 290 source-only historical/interleaved migrations still manually gated.
+- Branch remains isolated; no push or Render deployment. Customer funds remain disabled by production controls and outstanding custody/E2E/operator gates.
+
+## Remaining nine authenticated SECURITY DEFINER RPCs reviewed ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Re-read all nine remaining functions from the live production catalog; captured exact source fingerprints, postgres owner, SECURITY DEFINER, empty search_path, ACL and per-role execute privileges.
+- Confirmed none is executable by anon/PUBLIC. Authenticated grants are bound to auth.uid(), current session, buyer/seller participant status or canonical active-admin checks. Four intended RPCs additionally expose service_role execution; other five remain authenticated-only.
+- BUY/SELL ad creation checks first-login, status, banned/restricted/suspended/on-hold/emergency-frozen/minor-restricted, ad limits and (SELL) atomic KYC/inventory reservation.
+- Device session routines bind to auth.uid()/JWT session ID and operate only on the caller's sessions; revoke forbids revoking the active session. Presence updates only the caller's own profile.
+- Dispute creation binds the caller to a participant or active admin, locks the trade and requires a non-terminal locked/paid escrow; offline-ad attempt flow is caller-bound and uses locked/advisory-serialized state.
+- Admin checks and login verification use the canonical active-admin helper; authenticated identity parameters must match auth.uid().
+- Added `tests/authenticated-security-definer-remaining-rpc-authorization.test.mjs`, static contracts **5/5 passed**. Live snapshot: `docs/production/nine-authenticated-rpc-live-snapshot-20261215.json`; review: `docs/production/29-authenticated-rpc-review-remaining-nine-20261215.md`.
+- No further production SQL changes were justified. The generic advisor warning remains because authenticated EXECUTE is intentional; do not revoke working user APIs merely to suppress it.
+
+## Expanded security regression completion after nine-RPC review ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Full Node regression suite: 844 passed, 0 failed, 16 skipped (860 cases across 212 `.test.mjs` files).
+- Bun-only suite: 6/6 passed.
+- Focused database/security authorization contract suite: 29/29 passed, including 5 new remaining-RPC catalog/source/grant assertions.
+- The five new assertions pin nine current production function source MD5s, postgres ownership, SECURITY DEFINER, empty search_path, exact ACLs and no anon/PUBLIC execution. Additional assertions cover BUY/SELL account eligibility, session ownership/current-session protection, dispute participant/admin gates, offline-ad replay ownership, presence self-update and canonical admin login identity.
+- No further production database changes were warranted; all authenticated EXECUTE grants remain as reviewed. The Supabase advisor generic warning persists intentionally. Report 29 and live snapshot `nine-authenticated-rpc-live-snapshot-20261215.json`.
+- Migration version check: 628 valid unique versions. `git diff --check` passed. The prior production build remains current because only tests and documentation changed after it.
+
+## Release candidate revalidation and live production gate refresh ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Revalidated the isolated release worktree `C:\\Users\\theki\\wayones-release-audit-20261215` on `wayones/production-hardening-20261215`, based on deployed `origin/main` commit `445458fd1e053df2b6eb1213ad93d636576ac539`. The separate legacy worktree with 148 dirty paths was preserved and not modified.
+- Fresh `npm run typecheck`: PASS. Fresh `npm run build:worker`: PASS, 470.7 KB. Explicit Node regression run across 212 `.test.mjs` files (excluding the single Bun-only test file unavailable on this host): 844 passed, 0 failed, 16 skipped (860 tests). The package `test:all` entrypoint cannot run here because Bun is not installed; this is a local toolchain limitation, not a code test failure.
+- Live HTTP smoke check against `https://wayones.onrender.com`: homepage, login, signup and `/api/health` returned HTTP 200; unauthenticated `/api/kyc/provider-readiness` returned HTTP 401 as expected. This is route availability/auth gating, not signed-in user or DB transaction E2E.
+- Fresh production migration ledger remains 338 entries through `20261215080607`; all 338 version/name entries match source, while 290 source-only historical/interleaved migrations remain manually classified. No batch replay.
+- Read-only service-role custody-readiness RPC remains `blocked`: 0 wallets, 0 wallet_assets, 0 active owned deposit addresses, 4 orphaned/inactive legacy address rows, 0 active hot-wallet configs; Supabase Cron route `/api/workers/confirmations` is missing/disabled; BTC/LTC UTXO release interlock is disabled. Vault secret-name presence checks returned no missing provider/custody names, but they do not attest values or key/address derivation.
+- Live platform controls confirmed: `platform_settings.withdrawals_enabled=false`, `global_kill_switch_active=true`, `utxo_withdrawals_enabled=false`; `system_settings.prevent_withdrawals=true`. The separate `system_settings.emergency_mode` value is false; do not conflate these different controls.
+- Deposit confirmation cron remains inactive. Deposit-sweeper and withdrawal-dispatch cron schedules exist, but this does not establish worker approval or safe financial execution.
+- Render environment key-name audit shows no Didit application API/webhook keys. Didit KYC+AML workflow remains unpublished/draft per operator handoff; keep `WAYONES_DISABLE_DIDIT_KYC=true` until app-specific API key, published workflow, domain allowlist, webhook signature and sandbox delivery are configured by the owner.
+- Corrected the stale Supabase Auth/Edge Function handoff in `docs/environment-configuration.md`: internal worker RLS migration `20261215064453` is already applied and the superseded `20261211180000` line must not be replayed.
+- No customer funds, balances, wallets, signing keys, production cron activation, secret values, Render environment values or deployments were changed. Live-funds launch certification remains blocked pending owned wallet provisioning, independent key custody/ceremony, schema-matched transactional E2E, chain testnet evidence and Didit operator setup.
+
+
+## Fresh build, localization, Didit and browser E2E completion ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Fresh optimized Next.js production build completed with exit code 0; all 33 static pages generated. The linter emitted existing warning-level findings (object-index sinks, selected regex patterns, React hook dependencies and raw img usage); no build errors. No broad rule suppression was added.
+- Fresh localization command: 62/62 tests passed across language parity, translation coverage, layout, presence and legacy-presence groups.
+- Fresh Didit configuration/initiation/decision suite: 22/22 passed; it verifies invalid or absent provider configuration fails closed and does not expose credentials.
+- Fresh Playwright browser E2E suite: 15/15 passed (3.2 minutes) using its explicitly mocked local Supabase/API contracts. Coverage included public pages, login/signup, mobile/tablet/desktop layouts, accessibility, auth gates, customer wallet/marketplace/settings rendering, non-admin restrictions, language RTL/LTR and policy pages. The local server logged expected unavailable-local-Supabase/service-role/fee/balance errors because no local Supabase was provisioned; these tests do not constitute live database or chain settlement E2E.
+- Fresh `npm run build:worker`: PASS (470.7 KB); fresh `npm run typecheck`: PASS; explicit Node `.test.mjs` suite: 844 passed, 0 failed, 16 skipped. Full `npm run test:all` remains unavailable on this workstation because Bun is not installed; the single Bun-only test file was excluded from the explicit Node run.
+
+
+## Consolidated owner launch handoff added ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Added `docs/production/30-production-launch-handoff-20261215.md` to the release branch and PR. It consolidates the remaining Didit application/workflow/webhook setup, chain provider and xpub input names, custody architecture requirements, worker/feature-gate sequence, readiness criteria and production migration cautions. It contains no secret values.
+- The handoff distinguishes configuration-only items from the remaining architectural proof: Vault key-name presence does not establish an HSM/KMS/MPC non-exportable signing boundary, recovery or rotation evidence.
+
+
+## Live readiness endpoint semantics verified ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Live `/api/health`: HTTP 200. Live `/api/ready`: HTTP 200 with `{"status":"ready"}`.
+- Read the deployed release-branch implementation of `/api/ready` and `src/lib/health/readiness.ts`: it validates Supabase URL/anon/service-role configuration plus `PUBLIC_XPUB_DERIVATION_ENABLED=true` and parseable EVM/BTC/TRON/LTC xpubs. It explicitly does not prove the approved offline root/derivation ceremony, database connectivity or worker health. This does not override the separate service-only wallet custody readiness RPC, which remains blocked.
+- Safe unauthenticated GET checks: `/api/workers/confirmations` returns 405 (POST-only); `/api/workers/withdrawal-worker` returns 401 (worker authentication required). No worker job was started.
+- Updated the launch handoff to distinguish configuration readiness from custody readiness and to require independently verified xpub fingerprints, derivation paths and address vectors before relying on public derivation for provisioning.
+
+
+## Safe finance-test boundary and final static contracts ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Inspected `tests/helpers/test-supabase.ts`: financial integration suites require explicit `PAXONES_TEST_SUPABASE_URL`, `PAXONES_TEST_SUPABASE_SERVICE_ROLE_KEY` and `PAXONES_TEST_DB_ALLOW_MUTATIONS=1`; they hard-reject the production Paxones hostname and placeholder configuration. No disposable test project was configured on this workstation, so mutating P2P/penetration integration suites were not run and the guard was not bypassed.
+- Additional non-mutating TypeScript contract tests passed 6/6: withdrawal worker lease/nonce/broadcast fencing and financial-flag defaults (5), plus legacy reconciliation fail-closed behavior (1).
+- This confirms the remaining live financial E2E gap is environmental: a schema-matched disposable Supabase test database and isolated chain testnet fixtures are still required. No production test fixtures, balances or transactions were created.
+
+
+## Didit routing and owner-configuration verification ├óΓé¼ΓÇ¥ 2026-12-15
+
+- Verified live HTTP 200 for `/terms`, `/privacy`, `/policy` and `/dashboard/kyc/callback`. The handoff now records the exact website, terms, privacy and callback URLs to register in the Didit application. Didit currently has none of those URLs or redirect URIs registered.
+- Created a disabled v3 Didit webhook `c100f8ee-e0f0-40e4-a4b3-23d0f0f9b517` at `https://wayones.onrender.com/api/webhooks/didit`, subscribed to `status.updated` and `data.updated`. The secret is provider-redacted; no secret was read or changed. The destination remains disabled until the owner configures `DIDIT_WEBHOOK_SECRET` in Render. The existing legacy Paxones webhook remains untouched.
+- Fresh Didit workflow check: 28 pass, 6 gaps, 4 pending, 218 uncovered countries under the existing broad stored profile. No live workflow was published and no verification session was created. The candidate KYC+AML graph remains draft version 1 because Didit's graph validator rejected the attempted conditional-status wiring; its existing version was not changed.
+- Didit live balance is $0.00, there is no free-credit eligibility, auto-refill or payment method. Candidate KYC+AML cost is $0.65/session. Keep KYC disabled until the compliance profile/scope is validated, the appropriate region-scoped workflow is published, Render API/workflow/webhook variables are configured, and a controlled signed test passes.
+
+
+## Dependency security audit ├óΓé¼ΓÇ¥ 2026-12-15
+
+- `npm audit --omit=dev --audit-level=high`: 0 production dependency vulnerabilities.
+- Full dependency-tree audit reports 5 moderate findings in the development-only ESLint 8.57.1 -> file-entry-cache 6.0.1 -> flat-cache 3.2.0 -> rimraf 3.0.2 -> glob 7.2.3 chain. No high/critical findings were reported. npm's suggested forced remediation moves ESLint to a breaking major version; it was not applied without a tested lint-toolchain migration. This is recorded as a dev-toolchain maintenance item, not a production dependency exposure.
+
+## Bun/Render toolchain revalidation and remaining financial-test isolation ├óΓé¼ΓÇ¥ 2026-12-15 evening
+
+- Verified the exact Render install command: bun install --frozen-lockfile completed with ├óΓé¼┼ôChecked 652 installs across 737 packages (no changes)├óΓé¼┬¥.
+- Verified the exact Render production build command: bun run build succeeded (exit 0, 122.01s), all 33 pages generated; existing ESLint warnings remain documented.
+- Verified exact worker build: bun run build:worker passed; dist/worker.js 470.7 KB.
+- Re-ran bun run test:didit: 22/22 passed.
+- bun run test:all ran the localization checks (62 tests passed), admin runtime readiness (2 passed), support-admin dispute recommendation (1 passed), readiness route (4 passed), wallet xpub readiness (4 passed) and support-admin access static contract, then exited 1 at tests/p2p-trade-flow.test.ts because tests/helpers/test-supabase.ts correctly requires a separate disposable database and explicit PAXONES_TEST_DB_ALLOW_MUTATIONS=1. No guard was bypassed and no production credentials were supplied.
+- The other direct SQL-backed test consumers are tests/security-verification.test.ts and tests/canonical-deposit-cutover.test.ts; the first also stopped at the same helper guard. These, and P2P/database transaction integration, remain unexecuted until a schema-matched isolated database with dedicated test-only credentials is available.
+- Continued the test:all tail independently without the DB-bound tests: blockchain-worker 5/5, legacy reconciliation 1/1, moderator media/privacy 3/3, focused admin/KYC/market/payment/trade/2FA contracts 41/41, user-management RPC 2/2, admin mandatory-2FA 3/3, admin-alert/KYC retry/support grants 16/16, and SELL/feedback/security boundary 18/18. Auth hardening source guard and 2FA session compatibility checks also passed.
+- The earlier Node regression suite (212 .test.mjs files, excluding the Bun-only file then unavailable): 844 passed, 0 failed, 16 skipped. Fresh Bun build now runs the same lockfile and build target as Render; it does not change the source commit.
+- Staging project tazvjyrdondcrdrkggqe is healthy but is not a schema-matched clone: only five migrations are present, no Cron jobs exist, and its two legacy tables public.platform_settings and public.hot_wallet_nonces still have RLS disabled. Do not use staging for financial integration tests or populate these exposed legacy tables; enabling RLS without reconciled access policies could break expected operations. Production's corresponding tables have RLS enabled and protected access. No staging schema or data was changed.
+- Current production live-funds gate remains blocked (read-only custody RPC): zero canonical wallet/wallet-asset fixtures, zero active owned deposit addresses, four orphaned/inactive legacy address records, zero active hot-wallet config, missing active confirmation Cron dispatch, and BTC/LTC UTXO withdrawal interlock disabled. Financial records/transactions and broadcasts remain zero. Keep the relevant worker, credit, broadcast, withdrawal and UTXO flags off.
+
+## Final Bun typecheck, webhook and migration contract results ├óΓé¼ΓÇ¥ 2026-12-15
+
+- bun run typecheck: PASS (tsc --noEmit).
+- bun run test:didit-webhook: PASS, 15/15 (raw/canonical signature, timestamp binding, bounded payload, durable event idempotency, event persistence contract, status map and redacted metadata).
+- bun run test:wallet-migration-candidates: PASS, 10/10 (forward-only candidate patch guards for first deposit and idempotent dispute).
+- bun run test:deposit-confirmation-safety: PASS, 22/22 (POST-only signed worker, HMAC/replay isolation, disabled cron state, aggregate health, pending-only ingestion, no query-string secrets).
+- Bun worker build: PASS, 470.7 KB. Exact production build: PASS, exit 0, 33 pages.
+- GitHub Actions quality-security workflow remains manual-dispatch-only by repository design to avoid consuming free Actions minutes. No CI status is attached to the draft PR; local commands and outcomes are recorded here instead.
+- Latest security advisor snapshot still contains 10 authenticated-callable SECURITY DEFINER warnings, each reviewed against source and exact ACLs; anon/PUBLIC remain denied. The generic advisor warning is intentional for user-bound marketplace/session/dispute/presence/admin operations. Separate Auth warnings remain for leaked-password protection (plan-limited) and one configured MFA factor. Do not blanket revoke the authenticated RPC grants or enable incompatible MFA methods.
+
+## Production flow, UI and screening audit - 2026-12-15 evening
+
+- Added `docs/production/31-production-flow-ui-screening-audit-20261215.md` with deposit, AML/screening, sweep, gas, broadcast, withdrawal/refund, escrow, trade, ads, UI and release disposition.
+- Current verification: Playwright 15/15; focused financial `.mjs` 509 passed / 0 failed / 16 skipped; Bun TypeScript 291/291 across 102 files; HD derivation 3/3; EVM/TRON signer binding 2/2; isolated Deno custody-attestation helper 3/3; typecheck, worker bundle and 33-page production build passed.
+- Live read-only production HTTP checks returned 200 for home/auth/legal/health/readiness and expected 405/401 for GETs to POST-only / authenticated worker routes.
+- Important blocker: Didit identity AML decision logic exists but the candidate AML workflow is unpublished/unconfigured; no on-chain wallet/transaction risk/sanctions provider is integrated in the active runtime. This must be implemented and enforced before deposit credit / withdrawal approval.
+- Production custody readiness remains blocked (no canonical wallet/address fixtures, no active hot-wallet config, inactive deposit-confirmation Cron, UTXO interlock disabled). Keep all customer-funds gates closed.
+- Full finance DB/chain E2E remains blocked by the required disposable schema-matched test database and testnet fixtures. Current staging is not schema-equivalent and was not used. No live funds or production financial controls were changed.
+
+
+## 17 December 2026 ├óΓé¼ΓÇ¥ current release gate update
+
+The current commercial-release verdict remains **NOT READY**. See `docs/production/WAYONES-COMMERCIAL-RELEASE-AUDIT-20261217.md` for the complete current state, verification evidence, live lockdown controls, pending migrations and external release blockers.
+
+Work completed in this continuation:
+- Live Supabase prelaunch lockdown verified: new P2P trades, ad publication, transfers and withdrawals are prevented; UTXO withdrawals remain off; emergency login lockdown remains off.
+- Render saved a cryptographically generated `KYC_DOCUMENT_FINGERPRINT_SECRET` privately and kept Didit KYC plus worker/broadcast/credit approvals disabled. No deployment was triggered by environment updates.
+- Applied and recorded the forward-only `20261217080216_database_p2p_production_release_interlocks.sql` migration on production (Supabase recorded version `20261217080216`). Its private DBA-only gate defaults closed; live checks confirm RLS is enabled, anon/authenticated/service_role cannot read the gate or execute its helper, and all three trade/ad triggers are enabled. Direct trade insert attempts were stopped by the pre-existing service-side seller-owner guard before the new trigger; isolated PG17 tests verify the new trigger behavior directly. Existing live money controls remain locked.
+- Replaced the P2P chat fraud detector's complex regexes with bounded 4,096-character normalization and literal matching; added oversized/non-string regression tests.
+- Added the P2P database release-gate contract test and registered it in `test:all`.
+- Targeted results: P2P safety 11/11 PASS; database gate contract 5/5 PASS; migration versions 640/640 PASS; typecheck and diff check passed after the detector change.
+- Agentic quality gate passed 5/5 (TypeScript, ESLint, Playwright 23/23, Next.js build, High/Critical dependency audit). Integrated `bun run test:all` also passed with exit code 0 and includes all eight PG17 rehearsals.
+
+Not completed: full replay of all 640 production migrations on a schema-matched disposable project, disposable Supabase financial integration tests, Didit live signed webhook verification, provider compliance/legal/data minimisation tasks, non-exportable custody signer, independent on-chain KYT, commercial backup/PITR restore proof, Auth hardening and load/recovery drills, merge/deployment, and remaining Dec 16/17 candidate migrations.
+
+
+## 17 December 2026 ├óΓé¼ΓÇ¥ integrated PostgreSQL rehearsal completion
+
+- Added `test:pg17` to `package.json` and included it at the end of `test:all`. It uses Node 24 with the `tsx` loader and serializes the disposable PG17 rehearsal set; all scripts retain the non-elevated Windows identity guard.
+- Ran the integrated `bun run test:all` under a limited scheduled-task token. Exit code 0. The eight isolated PostgreSQL 17 rehearsals passed 8/8: Dec 16 infrastructure/rate limits, Dec 16 chat/block/feedback RLS, full custodial lifecycle, escrow/dispute races, financial concurrency, KYC fingerprint minimisation, P2P safety/reputation, and database P2P production release interlocks.
+- The financial-integration sub-gate remains explicitly skipped because no separate disposable Supabase URL/service-role key/mutation opt-in is configured. The PG17 tests used only temporary local clusters; no production customer rows were mutated by the test suite. The separate release interlock migration was then applied to production and verified fail-closed.
+- New PG17 rehearsal `tests/rehearsal-p2p-production-release-interlocks.pg17.mjs` validates database-level fail-closed trade/ad triggers, role/ACL restrictions, unchanged existing-trade updates and ad deactivation, platform-control backstops, and reset-to-closed behavior on migration replay.
+- This closes the targeted PG17 rehearsal gap. It does not certify a full replay of all 640 production migrations, Supabase Auth/PostgREST integration, actual HSM/KMS/MPC signing, on-chain KYT, Didit live webhook delivery or backup/restore.
+
+### 2026-12-19 ├»┬┐┬╜ Withdrawal legacy RPC call-graph audit
+
+- Expanded `scripts/audit-withdrawal-rpc-call-graph.mjs` to include the seven retired/unleased withdrawal RPC names, the legacy nonce allocator, and the active confirmation-lease settlement wrapper.
+- Added a regression test proving current application code does not directly call the retired/unleased request, settlement, refund, fund-lock, or nonce functions. Current customer reservation uses `request_withdrawal_idempotent`; worker refund/settlement and nonce flows use lease-aware/operation-bound RPCs.
+- Read-only production catalog review confirmed active worker RPCs are postgres-owned SECURITY DEFINER functions with empty search paths, no `anon`/`authenticated` execution, and `service_role` execution. Legacy completion/refund primitives and both obsolete nonce allocator overloads are owner-only. Step 51 legacy request/completion/refund/fund-lock signatures are absent from production.
+- Recorded one remaining least-privilege candidate: the seven-argument raw `request_withdrawal` RPC is still service-role executable, though no direct application call was found and the idempotent wrapper is the current app path. No ACL was changed; a complete database-side caller inventory and disposable-schema rehearsal are required before any revoke.
+- Staging has no current withdrawal worker RPC set, confirming it is unsuitable for current hosted withdrawal integration testing.
+- Focused suite passed 22/22; adjacent withdrawal refund/broadcast source audit passed 18/18. Production and staging SQL operations were read-only.
+
+### 2026-12-19 ├»┬┐┬╜ Raw withdrawal reservation RPC least-privilege candidate
+
+- Production read-only source/catalog inventory found only two routine references to the seven-argument raw `public.request_withdrawal`: the actual inner call from the postgres-owned `request_withdrawal_idempotent` wrapper and a `to_regprocedure` presence check in the custody readiness function. No view, materialized view, or rule reference was found. The app source calls only the idempotent reservation wrapper.
+- Added `20261219135042_restrict_raw_withdrawal_reservation_rpc.sql`: a fail-closed, transactional ACL candidate that removes `service_role` from the raw primitive while keeping owner (`postgres`) execution; the service-role idempotent wrapper remains callable. No production database change was made.
+- Updated `20261219204000_harden_withdrawal_reservation_service_role_jwt.sql` to expect the raw function to be owner-only while preserving service-role access on the wrapper, so the forward migration sequence is internally consistent.
+- Added static contract tests, a disposable PG17 rehearsal wired to `test:pg17`, and static tests wired to `test:production-hardening`.
+- Focused suite: 35/35 passed. Transaction-only staging rehearsal verified the ACL matrix, then rolled back. Post-rollback catalog verification found all test fixture functions absent and both original staging caller functions unchanged by body MD5, argument names, owner, definer mode and search path.
+- Standalone PostgreSQL 17 rehearsal intentionally skipped because the connected Windows session is running as Administrator; it requires a standard non-admin identity. Do not count this skipped run as a pass.
+- Candidate is not applied to production or staging. Production financial/release locks remain untouched.
+
+
+### 2026-12-19 ? Ordered withdrawal ACL + JWT migration rehearsal
+
+- Ran the new raw-reservation ACL migration and the dependent JWT-only reservation migration together in one transaction against staging using temporary function fixtures matching the required production signatures. The two staging-only legacy callers were made inert inside that transaction while preserving their signatures/defaults.
+- Both migrations completed in order. Verified raw RPC EXECUTE denied to anon/authenticated/service_role and retained for postgres; idempotent wrapper remained service-role executable. Called the wrapper under service_role and confirmed its postgres-owned SECURITY DEFINER context invoked the raw inner RPC successfully after JWT-only guard rewriting.
+- Confirmed raw and wrapper function bodies use the JWT-only service-role guard. Rolled back the transaction. Post-rollback verification found all five fixture functions absent and original staging legacy caller MD5 hashes, arguments/defaults, ownership, SECURITY DEFINER mode, and search_path unchanged.
+- Standalone PG17 harness remains skipped under the current Windows administrator account; no bypass or local user creation was performed. The PG17 rehearsal is still wired into `test:pg17`.
+- No production or persistent staging changes were made.
+
+
+### 2026-12-19 ? Full production-hardening quality gate
+
+- Ran `bun run test:production-hardening` on the branch after the raw withdrawal ACL migration and JWT-dependent migration adjustment. **Passed, exit code 0, 55.39 seconds.**
+- Passed edge-worker TypeScript/build, Render runtime, attestor mTLS/policy, UTXO validation, custody signing/threshold-MPC, non-exportable signer, API, rate-limit/MFA, PublicAML/KYT adversarial, Vault/worker configuration, AML/deposit confirmation, production funds/P2P release interlocks, deposit provisioning, Stage 7 security/worker, staging ACL recovery, withdrawal valuation, and the new raw-reservation privilege regression gate.
+- This confirms source/build/automated-test readiness only; it does not provision or verify live Didit, KYT, signer/KMS, RPC credentials, production migrations, or hosted workers.
+- Standalone PG17 ACL harness remains skipped under the Administrator identity; both candidate migrations were nevertheless executed together in an isolated staging transaction and rolled back successfully.
+
+### 2026-12-19 ΓÇö Read-only Render live deployment / signer divergence audit
+
+- Confirmed one Render workspace and `wayones` service (`srv-dc1eip942hec73a581n0`): branch `main`, auto-deploy on commit, Free plan, one instance, Singapore, latest live SHA `445458fd1e053df2b6eb1213ad93d636576ac539` deployed 2026-12-12. No health-check path is configured. The workspace service inventory returned no separate Wayones worker or cron resource.
+- Direct environment-variable name listing includes `SUPABASE_SERVICE_ROLE_KEY`, the old deposit mnemonic and all four legacy hot-wallet private-key secret names. It does not list the direct signer endpoint/HMAC/key-ID/KMS KEK names. Values were not read; linked environment-group variables are excluded from this listing and remain unverified.
+- Compared the exact live Git SHA with the current hardening branch: live main does not contain `production-funds-readiness.ts` or `non-exportable-signer.ts`. Its old `custody-vault.ts` defines exportable key/mnemonic accessors and the old sweeper/provider/TRON/UTXO source has call sites. Because the service-role key name is configured, the old code has a path to Supabase Vault; whether Vault records are populated or workers invoked was not queried.
+- Recorded this as a deployment divergence and real-funds blocker. No branch switch, deployment, service setting, environment variable, secret, database setting, or worker schedule was changed. Owner-side signer provisioning, reconciliation/key ceremony, and controlled code cutover remain pending.
+
+### 2026-12-19 ├óΓé¼ΓÇ¥ Authenticated SECURITY DEFINER authorization audit
+
+- Audited the 18 live Supabase advisor findings. Read-only catalog review confirmed postgres ownership, SECURITY DEFINER mode, authenticated execution, and no anon execution across the finding set. Classified three data-read helpers as backend-only and the remaining 15 as intentionally authenticated, with self/participant/admin identity checks.
+- Restricted count_user_active_trades, get_user_p2p_trade_capacity, and compute_user_p2p_30d_reputation to service_role in their unapplied candidate migrations. Production catalog caller checks found the active-trade count helper is called by postgres-owned SECURITY DEFINER trigger functions; application capacity/reputation reads use backend/admin clients.
+- Fixed the P2P appeal API bypass: POST no longer inserts through the service-role client; it calls the authenticated submit_p2p_appeal ownership/linkage RPC. Added strict reference and evidence validation and regression coverage.
+- Added a forward-only migration to move assert_current_session_aal2 and user_has_verified_supabase_totp to empty search_path after exact owner/definition/grant preflight; postconditions preserve authenticated/service-role grants and anon denial.
+- Verification: P2P security suite 15/15; prior authenticated SECURITY DEFINER snapshot suite 5/5; MFA/TOTP migration contract 1/1; full TypeScript check passed; full test:production-hardening passed (exit 0, 53.09 seconds); migration preflight 665/665 unique prefixes; git diff check passed.
+- Standalone PG17 P2P rehearsal skipped because the connected Windows identity is Administrator; do not count as passed. It remains wired in test:pg17. No production or persistent staging changes were made.
+- Full function-by-function findings and deployment caveats: docs/release/AUTHENTICATED_SECURITY_DEFINER_AUDIT_20261219.md.
+
+### 2026-12-19 ΓÇö KYT transaction-history remediation and signer release hardening
+
+- Replaced the **production** PublicAML transaction verdict dependency on deprecated `/v1/tx-enrich` with a supported-contract composition in `src/lib/compliance/publicaml-transaction-history.ts`: exact `/v1/address-transactions` hash/block/focus/direction/token matching followed by `/v2/enrich` screening of each observed transaction participant.
+- Added fail-closed checks for history identity mismatch, missing transaction, wrong block/hash/focus direction/token, partial/degraded history, missing expected counterparties, more than 100 participants, missing/unscored/unknown participant records, sanctions, matching USDT issuer freezes, elevated risk, provider outage, rate limiting, and deprecation headers. Raw history rows are never treated as a clean verdict by themselves.
+- The production aggregator now invokes this composition only for a production runtime. The older `/v1/tx-enrich` adapter is blocked in production and remains only as non-production legacy fixture coverage.
+- PublicAML live checks: the current keyless `/v2/enrich` endpoint returned the expected high-risk sanctions/issuer-freeze data for a known public sanctions fixture; `/v1/address-transactions` returned matching transaction-history fields for that same fixture. No clean transaction was proven end-to-end in this run. The provider's current chain mapping is BTC, ETH, BSC, TRON; Litecoin remains unsupported and closed.
+- Added five adversarial transaction-history adapter tests and wired them into `test:production-hardening`. Focused PublicAML suites passed 19/19. Full `bun run test:production-hardening` passed with exit code 0 in 51.36 seconds.
+- Added `.github/workflows/custody-signer-quality.yml` to run Rust formatting, `cargo test --locked --all-targets`, and Clippy for signer changes. The local Windows shell does not have Cargo available, and GitHub reported no workflow run/status for the observed signer workflow push. **Rust signer build/tests are therefore not yet independently verified in this run.**
+- The source custody test group passed 23/23, including the 2-of-3 DKG/quorum simulations, replay/tamper/peer-loss adversarial tests, remote signer policy and attestor controls. Production legacy exportable signing boundary tests passed. These are source-level/simulated results, not a provisioned hardware-backed signer.
+- Rust share-store code explicitly rejects treating file/env KEKs as production HSM/KMS custody. The required real production state remains absent: three independent peer hosts, external KMS/HSM key protection, policy-attestor key boundary, mTLS peer identities, DKG key ceremony, independently reconciled public addresses, recovery/rotation, and controlled test-chain end-to-end signature/broadcast proof.
+- Refreshed read-only production database facts: 370 migration ledger rows (latest `20261218122210`), zero rows in signer operations and KYT evidence, and zero wallets, wallet assets, ledger entries, deposits, or withdrawals. All financial/P2P release controls remain closed. Render still deploys the old `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539`.
+- No production SQL, migration, configuration, secret, worker, schedule, deployment, key, balance, or release-flag change was made. New detail: `docs/release/KYT_TRANSACTION_HISTORY_REMEDIATION_20261219.md`.
+
+**Current release status: NOT MAINNET READY.** The production KYT implementation now avoids the deprecated tx-enrichment path, but provider-grade coverage/SLA and a clean complete live transaction proof are still missing. The non-exportable signer remains unprovisioned and its Rust binary/tests have not run in this current environment. The 19 December candidate database migrations and controlled deployment also remain pending.
+
+### 2026-12-19 ΓÇö Live v1 history deprecation handling correction
+
+- The first combined live transaction attempt reached PublicAML /v1/address-transactions and was deliberately rejected by the adapter because its response carries Deprecation: true. This exposed a limitation not exercised by the synthetic fixtures.
+- Current PublicAML docs continue to list /v1/address-transactions; no v2 address-history replacement or published Sunset/removal date was found. The provider's currently documented /v2/enrich remains usable for per-address scoring, but does not provide an equivalent transaction-history feed.
+- Updated the adapter: a deprecated history response without a Sunset header may be retained as evidence for manual review, while any response with a Sunset header fails closed. The adapter carries the deprecation marker into the existing aggregator, which upgrades the transaction result to REVIEW and emits generic transaction-evidence deprecation reason codes. A deprecated history response therefore cannot become an automatic APPROVED transaction.
+- Added/updated regression assertions to distinguish a still-listed deprecated endpoint from a Sunset endpoint. This does not remove the KYT release blocker; current provider history is review-only and requires a genuinely current, non-deprecated transaction evidence path before automatic transaction clearance.
+
+### 2026-12-19 ΓÇö PublicAML transaction history cursor-completeness hardening
+
+- Corrected the provider history request to the documented maximum page size of 100 and implemented next_cursor pagination. The adapter reads until the target transaction's contiguous transfer group is complete; it is bounded to ten pages / up to 1,000 rows and never assumes a truncated result is complete.
+- The paging adapter validates each page's address and chain, requires a boolean has_more, requires a unique next_cursor when another page is indicated, rejects empty/partial/degraded pages, and stops only when the target transaction group is closed or the provider feed is exhausted. A transaction that cannot be found within ten pages is UNAVAILABLE, not approved.
+- Added adversarial tests for a transaction crossing a page boundary, missing/repeated cursors, and page-cap exhaustion. Targeted adapter suite passed 7/7; aggregated PublicAML/Stage 6/new adapter tests passed 21/21.
+- Full bun run test:production-hardening rerun after the pagination and deprecation corrections passed, exit code 0, runtime 59.62 seconds. It exercised edge-worker TypeScript/build, 44 attestor/mTLS contracts, custody/threshold MPC 23/23, legacy exportable-key blocks, KYT 21/21, deposit-credit gate 4/4, funds-release interlocks, worker config, P2P controls 15/15, and MFA/TOTP.
+- Full application TypeScript check also passed with exit code 0 after pagination changes; git diff --check passed.
+- Live PublicAML adverse fixture result: exact transaction hash and block matched, both transaction participants were scored, the focus wallet matched a sanctions record and transaction composition returned BLOCK / critical / score 100. The address-history response carried Deprecation: true with no Sunset, so any non-blocked transaction remains manual-review only.
+- The high-activity public clean-wallet history request timed out at the 20-second client limit and was not retried. There is still no known-clean live end-to-end transaction proof. PublicAML's history endpoint is still marked deprecated and is not acceptable for automatic approval.
+- docs/release/KYT_TRANSACTION_HISTORY_REMEDIATION_20261219.md now records the corrected provider contract and final test outcome. The production KYT release capability remains false; no production data, flags, secrets, migration state, worker or Render deployment was changed.
+
+### 2026-12-19 ΓÇö Production deposit KYT switched to chain-verified participants
+
+- **Supersedes the earlier production history-feed approach above.** `screenTransactionWithEvidenceAggregator` no longer calls PublicAML `/v1/tx-enrich` or `/v1/address-transactions` in production. If a transaction-level screening request lacks server-side `VerifiedOnchainTransactionEvidence`, the production path returns `UNAVAILABLE` (`KYT_TRANSACTION_CHAIN_EVIDENCE_REQUIRED`) instead of falling back to deprecated v1 evidence.
+- The deposit confirmation worker already verifies the exact credit-bearing chain event/output before the balance-credit RPC. It now passes a server-internal evidence envelope binding the exact transaction hash, block number/hash, focus receiving wallet, token contract, verification method, and full discovered participant set. The aggregator validates that envelope and calls only the current PublicAML `/v2/enrich` contract for the verified participants; every participant must be present, scored, and have a known risk level. Missing/malformed/unscored/unknown or elevated/sanctioned evidence remains fail-closed/review/block.
+- EVM deposits: `verifyEvmDepositEvidence` validates canonical receipt/block identity and exact native/token transfer. For ERC-20 it now extracts the actual token sender from the validated `Transfer` log and returns both that source address and the EVM transaction initiator, so a router/relayer cannot replace the asset sender in the KYT participant set.
+- UTXO deposits: `verifyUtxoDepositOutput` requires all 1ΓÇô100 inputs to have prevout addresses, rejects incomplete input sets, and returns every source wallet. TRON deposits: the exact solidified transfer event yields the verified sender, token contract, destination, amount, event index and block binding.
+- Added a digest of the canonical chain evidence to the screening audit hash and regression coverage proving the production transaction decision is derived only from these chain facts plus `/v2/enrich` participant risk. The experimental v1 history adapter remains isolated for legacy fixtures/review diagnostics and is not a production approval path. Litecoin remains unsupported by PublicAML and therefore unavailable for KYT-backed release.
+- Verification: targeted chain-verification + PublicAML suites **46/46 PASS**; full TypeScript typecheck PASS; `git diff --check` PASS; full `bun run test:production-hardening` **PASS, exit 0, 82.27 seconds**. This run includes EVM token sender/relayer, UTXO complete-input, TRON event, deposit worker wiring, 27 PublicAML/chain-evidence tests, custody/MPC, attestor/mTLS, worker, MFA and P2P release interlocks.
+- Rust signer verification previously completed locally: `cargo fmt --all -- --check`, `cargo test --locked --all-targets --no-fail-fast` (13/13), `cargo clippy --locked --all-targets -- -D warnings`, release-mode binary build (12.2 MB), and cross-language three-peer Rust/Node DKG/refresh/repair/signing E2E (1/1). There is a newer eight-line Rust test-only change on the branch after those exact Rust results; it has not yet been rerun against the latest commit. This remains explicitly separate from real production HSM/KMS provisioning.
+- The latest source branch does not change production: Supabase remained at 370 applied migrations (latest `20261218122210`) on the previous read-only audit; no wallets, ledger entries, deposits, withdrawals, signer operations or KYT screening rows were present. Render still deploys old `main` commit `445458fd1e053df2b6eb1213ad93d636576ac539`. All financial and P2P release controls remain locked. No production SQL, migration, secret, environment, worker, schedule, deployment, balance, key or release-flag change was made.
+
+**Current release disposition: NOT MAINNET READY.** The deposit KYT code no longer depends on PublicAML's deprecated transaction-history APIs, but this is chain-verified participant address-risk screeningΓÇönot a contractual independent transaction-monitoring service. PublicAML SLA/provider support, rate/quota planning, controlled clean live evidence, production KYT audit records, external non-exportable signer/KMS/HSM, independent peer hosts, DKG/address reconciliation, schema-matched migration rehearsal/application, current deployment, worker topology, backup/restore, and live KYC/compliance setup remain outstanding.
+
+### 2026-12-19 ΓÇö Final Rust signer verification and sweep KYT refresh correction
+
+- Re-ran the exact latest Rust signer source after the peer-topology test fixture change and latest transport changes. `cargo fmt --manifest-path services/custody-signer/Cargo.toml --all -- --check`: PASS. `cargo test --locked --all-targets --no-fail-fast`: PASS, 4 library tests + 13 integration tests, 0 failed; integration suite took 247.81 seconds. `cargo clippy --locked --all-targets -- -D warnings`: PASS. `cargo build --locked --release --bin wayones-custody-signer`: PASS, optimized release binary 12,231,168 bytes.
+- Re-ran `tests/custody-mainnet-signer-rust-e2e.test.ts`: **1/1 PASS** (26.87 seconds). This launches three separate local Rust peer daemons + gateway, runs distributed DKG/refresh/repair, verifies Node/Rust BIP-32 child derivation parity, EVM/Bitcoin PSBT/TRON signing, gateway restart idempotent replay, 2-of-3 peer failover, and replacement peer repair. The log line `CUSTODY_PEER_URL_MUST_BE_HTTPS` is an expected negative-control assertion before the explicitly enabled loopback test flow. The exception is only in the isolated E2E test process; production mode still rejects insecure loopback and requires TLS/mTLS, exact three-peer identity, durable state, and a real external HSM/KMS boundary.
+- Fixed a real pre-sweep integration gap: `sweeperWorker` previously re-screened an old transaction hash/focus without the required chain-verification envelope, so the new strict production KYT path would reject every sweep. It now requires the previous approved deposit audit to contain the full participant set (all source wallets plus receiving wallet) and performs a fresh address-risk `/v2/enrich` re-screen of that persisted participant set before audit persistence and any signing/broadcast. It deliberately does not pretend that the address-only refresh is a second transaction verdict; the original chain-bound deposit approval remains separately persisted.
+- Added regression coverage to `tests/kyt-deposit-credit-gate.test.mjs` proving the sweep precheck loads the full prior participant set, refreshes those addresses without unverified transaction-level arguments, writes its result before sweep, and fails closed unless decision is approved. Focused KYT audit gate: 4/4 PASS.
+- Full `bun run test:production-hardening` after the sweeper change: **PASS, exit code 0, 73.24 seconds**. This includes chain verification 19/19, PublicAML/chain-evidence 27/27, KYT deposit/sweep/withdrawal gate 4/4, custody/MPC 23/23, attestor/mTLS 44/44, worker configuration, MFA, P2P anti-spam/authorization, and release interlocks.
+- Added `docs/release/CUSTODY_SIGNER_RUST_VERIFICATION_20261219.md` with the exact Rust command results and explicit boundary of local simulated verification vs unprovisioned production HSM/KMS/peers.
+
+**Production state remains unchanged and NOT MAINNET READY.** The Rust binary is verified but no independent production peer hosts, HSM/KMS, real DKG/key ceremony, test-chain funding/broadcast/reconciliation, public key/address reconciliation, recovery/rotation drill, or signer endpoint are provisioned. KYT uses chain-verified deposit evidence plus PublicAML `/v2/enrich` participant risk; its provider-grade SLA, operational quota/coverage, controlled clean live transaction evidence, and production audit records remain unverified. The source release capabilities `nonExportableSigner=false` and `onchainScreening=false` remain disabled. Supabase migration reconciliation/application, Render hardening deployment, workers, backups/restore, Didit live webhook/compliance, and commercial/legal conditions remain outstanding. No production migration/DDL, secret, environment, service, schedule, deployment, balance, or release flag was changed.
+
+### 2026-12-19 ΓÇö Full live catalog preflight for 20 ordered security/custody migrations
+
+- Refreshed live production Supabase PostgreSQL 17.6 read-only: 370 migration ledger rows, latest `20261218122210`; zero KYT rows, signer operations, wallets, wallet assets, ledger entries, deposits or withdrawals. The 20 `20261219...` branch candidate migrations are all unapplied.
+- Exact live function/privilege preflight: 4/4 trade RPCs, the admin-login RPC, 14/14 withdrawal-worker RPCs and 4/4 withdrawal-reservation RPCs exist. The withdrawal worker and reservation routines are postgres-owned SECURITY DEFINER, empty `search_path`, service-role-only. All 30 deposit/sweep worker routines exist with the same owner/SECDEF/path/ACL state and each contains the exact legacy session-role fallback guard targeted by 19205000.
+- Found and corrected an exact signature drift in `20261219205000_harden_deposit_sweep_worker_service_role_jwt.sql`: current production and sweeper callsite use the 9-argument `record_evm_gas_funding_receipt(uuid,text,text,smallint,integer,numeric,numeric,bigint,text)` overload; the previous migration named a nonexistent 8-argument overload. The migration and new contract test now use the actual nine-argument signature.
+- Found and corrected the ordered MFA migration conflict: 19180000 and 19210000 both set the same helpers to empty search_path. Both now accept either the original reviewed `public, auth, pg_temp` path or the already-hardened empty path, preserve existing authenticated/service_role grants, deny anon, and verify empty-path postconditions. New chronological idempotence regression passes 2/2.
+- Live checks confirm P2P helper authenticated grants remain until 19190000/19191000 apply; no duplicate pending appeals exist for any of the three reference scopes before 19192000. Live transfers/ads/p2p_ads still have browser MAINTAIN privileges and anon transfer SELECT, exactly matching 19202000's narrow revocation target. Live custody schema is incomplete: `custody_signer_audit_events`, `custody_operation_approvals`, `custody_policy_attestor_requests` are absent; current custody operation table lacks later durable/attestation columns, so the signer schema set is still required and must be rehearsed in order.
+- Added `tests/service-role-jwt-hardening-migrations.test.mjs` covering the live RPC target lists, exact gas receipt overload, withdrawal raw/idempotent wrapper dependency and financial-table privilege scope. Contract suite **4/4 PASS**.
+- Full TypeScript check: PASS; `git diff --check`: PASS; full `bun run test:production-hardening`: **PASS, exit 0, 65.05 seconds**, including service-role migration contracts 4/4, MFA ordering 2/2, P2P/MFA/KYT/sweep/custody suites.
+- Updated `docs/production-readiness/DATABASE_MIGRATION_RECONCILIATION.md` with the current live catalog and exact candidate list. The older CSV map/impact files are historical snapshots generated before the full 20-candidate 19 December migration set stabilized; they must not be treated as the current apply list or current total. Do not bulk-apply files based on timestamps/counts.
+
+**No production DDL, migration, ACL, secret, Render setting/deployment, worker schedule, balance, key, or release-flag change was made.** Production controls remain closed. No schema-matched PG17 full migration rehearsal or independent backup/restore proof exists, so the 20 candidates are still NOT approved for production application.
+
+## Stage XX - Supabase SECURITY DEFINER warning triage and P2P RPC least privilege - 2026-12-20
+
+- Supabase security advisor: zero critical security findings; 18 warning-level authenticated-executable SECURITY DEFINER routines, plus insufficient MFA options and leaked-password protection disabled. All 18 are postgres-owned and none grants anon/PUBLIC execution. Sixteen have empty search_path; the two MFA helpers still have `search_path=public, auth, pg_temp` in production. Local migration `20261219210000_harden_aal2_totp_security_definer_paths.sql` already fixes both, but is not production-applied.
+- Function-by-function review confirmed the remaining authenticated RPCs are intentionally used for user actions or RLS helpers and contain caller identity checks. Do not blanket revoke all authenticated EXECUTE privileges.
+- Three helpers are backend-only: `count_user_active_trades`, `compute_user_p2p_30d_reputation`, `get_user_p2p_trade_capacity`. App calls are through server-side admin clients; first two also have postgres-owned SECURITY DEFINER trigger callers. Added local migration `20261220232000_restrict_p2p_helper_rpc_acl.sql` to revoke only authenticated direct execution, preserving service_role and trigger paths with exact preflight/call-graph/postflight checks. Added static least-privilege tests and integrated into `test:production-hardening`.
+- Supabase Free-plan limits: TOTP MFA is free and enabled by default; Phone MFA is paid Advanced MFA (about $75/month for first project); leaked-password protection is Pro+ only. Keep TOTP/AAL2 and strong password rules; do not enable paid phone MFA or upgrade. No Auth setting changed.
+- Verification: P2P ACL static tests 3/3 PASS; AAL2/TOTP migration tests 3/3 PASS; withdrawal approval tests 3/3 PASS; updated full production-hardening gate PASS (65.04 seconds); app typecheck PASS; lint PASS with existing warnings, zero errors; migration prefixes 672/672; `git diff --check` PASS.
+- PostgreSQL 17 runtime rehearsal remains unavailable because no local PostgreSQL binaries or Docker and Windows session is elevated. No privilege escalation/UAC bypass.
+- No production changes. All financial controls remain disabled. **NOT MAINNET READY.** Next: exact production/local migration reconciliation and a recovery-backed, verifiable rollout order.
+- Evidence: `local-audit-logs/STAGE20-VERIFIED-STATUS-20261220.md`.
+- Additional live Supabase read-only checks: performance and health advisors returned no warning-level findings. Production migration table remains 370 applied, latest `20261218122210` (`use_aal2_session_helper_in_rls`), compared with 672 local SQL migrations. No production changes.
+
+
+## Stage XXI - production migration ledger and rollout preflight - 2026-12-20
+
+- Refetched the live Supabase migration ledger: 370 records, latest `20261218122210`. Reconciled against 672 local migrations: 339 exact version-prefix overlaps; 31 production-only version IDs are mapped to 27 same-name local counterparts and four archived exact SQL statements. One separate version/name mismatch remains at `20261217080216`; do not replay aliases or recovered files.
+- The strict prefix comparison produces 333 local-only versions (305 interleaved historical, 28 newer). Two newer files are already represented by same-name production migration records, leaving 26 newer migrations without a production name alias. The raw 305 interleaved set is not a deployment queue; historical classifications remain open.
+- Read-only live preflight confirms the MFA function old paths; missing trade media quota triggers; zero duplicate open disputes with the intended unique index absent; the admin balance-adjustment and withdrawal-approval function contracts; the active old-header maintenance Cron jobs and Vault secret-name linkage; and the P2P helper ownership/search-path/grant/caller graph. The HMAC migration requires Edge Functions to be deployed first.
+- Local validation: 672/672 migration prefixes; `git diff --check` pass (existing Windows line-ending warnings); branch/HEAD unchanged. PostgreSQL 17/Docker/WSL are unavailable, so dynamic PG17 rehearsal cannot run in this device session.
+- No production database/Render/GitHub changes, deployments, secret reads or financial operations. All financial interlocks remain disabled. **NOT MAINNET READY.**
+- Evidence: `local-audit-logs/STAGE21-VERIFIED-STATUS-20261220.md`.
+- Next: review the 26 unaliased forward migrations in dependency order, produce exact preflight/postflight and stop conditions, and keep production read-only until a PG17 rehearsal and backup/restore gate are available.
+
+
+## Stage XXII - custody signer state-machine write boundary - 2026-12-20
+
+- Live read-only evidence found service_role direct INSERT/UPDATE on `custody_signer_operations` and direct INSERT on future signer audit table, despite application durable signer code using postgres-owned SECDEF RPCs. Production signer status default was `SIGNED`. This is a bypass of audited state transitions; it is not acceptable for signer activation.
+- Added local migration `20261220240000_lock_custody_signer_state_writes_to_rpcs.sql`: verifies exact signer table/RLS/RPC preconditions, removes direct DML/DDL-like table privileges from PUBLIC/anon/authenticated/service_role, retains service-role SELECT only, changes default to `RESERVED`, and checks postconditions. No application direct table-write call sites were found.
+- Extended custody static tests and the PG17 rehearsal to apply the migration twice and test service_role denied direct inserts/updates while controlled reserve/outcome RPCs still work under service_role.
+- Verification: custody schema static test 6/6 PASS; full `bun run test:production-hardening` PASS (56.89s); app typecheck PASS; lint PASS with existing warnings and zero errors; migration file scan 673/673 unique prefixes; `git diff --check` PASS. PG17 signer rehearsal skipped because the device session is elevated and local PG17/Docker/WSL are unavailable; no privilege bypass.
+- No live database/Render/GitHub changes, migration apply, secrets read, deployments, commits, pushes or financial operations. Existing financial interlocks remain closed. **NOT MAINNET READY.**
+- Evidence: `local-audit-logs/STAGE22-CUSTODY-STATE-BOUNDARY-20261220.md`.
+- Next: continue exact preflight auditing of remaining P2P/MFA/JWT worker migrations, then complete the stop-on-first-failure production rollout manifest. Production remains read-only.
+
+
+## Stage XXIII - P2P ownership, admin identity and worker JWT migration audit - 2026-12-20
+
+- Live Supabase catalog review confirmed `submit_p2p_appeal` only checked restriction ownership; no responsibility-event/trade ownership or reference-linkage checks existed. The local replacement now validates every reference, exact schema column types, event/trade/restriction linkage, evidence bounds, and preflight/postflight owner/SECDEF/search-path/ACL. Route inspection confirms authenticated Supabase client is the only caller; service_role execution is now revoked, authenticated-only grant retained, and PG17 rehearsal asserts the server role cannot call this self-service RPC.
+- Production P2P data preflight: zero duplicate pending appeals per restriction/event/trade; all 17 appeal and reference columns/types match local expectations. P2P capacity/reputation helper function graph confirms three postgres-owned trigger callers; local narrow ACL revocations preserve service-role and trigger use.
+- Exact live function inspection: four trade RPCs, fourteen withdrawal-worker RPCs, four withdrawal reservation/idempotency RPCs and thirty deposit/sweep RPCs currently retain the old current_setting('role') fallback; admin login has the exact OR fallback. All targeted routines are postgres-owned SECURITY DEFINER with empty search_path and expected server role ACLs. Admin-login migration now preflights exact owner/security/search-path/grants. PostgreSQL 17 anon MAINTAIN on ads/p2p_ads/transfers and anon transfer SELECT confirmed; local migration narrows only those grants.
+- Trade media prerequisites are present with zero current rows and quota triggers absent. Dispute open-case duplicates are zero and unique index absent. These data checks are clean but runtime rehearsal remains mandatory.
+- Verification: full `bun run test:production-hardening` PASS (exit 0, 54.68s); targeted custody/service-role static tests 10/10; P2P anti-spam suite 16/16; app typecheck PASS; migration scan 673/673; `git diff --check` PASS. Disposable PG17 P2P/trade-media/dispute rehearsals skipped because the connected Windows session is elevated; no bypass attempted.
+- Production remains untouched: no migration applied, Edge Function/Render deployment, secret read, commit/push or funds movement. All financial release switches stay disabled. **NOT MAINNET READY.**
+- Evidence: `local-audit-logs/STAGE23-VERIFIED-STATUS-20261220.md`.
+- Next: exact stop-on-first-failure release manifest for the 27 unaliased forward migrations; list prerequisites, data/lock impact, application deployment ordering, preflight/postflight, rollback/abort behavior. Production read-only pending PG17 standard-user rehearsal and restore proof.
+
+
+## Stage XXIV - HMAC Cron rollout safety and production release manifest - 2026-12-20
+
+- Wrote `local-audit-logs/STAGE24-STOP-ON-FIRST-FAILURE-RELEASE-MANIFEST-20261220.md` with all 27 unaliased forward migrations in exact timestamp order, explicit prerequisites/postconditions, stop-on-first-failure rules, and coordinated app/Edge/Cron sequencing. It blocks normal `supabase db push` until the 305 interleaved historical sources are individually reconciled.
+- Refined `20261220231000_secure_wallet_cron_pgnet_hmac.sql`: exact live pg_cron signature is six-argument `cron.alter_job(bigint,text,text,text,text,boolean)`; preflight validates Vault project URL, API key presence, strong token and active token/hash agreement without returning values; job commands must be one of the reviewed old-only/new-only protocols; postflight verifies HMAC-only headers and preserved schedules/active states. The HMAC verifier requires `auth.role() = service_role` and rejects session-role GUC fallback.
+- Live read-only preflight: all required Vault secret names/strength/hash pairing are present; both postgres-owned five-minute jobs remain active on legacy reusable-token header; HMAC/digest and Cron updater capabilities exist. Production jobs remain untouched.
+- Verification: HMAC targeted test 4/4 PASS; combined wallet/market HMAC tests 16/16 PASS; full `bun run test:production-hardening` PASS (exit 0, 55.11s); app typecheck PASS (13.88s); lint PASS (7.27s, existing warnings). PostgreSQL 17 runtime rehearsals still skipped due elevated Windows identity, not counted as passes.
+- Migration count remains 673 valid unique prefixes. No production migrations/Edge Functions/Render/GitHub changes, secret value reads, Cron pause/resume, commits, pushes or financial operations. Financial release switches remain closed. **NOT MAINNET READY.**
+- Next: exact file-by-file classification and history reconciliation for the remaining 305 interleaved historical migrations, keeping production read-only until PG17 rehearsal and backup/restore gates pass.
+
+
+## Stage XXV - historical migration ledger reconciliation, batch 1 - 2026-12-20
+
+- Re-fetched the live Supabase ledger read-only: 370 records, latest `20261218122210`. Classified the first 20 of 305 interleaved local-only historical migration files using exact file SHA-256 fingerprints, local DDL inspection, current production catalog/constraints/functions, and application call-site searches.
+- The batch is a mix of historical bootstrap, retained/evolved contracts, and retired RPC/table names; none of the 20 is approved for replay. Current evidence confirms the evolved `onchain_deposits`, `onchain_withdrawals`, trade chat, wallet history, reconciliation, alert, audit and metric contracts. Historical destructive RPC replacement migrations must not be re-applied.
+- Explicit gap boundary: production `wallet_provisioning` queue table is absent and its service-only batch branch returns 503; no queue producers exist in the current app source. Direct authenticated per-user HD provisioning uses a separate code path; runtime feature flag/deployed behavior is not claimed verified. Do not restore the table from the bootstrap migration.
+- Found old `credit_user_balance` SECURITY DEFINER routine but confirmed empty search_path and no EXECUTE grant to anon, authenticated or service_role; it has no app call site. Legacy plaintext profile TOTP/security-answer columns are NULL for both current profile rows; hashed security answers are present.
+- No production writes, migrations, deployments, secret reads, commits, pushes, or financial operations. All financial release controls remain disabled. **NOT MAINNET READY.** PG17 runtime rehearsal and independent backup/restore proof remain open.
+- Evidence: `local-audit-logs/STAGE25-BATCH1-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md`.
+- Next: classify the next 20 interleaved source-only migrations with the same file-hash, DDL, catalog and application-reference checks; continue to hold the migration release gate.
+
+
+## Stage XXV - historical migration ledger reconciliation, batch 2 - 2026-12-20
+
+- Classified the next 20 interleaved historical source-only migrations (`20260910000000` through `20260920000003`) with per-file SHA-256, DDL/function inspection, fresh production catalog/ACL/RLS/trigger queries, and exact application callsite searches. Stage XXV total: 40 of 305 historical files classified.
+- No file in batch 2 is approved for replay. Confirmed current auth signup trigger uses postgres-owned SECURITY DEFINER `handle_new_user` with empty search_path; feedback table with `is_positive` is active and participant-read RLS; Didit route uses service-role-only actor-bound `initiate_didit_kyc_secure`; worker uses the two-argument service-role `claim_pending_withdrawals`; escrow release/cancel/expiry functions now operate on `wallet_assets` and `ledger_entries` with empty search_path.
+- Retained legacy residue: active `sync_wallet_locked_reserved_balances` triggers remain on `wallets`, `wallet_assets` and `user_wallets` to mirror reserved/locked columns; the `user_balances` legacy table is RLS-restricted and not queried by current application code; `admin_financial_overview` is security_invoker and service_role-only; legacy sweep queue/log tables remain service-role-only while the old sweeper endpoint is 410-decommissioned. These are not safe candidates for broad replay/removal.
+- Current trade enum contains the historical status variants. Old Didit, deposit and trade RPC aliases persist in some cases but are ungranted to app roles or have no live callsites. No data values or secrets were read.
+- Production remains read-only; no migrations, deployments, Cron changes, secrets, commits, pushes or financial operations. All interlocks remain closed. PG17 runtime rehearsal and independent restore proof are still not passed. **NOT MAINNET READY.**
+- Evidence: `local-audit-logs/STAGE25-BATCH2-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md`.
+- Next: proceed to historical batch 3 (next 20 of 305) with the same object and application dependency checks.
+
+
+## Stage XXV - historical migration ledger reconciliation, batch 3 - 2026-12-20
+
+- Classified historical items 41-60 (20 files) with SHA-256 source fingerprints, live production catalog/index/function/ACL/RLS/constraint checks, and worker callsite validation. Stage XXV total: 60/305 interleaved historical files. No file is approved for replay.
+- Confirmed the current deposit path: `confirmationsWorker` calls service-role-only `process_deposit_atomic_with_lease`; it verifies chain evidence and approved fresh KYT, and the wrapper delegates to the canonical `process_deposit_atomic`. Current underlying RPC hard-codes the current mainnet USDT contract values and checks `assets.is_enabled`; it does not use the parallel `asset_networks.is_deposit_enabled` settings.
+- **New high-priority release blocker:** all six production `asset_networks` records have `is_deposit_enabled=false`; `system_settings.prevent_deposits` is missing; `platform_settings.global_kill_switch_active=true`. Neither the current leased RPC wrapper nor canonical credit RPC nor current confirmation worker checks these deposit-disable/global-kill controls. This is a code/catalog observation, not proof of active credits. Next local-only task is to harden the database credit boundary fail-closed, include explicit settings/catalog preflight and tests. Do not enable deposits.
+- Found the historical `20260925000015`/ `00016` source migrations explicitly permit testnet/Nile contract variants; the live production credit function currently hard-codes mainnet contracts and contains no testnet/Nile/Sepolia literal. Never apply these testnet migrations to mainnet.
+- Current sweeper uses service-role-only, empty-search-path RPCs for sweep claims, status/lease updates, durable EVM/BTC/LTC signed transaction persistence, UTXO reservation, nonce allocation, gas funding and TRON resource delegation. The current worker uses the worker-ID-aware UTXO RPC overload. Sweep/gas tables deny direct worker INSERT/UPDATE; the RPC layer is the write boundary.
+- Current unique deposit/address indexes are present under evolved names, not the exact old index names. Avoid replaying the old canonical-deposit migration because the live functions and indexes are evolved and its historical-row guard may abort.
+- No production write, migration, cron/deployment change, secret read, Git commit/push, or financial operation. Ledger still 370/latest `20261218122210`; PG17 rehearsal/restore proof not passed. **NOT MAINNET READY.**
+- Evidence: `local-audit-logs/STAGE25-BATCH3-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md`.
+- Next: local-only deposit credit gate hardening and tests; continue historical batch 4 after the specific gate patch is reviewed.
+
+
+## Stage XXVI - database-enforced deposit runtime controls - 2026-12-20
+
+- Production read-only audit confirmed the enabled PublicAML credit trigger exists under migration alias version `20261218121640`, but the live credit boundary does not consult `platform_settings.global_kill_switch_active` or the exact canonical `asset_networks.is_enabled/is_deposit_enabled` controls. All six production asset/network rows have deposits disabled and global kill switch is true. The confirmation API/worker also has a distinct environment-based `depositConfirmations` approval gate plus chain and KYT checks; no environment secret/value was read.
+- Added local-only `20261220250000_enforce_deposit_credit_runtime_controls.sql`. It preflights the existing trigger and exact table contracts, adds a private postgres-owned SECDEF/empty-search-path helper, locks the global settings and matching asset-network rows `FOR SHARE`, and denies unless the global kill switch is explicitly FALSE and both exact asset/network flags are TRUE. It patches the current KYT trigger only after the existing PublicAML approval check. The migration does not open any network or modify production.
+- Added static regression file `tests/deposit-credit-runtime-controls-migration.test.mjs` (5/5 PASS); existing KYT gate tests 4/4 PASS. Updated disposable PG17 rehearsal to test global-switch denial, per-network-disabled denial and controlled success in the test fixture. PG17 test was **SKIPPED**, not passed, because the Windows process is elevated and the script requires a standard non-admin identity.
+- Updated `test:production-hardening` to use Node built-in runner instead of Bun-only final invocations, as Bun is absent from PATH on this workstation. HMAC runner group 16/16 PASS and P2P helper ACL group 3/3 PASS under Node. Full `npm run test:production-hardening` then **PASSED exit 0 in 54.27 seconds**; all captured component test groups passed.
+- Migration version scan 674/674 unique; `git diff --check` passed (line-ending notices only); package.json parse passed. Release manifest now records 674 local prefixes and 28 local forward candidates, with 20261220250000 conditional on successful PG17 proof and separate review.
+- No production writes, migrations, data changes, secrets, deployments, cron changes, financial operations, commits or pushes. Branch/HEAD unchanged. **NOT MAINNET READY.**
+- Evidence: `local-audit-logs/STAGE26-DEPOSIT-CREDIT-RUNTIME-GATE-20261220.md`.
+- Next: run the updated PG17 rehearsal as a standard non-admin user, then continue historical reconciliation items 61-80. If unavailable, retain the skip as an explicit blocker; never bypass the identity check.
+
+
+## Stage XXVII - historical migration reconciliation, batch 4; admin role RPC contract repair - 2026-12-20
+
+- Classified historical items 61-80 of 305 using exact SHA-256 fingerprints, local DDL inspection and read-only production schema/ACL/function/RLS/index queries. Total historical sources classified: **80/305**. No source in batch is approved for replay. Testnet4 and old testnet deposit patches must never be applied to mainnet; historical escrow/withdrawal/transfer functions are replaced by later lease-aware and actor-bound contracts.
+- Production role RPC audit uncovered a real app/database contract mismatch: `admin_update_user_role(uuid,uuid,text)` is deliberately postgres-only, while `admin_update_user_role_authorized(uuid,text,uuid,text)` is service_role-only. The latter validates full active admin actor, canonical Auth email, self-change denial, target eligibility, last-admin protection, support grant/session revocation, and atomic audit. Two app callsites incorrectly used the old RPC and would fail with permission denied. Updated `src/app/api/admin/users/[userId]/route.ts` and `src/app/adminnarayan/users/actions.ts` to call the authorized RPC with verified actor ID/email; old DB grants remain unchanged. `tests/admin-user-management-rpc-contract.test.mjs` now tests both paths and the DB boundary; 3/3 pass.
+- Production transfers ACL/RLS audit: RLS enabled and participant-only authenticated read policy; no anon policy. Yet anon has SELECT and both anon/authenticated have MAINTAIN. This gives no current anon rows through RLS but is unnecessary privilege; existing local pending migration `20261219202000_revoke_browser_maintain_financial_tables.sql` removes these grants while retaining participant reads. Do not apply until ledger gate clears.
+- Platform fee ledger is RLS-protected and app-inaccessible; `record_platform_ledger_entry` is intentionally postgres-only and used internally by postgres-owned SECDEF settlement, withdrawal, dispute and refund RPCs. Hot wallet nonces are postgres-only with deny-all RLS.
+- Latest full `npm run test:production-hardening`: **PASS exit 0, 59.40 sec**, includes final 16/16 wallet Cron HMAC group, 3/3 admin-role contract tests and 3/3 P2P helper RPC tests. `npm run typecheck`: PASS exit 0, 19.64 sec. `npm run lint`: PASS exit 0, 8.46 sec with existing warnings/deprecation notice. Migration versions 674/674 and `git diff --check` pass. PG17 runtime rehearsal remains SKIPPED under elevated session.
+- No production writes, migrations, secrets, deployment, cron change, wallet/financial operations, commit or push. Branch/HEAD remain unchanged. **NOT MAINNET READY.**
+- Evidence: `local-audit-logs/STAGE27-BATCH4-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md`.
+- Next: batch 5 (items 81-100), continue to keep migration deployment blocked pending reconciliation and disposable PG17 tests; separately retain the deposit controls migration's runtime proof requirement.
+
+
+## Stage XXVIII - direct P2P kill-switch hardening and historical batch 5 - 2026-12-20
+
+- Classified historical items 81-100 of 305 with exact SHA-256, source DDL/function inspection, live read-only schema, function ACL/owner/path and application-callsite checks. Total historical source-only files classified: **100/305**. No file in batch is approved for replay.
+- Confirmed system feature settings: `prevent_new_trades=true`, `prevent_transfers=true`, `prevent_withdrawals=true`, `prevent_new_ads=true`, `prevent_user_login=false`, `prevent_new_signups=false`, `maintenance_mode=false`, `emergency_mode=false`. The separate `platform_settings.global_kill_switch_active=true`.
+- Current `initiate_trade_with_escrow` is SECURITY DEFINER/empty path and directly executable by authenticated users; it checked per-feature trade stop, emergency/maintenance and user freeze but not the separate platform global kill switch. Drafted local-only `20261220260000_enforce_trade_creation_global_kill_switch.sql` to lock/read the canonical switch and fail closed before trade creation, preserving its existing ACL and controls. This addresses the authenticated direct-RPC path only.
+- Added `tests/trade-creation-global-kill-switch.test.mjs` (4/4 PASS) and disposable-PG17 script `tests/rehearsal-trade-global-kill-switch.pg17.mjs`; PG17 script **SKIPPED**, not passed, because this Windows process is elevated. No bypass.
+- Current internal transfer is service_role-only and checks `prevent_transfers` and per-user emergency/emergency mode, but does not directly read the distinct platform global switch. Recorded this as a separate backend financial-boundary review item; no change was made by assumption. Similarly, do not apply a broad kill-switch gate to refunds/escrow resolutions without a documented emergency policy.
+- Batch 5 also verified admin 2FA secrets/recovery hashes have no anon/authenticated column SELECT, only service_role; aggregate non-null counts were zero at audit time. The old `get_admin_security_status` RPC is unused and has no application-role EXECUTE. Bulk ban/restrict functions are service_role-only with persistent snapshots, conflicts and transaction-local operation ownership. Individual freeze/unfreeze uses later actor-bound service-only RPCs.
+- Full `npm run test:production-hardening`: **PASS exit 0, 56.97s**, including new trade kill-switch regression tests; typecheck **PASS exit 0, 13.19s**; lint **PASS exit 0, 8.15s** with pre-existing warnings/deprecation. Migration versions 675/675 and `git diff --check` pass. Branch/HEAD unchanged.
+- No production writes, migrations, setting changes, cron/deployment, secrets, transactions, commits or pushes. **NOT MAINNET READY.**
+- Evidence: `local-audit-logs/STAGE28-TRADE-CREATION-GLOBAL-KILL-GATE-20261220.md` and `local-audit-logs/STAGE28-BATCH5-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md`.
+- Next: run both local PG17 rehearsals from a standard non-admin Windows identity, inspect the privileged internal-transfer/global-switch boundary as a separate fix candidate, then proceed historical batch 6 (items 101-120).
+
+
+## Stage XXIX - internal-transfer global kill-switch guard - 2026-12-20
+
+- Production read-only inspection confirmed execute_internal_transfer(uuid,text,text,numeric,text) is postgres-owned SECURITY DEFINER/empty path and service_role-only, but its body checks prevent_transfers and emergency mode without separately checking platform_settings.global_kill_switch_active. Current prevent_transfers and master kill switch remain true; no transfer was attempted.
+- Updated src/app/api/wallet/transfer/route.ts to preserve the source-controlled isProductionFundsMovementReleased() gate first, then read the canonical platform kill switch using the server admin client. Missing/error/non-boolean settings fail closed with HTTP 503; true returns HTTP 423. The privileged RPC is called only after the read. The database migration repeats the check under FOR SHARE to close race windows.
+- Added local-only migration supabase/migrations/20261220270000_enforce_internal_transfer_global_kill_switch.sql. It preflights exact RPC signature/security/ACL and settings columns, idempotently patches the exact emergency-mode branch, denies unless the master switch is explicitly FALSE, and preserves the service_role-only RPC grant. Not applied, not SQL-runtime verified.
+- Added tests/internal-transfer-global-kill-switch.test.mjs (4/4 PASS) and tests/rehearsal-internal-transfer-global-kill-switch.pg17.mjs. PG17 rehearsal **SKIPPED**, not passed, because Windows process is elevated and harness requires standard non-admin identity.
+- First full-suite run caught API ordering regression (master-switch lookup preceded production funds release gate); moved it after the source-controlled gate. tests/p2p-expiry-and-legacy-financial-entrypoint-gates.test.mjs then passed 18/18.
+- Latest npm run test:production-hardening **PASS exit 0, 56.45 seconds**; final contract group 14/14. npm run typecheck **PASS 14.45 seconds**; npm run lint **PASS 8.37 seconds** with pre-existing warnings/deprecation. Migration version validation **676/676**; git diff --check passed.
+- Release manifest updated to 676 local migration prefixes and 30 local forward candidates; transfer guard is candidate #30 and explicitly conditional on PG17 rehearsal. Historical reconciliation remains 100/305.
+- No production writes, migrations, settings changes, deployments, cron actions, secrets, funds movement, commits or pushes. Branch/HEAD unchanged. **NOT MAINNET READY.**
+- Evidence: local-audit-logs/STAGE29-TRANSFER-GLOBAL-KILL-GATE-20261220.md.
+- Next: run database rehearsals in a standard non-admin session, then classify items 101-120 of the historical migration set and continue privileged financial RPC boundary review.
+
+
+## Stage XXX - historical migration reconciliation, batch 6 - 2026-12-20
+
+- Classified interleaved historical source-only files 101-120 of 305 with SHA-256 fingerprints and production catalog cross-checks; report: local-audit-logs/STAGE30-BATCH6-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md.
+- Production Supabase ledger read-only verified at 370 rows/latest 20261218122210; all 20 historical source versions in this batch are absent. Object presence is not treated as proof the exact migration ran; none is approved for replay.
+- Confirmed profile security, 2FA tables/RLS, current KYC/trade/withdrawal RPC boundaries, account-deletion queue/functions/profile trigger, offline attempt tracking, and offline-retention cron are present in evolved form.
+- Identified partial/missing controls requiring separate work: exact recovery-code consumer absent; trade-chat purge function and notification retention index absent; active-ad cap function/trigger absent; account-deletion due index and matching cron not found; participant account-status trigger absent (equivalent coverage unproven); three named indexes absent; exact Didit/financial grants/caller-identity predicates still need deeper inspection.
+- Supabase production inspection was read-only. No production DDL/DML, migration, ledger edit, setting toggle, cron change, deployment, secret read, financial operation, commit or push.
+- Local migration version preflight 676/676 PASS; git diff --check PASS with Windows line-ending notices. Branch/HEAD unchanged at wayones/full-app-production-closure-20261219 / e603e365a2a8c91f3158c94e08f4527e44ff31c5. Existing local changes preserved.
+- Historical classification progress now 120/305. Release remains BLOCKED; WAYONES IS NOT MAINNET READY.
+- Next: classify items 121-140, then investigate the confirmed missing/partial controls with focused current-body/callsite audits and disposable PG17 rehearsals before proposing any migration.
+
+## Stage XXXI - historical migration reconciliation, batch 7 - 2026-12-20
+
+- Classified interleaved historical source-only files 121-140 of 305 with exact SHA-256 and read-only live Supabase catalog/function-body evidence. Report: local-audit-logs/STAGE31-BATCH7-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md.
+- Production ledger remains 370 rows/latest 20261218122210; all 20 source versions are absent. No historical SQL was replayed.
+- Confirmed current withdrawal reservation/idempotency/approval and worker queue-claim boundaries are present with postgres ownership, SECURITY DEFINER, empty search_path and restrictive role grants. The current idempotent withdrawal wrapper uses shared financial_idempotency_keys, not the historical dedicated table. Queue claimant checks platform/system pauses, worker identity, leases, nonce state and durable broadcast records before reclaiming work.
+- Confirmed service-role-only pending deposit registration; atomic deposit credit function is not directly executable by application roles. Internal caller chain needs further KYT/credit-gate review.
+- Follow-up gaps/uncertainties: historical broadcast writer RPCs and stale reconciliation helper absent by exact name; trade media quota function absent in production; trade chat support-request and platform-wallet exact indexes absent; withdrawal confirmation scheduling column/index not found; Didit KYC RPC has no app-role execute and its actual caller path needs source tracing; internal failed-withdrawal and deposit-credit RPC callers need review.
+- No production DDL/DML, migration application, ledger edits, setting changes, cron changes, secrets, deployments, financial operations, commits or pushes.
+- Historical classification progress now 140/305. Mainnet release remains BLOCKED; WAYONES IS NOT MAINNET READY.
+- Next: classify items 141-160 and separately trace the live KYT/deposit credit and withdrawal broadcast worker call chains. Keep all financial gates closed.
+
+## Stage XXXII - historical migration reconciliation, batch 8 - 2026-12-20
+
+- Classified historical source-only files 141-160 of 305 with SHA-256 fingerprints, read-only production catalog/function inspection and local source callsite search. Report: local-audit-logs/STAGE32-BATCH8-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md.
+- Production migration ledger remains 370 rows/latest 20261218122210; all 20 source versions absent. No historical migration was replayed.
+- Critical finding: live sync_didit_kyc_status body lacks active-session/user binding before approving KYC, and service_role has no EXECUTE grant. The guarded forward migration is absent. Treat as a production release blocker; repair and test with stale/mismatched webhook cases before enablement.
+- Deposit worker calls process_deposit_atomic_with_lease, present and service_role-only. Base process_deposit_atomic is intentionally not directly executable by app roles; preserve this narrow wrapper boundary and inspect its internal KYT/confirmation guards before any grant changes.
+- Withdrawal worker calls two-argument claim_pending_withdrawals with worker ID; matching service_role-only overload exists. Per-row leases and durable broadcast recovery checks exist, but separate singleton worker lease table/functions are absent. Do not apply lease schema without coordinated worker changes and concurrency tests.
+- Confirmed service-role-only server-mediated admin role and P2P paid RPC contracts. Identified further checks for profile security-field guard, LTC confirmation threshold, admin rejection/refund call chain, and custody hot-wallet policy.
+- No production DDL/DML, migration, ledger edit, switch/cron change, secret access, deployment, financial operation, commit or push.
+- Historical classification progress now 160/305. Mainnet release remains BLOCKED; WAYONES IS NOT MAINNET READY.
+- Next: classify 161-180, while prioritizing Didit stale-session protection and profile security-field allowlist as focused local fixes with PG17 rehearsals.
+
+## Stage XXXIII - historical migration reconciliation, batch 9 - 2026-12-20
+
+- Classified historical source-only files 161-180 of 305 with SHA-256 fingerprints and read-only live Supabase catalog/policy/RPC checks. Report: local-audit-logs/STAGE33-BATCH9-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md.
+- Production migration ledger remains 370 rows/latest 20261218122210; all 20 source versions absent. No historical SQL replayed.
+- Confirmed server-only admin trade-paid wrapper, atomic dispute settlement wrapper and internal transfer RPC; current ads/p2p_ads have inventory reservation, supported-payment-method and production release triggers; feedback RLS and reputation triggers exist; system_settings has a platform-flags SELECT policy and no client write policy in returned policy set.
+- Current shared financial_idempotency_keys replaces the obsolete dedicated withdrawal idempotency table. Legacy withdrawal claim RPC is contained; worker-ID overload remains service_role-only.
+- Important gaps requiring focused verification: exact live admin_financial_overview ACL/security_invoker; legacy withdrawal/ledger insert-adapter triggers absent, requiring schema/NOT NULL and PG17 insert rehearsal; legacy p2p_trades/trade_attachments ACLs; authoritative escrow ad cap/owner/payment method body; system_settings key allowlist; transfer fee semantics; feedback uniqueness; atomic admin balance adjustment RPC absent.
+- No production DDL/DML, migration, ledger edit, setting/cron change, secrets, deployment, financial operation, commit or push.
+- Historical classification progress now 180/305. Mainnet release remains BLOCKED; WAYONES IS NOT MAINNET READY.
+- Next: classify 181-200 and independently verify financial insert compatibility and admin financial view permissions.
+
+## Stage XXXIV - historical migration reconciliation, batch 10 - 2026-12-20
+
+- Classified historical source-only files 181-200 of 305 with SHA-256 and read-only production catalog/function/ACL evidence plus local source callsite review. Report: local-audit-logs/STAGE34-BATCH10-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md.
+- Production ledger remains 370 rows/latest 20261218122210; all 20 source versions absent. No historical SQL replayed.
+- Confirmed durable Didit webhook event lease pipeline is live: claim_didit_webhook_event, apply_didit_webhook_state, finish_didit_webhook_event all service_role-only; local webhook route calls them. Live apply body verifies event lease/digest, active profile session, matching user-owned verification row, limits profile patch fields and prevents stale event downgrade of approved KYC. Added correction addendum to batch 7 report: legacy sync_didit_kyc_status is unused by current webhook route and is not the actual control path.
+- Confirmed persistent admin/user 2FA rate limit tables/RPCs, atomic user/admin 2FA lifecycle and recovery RPCs; user recovery code consumption is audited and called by source. Public platform control flags invoker RPC exists; confirmation due index exists; sweep reconciliation claim RPC exists and sweeper worker calls it.
+- Remaining checks: deposit worker response/replay contract, public profile view ACL/security barrier, exact public control flag allowlist, admin mark-paid identity body, withdrawal confirmation scheduling writer, least-privilege legacy table grants, and end-to-end replay/concurrency tests.
+- No production DDL/DML, migration, ledger edits, setting/cron changes, secrets, deployment, financial operation, commit or push.
+- Historical classification progress now 200/305. Mainnet release remains BLOCKED; WAYONES IS NOT MAINNET READY.
+- Next: classify 201-220 and independently verify the profile view, system-control flag allowlist and deposit replay contract.
+
+## Stage XXXV - historical migration reconciliation, batch 11 - 2026-12-20
+
+- Classified historical source-only files 201-220 of 305 with exact SHA-256 fingerprints and read-only production ledger/catalog/function ACL/body/index/trigger evidence. Report: local-audit-logs/STAGE35-BATCH11-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md.
+- Production ledger remains 370 rows/latest 20261218122210; all 20 exact historical source versions absent. Later 20261129 replacement/finalization migrations are ledgered; no source-only SQL was replayed.
+- Confirmed production has RLS-enabled deposit nonce, gas funding, sweep, UTXO conflict/finality/reservation, on-chain withdrawal, nonce reservation/incident, receipt proof, registration proof, shared financial idempotency and app_settings tables. Inspected indexes are valid/ready and relevant signed-intent, UTXO, receipt/broadcast and registration triggers are enabled.
+- Confirmed service-role/empty-search-path admin platform control RPCs, registration proof issue RPC, withdrawal replay RPC, worker-ID nonce allocator and UTXO reservation overload, gas-funding receipt/incident functions, UTXO conflict/finality proof functions, and EVM receipt proof wrappers.
+- Follow-up: current withdrawal worker calls confirmation-lease EVM receipt and nonce-incident RPCs. The nonce-incident wrapper still contains the legacy current_setting('role', true) fallback; local migration 20261219203000 is not in production ledger. Production catalog confirms service_role can execute the wrapper, but the ACL display does not list a direct grant; reconcile inherited privilege semantics and full migration preflight before hardening. Do not use the legacy four-argument UTXO reservation overload.
+- No production DDL/DML, migration, ledger edit, setting/cron change, secret read, deployment, financial operation, commit or push.
+- Historical classification progress now 220/305 (72.1%). Mainnet release remains BLOCKED; WAYONES IS NOT MAINNET READY.
+- Next: classify files 221-240; then reconcile service-role JWT hardening and run withdrawal receipt/nonce recovery tests in disposable schema-matched PostgreSQL 17.
+
+## Stage XXXVI - historical migration reconciliation, batch 12 - 2026-12-20
+
+- Classified historical source-only files 221-240 of 305 with SHA-256 fingerprints and read-only live Supabase catalog, ACL, table-grant, RLS-policy, trigger and function-body inspection. Report: local-audit-logs/STAGE36-BATCH12-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md.
+- Production ledger remains 370 rows/latest 20261218122210; all 20 exact source versions absent. No historical SQL replayed.
+- Confirmed durable admin 2FA rate limits, service-role-only paired withdrawal wrappers, trade chat participant boundaries, current service-role sweeper leases, gas-funding finality, withdrawal reconciliation checks, shared nonce recovery, direct hot-wallet allocator revocation and READY_TO_BROADCAST sweep state.
+- CRITICAL finding: production admin_release_escrow(character varying,uuid,text) remains executable by service_role. Its live body only updates trades.status='completed' and writes a minimal audit row; it bypasses canonical escrow balance settlement/double-entry ledger. No current application caller found. The historical retirement migration is absent.
+- Added local forward migration 20261220280000_retire_legacy_admin_escrow_service_rpc.sql to revoke all application/API role execution from three legacy admin escrow RPCs while preflighting/preserving canonical release_trade_escrow. Added static tests and a disposable PostgreSQL 17 rehearsal script.
+- Added local forward migration 20261220281000_tighten_feedback_and_utxo_table_grants.sql to remove unused anon feedback INSERT and anon/authenticated UTXO reservation SELECT grants while preserving RLS and service_role access. Added static tests.
+- Static tests: 5/5 passed. Rehearsal script syntax check passed. PostgreSQL 17 runtime rehearsal was skipped because the connected Windows identity is an administrator; the test intentionally requires a standard non-admin identity. No production migration was applied.
+- Migration preflight now scans 678 files / 678 unique valid prefixes and passes. git diff --check passes with existing Windows line-ending notices.
+- Additional cleanup: anon INSERT on feedbacks and anon/authenticated SELECT on utxo_reservations are unnecessary table grants; RLS currently denies unauthorized access. schedule_withdrawal_confirmation_check is unused and remains postgres-only. get_withdrawal_reconciliation_totals retains legacy current_setting('role', true) fallback and needs a tested JWT-only hardening change.
+- No production DDL/DML, migration, ledger edit, setting/cron change, secret read, deployment, financial operation, commit or push.
+- Historical classification progress now 240/305 (78.7%). Mainnet release remains BLOCKED; WAYONES IS NOT MAINNET READY.
+- Next: run the new privilege migrations in disposable PG17 under a standard user, then classify files 241-260 and audit current admin withdrawal identity/paired-record predicates.
+
+## Stage XXXVII - historical migration reconciliation, batch 13 - 2026-12-20
+
+- Classified historical source-only files 241-260 of 305 with SHA-256 and read-only production function ACL/body, RLS, trigger, index and publication evidence. Report: local-audit-logs/STAGE37-BATCH13-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md.
+- Production ledger remains 370 rows/latest 20261218122210; all 20 exact source versions absent. No source-only SQL replayed.
+- Confirmed legacy financial helpers and legacy trade escrow mutation functions are postgres-only; canonical trade cancel/release/dispute paths are service_role-only. Admin mark-paid, atomic dispute settlement and admin user-management wrappers independently validate durable full-admin identity and audit their actions.
+- Confirmed current Didit claim/apply/finish event lease pipeline service_role-only; legacy sync_didit_kyc_status is postgres-only and current route does not use it. Authenticated presence, offline-ad trade-opening protections, durable 2FA rate-limit/atomic lifecycle and private trade system-event/chat-limit tables are present. trade_system_events is not in Realtime publication.
+- Critical production gap: disputes has no unique partial index for one open dispute per trade. There are currently zero open disputes and zero duplicate groups. Local forward migration 20261219213000 preflights and creates the missing index but is not applied.
+- Additional worker security gap: update_sweep_operation_status and verify_and_lock_pre_broadcast_cleanup retain current_setting('role', true) fallback. Local migration 20261219205000 targets both but is not applied.
+- Batch 12 P0 legacy admin_release_escrow service-role execution remains open; local revocation migration created but not applied.
+- No production DDL/DML, migration, ledger edit, setting/cron change, secret read, deployment, financial operation, commit or push.
+- Historical classification progress now 260/305 (85.2%). Mainnet release remains BLOCKED; WAYONES IS NOT MAINNET READY.
+- Next: rehearse unique-open-dispute and service-role JWT hardening migrations in disposable PostgreSQL 17, then classify files 261-280.
+
+## Stage XXXVIII - historical migration reconciliation, batch 14 - 2026-12-20
+
+- Classified historical source-only files 261-280 of 305 with SHA-256 fingerprints and read-only production catalog, RLS/policy/grant, trigger, function, cron and sequence-state evidence. Report: local-audit-logs/STAGE38-BATCH14-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md.
+- Production ledger remains 370 rows/latest 20261218122210; all 20 exact source versions absent. No historical SQL replayed.
+- Confirmed platform_wallets and crypto_deposit_addresses registries exist with full-admin RLS but both contain zero rows; owner custody/public address configuration remains required.
+- Confirmed public_profiles is a RLS-protected public projection table (not a view) with public trader-card fields only, and an enabled profile synchronization trigger.
+- Confirmed wallet index next value is safe: user_wallet_index_seq last_value=415/is_called=false; current max profile wallet_index=414; next allocation 415. Fingerprint-aware 10-argument wallet provisioning RPC is service_role-only; legacy 6-argument overload postgres-only.
+- Confirmed admin KYC/withdrawal lock, ad status/content, bulk ad, wallet provisioning, presence, trade creation, dispute and mark-paid controls. The newer mark-paid/dispute wrappers use durable full-admin checks and transaction-bound audit.
+- Account deletion is incomplete operationally: request/status/ads-deactivation path exists, but no cron job or application caller schedules finalize_due_account_deletions/media cleanup. The finalizer blocks until Vault secrets paxones_app_url and paxones_cron_secret exist. Current pending profiles and cleanup queue are zero.
+- Dormant admin_intervene_trade_escrow/resolve_trade_dispute_with_audit service-role path uses its own profile/app_admins checks rather than the stricter full-admin helper; no app source caller found. Review/retire in favor of newer full-admin atomic dispute wrapper.
+- Existing P0/P1 blockers remain: admin_release_escrow service-role execution, missing unique open-dispute index, and unapplied worker JWT-only guard.
+- No production DDL/DML, migration, ledger edit, setting/cron change, secret read, deployment, financial operation, commit or push.
+- Historical classification progress now 280/305 (91.8%). Mainnet release remains BLOCKED; WAYONES IS NOT MAINNET READY.
+- Next: classify final files 281-305, then complete account-deletion, wallet provisioning, admin-path and production migration reconciliation.
+
+## Stage XXXIX - historical migration reconciliation, final batch 15 - 2026-12-20
+
+- Classified final historical source-only files 281-305 of 305 with SHA-256 fingerprints and read-only production catalog, RLS, grants, triggers, indexes, function bodies, cron and sequence checks. Report: local-audit-logs/STAGE39-BATCH15-HISTORICAL-MIGRATION-CLASSIFICATION-20261220.md.
+- Historical classification inventory is now 305/305 (100%). This is inventory completion only; production migration ledger remains 370 rows/latest 20261218122210. No source-only SQL replayed.
+- Confirmed four legacy deposit_addresses rows are orphaned/quarantined/inactive with enabled identity/reactivation guards. KYT table is FORCE RLS/service_role-only; deposit credit trigger requires exact recent PublicAML address and transaction approval, matching tx/block/focus-address and matching deposit record.
+- All six asset_networks entries currently have deposit_enabled=false and withdrawal_enabled=false; LTC is disabled. No KYT screening rows exist. No deposits/withdrawals can currently be initiated through the registry.
+- Production financial inventory remains empty: 2 profiles, 0 wallets, 0 user_deposit_addresses, 0 wallet_assets, 0 onchain_deposits, 0 ledger_entries, 0 platform_wallets and 0 crypto_deposit_addresses.
+- Confirmed GCRA rate limit and P2P anti-spam/strike/appeal controls exist. However, no cron job or application caller invokes expired rate-limit bucket purge or P2P restriction expiry/restoration. Account deletion finalization also has no scheduler/caller and is blocked until required Vault secrets/media cleanup are configured.
+- Confirmed current user wallet index next value 415 exceeds max existing profile index 414; canonical chain-aware address unique indexes and immutable identity triggers are valid/enabled.
+- Confirmed Didit webhook HMAC fingerprint minimization and event lease pipeline, with zero current fingerprint rows. Supabase AAL2 helpers exist; public/auth schema CREATE is denied to untrusted roles.
+- Outstanding: exact 14-table RLS consolidation diff still requires dedicated comparison; all previously identified signer/KYT/Didit, legacy admin escrow, open-dispute uniqueness, worker JWT fallback, admin intervention and account deletion scheduling blockers remain.
+- No production DDL/DML, migration, ledger edit, setting/cron change, secret read, deployment, financial operation, commit or push.
+- Next phase: release remediation rather than further historical classification-PG17 rehearsals for pending security migrations, exact RLS reconciliation, maintenance scheduler design, and custody signer/KYT/Didit commercial readiness.
+
+## Stage XL - production RLS and column privilege reconciliation - 2026-12-20
+
+- Compared local 20261218110000 RLS consolidation migration against live production policies, table RLS flags, effective grants and admin predicate.
+- All 14 target tables have RLS enabled and the observed policy names/expressions match the intended active-inventory, owner/admin read, and service-role financial access boundaries. Exact source migration version is absent from ledger, so status is semantic match, not exact ledger application.
+- Verified public.is_admin() is SECURITY DEFINER/empty search_path and delegates to is_active_admin_identity(auth.uid()); it does not trust client-editable user metadata.
+- Profiles table deliberately has no table-wide SELECT; authenticated receives 100 explicit column SELECT grants and 16 safe column UPDATE grants. Credential/KYC secrets and identity-document storage fields are excluded. User-facing explicit-field reads are compatible with these grants.
+- Identified dormant signInWithIdentifier username lookup uses anon browser client to query profiles.email before authentication; no active UI callsite beyond provider export found. Do not grant anon profile reads. If username login is exposed, replace with server-side password-verifying flow without returning email.
+- No RLS/grant mutation performed. Report: local-audit-logs/STAGE40-PRODUCTION-RLS-RECONCILIATION-20261220.md.
+- Mainnet blockers remain unchanged: legacy admin_release_escrow, missing one-open-dispute unique index, unapplied worker JWT-only hardening, no account-deletion/P2P-expiry/GCRA purge schedules, empty wallet registries and missing signer/KYT/Didit provider setup.
+- Next: design and rehearse safe Supabase Cron maintenance jobs; account-deletion finalizer must remain fail-closed until Vault secrets and media cleanup are configured.
+
+## Stage XLI - Supabase maintenance scheduling hardening - 2026-12-20
+
+- Confirmed pg_cron and Vault are installed; current production has no job for P2P restriction expiry, GCRA bucket purge or account-deletion finalization/media cleanup.
+- Created local forward migration 20261220290000_schedule_wayones_maintenance_jobs.sql:
+  - P2P restriction expiry every five minutes with explicit transaction-local service_role JWT claim.
+  - GCRA expired-bucket purge at 3/18/33/48 minutes with explicit service_role claim and bounded 5,000-row batch.
+  - Account-deletion finalizer daily at 04:15 UTC; it schedules the existing media cleanup job for 04:17 only when both Vault secrets exist, then calls the finalizer. Without secrets it logs a skip and does no deletion.
+- Migration preflights postgres owner, cron/Vault presence, exact function signatures, SECURITY DEFINER/empty search_path, and service_role-only versus postgres-only ACL boundaries. It reschedules stable named jobs idempotently.
+- Added static contract tests: 3/3 pass. Added disposable PG17 rehearsal; syntax check passes but runtime rehearsal skipped because current Windows identity is administrator and the test requires a standard non-admin identity.
+- Migration preflight: 679 files / 679 unique valid prefixes PASS; git diff --check PASS with line-ending notices.
+- Migration is local-only; production cron jobs, Vault secrets, settings and account data unchanged. Financial dispatch jobs remain inactive.
+- Report: local-audit-logs/STAGE41-MAINTENANCE-CRON-HARDENING-20261220.md.
+- Next: obtain a standard non-admin PG17 rehearsal environment, then continue highest-risk remediation: legacy admin escrow revoke, open-dispute uniqueness, worker JWT-only guards, signer/KYT/Didit provider readiness and owner-only custody setup.
+
+## Stage XLII - deposit/sweep worker JWT-only guard reconciliation - 2026-12-20
+
+- Read-only production preflight of all 30 exact signatures in local migration 20261219205000: 30/30 exist, SECURITY DEFINER, empty search_path, service_role EXECUTE, anon/authenticated denied, and each contains exactly one legacy auth.role() OR current_setting('role',true) guard. No extra role-setting occurrences; no function already hardened.
+- The local migration changes only the guard from dual credential acceptance to signed service-role JWT only; it preserves signatures, owners, ACLs, SECURITY DEFINER and empty search_path.
+- Added static test tests/worker-service-role-jwt-hardening.test.mjs: 3/3 passed.
+- Added disposable PG17 rehearsal tests/rehearsal-worker-service-role-jwt-hardening.pg17.mjs: syntax check passed; runtime skipped because connected Windows identity is administrator. Test intentionally requires standard non-admin identity.
+- Report: local-audit-logs/STAGE42-WORKER-JWT-GUARD-RECONCILIATION-20261220.md.
+- Production worker session-role fallback remains live; migration was NOT applied. No production function/ACL/ledger/cron/secret/financial state changed.
+- Next: obtain non-admin PG17 runtime rehearsal, then apply worker guard migration through approved Supabase path and verify 30/30 JWT-only definitions. Continue P0 escrow RPC revocation and one-open-dispute unique-index remediation.
+
+## Stage XLIII - legacy escrow entrypoint and dispute uniqueness guard - 2026-12-20
+
+- Live read-only ACL audit confirms legacy admin_release_escrow(varchar,uuid,text) remains EXECUTE-granted to service_role; the other two legacy admin escrow RPCs already deny all application roles. Canonical release_trade_escrow remains service_role-only, SECURITY DEFINER, empty search_path.
+- No application source call sites found for the three legacy escrow RPCs; references remain in generated types/tests.
+- Local migration 20261220280000 revokes all application-role/PUBLIC access from all three legacy admin escrow RPCs while preserving canonical settlement. NOT applied to production.
+- Corrected the dispute target to public.disputes. Live read-only counts: zero open disputes, zero NULL trade_id open disputes, zero duplicate open disputes. Existing trade_id index is non-unique; required unique partial index absent.
+- Local migration 20261219213000 adds a fail-closed preflight and unique partial index for status='open' and non-NULL trade_id; no data rewrite. NOT applied to production.
+- Static and contract tests: 6 passed, 0 failed. Two PG17 runtime rehearsals skipped because the connected Windows identity is administrator; standard non-admin required.
+- Production migration ledger remains 370 applied, latest 20261218122210. No production data/DDL/ACL/financial state changed.
+- Report: local-audit-logs/STAGE43-LEGACY-ESCROW-AND-DISPUTE-GUARD-20261220.md.
+- Mainnet remains blocked; the service_role legacy escrow grant and missing one-open-dispute constraint are unresolved production blockers.
+
+## Stage XLIV - full administrator identity boundary verification - 2026-12-20
+
+- Read-only production verification: verify_admin_login(uuid,uuid) is authenticated/service_role executable and still accepts current_setting('role') as a legacy service-role fallback. Local migration 20261219201000 removes this fallback while preserving authenticated self-identity checks; NOT applied.
+- is_active_full_admin_actor uses verify_admin_login plus active/restriction checks; support-admin exclusion and actor-lock are added by the local hardened balance/withdrawal migrations.
+- admin_adjust_wallet_asset_balance is service_role-only, postgres-owned SECURITY DEFINER, empty search_path; live definition still has legacy profile/raw_app_meta_data/app_admins authorization. Local migration 20261219214000 replaces the exact old block with canonical full-admin + Support Admin exclusion + actor lock; NOT applied.
+- approve_withdrawal is service_role-only, postgres-owned SECURITY DEFINER, empty search_path; live definition still calls is_active_admin_identity. Local migration 20261220220000 replaces with canonical full-admin + Support Admin exclusion + actor lock and preserves withdrawal pair checks; NOT applied.
+- Both API routes derive admin identity from verifyServerAdmin(req), not user-supplied request-body admin IDs.
+- 10/10 static/contract tests passed; both PG17 runtime rehearsals skipped because current Windows identity is administrator. Syntax checks passed.
+- Report: local-audit-logs/STAGE44-ADMIN-IDENTITY-BOUNDARY-20261220.md.
+- Mainnet remains blocked; production identity hardening migrations and PG17 rehearsal remain outstanding. Do not unlock admin balance adjustment or withdrawal approval.
+
+## Stage XLV - live Render, custody and KYT readiness audit - 2026-12-20
+
+- Render wayones service read-only state: main branch, live commit 445458fd1e053df2b6eb1213ad93d636576ac539 (Dec 12), Free plan, one instance, Singapore, auto-deploy on commit, no healthCheckPath.
+- No dedicated Render background-worker or cron-job services in the workspace. Web service may host standalone worker depending on runtime env value; value not inspected.
+- GET /api/health returned 200; GET /api/ready returned 200. Source confirms /api/ready is configuration-only, not financial/custody/KYT readiness.
+- Render direct env names: Didit config names present; KYT_PROVIDER_NAME and KYT_SCREENING_API_URL present; no direct KYT_SCREENING_API_KEY name. No direct CUSTODY_SIGNER_ENDPOINT/HMAC/KEY_ID/KMS_KEK_ID names. Tool excludes linked environment-group variables, so group configuration remains unknown.
+- Legacy HD mnemonic and four hot-wallet private-key variable names remain directly configured. Values were not read. Do NOT delete until historical address/UTXO/delegation reconciliation and non-exportable key ceremony are signed off.
+- Source guard blocks production retrieval of exportable mnemonic/private-key material. tests/legacy-exportable-signing-disabled.test.ts 2/2 pass; custody-vault-integration.test.ts 10/10 passes under project's Node+tsx runner. Direct Bun invocation fails due TronWeb generated CommonJS import issue; no code/dependency changes made.
+- No Render variables, secrets, service settings, deploys, Supabase settings or funds changed.
+- Report: local-audit-logs/STAGE45-RENDER-CUSTODY-KYT-READINESS-20261220.md.
+- Mainnet remains blocked: live Render old main/Free single web service, remote signer not configured, KYT commercial API key/SLA unverified, Didit account/webhook/price coverage unverified, separate worker/cron services absent.
+
+## Stage XLVI - KYT adapter and deposit-credit release gate verification - 2026-12-20
+
+- Confirmed production transaction KYT requires server-only chain-verified evidence and scores every verified participant through PublicAML /v2/enrich; legacy /v1/tx-enrich is retained only for non-production fixtures.
+- Production decision binds chain, exact tx hash, block number/hash, focus address, token contract and complete participant set. Partial/malformed/unscored/unsupported/provider-outage cases fail closed. Litecoin remains unsupported.
+- API key is optional for basic PublicAML calls; a free key can isolate quota but does not supply SLA or a full compliance program. Render direct env names show KYT_PROVIDER_NAME and KYT_SCREENING_API_URL but no direct KYT_SCREENING_API_KEY; linked env groups remain uninspected.
+- Source release constants nonExportableSigner=false and onchainScreening=false; production env vars cannot override. Deposit credit, withdrawal, sweep broadcast/settlement and balance adjustment remain blocked.
+- KYT adapter/chain-history tests 27/27 pass; deposit-credit/runtime/funds-readiness tests 12/12 pass; total 39 passed, 0 failed, 0 skipped.
+- Report: local-audit-logs/STAGE46-KYT-ADAPTER-AND-CREDIT-GATE-20261220.md.
+- No production changes. Next: inspect env-group linkage, complete Didit account/webhook/cost validation and external signer deployment/independent drills. Maintain all financial gates closed.
+
+## Stage XLVII - Didit live account, KYC workflow, webhook and privacy audit - 2026-12-20
+
+- Didit context: Gogoanim organization has live app and sandbox app. Live app API key is set (masked only); identity, transactions, authentication enabled; phone disabled. App name Gogoanim remains temporary; website, initiate-login, redirect, terms and privacy URLs blank.
+- Published live default KYC workflow version 5 is OCR + LIVENESS + FACE_MATCH + AML + IP_ANALYSIS; price fixed $0.65/session (within $0.70 session cap). AML adverse media and ongoing monitoring enabled. Ongoing monitoring separately billed $0.07/person/year, so $0.72 all-in first year if cap includes monitoring.
+- $10 monthly free credit eligible and received; current balance $10, usage $0, no auto-refill/payment method; workflow sessions 0 in last 30 days.
+- Critical privacy: workflow response_attributes=NULL means Didit returns all feature data in API/webhooks, including document data and selfie/liveness video when produced. Workflow is is_editable=false. Do not enable webhook until data minimization is changed in Didit console and payload tested.
+- Didit compliance profile absent; transaction product enabled but 0 transaction-monitoring rules.
+- Existing live webhook v3 URL /api/webhooks/didit disabled, 0 deliveries. Live POST {} returns HTTP 410. Local source secure handler tests pass but local branch is not deployed.
+- Didit webhook contract tests 15/15 pass; account config/initiation/decision tests 22/22 pass; total 37/37.
+- No Didit session, charge, workflow/app/webhook/profile/rule/secret mutation performed.
+- Report: local-audit-logs/STAGE47-DIDIT-LIVE-ACCOUNT-AND-PRIVACY-AUDIT-20261220.md.
+- Next: obtain business compliance interview answers, minimize response attributes in Didit console, configure legal URLs, deploy/replay-test signed webhook before enabling, add transaction rules, verify credential linkage without exposing values.
+
+## Stage XLVIII - production financial kill-switch and ledger gate reconciliation - 2026-12-20
+
+- Live production: global_kill_switch_active=true; withdrawals_enabled=false; utxo_withdrawals_enabled=false; all 6 asset_networks rows have deposits and withdrawals disabled; LTC network disabled. system_settings emergency_mode=false, prevent_new_trades=true, prevent_withdrawals=true.
+- Wallet/financial table counts all zero: wallets, user_wallets, wallet_assets, deposit addresses, deposits, withdrawals, ledger entries, financial ledger, platform wallets.
+- Found DB-boundary gaps: initiate_trade_with_escrow checks legacy prevent_new_trades/emergency_mode but not canonical global kill switch; execute_internal_transfer service_role-only checks emergency_mode but not canonical global switch; deposit KYT trigger requires KYT but not global/asset network deposit flags.
+- Local migrations 20261220260000 (trade), 20261220270000 (internal transfer), 20261220250000 (deposit credit) add locked DB-level canonical checks while preserving existing grants and KYT gate. None applied to production.
+- Current API/worker source guards and source release constants still block funds movement; database defense-in-depth must be closed before any release.
+- Static migration/contract tests: 17/17 pass. Three PG17 runtime rehearsals skipped because connected Windows identity is administrator.
+- Report: local-audit-logs/STAGE48-PRODUCTION-FINANCIAL-GATE-RECONCILIATION-20261220.md.
+- No production setting, migration, DDL, grants, funds, ledger or balances changed. Keep global kill switch ON and all asset/network financial flags OFF.
+
+## Stage XLIX - withdrawal network and signed service-role gate hardening - 2026-12-20
+
+- Added local migration 20261220300000 to harden four privileged withdrawal RPCs: signed service-role JWT only, exact asset/network enablement at request and claim, and global/platform/system/UTXO/network controls at admin approval. Existing full-admin identity boundary and service_role-only ACL are preflighted and preserved.
+- Updated withdrawal request service to require both is_enabled and is_withdrawal_enabled.
+- Updated withdrawal worker with fail-closed checks for global kill switch, platform withdrawal setting, legacy prevent_withdrawals/emergency_mode, UTXO control and exact asset/network before processing and before all six fresh/rebroadcast paths.
+- Added tests/withdrawal-network-controls.test.mjs: 8/8 passed. TypeScript typecheck passed. ESLint: 0 errors, 7 warnings. git diff --check passed. Migration preflight: 680 files, 680 unique valid versions.
+- Added tests/rehearsal-withdrawal-network-controls.pg17.mjs; syntax check passed. Runtime skipped because connected Windows identity is administrator; standard non-admin identity required. Do not treat as runtime pass.
+- Live read-only Supabase check: global_kill_switch_active=true, withdrawals_enabled=false, utxo_withdrawals_enabled=false; all six asset_networks withdrawal flags false; LTC network disabled. Four current withdrawal RPCs remain service_role-only but retain legacy session-role fallback and have none of the new gate markers.
+- Production ledger unchanged at 370 rows, latest 20261218122210. Migration NOT applied. No production DDL/settings/ACL/secrets/financial state changed.
+- Report: local-audit-logs/STAGEXLIX-WITHDRAWAL-NETWORK-AND-JWT-GATES-20261220.md.
+- Mainnet remains blocked. Obtain non-admin PG17 runtime rehearsal before considering the migration validated; then continue exact deposit replay/KYT/signer/Didit and migration reconciliation. Keep all financial controls closed.
+
+## Stage L - deposit credit replay, KYT and final-control audit - 2026-12-20
+
+- Read-only production audit of process_deposit_atomic_with_lease, process_deposit_atomic, KYT trigger, ledger/deposit/onchain unique indexes and grants.
+- Lease wrapper is postgres-owned SECURITY DEFINER, empty search_path, service_role-only; validates active lease and exact transaction/network/asset/amount/output/destination, then persists block identity and clears lease in same transaction. It still has the legacy current_setting('role',true) fallback; local 20261219205000 migration includes it but is not applied.
+- Canonical process_deposit_atomic uses transaction advisory locks, exact deposit identity checks, unique canonical deposit/onchain keys and unique deposit ledger reference/idempotency keys. Replay returns ALREADY_CREDITED without a second credit; terminal ledger inconsistencies fail closed.
+- Enabled KYT trigger requires recent matching PublicAML address+transaction approval, block, destination and sender evidence. Local 20261220250000 adds final global kill-switch and exact asset/network deposit enablement at the database trigger boundary; not applied in production.
+- Production global_kill_switch_active=true and all six is_deposit_enabled flags=false; LTC network also disabled. No deposits_enabled platform column or prevent_deposits system key exists. Migration ledger remains 370 rows, latest 20261218122210.
+- Tests: deposit-credit runtime migration 5/5; deposit lease migration 3/3. PG17 rehearsal syntax passed; runtime skipped because current Windows identity is administrator.
+- Report: local-audit-logs/STAGEL-DEPOSIT-CREDIT-REPLAY-AND-KYT-GATE-20261220.md.
+- No production writes. Keep deposits disabled. Production worker JWT hardening and deposit runtime-controls migrations require non-admin PG17 rehearsal before application. Commercial KYT/LTC coverage, signer/HSM, Didit and remaining owner-side reconciliation remain blockers.
+
+
+## Stage LI - production view, trade RPC, attachments and feedback audit - 2026-12-20
+
+- Read-only live audit: admin_financial_overview is security_invoker and service_role-only; admin_mark_trade_paid_authorized is service_role-only and verifies signed service-role JWT, canonical active full-admin identity, canonical email, paid-state persistence and mandatory transactional audit.
+- public_profiles is a public base table with RLS and a true SELECT policy for anon/authenticated. Exposed fields are profile/display/avatar/country/online/verified/trading eligibility and trade/feedback metrics; no email/phone fields. Review privacy minimization; it is not a view.
+- system_settings has service_role-only table grants and public SELECT is limited to exactly emergency_mode, maintenance_mode, prevent_user_login. Public helper returns only these three flags; all currently false.
+- feedback participant SELECT policy and unique_trade_user_feedback(trade_id,from_user) verified.
+- trade-attachments bucket is private; storage.objects RLS is enabled but has zero policies. Bucket MIME and size restrictions are unset. public.trade_attachments table is service_role-only (no client grants); participant SELECT policy exists but cannot be used by client roles without grants. Attachment feature is currently fail-closed/nonfunctional; do not make bucket public. Need strict participant-scoped storage and metadata policies/grants after source review.
+- schedule_withdrawal_confirmation_check is postgres-owned SECURITY DEFINER, empty search_path, but EXECUTE is not granted to service_role/authenticated/anon; function still uses legacy role fallback. Find actual caller/writer before deciding safe repair.
+- initiate_trade_with_escrow is authenticated/service_role only and validates caller identity, ad active, no self-trade, payment allowlist, asset, KYC, eligibility and idempotency; SELL ads fail closed pending per-ad inventory. But service-role branch retains legacy auth.role()/current_setting fallback and no canonical global kill switch/exact network gate in live definition. Local migration not applied.
+- Report: local-audit-logs/STAGELI-PRODUCTION-RPC-VIEWS-ATTACHMENTS-AUDIT-20261220.md.
+- No production writes, grants, policies, secrets, financial operations or deployment. Mainnet remains blocked; keep all financial controls closed and require non-admin PG17 runtime rehearsals before migration application.
+
+- Follow-up source correlation corrected attachment assessment: active upload/download path uses authenticated API participant/admin checks, service-role metadata in `trade_files`, and Backblaze B2 object storage with an authenticated media proxy; it does not use the Supabase `trade-attachments` bucket or legacy `trade_attachments` table. `trade_files` is service_role-only with RLS and uploader policy; this matches the server route's explicit participant checks. Keep unused private Supabase bucket locked; no need to add client policies to the legacy table.
+- Local source search found no runtime app callsite for `schedule_withdrawal_confirmation_check`; references were limited to generated types, migrations and SQL preflight. Treat as dead legacy RPC pending proof of a writer; do not grant EXECUTE.
+- Corrected Stage LI report to reflect B2 active path and avoid falsely classifying attachments as blocked by Supabase Storage policies.
+
+
+## Stage LII - trade RPC kill-switch and worker JWT migration reconciliation - 2026-12-20
+
+- Production migration ledger is 370 rows, latest `20261218122210`; target hardening migrations `20261219200000`, `20261220250000`, `20261220260000`, `20261220270000`, `20261220300000` are absent.
+- Live `initiate_trade_with_escrow` remains postgres SECURITY DEFINER / empty search_path / authenticated+service_role only; anon denied. Legacy `current_setting('role', true)` service-role fallback remains; canonical global kill-switch marker/check is absent.
+- Production global kill switch is true and legacy `prevent_new_trades` is also true, so trade creation is presently blocked by the legacy control. The canonical kill switch is nevertheless not independently enforced at the privileged RPC boundary. Do not misreport this as current trade availability.
+- Local migration `20261220260000` adds a row-locked, fail-closed canonical kill-switch check to the exact trade RPC signature while preserving existing controls and ACL. Local migration `20261219200000` hardens exact trade RPC service-role fallback to signed JWT role only. No chain-network check is appropriate in trade initiation because its request/ad input specifies asset, not chain; deposit/withdrawal network gates remain separate.
+- Static tests: 10/10 passed across trade kill-switch, JWT migration and trusted-caller contract tests.
+- Disposable PG17 tests: 2 skipped by safety guard because connected Windows identity is administrator. Zero runtime passes; do not count as rehearsal success.
+- `git diff --check` passed; branch and HEAD unchanged. Report: `local-audit-logs/STAGELII-TRADE-RPC-KILL-SWITCH-MIGRATION-RECONCILIATION-20261220.md`.
+- No production writes, migration application, grants, settings, deployment or financial activity. Keep global kill switch on, `prevent_new_trades=true`, deposits/withdrawals disabled. Require complete migration reconciliation and standard non-admin PG17 rehearsals before controlled migration application.
+
+
+## Stage LIII - internal transfer RPC and escrow control reconciliation - 2026-12-20
+
+- Read-only production audit: execute_internal_transfer is postgres-owned SECURITY DEFINER, empty search_path, service_role-only; anon/authenticated denied. It checks legacy emergency_mode and prevent_transfers but has no canonical platform_settings.global_kill_switch_active check.
+- Production global kill switch remains TRUE; prevent_new_trades and prevent_withdrawals remain TRUE. Migration ledger 370 rows, latest 20261218122210; local 20261220270000 gate migration is not applied and live function has no marker.
+- Local 20261220270000 migration preflights exact signature/owner/SECDEF/search_path/ACL and adds a row-locked fail-closed global kill-switch check while preserving ACL. It must not be applied until migration reconciliation and successful non-admin PG17 runtime rehearsal.
+- release_trade_escrow and resolve_trade_dispute remain postgres-owned SECURITY DEFINER, empty search_path, service_role-only with active-admin identity validation. Do not indiscriminately block escrow settlement/recovery with the kill switch; ensure authorized, audited refunds/releases remain available to avoid stranding locked customer funds.
+- Static tests: 17/17 passed. Disposable PG17 runtime rehearsal: 1 skipped because the connected Windows identity is administrator; not a runtime pass.
+- No production writes, RPC execution, grants, settings, deployment or financial activity. Branch/HEAD unchanged. Report: local-audit-logs/STAGELIII-INTERNAL-TRANSFER-RPC-GATE-RECONCILIATION-20261220.md.
+- Mainnet remains NOT READY; keep global kill switch ON and all deposit/withdrawal controls closed.
+
+
+## Stage LIV - privileged financial RPC and hardening migration reconciliation - 2026-12-20
+
+- Read-only broad inventory found many service_role-only SECURITY DEFINER financial/wallet RPCs still containing current_setting('role', true) fallback. Examples span deposit/sweep, withdrawal confirmation/receipt, nonce allocation, reconciliation and internal-transfer validation. A GUC string alone does not prove exploitability; exact callsite/body review is required.
+- Production migration ledger remains 370 rows, latest 20261218122210. Nine relevant hardening versions 20261219200000, 20261219201000, 20261219203000, 20261219204000, 20261219205000, 20261220250000, 20261220260000, 20261220270000, 20261220300000 are all unapplied.
+- Local 20261219205000 targets 30 deposit/sweeper RPCs; 20261219203000 targets 14 withdrawal worker RPCs; 20261219204000 targets four reservation RPCs; 20261220300000 covers withdrawal request/idempotent wrapper/claim/admin approval with network gates. Separate trade/internal transfer/deposit credit runtime-control migrations remain necessary.
+- Active source callsites also use custody secret getters, provider probe, wallet/withdrawal reconciliation and admin wallet adjustment/governance RPCs. These need exact full-body review; do not assume existing auth.role() text proves the GUC fallback is removed. assign_missing_profile_wallet_indexes has no direct runtime caller found and should remain quarantined until proven otherwise.
+- Tests: 26/26 static tests passed; custody vault integration initially failed due wrong plain-node TypeScript runner, then correct `npx tsx --test` passed 10/10. Combined confirmed assertions 36/36. No PG17 rehearsal in this stage.
+- No production writes, RPC execution, migration, grants, settings, secrets or deployment. No source edits. Branch/HEAD unchanged. Report: local-audit-logs/STAGELIV-PRIVILEGED-FINANCIAL-RPC-RECONCILIATION-20261220.md.
+- Mainnet remains NOT READY. Keep global kill switch on and deposits/withdrawals disabled. Next inspect exact active custody secret/provider/admin RPC bodies and callsites, then complete migration order and successful non-admin PG17 rehearsals.
+
+
+## Stage LV - privileged RPC caller review and withdrawal-governance full-admin hardening - 2026-12-20
+
+- Audited eight live privileged RPCs and active callers. All eight are postgres-owned SECURITY DEFINER with empty search_path and exact service_role-only EXECUTE; anon/authenticated denied.
+- Reviewed custody secret retrieval: fixed ten-secret allowlist, duplicate Vault row rejection, server-only application module, production refusal of exportable mnemonic/private-key reads. Provider probe configuration returns fixed endpoint URLs only, excluding signing material and Tron API credential. Wallet-cron runner verifies timestamped one-time HMAC before lease claim and runs read-only reconciliation/probes.
+- Admin split settlement route and SQL both verify Superadmin; route rejects Support Admin. Admin withdrawal governance server action rejects Support Admin, but live RPC relied on legacy broad is_active_admin_identity. Live admin balance RPC also retains broad legacy profile/app-metadata identity; local 20261219214000 full-admin hardening migration remains unapplied.
+- Added exact-signature migration 20261220310000_harden_admin_withdrawal_governance_full_admin.sql: serialized Support Admin grant check, canonical is_active_full_admin_actor predicate, exact source preflight and postconditions, preserves service_role-only function contract.
+- Added tests/withdrawal-governance-full-admin-hardening.test.mjs. Focused combined test batch 25/25 passed; new migration-specific tests 4/4 passed. Prettier test formatting and git diff --check passed. No PG17 runtime rehearsal completed.
+- Local migration inventory 681 files / 681 unique prefixes. Live migration ledger remains 370, latest 20261218122210. Branch/HEAD unchanged (wayones/full-app-production-closure-20261219, e603e365a2a8c91f3158c94e08f4527e44ff31c5).
+- No production writes, RPC execution, migration application, grants, secret reads, financial activity, deployment, commit or push. Mainnet remains NOT READY; keep global kill switch on and deposits/withdrawals disabled.
+- Report: local-audit-logs/STAGELV-PRIVILEGED-RPC-CALLER-AND-ADMIN-IDENTITY-REVIEW-20261220.md.
+
+## Stage LVI - local release verification and PostgreSQL 17 harness repair - 2026-12-20
+
+- Focused security/migration contracts: 75/75 passed; P2P safety: 16/16 passed.
+- `npm run typecheck`, worker build (682 KB), Next.js production build (31/31 static pages), and `npm run test:production-hardening` passed. The production-hardening command completed with exit code 0; its displayed test groups total 266 passed, 0 failed.
+- Migration inventory: 681/681 unique valid versions; `git diff --check` passed. Existing ESLint warnings remain.
+- Repaired four PG17 rehearsal harness defects: missing `readFileSync` imports in three files and premature pool connections in worker-JWT, maintenance-cron and withdrawal-network rehearsals. All four modified rehearsal files pass `node --check`.
+- Registered all 34 `.pg17.mjs` rehearsals in `test:pg17`. Command loaded all 34 and exited 0, but 34/34 were skipped by the intentional elevated-Windows-token guard. This is not a runtime rehearsal pass; do not bypass the guard.
+- Read-only live verification: production ledger 370 rows/latest `20261218122210`; global kill switch true; withdrawals and UTXO withdrawals false; wallets, wallet_assets and ledger_entries all zero. Staging ledger remains 9 rows/latest `20261216072848` and is not production-equivalent.
+- No production writes, migration application, settings/ACL/secret changes, deployment, commit or push. Existing dirty worktree preserved.
+- Report: `local-audit-logs/STAGELVI-LOCAL-RELEASE-VERIFICATION-AND-PG17-HARNESS-REPAIR-20261220.md`.
+- Next: execute all 34 rehearsals under a standard non-admin Windows identity, then continue production-only ledger/source reconciliation and remaining signer/KYT/Didit/backup/worker blockers. Mainnet remains NOT READY; all financial controls remain closed.
+
+## Stage LVII - maintenance automation and Vault fail-closed hardening - 2026-12-20
+
+- Read-only production cron inventory: 5 active, 3 inactive. No P2P restriction-expiry, GCRA purge, or account-deletion finalizer/media-cleanup job exists. All three financial dispatch jobs remain inactive.
+- Confirmed pg_cron 1.6.4 and Vault 0.3.1; maintenance RPCs are postgres-owned SECURITY DEFINER with empty search_path and expected service-role/postgres-only ACL boundaries.
+- Fixed local account-deletion automation weakness: Vault row existence alone is insufficient. Updated migration `20261220290000_schedule_wayones_maintenance_jobs.sql` so the finalizer, media-cleanup scheduler and cron precondition require non-empty trimmed `paxones_app_url` and `paxones_cron_secret` values. Preserved postgres-only ownership/EXECUTE grants.
+- Focused maintenance/trade/transfer/withdrawal tests: 20/20 passed; maintenance contract tests 4/4 passed; production-hardening suite completed successfully; migration inventory 681/681 valid unique prefixes; JS test Prettier and git diff --check passed.
+- Prettier has no SQL parser configured in this checkout; SQL formatting could not be checked with that tool. No SQL runtime test was attempted.
+- No production changes, Vault secret reads, migrations, cron schedules, deployments or financial operations. Production ledger remains 370/latest `20261218122210`; global kill switch remains ON and network deposit/withdrawal flags remain closed.
+- Report: `local-audit-logs/STAGELVII-MAINTENANCE-AUTOMATION-VAULT-FAIL-CLOSED-HARDENING-20261220.md`.
+- Next: run the maintenance migration and all PG17 rehearsals under a standard non-admin Windows identity; independently verify signed media-cleanup endpoint and retry behavior before adding Vault secrets. Continue full migration reconciliation. Mainnet remains NOT READY.
+
+
+## Stage LVIII - account-deletion maintenance migration syntax and contract repair - 2026-12-20
+
+- Reviewed account-deletion cleanup route, worker authentication, queue retry semantics and maintenance migration.
+- Fixed invalid CREATE FUNCTION syntax in local migration 20261220290000: removed premature semicolons before the AS bodies while preserving postgres-only security boundaries.
+- Corrected stale worker-auth contract assertions to match the dedicated ACCOUNT_DELETION_CLEANUP_SECRET and shared verifyWorkerAuth implementation; added regression coverage for the SQL declaration syntax.
+- Confirmed failed cleanup queue rows remain incomplete and are retried on later invocations. Noted that the route lacks an atomic queue claim/lease; concurrent manual invocations could duplicate processing. Do not invoke concurrently until guarded or lease-based.
+- Focused tests: 10/10 passed. npm run test:production-hardening passed; npm run typecheck passed; migration inventory 681/681 valid unique prefixes; git diff --check passed.
+- All 34 PG17 rehearsals remain gated because the only enabled local Windows account is an Administrator. No bypass or account creation.
+- Production read-only verification: ledger 370/latest 20261218122210; cron 5 active/3 inactive; global kill switch true; withdrawals and UTXO withdrawals false.
+- No production changes, secrets, cron changes, migrations, deployment, commit or push. SQL runtime rehearsal remains pending.
+- Report: local-audit-logs/STAGELVIII-ACCOUNT-DELETION-MAINTENANCE-MIGRATION-REPAIR-20261220.md.
+- Mainnet remains NOT READY; all financial release controls remain closed.
+
+
+## Stage LIX - account-deletion cleanup queue lease and retry hardening - 2026-12-20
+
+- Added migration 20261220320000 with service_role-only claim RPC using FOR UPDATE SKIP LOCKED, per-row UUID leases, bounded batch/lease durations, attempt counts and an availability index.
+- Reworked account-deletion cleanup POST route to claim through the RPC and fence completion/failure writes by user_id + exact lease token. Failed items release their lease for retry; abandoned work becomes claimable after expiry.
+- Added five static lease/security contract tests and registered them in npm run test:production-hardening.
+- Expanded the existing PG17 maintenance rehearsal for concurrent disjoint claims, lease expiry/reclaim, attempt increments, token rotation, role denial and stale-token fencing.
+- Verification: focused tests 15/15 passed; npm run test:production-hardening passed; npm run typecheck passed; rehearsal JavaScript syntax check passed; migration inventory 682/682 valid unique prefixes; git diff --check passed.
+- Expanded PG17 runtime rehearsal remains skipped by the explicit non-admin guard because the only enabled local Windows identity is an Administrator. Do not bypass.
+- No production migration, secret, cron, deployment, commit, push, B2 deletion or financial operation. Account-deletion automation remains dormant.
+- Report: local-audit-logs/STAGELIX-ACCOUNT-DELETION-CLEANUP-LEASE-HARDENING-20261220.md.
+- Mainnet remains NOT READY. Keep financial release controls closed.
+
+
+## Stage LX - account-deletion cleanup error minimization and regression verification - 2026-12-20
+
+- Changed account-deletion cleanup queue failure persistence to a fixed generic diagnostic rather than arbitrary provider/SDK error text; added a regression test.
+- Verification: `npm run typecheck` passed; focused cleanup/maintenance/secret tests 16/16 passed; full `npm run test:production-hardening` passed (exit 0, 56.81s); migration inventory 682/682 valid unique prefixes with no duplicates; `git diff --check` passed.
+- PostgreSQL 17 runtime rehearsal remains blocked by the explicit guard because the active local Windows identity is an enabled Administrator. No bypass was attempted.
+- No production/staging migration, secrets, cron, deployment, B2 deletion, user data, financial action, commit, or push. Account-deletion automation remains dormant; financial release controls remain closed.
+- Report: `local-audit-logs/STAGELX-ACCOUNT-DELETION-CLEANUP-ERROR-MINIMIZATION-20261220.md`.
+- Mainnet remains NOT READY.
+
+
+## Stage LXI - live production migration reconciliation and security gate refresh - 2026-12-20
+
+- Refreshed read-only production/staging Supabase state. Production has 370 migration records (latest 20261218122210); staging has 9 (latest 20261216072848).
+- Generated corrected 682-local/370-production mapping: 339 exact version matches, 27 timestamp/name matches requiring semantic verification, 107 pre-bootstrap files, 4 zero-byte placeholders, 205 local-only files requiring classification, and 4 production-only records. CSV: docs/release/migration-reconciliation-20261220.csv.
+- Production security advisors report 18 authenticated-executable SECURITY DEFINER functions, insufficient MFA options, and leaked-password protection disabled. Read-only ACL review confirms anon is denied; 16 functions have empty search_path and two MFA helpers do not. Do not blanket-revoke; local hardening migrations remain unapplied.
+- Production global kill switch is ON; withdrawals and UTXO withdrawals are OFF; prevent_new_ads/trades/transfers/withdrawals are true. Emergency and maintenance mode are false. Wallets, wallet_assets, ledger_entries, onchain_deposits and pending account-deletion cleanup queue counts are zero.
+- Financial cron jobs 17/18/19 remain inactive. Production account-deletion queue lacks lease columns required by the latest local worker route.
+- No database writes, migration applications, secret/auth/cron changes, deployment, B2 operations, financial action, commit or push. Mainnet remains NOT READY.
+- Report: local-audit-logs/STAGELXI-LIVE-PRODUCTION-MIGRATION-AND-SECURITY-REFRESH-20261220.md.
+
+
+## Stage LXII - live Didit KYC, AML, webhook and billing verification - 2026-12-20
+
+- Read-only Didit inspection confirmed Gogoanim live app identity metadata incomplete, live KYC workflow version 5 published at $0.65/session (within $0.70 cap), AML/adverse media/ongoing monitoring enabled, and white-label disabled.
+- Didit workflow response_attributes remains null (all feature data returned); current workflow is non-editable and no response-attributes setter is exposed by the connected tools. Data minimization is NOT ready.
+- Transactions product enabled but 0 transaction-monitoring rules; separate PEP/sanctions coverage not independently evidenced. Compliance profile absent.
+- Live webhook destination remains disabled, v3, status.updated/data.updated, 0 deliveries; do not enable until current deployed endpoint, migrations and DIDIT_WEBHOOK_SECRET are verified.
+- Didit balance $10 with $10 monthly free credit remaining, no auto-refill/payment method; current $0.65 workflow credit covers at most 15 full sessions/month. No sessions or billable tests were created.
+- No Didit configuration, profile, workflow, webhook, or billing mutation. Mainnet remains NOT READY.
+- Report: local-audit-logs/STAGELXII-LIVE-DIDIT-KYC-AML-WEBHOOK-BILLING-20261220.md.
+
+
+## Stage LXIII - Render production deployment, environment-key and B2 fallback audit - 2026-12-20
+
+- Live Render wayones service remains Free, main branch, one Singapore instance, latest live commit 445458fd (2026-12-12), no health-check path; /api/health and /api/ready exist in the current main commit. No deploy or service config change.
+- Service-level env key names: Didit keys present; KYT endpoint/provider present but API key absent from service-level list; signer endpoint/HMAC/key ID absent from service-level list; B2 credentials/bucket/private-encryption keys absent. Env-group variables are not included in the key listing, so group injection remains unverified; runtime B2 logs confirm not configured.
+- Legacy exportable wallet private-key/mnemonic variable names remain configured; values were not read. Do not remove until non-exportable signer migration and deployed code dependency are verified.
+- Runtime logs show deposit provisioning fail-closed and B2 configuration errors. Current main commit falls back to data-URI avatar persistence when B2 upload fails; local branch has fail-closed B2 behavior. Read-only aggregate found one profile with a data URI; no user content/ID read.
+- No Render/env/database/B2/financial mutations or deploy. Mainnet remains NOT READY.
+- Report: local-audit-logs/STAGELXIII-RENDER-PRODUCTION-AND-B2-FALLBACK-AUDIT-20261220.md.
+
+
+## Stage LXIV - custody signer and on-chain KYT architecture audit - 2026-12-20
+
+- Confirmed local Rust DKLs23 2-of-3 signer architecture exists, but production peer configuration unconditionally fails with CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED until a real vendor HSM/managed-KMS share-wrapping provider is implemented. Rust toolchain unavailable on connected Windows device; Rust tests not run.
+- TypeScript MPC gateway explicitly describes itself as a reference verifier/test harness, not the production HSM signer. Render workspace inventory did not show dedicated custody gateway/peer services. No witnessed DKG or 3-host ceremony.
+- Source-controlled production release gates remain false for both non-exportable signer and on-chain KYT; env vars cannot override them.
+- KYT source uses /v2/enrich + server-verified chain evidence and blocks deprecated /v1/tx-enrich in production. BTC/ETH/BSC/TRON supported in mapping; LTC fails closed. PublicAML OpenAPI snapshot makes API key optional for reads but it removes rate limits and unlocks own labels; no live screening call made.
+- Correct-runner signer/KYT targeted suite: 33/33 passed; npm run typecheck passed; git diff --check passed. Initial Bun direct invocation had test-runner resolution errors; proper tsx runner passed all 33. Mock test broadcast logs did not represent real broadcasts.
+- No deployment, key ceremony, secret, provider call, DB change, migration, financial action, commit or push. Mainnet remains NOT READY.
+- Report: local-audit-logs/STAGELXIV-CUSTODY-SIGNER-AND-KYT-ARCHITECTURE-AUDIT-20261220.md.
+
+
+## Stage LXV - signer provider feasibility and KYT provider assessment - 2026-12-20
+
+- Confirmed Rust production peer startup intentionally fails with CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED; only local test file/env ShareKek loading exists. No production KMS/HSM share-unsealing adapter is wired.
+- Clarified the missing primitive is the peer share envelope KEK unsealing boundary, not necessarily a secp256k1 transaction-signing key. A future implementation must explicitly decide whether KEK plaintext may enter peer process memory or must remain inside an HSM.
+- Verified provider economics: AWS customer-managed KMS keys are $1/key/month and asymmetric operations are excluded from the 20,000-request free tier; Google Cloud KMS requires billing and HSM is billable; Oracle Always Free requires a card, has no SLA and does not provide four independent custody domains. No verified $0/no-card production custody topology found.
+- Reviewed PublicAML current public docs and source integration: keyless /v2/enrich supports BTC/ETH/BSC/TRON; optional API key raises rate limits (PublicAML press page states 1,000 requests/hour for Basic Key). No public contractual SLA verified. Existing code composes server-verified chain transaction evidence with scored participant records and rejects deprecated /v1/tx-enrich; LTC remains fail-closed.
+- Re-ran targeted custody/KYT tests with npx tsx --test: 22 passed, 0 failed, 0 skipped. Fixture logs referencing broadcast/gas funding were mocked; no real chain or financial operation occurred.
+- No production/staging changes, KMS/provider accounts, PublicAML account/API calls, secrets, migrations, deployment, key ceremony, financial action, commit or push. Existing dirty worktree preserved.
+- Report: local-audit-logs/STAGELXV-SIGNER-PROVIDER-FEASIBILITY-AND-KYT-PROVIDER-ASSESSMENT-20261220.md.
+- Mainnet custody and on-chain KYT remain NOT READY; keep financial release controls closed.
+
+
+## Stage LXVI - production migration dependency and safety reconciliation - 2026-12-20
+
+- Refreshed live production and staging migration ledgers read-only: production PostgreSQL 17.6 has 370 records through 20261218122210; staging has 9 records through 20261216072848. Local inventory 682 valid unique SQL prefixes.
+- Revalidated reconciliation categories: 339 exact matches, 27 timestamp/name matches, 107 pre-bootstrap baselines, 4 zero-byte placeholders, 205 local-only requiring classification, 4 production-only unmapped. Of 27 name matches, verified the live AAL2 restrictive policies for local 20261219211000 mapped to production 20261218122210; 26 still need semantic comparison.
+- Found material production custody hardening gap: custody_signer_operations is RLS/FORCE RLS, 0 rows, but service_role still has direct INSERT/UPDATE and status default is SIGNED. The audit/approval/attestor tables and durable columns are absent. Apply only after rehearsing 20261219100000-19160000 in order, then 20261220240000 RPC-only write boundary; keep signer gate false.
+- Verified 20 Dec migration preconditions read-only: deposit, trade, transfer, legacy escrow, feedback/UTXO, maintenance RPC, withdrawal network and full-admin governance dependencies exist; account-deletion lease columns are still absent.
+- Wallet cron HMAC preflight is satisfied: Vault URL/API key/token present, active wallet_cron_auth hash pair valid; two existing jobs active with legacy token header; pg_net request queue is empty. Migration 20261220231000 remains unapplied pending PG17 rehearsal.
+- Maintenance cron migration would add P2P expiry, GCRA purge and daily account-deletion finalizer. Account-deletion secrets paxones_app_url/paxones_cron_secret are absent and pending/due deletion counts are zero. Do not configure these secrets until 20261220320000 and the compatible route are deployed.
+- Production controls remain locked: global kill switch ON; withdrawals/UTXO withdrawals OFF; prevent ads/trades/transfers/withdrawals true; zero active financial cron jobs; 5 total active cron jobs.
+- Verification: npm run test:production-hardening passed 306/306; npm run typecheck passed; git diff --check passed. npm run test:pg17 loaded 34 rehearsals but all 34 correctly skipped due enabled Windows Administrators token; no bypass.
+- No production/staging DDL, migrations, cron changes, secrets, deployments, key ceremonies, financial operations, commits or pushes. Existing dirty worktree preserved (76 dirty files).
+- Report: local-audit-logs/STAGELXVI-PRODUCTION-MIGRATION-DEPENDENCY-AND-SAFETY-RECONCILIATION-20261220.md.
+- Mainnet remains NOT READY; keep all financial release controls closed.
+
+
+## Stage LXVII - production migration crosswalk and live object verification - 2026-12-20
+
+- Refreshed production migration ledger read-only: 370 rows through 20261218122210. Local inventory remains 682 SQL files and the reconciliation CSV counts remain 339 exact, 27 timestamp/name, 107 pre-bootstrap, 4 zero-byte, 205 local-only and 4 production-only unmapped.
+- All 27 timestamp/name matches have a corresponding production ledger name. The AAL2 mapping is the only one with prior direct live-policy semantic validation; the other 26 are not yet cleared solely by matching names.
+- Analyzed the 169 older Oct/Nov local-only files against production migration names: 62 filename-token candidates (46 exact normalized title, 4 close, 12 weaker) and 107 without a strong title candidate. Candidate crosswalk is discovery evidence only; no migration was reclassified or treated as equivalent.
+- Read-only live catalog checks for the expected objects from the 27 mapped migrations: 37/37 expected functions, 16/16 expected tables and 10/10 enforcement triggers were present; all 10 triggers enabled. Relevant RLS policies were present; inspected SECURITY DEFINER functions deny anon EXECUTE. This confirms object presence/current ACL signals, not full historical SQL equivalence or all behavioral invariants.
+- Critical custody gap reconfirmed: production custody_signer_operations still permits service_role direct INSERT/UPDATE and defaults status to SIGNED; audit/approval/attestor durable schema is absent. Do not activate signer; rehearse 20261219100000-20261219160000 then 20261220240000 before any production rollout.
+- PG17 binaries exist but the connected Windows identity has enabled local Administrators membership; Docker/Podman unavailable and WSL not installed. Harness skip guard preserved. No existing local PostgreSQL service was repurposed because isolation/data ownership are unverified.
+- No production/staging DDL, migration, cron, secret, deployment, financial action, commit, push, checkout, reset or stash. Existing dirty worktree preserved.
+- Report: local-audit-logs/STAGELXVII-PRODUCTION-MIGRATION-CROSSWALK-20261220.md.
+- Mainnet remains NOT READY; keep all financial release controls closed.
+- Stage LXVII verification: `npm run test:production-hardening` passed (298 tests across 25 groups; edge-worker typecheck/build included), `npm run typecheck` passed, and `git diff --check` passed. Branch/HEAD unchanged and 76 dirty entries preserved.
+- Additional PG17 environment check: only enabled local interactive user `theki` is in Administrators; all built-in/local fallback users are disabled. Existing PostgreSQL service runs as NetworkService on its own data directory, but isolation/ownership for disposable workloads is unverified; it was not modified or used.
+
+
+## Stage LXVIII - custody rollback evidence preservation - 2026-12-20
+
+- Found and corrected a custody rollback defect: the prior helper disabled the append-only audit trigger, rewrote historical audit events, dropped approval/replay evidence tables and removed attestation metadata. The revised helper removes later executable authorization/attestation RPCs but preserves audit, approval, replay and operation evidence, keeps status/event domains widened, and revokes direct service_role DML from archived approvals.
+- Expanded the disposable custody PG17 rehearsal to test direct audit UPDATE/DELETE rejection, evidence row-count preservation across rollback, approval read-only ACLs, audit trigger continuity and forward re-application. Added a static rollback contract test.
+- node --check passed; node --test tests/custody-schema-migration-preflight.test.mjs: 7/7 passed; npm run test:production-hardening passed; npm run typecheck passed; git diff --check passed (LF-to-CRLF warnings only).
+- Full PostgreSQL 17 runtime custody rehearsal remains pending. The test harness blocks an administrator token; a Windows restricted-token probe awaits user confirmation in the Desktop Commander UI. No alternate account, scheduled task, repository ACL change, production/staging write, migration, secret, deployment or financial operation was created/performed.
+- Mainnet remains NOT READY; keep financial release controls closed. Report: local-audit-logs/STAGELXVIII-CUSTODY-ROLLBACK-IMMUTABILITY-HARDENING-20261220.md.
+
+
+## Stage LXIX - account-deletion cleanup retry backoff and rehearsal repair - 2026-12-20
+
+- Added `next_attempt_at` to the account-deletion cleanup queue; claims now skip work until due. Added a partial due-retry index and bounded exponential retry backoff (30 seconds doubling per attempt, maximum one hour); success clears the retry deadline.
+- Made the attempt-count constraint idempotent and updated the PG17 rehearsal to apply the migration twice, test future/due retry eligibility, and use session-scoped JWT role claims after transaction boundaries.
+- Focused cleanup tests 6/6 PASS; `npm run test:production-hardening` PASS (67.46 seconds); `npm run typecheck` PASS; focused ESLint PASS; PG17 rehearsal syntax PASS; `git diff --check` PASS.
+- Full PostgreSQL 17 runtime rehearsal remains NOT RUN because the connected Windows identity has the enabled Administrators group. Safety guard preserved; no elevation or bypass. No production/staging mutation, migration, secret, deployment, commit, or push.
+- Mainnet remains NOT READY; keep financial/P2P controls closed. Report: `local-audit-logs/STAGELXIX-ACCOUNT-DELETION-RETRY-BACKOFF-20261220.md`.
+
+
+## Stage LXX - maintenance migration dependency guard and live production cross-check - 2026-12-20
+
+- Found that migration `20261220290000` could schedule account-deletion media cleanup and anonymize due profiles before later migration `20261220320000` installed the atomic lease RPC and lease/retry columns. Added fail-closed dependency checks to both scheduler and finalizer; require the claim RPC to be postgres-owned SECURITY DEFINER, empty-search-path, service_role-only, plus all four lease columns.
+- Extended maintenance PG17 rehearsal to prove due profiles remain pending and media cron stays inactive until the lease migration is applied; after the lease migration, verifies queue-before-anonymization and worker scheduling. Static contract covers the dependency/security guard.
+- Focused maintenance/cleanup tests 12/12 PASS; broader migration-contract suite 49/49 PASS; `npm run test:production-hardening` PASS (70.59 seconds); TypeScript PASS; rehearsal JS syntax PASS; ESLint on changed JS test files 0 errors/1 warning; `git diff --check` PASS.
+- `npm run test:pg17`: 34/34 runtime rehearsals SKIPPED because current Windows identity has enabled local Administrators membership. No guard bypass, elevation, alternate identity, or use of existing PostgreSQL service.
+- Read-only production refresh: Supabase project ACTIVE_HEALTHY PostgreSQL 17.6.1.166; 370 migration rows through `20261218122210`; cleanup lease columns 0/4 and claim RPC absent; no active WayOnes maintenance jobs among checked names. Production custody signer table still allows service_role INSERT/UPDATE and defaults status to SIGNED; signer audit/approval/replay tables absent. Current advisors: 18 authenticated SECURITY DEFINER warnings, MFA options warning, leaked-password protection warning, and four RLS/no-policy notices; do not blanket-revoke the reviewed functions.
+- No production/staging writes, migration applications, cron changes, secrets, deployments, commits, or pushes. Mainnet NOT READY; keep financial release controls closed. Detailed evidence: `local-audit-logs/STAGELXX-MAINTENANCE-MIGRATION-DEPENDENCY-GUARD-20261220.md`.
+
+
+## Stage LXXI - custody signer column-privilege boundary hardening - 2026-12-20
+
+- Found that table-level ACL checks do not prove the absence of PostgreSQL column-level grants. Hardened the signer RPC-only migration with preflight checks rejecting browser-role column access and postflight checks rejecting service-role column writes/REFERENCES plus all browser column access. Unexpected grants abort the transaction.
+- Expanded the custody migration contract test to cover the new column-privilege checks. Focused contract: 7/7 PASS. npm run test:production-hardening: PASS (55.46 seconds). npm run typecheck: PASS. ESLint: 0 errors/1 existing dynamic-filename warning. git diff --check: PASS.
+- Full PG17 runtime migration rehearsal remains blocked by the enabled Windows Administrators token. The existing PostgreSQL 17 Windows service was observed but not used or modified. No guard bypass, elevation, alternate account, production/staging mutation, secret, deployment, commit or push.
+- Production was not changed; the last read-only state still shows service_role direct signer-table DML and the unsafe SIGNED default, with the durable signer evidence schema absent. Mainnet NOT READY; keep financial release controls closed.
+- Report: local-audit-logs/STAGELXXI-CUSTODY-SIGNER-COLUMN-PRIVILEGE-HARDENING-20261220.md.
+
+
+## Stage LXXII - monotonic custody signer lifecycle enforcement - 2026-12-20
+
+- Found that the prior signer outcome RPC did not enforce a forward-only lifecycle and could accept backward/repeated transitions; it also accepted duplicate peer IDs toward quorum and did not require complete signed-envelope evidence for SIGNED.
+- Added 20261220330000_enforce_monotonic_custody_signer_transitions.sql: strict RESERVED/SIGNING/SIGNED/BROADCASTED/CONFIRMED progression; terminal failure/expiry behavior; expiry enforcement; required tx hash, envelope SHA-256, signing session and distinct positive peers; immutable tx/envelope/session evidence; failure reason requirement; transaction-wrapped owner/security/ACL postflight checks.
+- Narrowed TypeScript outcome statuses so EXPIRED/RETIRED use the dedicated retirement RPC. Extended custody PG17 rehearsal with adversarial transition/evidence checks and idempotent application of the new migration.
+- Custody migration contract: 8/8 PASS after final edits. npm run typecheck: PASS. Rehearsal syntax: PASS. npm run test:production-hardening: PASS (58.60 seconds) with transition implementation/rehearsal additions before final wrapper-only checks; focused contract rerun after final wrapper/postflight edits: 8/8 PASS. git diff --check: PASS.
+- Full PG17 runtime rehearsal skipped because current Windows identity has enabled Administrators membership. No guard bypass and no use of the existing PostgreSQL service. No production/staging mutation, migration, secret, cron, deployment, commit or push.
+- Production signer remains unsafe and unchanged; direct service_role DML and SIGNED default still present in last read-only snapshot. Mainnet NOT READY; financial release controls stay closed.
+- Report: local-audit-logs/STAGELXXII-MONOTONIC-CUSTODY-SIGNER-LIFECYCLE-20261220.md.
+
+
+## Stage LXXIII - authoritative custody approval concurrency audit - 2026-12-20
+
+- Reviewed approval recording/revocation/consumption, Support Admin actor mutex usage, withdrawal policy lock ordering, replay handling and attestor post-RPC behavior.
+- Found the authoritative approval consumer had lost the per-actor mutex used by administrator-role mutations. Added local migration `20261220340000_serialize_custody_approval_consumption.sql` to acquire candidate approver mutexes in sorted UUID order BEFORE approval row locks, then recheck current role eligibility while serialized. Added the migration to the custody PG17 rehearsal and a focused contract test.
+- Confirmed quorum insufficiency raises inside the same SQL statement, so partial approval consumption rolls back. Identified a separate unresolved failure window: after the RPC commits consumed approvals, TypeScript still validates the returned snapshot and signs the attestation; a post-RPC exception can permanently burn approvals. No unsafe unconsume bypass was introduced. A proper two-phase reservation/finalization or bounded audited release protocol remains required.
+- Focused approval contract: 2/2 PASS; custody migration preflight: 8/8 PASS; TypeScript typecheck PASS; rehearsal syntax PASS; git diff --check PASS (LF/CRLF warnings only).
+- Custody PG17 runtime rehearsal correctly skipped (1 skipped) because the connected Windows token has enabled Administrators membership. Docker/Podman/PostgreSQL binaries unavailable; WSL not installed. No guard bypass, alternate identity, or use of shared PostgreSQL service.
+- No production/staging writes, migration, secrets, provider calls, deployments, financial operations, commits or pushes. Existing dirty worktree preserved.
+- Mainnet remains NOT READY; keep financial release controls closed. Report: `local-audit-logs/STAGELXXIII-AUTHORITATIVE-CUSTODY-APPROVAL-CONCURRENCY-20261220.md`.
+
+
+## Stage LXXIV - two-phase custody approval reservation and durable attestation - 2026-12-20
+
+- Replaced pre-signature permanent approval consumption with five-minute reservations in local migration `20261220350000_two_phase_custody_approval_reservations.sql`. Live reservations cannot be overwritten; expired reservations become eligible for retry. Existing sorted actor-mutex-before-approval-row lock order is preserved.
+- Added reservation transition guard and service-role-only finalization RPC. Finalization rechecks active full-admin/support eligibility and AAL2 freshness, verifies the exact reserved approval claims against the signed payload, persists the signed attestation in a forced-RLS/no-direct-grants table, and consumes the exact quorum atomically.
+- Added service-role-only durable attestation retrieval. The TypeScript attestor now validates and signs before finalization; if the finalizer acknowledgement is lost after commit, it retrieves the exact stored payload/signature, checks canonical bytes, and verifies the signature before returning. Pre-commit failures leave bounded expiring reservations, not consumed approvals.
+- PG17 rehearsal now applies the migration twice and on reapply, verifies reserve-before-consume, exact finalization, durable retrieval, idempotent retry, and table/RPC ACLs.
+- Tests: attestor adversarial 6/6 PASS; focused migration/lock-order contracts 14/14 PASS; `npm run test:production-hardening` PASS (57.03s); `npm run typecheck` PASS; rehearsal syntax PASS; ESLint 0 errors/4 existing dynamic-filename warnings; `git diff --check` PASS.
+- Disposable PostgreSQL 17 runtime rehearsal correctly skipped (1 skipped) by unchanged enabled-Windows-Administrators guard. No guard bypass or shared service use. The SQL migration is not runtime-proven and remains local-only.
+- No production/staging writes, migration applications, secrets, deployments, external provider calls, key ceremonies, financial operations, commits or pushes. Branch/HEAD unchanged; 86 dirty entries preserved.
+- Mainnet remains NOT READY; keep all financial release controls closed. Report: `local-audit-logs/STAGELXXIV-TWO-PHASE-CUSTODY-APPROVALS-20261220.md`.
+
+- Stage LXXIV final verification update: added append-only UPDATE/DELETE protection for persisted signed attestations and wired the new reservation/lock-order contract tests into `npm run test:production-hardening`. Final full hardening run passed in 54.78 seconds; final TypeScript typecheck and rehearsal syntax passed. PostgreSQL 17 runtime remains skipped by the unchanged non-admin guard.
+
+
+### Stage LXXV ΓÇö PostgreSQL 17 isolated runtime assessment (2026-12-20)
+- Inspected the connected Windows execution environment without changing machine security: current token is High Mandatory Level with enabled BUILTIN\Administrators membership; the existing PG17 rehearsal guard must remain in force.
+- PostgreSQL 17.12 binaries are installed locally, but Docker/Podman are absent and WSL is not installed. No already-provisioned non-admin isolated Linux environment was available.
+- Did not elevate, bypass the guard, create accounts/tasks, modify shared PostgreSQL services, or initialize a cluster under the privileged token.
+- npm run test:production-hardening: PASS (exit 0, 57.13s); npm run typecheck: PASS; git diff --check: PASS (line-ending warnings only).
+- node --test tests/rehearsal-mainnet-custody-signer.pg17.mjs: correctly SKIPPED by the unchanged non-admin guard (1 skipped, 0 runtime tests). SQL runtime proof is still outstanding.
+- Full evidence and next requirements: local-audit-logs/STAGELXXV-PG17-ISOLATED-RUNTIME-AVAILABILITY-20261220.md.
+- Mainnet remains NOT READY; financial release controls remain closed. No production/staging writes, migrations, secrets, cron, deployment, signing, broadcast, or financial action occurred.
+
+### Stage LXXV continuation ΓÇö hosted PostgreSQL 17 runtime and adversarial coverage
+- Added a minimal branch-scoped GitHub Actions workflow with read-only contents permission and an ephemeral Ubuntu 24.04 runner; no production secrets or Supabase connections.
+- Verified first hosted run 50564336771 on commit bf13852cabc8a92df26f551182e90f9862b7d83c: PostgreSQL 17.12 installed; 665/665 migration prefixes unique; selected approval/lock-order contracts passed; disposable PG17 custody migration rehearsal passed 1/1 with 0 skips.
+- Expanded local PG17 rehearsal with reservation expiry/reclaim, concurrent attempts, revocation-vs-finalization lock race, post-insert rollback, and lost-ack recovery cases. Node syntax check, focused contract suite (14/14), and diff check passed.
+- Updated branch rehearsal file in commit e1066adb2b3d8c269979cd1b3dce81cb5be3edbf. Awaiting/validating its second hosted PG17 run; added adversarial cases are not yet claimed as runtime-passed.
+
+### Stage LXXV ΓÇö signer migration repair discovered by real PG17
+- Hosted PG17 run 50564791514 exposed SQLSTATE 42601 in 20261220330000: malformed/truncated SIGNED evidence regexes plus stray duplicate SQL fragments after COMMIT. Rewrote the migration cleanly with tx-hash/envelope/session/quorum validation and transactional owner/grant postconditions.
+- Fixed expiry test fixture to satisfy the reservation-shape CHECK while moving reservation into the past.
+- Local focused contract suite 14/14, node syntax check, typecheck, and git diff --check passed. Remote branch migration/test updates committed; hosted run 50565171929 is pending/in progress.
+- Do not claim the new PG17 adversarial cases as passed until the hosted run finishes successfully.
+
+### Stage LXXV ΓÇö COMPLETE: isolated PostgreSQL 17 custody runtime proof (2026-12-20)
+- Hosted run 50565993189 on branch commit 804e371607e818ff4a82247d3e3681a0685ddb4f: PostgreSQL 17.12, 669/669 migration prefixes valid, contracts 4/4, custody rehearsal 1/1 PASS / 0 skipped / 0 failed.
+- Runtime-tested expired reservation reclaim, concurrent reservation contention, revocation-vs-finalization row-lock race, rollback after artifact insertion, lost-ack durable artifact recovery, idempotent migration apply, and forward reapplication.
+- Repaired malformed 20261220330000 signer migration; corrected the test fixture dependencies/IDs and expired-reservation fixture; synchronized the non-destructive rollback helper preserving approval/replay/audit evidence.
+- npm run test:production-hardening PASS (56.78s); npm run typecheck PASS; node --check PASS; git diff --check PASS. Full dependency audit: 5 moderate dev-only findings rooted in ESLint 8 and transitive packages; production-only audit 0.
+- Local HEAD e603e365 remains unchanged; remote branch head 804e3716; local branch behind 28 commits; 87 dirty entries preserved. No merge/rebase/stash/reset or local commit/push.
+- No production/staging writes or financial actions. Mainnet remains NOT READY; all financial release controls remain closed.
+- Next exact task: safely reconcile the 28 remote branch commits with the 87-entry local worktree without overwriting or discarding local progress, then continue production migration reconciliation and owner-side release blockers.
+
+### Stage LXXV exact-runtime rerun
+- Pinned hosted runner to Node 24.20.0 to match package.json. Run 50566408585 on commit abdc8863d98ff3442753f03b37de7fad4ad1b051: SUCCESS; PostgreSQL 17.12; 669 migration prefixes unique; contracts 4/4; disposable rehearsal 1/1 PASS, 0 skipped.
+- No EBADENGINE mismatch on the exact declared Node runtime. npm audit still reports 5 moderate dev-only findings rooted in ESLint 8/transitives; production-only audit remains 0.
+- Local branch now 29 commits behind remote; 87 dirty entries preserved. Do not merge/rebase until a safe separate-worktree reconciliation is prepared.
+### 2026-12-19 ΓÇö Custody schema migration safety corrections (execution pending)
+
+- Static review of the seven custody schema/approval/attestor migrations identified two migration-order hazards before production application.
+- In 20261219100000, the previous status-constraint loop dropped every CHECK constraint whose definition contained `status`. The live custody operations table has separate domain checks (status, network, asset and operation type). Replaced the wildcard loop with `DROP CONSTRAINT IF EXISTS custody_signer_operations_status_check`, preserving all unrelated checks.
+- In 20261219120000, the approval immutability trigger read NEW.revoked_by_user_id, but the column was previously added only by the next migration (19130000). Added the nullable FK-bound column to 19120000 and an idempotent ALTER TABLE ADD COLUMN IF NOT EXISTS before creating the trigger. 19130000 retains its idempotent ADD for forward compatibility.
+- Added tests/custody-schema-migration-preflight.test.mjs and registered it in test:production-hardening. It checks exact status-constraint scope, append-only audit event protections, approval revoke actor creation order, strict attestation preconditions, authoritative withdrawal policy and durable attestor replay boundaries.
+- **Verification status:** the last captured full test:production-hardening pass (65.05 seconds) occurred before these final two custody migration edits and before the new custody schema preflight test. The local Desktop Commander session subsequently hit its monthly usage cap, so the latest focused/full test process result cannot be retrieved. Do not count the new test or the final two migration edits as executed/passed until rerun. The migration files remain unapplied to production.
+
+No production database writes, migrations, ACL changes, secrets, Render changes, worker activations, key operations, customer balances or release flags were changed.
+
+### Live custody constraint and trigger precondition verification ΓÇö 2026-12-19
+
+Read-only PostgreSQL catalog query now confirms the existing production `custody_signer_operations_status_check` has exactly that constraint name, and is separate from `custody_signer_operations_asset_code_check`, `custody_signer_operations_network_code_check`, and `custody_signer_operations_operation_type_check`. The corrected 19100000 migration therefore targets the real live status constraint and does not drop unrelated checks. Its existing status set contains SIGNED/BROADCASTED/CONFIRMED/REJECTED/FAILED; the ordered 19100000/19110000 migrations intentionally extend that status contract for reservation/signing/recovery/expiry lifecycle.
+
+The same live read-only catalog query shows only the prior `trg_guard_custody_signer_ops_fresh_approved_kyt` trigger on the current production table. The durable attestation trigger and audit append-only trigger are indeed absent and are provided by the candidate schema set. No migration or write was made.
+
+### 2026-12-19 ΓÇö Custody approval policy fail-closed corrections (execution pending)
+
+A further review of `consume_authoritative_custody_approvals` found it initialized the dual-approval threshold to USD 2,000 and used `COALESCE(..., 2000)` if the `platform_settings` lookup returned no row. This could turn missing governance configuration into a permissive lower approval threshold. Changed the recorder to initialize the threshold as NULL, lock the canonical `platform_settings.id=1` row `FOR SHARE`, and raise `CUSTODY_APPROVAL_THRESHOLD_UNAVAILABLE` unless the row exists with a non-null positive threshold. The live read-only check confirmed exactly one id=1 row and a non-null positive threshold is currently present; no threshold value was retrieved or changed.
+
+The admin approval recorder also accepted a caller-supplied future expiry without an upper bound. Its stored expiry is now `LEAST(requested expiry or now+15 minutes, now+15 minutes)`, preserving shorter expiry requests while preventing long-lived admin approvals. Added regression assertions to `tests/custody-schema-migration-preflight.test.mjs` for the locked singleton threshold and 15-minute expiry cap.
+
+**Verification boundary:** These two latest changes, together with the earlier exact CHECK constraint and revoked_by_user_id ordering corrections, are source-inspected only. The local Desktop Commander session is still unavailable; the custody-schema preflight test and full production-hardening suite have not been executed after these final edits. The previous captured 65.05-second hardening pass predates them. Do not mark them passed or apply them to production based on source inspection.
+
+## Stage LXXVI — isolated branch reconciliation and verification (2026-12-20)
+
+- Created a separate worktree at the fetched remote tip `abdc8863d98ff3442753f03b37de7fad4ad1b051` and a new local branch `wayones/full-app-production-closure-reconciled-20261220`. The original worktree at `e603e365a2a8c91f3158c94e08f4527e44ff31c5` was not checked out, reset, rebased, merged, stashed, staged, or otherwise modified.
+- Preserved the original dirty state in `C:\Users\theki\wayones-local-preservation-20261220`: the tracked patch (311,953 bytes), all 49 untracked files with SHA-256 manifest, original status, and base/remote commit references.
+- Transferred 32 non-overlapping tracked changes with a clean patch apply; manually reconciled all six tracked path overlaps using three-way merge/union, then removed merge-generated duplicate documentation lines. Copied 44 non-colliding untracked files.
+- Five untracked path collisions were already present in the remote tree: the hosted rehearsal workflow was content-identical after line-ending normalization; four custody migration files differed only by a final newline. Kept the remote copies, which include the previously hosted-rehearsed content. The local variants remain in the preservation snapshot.
+- Reconciled worktree inventory: 38 modified tracked files and 44 untracked files (82 entries). The original worktree still retains all 87 original dirty entries. A junction in the new worktree references the original `node_modules` without changing the original source tree.
+- Validation on the reconciled branch using Node.js 24.20.0: `npm run typecheck` PASS (47.77s); `npm run test:production-hardening` PASS (exit 0, 59.99s); `node --check` on the custody PG17 rehearsal and custody schema preflight test PASS; `git diff --check` PASS.
+- The last hosted PostgreSQL 17.12 custody runtime proof remains GitHub Actions run `50566408585` on the previous remote tip. The reconciled branch has not yet had a new hosted PG17 run; no new claim is made for that run.
+- No production/staging SQL, migrations, ACLs, secrets, cron, Render deployment, keys, signing, broadcast, balance, or release flags were changed. Mainnet remains NOT READY; all financial release controls remain closed.
+- Next: inspect the complete 82-entry reconciled diff, decide which changes are ready for a local checkpoint commit, then arrange a new hosted PG17 run for this branch before any production migration planning.
+## Stage LXXVII — refreshed migration crosswalk and PG17 matrix repair (2026-12-20)
+
+- Refreshed `docs/release/migration-reconciliation-20261220.csv` against the current branch's 685 SQL migration files. The previous crosswalk was missing three committed custody migrations: `20261220330000_enforce_monotonic_custody_signer_transitions.sql`, `20261220340000_serialize_custody_approval_consumption.sql`, and `20261220350000_two_phase_custody_approval_reservations.sql`.
+- The crosswalk now contains 689 data rows: 685 local migration rows with 685 unique version prefixes plus four production-only ledger rows. Status counts: 339 exact-version matches; 27 timestamp/name matches; 107 pre-bootstrap baselines; 208 local-only requiring semantic classification; 4 zero-byte placeholders; 4 production-only unmapped.
+- Production remains at the last independently refreshed read-only snapshot of 370 ledger entries through `20261218122210`. No local-only or timestamp/name mapping was automatically marked applied. Four production-only records still need exact source/effect reconciliation.
+- Full PG17 run 20 on commit `6885d35e` executed 34 tests: 25 passed, 9 failed, zero skipped. It exposed two migration defects and seven rehearsal/test defects. The local corrections are checkpointed and pushed in commit `c07270046a70349fd1f261d7fcba534ba3dd38c6` on the isolated reconciliation branch. The new run 21 is active; its result is not yet known.
+- Corrected `20261219191000_fail_closed_p2p_capacity_rpc.sql` to patch the actual preceding reputation function using exact declaration/identity anchors, with a fail-closed preflight, caller identity restriction, trigger-depth-only internal counterparty exception, and an idempotent marker. The direct browser RPC revocation remains.
+- Corrected `20261220300000_harden_withdrawal_network_controls_and_jwt.sql` by making its outer `DO` dollar-quote tag unique so nested `$patch$` snippet literals cannot terminate the block prematurely.
+- Corrected PG17 harness defects for dispute UUID selection, SQL fixture statement separators, MFA AAL2 rejection assertions, UUID/text media joins, Linux temporary socket location, escaped regular expressions, and PostgreSQL int8 result casts.
+- Local verification after these corrections: migration version preflight 685/685 unique; changed PG17 file syntax checks passed; TypeScript typecheck passed; `npm run test:production-hardening` passed, exit 0 in 80.67 seconds; `git diff --check` passed.
+- No production or staging database mutation, migration application, ACL change, secret update, deployment, cron change, signer activation, balance action, or release-control change occurred. Original dirty worktree remains untouched and all financial release controls remain closed.
+
+Next: await hosted PG17 run 21 on `c0727004`; if it passes, record the exact result. If any tests still fail, fix and rerun only on the isolated branch. Then continue read-only production catalog reconciliation and signer/KYT/Didit owner prerequisites. Mainnet remains NOT READY.
+## Stage LXXVIII — PG17 run-21 residual failures and fixes (2026-12-20)
+
+- Hosted run 21 on `c07270046a70349fd1f261d7fcba534ba3dd38c6` executed all 34 PostgreSQL 17 rehearsals: 29 passed, 5 failed, 0 skipped. The custody rehearsal and its 14 approval contracts passed.
+- Legacy escrow rehearsal now revokes default PUBLIC/anon/authenticated EXECUTE from the canonical `release_trade_escrow(uuid,uuid)` fixture before granting service_role, matching the production migration's precondition.
+- P2P rehearsal now accepts the expected ACL-level `42501 permission denied for function compute_user_p2p_30d_reputation` outcome for a direct authenticated call; the cross-user check remains fail-closed and the trigger-mediated counterparty path is still exercised afterward.
+- Media quota migration `20261219212000_atomic_trade_media_quotas.sql` now excludes stored external HTTP(S) message links without a storage `key=` parameter from the later quota count. This closes a real bug where links correctly skipped the insert-time guard but were still counted as physical attachments on a subsequent upload.
+- Maintenance PG17 fixture now separates each bootstrap SQL command with semicolon/newline delimiters.
+- Removed an accidental execution-marker string appended after COMMIT in `20261220300000_harden_withdrawal_network_controls_and_jwt.sql`; the unique outer dollar delimiter remains in place. The file now ends with one newline only.
+- Local verification after these changes: 685/685 migration prefixes valid and unique; 34 PG17 files + runtime helper syntax pass; source marker scan clean; TypeScript typecheck passed; `npm run test:production-hardening` completed successfully; `git diff --check` passes after trimming a final extra blank line.
+- Hosted run 22 on the next checkpoint is required to validate all five corrections against PostgreSQL 17. No PG17 success is claimed for these latest edits yet.
+
+Fresh read-only production facts: 370 migrations through `20261218122210`; `account_deletion_cleanup_queue` exists with RLS enabled but FORCE RLS off, direct service_role SELECT/INSERT/UPDATE/DELETE, and all four lease/retry columns absent; no selected WayOnes maintenance cron jobs are active. `custody_signer_operations` remains postgres-owned with RLS+FORCE RLS, direct service_role SELECT/INSERT/UPDATE, and `SIGNED` default; the immutable audit/approval/durable-attestor schema remains absent. Mainnet is NOT READY; do not apply migrations or open financial controls.
+
+Next: commit and push the run-21 fixes and project evidence on the isolated reconciliation branch, then verify hosted PG17 run 22. Continue production dependency/security reconciliation only after the database rehearsal passes.
+## Stage LXXX — PG17 run-22 residual fixes and Didit provider refresh (2026-12-20)
+
+- Hosted run 22 on `e63f66f8c629395517d71211b1417ab1df0851ac` ran 34 PG17 rehearsals: 31 passed, 3 failed, 0 skipped. The three failures were fixture/test issues, not permission to relax production SQL.
+- `tests/rehearsal-p2p-safety-controls.pg17.mjs`: wrapped both expected authenticated-role `42501` denials in savepoints and rolled back to each savepoint, keeping the surrounding transaction usable for the later trigger-mediated counterparty case.
+- `tests/rehearsal-wayones-maintenance-cron.pg17.mjs`: added the standard `supabase_auth_admin` role to the disposable PostgreSQL fixture because the migration explicitly revokes it from postgres-only account-deletion functions.
+- `tests/rehearsal-withdrawal-network-controls.pg17.mjs`: changed the fixture's queue CTE layout from inline `RETURN QUERY WITH candidates` to `RETURN QUERY` followed by a two-space-indented `WITH candidates` line. The migration's exact `  WITH candidates AS ...` anchor is unchanged and remains fail-closed.
+- Local verification after these three fixes: changed PG17 files pass `node --check`; P2P contracts 16/16; maintenance contracts 6/6; `npm run typecheck` PASS; `npm run test:production-hardening` PASS (exit 0, 87.68 seconds); `git diff --check` PASS.
+- Hosted PG17 run 23 is required to validate the three corrections against PostgreSQL 17. No runtime success is claimed for these latest edits yet.
+- Fresh Didit read-only audit: live Gogoanim application API key is configured (value not read); published stable workflow `5558747f-8c69-4ade-8313-79de853de022` costs USD 0.65/session, with OCR, liveness, face match, AML and IP analysis. AML/adverse-media/ongoing monitoring are enabled; case creation on hit is off. The live workflow is not editable and `response_attributes` is null, so all feature data may be returned. Website, terms, privacy and redirect metadata are blank; compliance profile absent; live webhook disabled with zero deliveries; transaction-monitoring rule list empty; live sessions in the last 30 days zero. The $10 monthly credit remains unused and no payment method/auto-refill is set.
+- Didit remains blocked for live use: no data-minimised response allowlist, no compliance profile/jurisdiction evidence, no configured transaction-monitoring rules or independently verified PEP/sanctions coverage, no enabled signed webhook delivery, and the Render endpoint is still the old `main` build. No Didit setting, workflow, webhook, credit, or profile was changed.
+- No production/staging database mutation, migration application, ACL change, secret update, cron activation, Render deployment, signing, broadcast, balance movement or release switch change occurred. Mainnet remains NOT READY.
+## Stage LXXXII — PG17 run-23 diagnostics and run-24 candidate (2026-12-20)
+
+- Hosted PG17 run 23 on `fa064bf6939a5493c2068f26cb57683982973fab` executed 34 tests: 31 passed, 3 failed, 0 skipped. Migration prefix preflight passed 685/685; two-phase custody contracts passed 14/14; standalone custody PostgreSQL 17 rehearsal passed 1/1.
+- P2P test failure: previous savepoint edit opened two savepoints before the first expected permission error and rolled both back, leaving the second expected denial unprotected. Corrected to one savepoint/rollback pair around each denied direct RPC call before the trigger-mediated cross-counterparty insert.
+- Maintenance test failure: an unrelated due cleanup row remained available, so a claim could legitimately return one row while the fixture expected zero solely from the target row's future retry deadline. The fixture now completes every non-target, non-leased row before testing the deferred target, leaving only firstLease/secondLease protected by active leases and deferredUser blocked by next_attempt_at.
+- Withdrawal test failure: the fixture placed `WAYONES_WITHDRAWAL_ADMIN_PAIR_IDENTITY_TOTALS_V1` on the same line as an inline SQL statement comment, whereas the reviewed network migration deliberately requires the exact two-space-indented standalone marker anchor. The fixture now emits the marker on its own line; the migration's fail-closed preflight and patch anchor remain unchanged.
+- Local run-24 candidate verification: all three PG17 fixture files pass `node --check`; P2P contracts 16/16; maintenance contracts 6/6; `npm run typecheck` PASS; `npm run test:production-hardening` PASS (exit 0, 86.04 seconds); `git diff --check` PASS.
+- Hosted PG17 run 24 is required to validate these latest fixtures with PostgreSQL 17. No full matrix runtime pass is claimed yet.
+- Production remains unchanged: global kill switch ON, withdrawals disabled, no selected WayOnes maintenance jobs active; custody signer table still exposes direct service_role writes and SIGNED default; audit/approval/attestor schema absent; account-deletion lease worker not deployed. Mainnet NOT READY.
+
+Next: commit and push the three fixture fixes on the isolated reconciliation branch, run hosted PG17 matrix 24, and only proceed to production migration sequencing after all 34 rehearsals pass with zero skips.
+## Stage LXXXIII — run-24 diagnostics, production advisor refresh and current fixture fixes (2026-12-20)
+
+- Hosted PG17 run 24 (`50571904784`) on commit `53f0a9a2d4aae87b1958634690185a53de41b1df` executed 34 matrix tests: 32 passed, 2 failed, 0 skipped. The 685/685 migration-prefix preflight passed; two-phase custody contracts passed 14/14; standalone custody PG17 rehearsal passed 1/1. The P2P, account-deletion maintenance and all other migration rehearsals passed.
+- Withdrawal-network rehearsal failure was a harness decoding mismatch: PostgreSQL `count(*) FILTER` returns `int8`, which node-postgres represents as a string. The test now explicitly casts `hardened` and `legacy` filtered counts to integer; production migration SQL is unchanged.
+- Worker JWT-hardening rehearsal failed because its deterministic `59800 + process.pid % 80` port collided with another parallel PG17 file. The worker test now reserves an OS-assigned loopback ephemeral port via `node:net`, matching the established PG17 helper pattern.
+- The two fixes are currently in the isolated worktree only; they are not yet committed or hosted-verified. Current dirty paths are only `tests/rehearsal-withdrawal-network-controls.pg17.mjs` and `tests/rehearsal-worker-service-role-jwt-hardening.pg17.mjs`.
+- Local PG17 execution on the connected Windows device continues to skip under the harness's standard non-admin guard because the current token is an administrator. No elevation or guard bypass was attempted. Run 25 on hosted PostgreSQL 17 is the authoritative next gate.
+- Fresh Supabase security advisors: 18 authenticated-executable public SECURITY DEFINER functions; 4 RLS-enabled/no-policy findings (private.production_p2p_release_gate, public.account_deletion_cleanup_queue, public.onchain_kyt_screenings, public.trade_chat_limit_requests); leaked-password protection disabled; MFA options warning. These findings require object-by-object review—no blanket function revokes or generic policies.
+- Fresh performance advisors report 132 unused indexes. This is informational on a low-traffic project; do not drop indexes without workload/retention evidence. No index or policy was changed.
+- Production-only migration reconciliation: `compute_user_p2p_30d_reputation` currently enforces caller self-scope in its body, but still grants `authenticated` EXECUTE and lacks the later trigger-only counterparty exception; local hardening migrations remain pending. The profile wallet guard and base account-deletion schema are present, but wallet/deposit-address guards/indexes are not an exact match to the local provisioning migration, and account-deletion lease columns/claim RPC are absent. No production-only row is marked fully satisfied by name.
+- Latest production database snapshot remains 370 migrations through `20261218122210`; selected WayOnes maintenance jobs remain inactive; custody audit/approval/attestor tables are absent; signer operations still permit direct service_role DML and default to `SIGNED`. Financial controls remain closed.
+- Render still serves the old `main` deployment `445458fd`, not the reconciliation branch. Didit live application remains at USD 0.65/session but unminimised `response_attributes`, webhook disabled/zero deliveries, no compliance profile, no transaction-monitoring rules and blank legal/redirect metadata. No external setting changed.
+- No production DB mutation, migration application, deployment, secret update, cron change, signer operation, broadcast, balance movement or financial release change occurred. Mainnet remains NOT READY.
+## Stage LXXXIV — PG17 run-25 final fixture correction and production-only crosswalk evidence (2026-12-20)
+
+- Hosted run 25 on `b99ec3aa848aaebb7bd5ef7a38bf67dfaf675583` executed 34 PG17 rehearsals: 33 passed, 1 failed, 0 skipped. Migration version preflight 685/685, custody contracts 14/14, standalone custody runtime rehearsal 1/1 all passed. The worker JWT rehearsal also passed after switching to an OS-assigned ephemeral TCP port.
+- The one remaining run-25 failure was test fixture privilege sequencing: the test switched to `service_role`, then directly updated `public.asset_networks` to simulate an operator enabling a network. That table is not granted to service_role. The test now `RESET ROLE`s to the database owner for that operator change, then restores `service_role` before calling the approval RPC. No production ACL or migration was broadened.
+- Run-25 local candidate: changed PG17 syntax PASS; TypeScript PASS; full `npm run test:production-hardening` PASS (92.99 seconds); `git diff --check` PASS before the final role-sequencing-only fixture edit. The final edited fixture passes `node --check`; hosted PG17 run 26 is required to validate the final case.
+- Production-only crosswalk review: the five indexes in local migration `20261103200547` and thirteen indexes in `20261203035224` all exist by exact index name in production (18/18). This confirms those index effects only, not the auth/RLS optimization portion of the production-only ledger entry `optimize_auth_rls_and_index_new_foreign_keys`.
+- Exact `pg_proc.prosrc` MD5 comparison found that all sampled local candidate bodies differ from production: profile wallet identity guard live `acdc3fdcb4b968a8429b7d0e5dfa4dda` vs local `ea815b75b83f33bb19c2b1e3cc04855c`; account deletion finalizer live `60f8da6804597a9d50c52f76ef819734` vs local `93c256904c9191d380a1ba622a99c036`; schedule cleanup live `06e3cc4fee26f55618aee00fb97c0d5a` vs local `c49e2f2fc68d2c219f0dbb2deb64315b`; invoke cleanup live `8e96dac8a18225e900b31d150714eb3a` vs local `5ecf2038daa524b514cf3cd2ad042e84`; deactivate ads live `7ea1f17caf28326d074a7692a6a40968` vs local `272325a3eb38084a29522b54612187fe`; P2P reputation live `9dd9bfdc1122c03b5d5d5d8a3f19d458` vs local `7dad67f45baaa7cd3e2c4c7ecfc59852`. The four production-only rows therefore remain unmapped.
+- Live wallet identity catalog also differs structurally: `wayones_profile_wallet_identity_guard` is present on profiles, while wallets has `trg_wallets_identity_immutable` backed by another function rather than the exact local `wayones_wallet_identity_guard` trigger. Do not treat these as same-source migrations.
+- Production ledger remains 370 through `20261218122210`. No production or staging migration, ACL, cron, secret, deployment or financial action was made. Mainnet remains NOT READY.
+## Stage LXXXV — PG17 run-26 final preflight context correction (2026-12-20)
+
+- Hosted run 26 on `f7c06fb5f1412403c2d6d72ec511ef6a37747069` executed 34 PG17 tests: 33 passed, 1 failed, 0 skipped. Prefix preflight 685/685; custody approval contracts 14/14; standalone custody runtime rehearsal 1/1 passed.
+- The final failure occurred on the withdrawal-network rehearsal's second (idempotent) migration application. The fixture remained `SET ROLE service_role`; the migration's metadata preflight queries `information_schema.columns`, which is correctly scoped to the current role, so it could not see all table columns and refused to proceed.
+- Added `RESET ROLE` before the second migration application so the DDL migration is rerun by the postgres/database owner, matching the real Supabase migration execution context. The fixture still runs request/approval/claim RPCs as service_role and performs the network registry operator change only as postgres. No production migration or grant was weakened.
+- Final fixture `node --check` PASS; `git diff --check` PASS. Hosted PG27 is required to verify 34/34, zero skips.
+- Production Supabase state remains unchanged (370 migration records through `20261218122210`; custody schema gaps, account-deletion lease gaps, and all release locks unchanged). Original worktree remains exactly 87 dirty entries at its unchanged HEAD.
+## Stage LXXXV — run-26 withdrawal migration-role correction; signer/KYT source and Render audit (2026-12-20)
+
+- Hosted PG17 run 26 (`50572699755`) on `f7c06fb5f1412403c2d6d72ec511ef6a37747069` executed all 34 matrix tests: 33 passed, 1 failed, 0 skipped. Migration prefix preflight passed 685/685; custody lock-order contracts 14/14; standalone custody runtime rehearsal 1/1. All matrix tests except the final withdrawal-network rehearsal passed.
+- The remaining failure was the second idempotent application of `20261220300000_harden_withdrawal_network_controls_and_jwt.sql` while the harness still had `SET ROLE service_role`. Its exact preflight checks `information_schema.columns` for the protected `asset_networks` table; service_role intentionally has no direct registry table grant, so metadata visibility is restricted. The migration was correctly fail-closed.
+- The rehearsal now executes `RESET ROLE` before the final DBA-owned migration re-application. It retains the prior owner-context registry update and restores `service_role` for the actual approval RPC. This changes only the disposable test's role sequence; no production SQL, table grant or RPC ACL was broadened.
+- Local validation after the final fixture edit: `node --check` PASS; withdrawal static contracts 17/17; `npm run typecheck` PASS; full `npm run test:production-hardening` PASS, exit 0, 81.75 seconds; `git diff --check` PASS. Windows direct PG17 remains skipped by the standard administrator-token guard. Hosted run 27 is the next runtime acceptance gate.
+- Render read-only environment-name audit: live service remains `main` / commit `445458fd`, Free plan. No `CUSTODY_SIGNER_ENDPOINT`, `CUSTODY_SIGNER_HMAC_SECRET`, `CUSTODY_SIGNER_KEY_ID`, `CUSTODY_POLICY_ATTESTOR_ENDPOINT`, `CUSTODY_POLICY_ATTESTOR_HMAC_SECRET`, or attestor client certificate/key/server-CA names appear in its direct environment list. No `KYT_SCREENING_API_KEY` appears; only provider name and screening URL are present.
+- Current source-controlled production capabilities remain hard-coded `nonExportableSigner=false` and `onchainScreening=false`. Production legacy mnemonic/private-key retrieval is blocked before the Vault RPC is called; all examined local exportable signing entry points fail closed in production. The legacy lower-case Render variable names for deposit mnemonic and BTC/LTC/EVM/TRON hot-wallet private keys still exist, but their values were not inspected; current `custody-vault.ts` does not read those lower-case names as process-environment fallbacks. Do not remove or rotate them until a controlled, independent custody inventory/recovery plan confirms no dependency and addresses key safety.
+- `KYT_SCREENING_API_KEY` is read by the v2 PublicAML evidence aggregator but is absent from Render. The legacy `/v1/tx-enrich` helper is explicitly rejected in production; the main v2 aggregator also remains blocked by source release gate `onchainScreening=false`. No KYT provider credentials or endpoint were changed.
+- No production/staging SQL, grants, cron, secret, Render deployment, Didit configuration, signing, broadcast, balance movement or release-control change occurred. Mainnet remains NOT READY.
+## Stage LXXXVI — hosted PostgreSQL 17 matrix passed; final fixture cleanup (2026-12-20)
+
+- Hosted GitHub Actions run 27 (`50572960044`) on commit `bc4dca857ca825ef505325e474093c835c4fc305` completed SUCCESS. Full PostgreSQL 17.12 matrix: 34 tests, 34 passed, 0 failed, 0 skipped. Migration-version preflight: 685 files / 685 unique versions. Two-phase custody approval/lock-order contracts: 14/14. Standalone custody migration rehearsal: 1/1.
+- All 34 matrix scenarios passed, including production migration-baseline transition, P2P caps/fraud controls, KYT/deposit interlocks, MFA/RLS, maintenance/lease workers, withdrawal network gates, and all 30 worker JWT-only RPC guards.
+- The passing commit contained a harmless duplicate consecutive `RESET ROLE` before the DBA-owned idempotent withdrawal migration re-apply. The isolated working tree now removes the redundant duplicate while retaining one owner-context reset. After that small test-only cleanup: PG17 fixture syntax PASS; withdrawal static contracts 17/17; TypeScript PASS; full `npm run test:production-hardening` PASS (81.75 seconds before the comment/reset deduplication); `git diff --check` PASS. The cleanup should be hosted-verified in run 28 before this exact final test file is treated as the final matrix artifact.
+- Source release gates remain hard-coded `nonExportableSigner=false` and `onchainScreening=false`; env values cannot override them. Production Vault secret retrieval rejects exportable mnemonic/private-key reads before making the Vault RPC. All examined legacy signing entry points are guarded.
+- Render's service `wayones` is still on `main` / old commit `445458fd`, Free plan, not the reconciliation branch. The direct env list lacks signer endpoint/HMAC/key ID, policy-attestor endpoint/HMAC/mTLS PEM settings and `KYT_SCREENING_API_KEY`. Legacy lower-case HD mnemonic and BTC/LTC/EVM/TRON private-key variable names remain listed; values were not inspected and no removal/rotation was performed.
+- KYT source is fail-closed in production while `onchainScreening=false`; `/v1/tx-enrich` helper is blocked in production, v2 PublicAML aggregator requires chain-verified evidence. LTC remains unsupported/fail-closed; do not claim commercial LTC screening.
+- Production Supabase remains at last read-only ledger snapshot 370 through `20261218122210`; custody signer audit/approval/attestor tables absent; signer operations still service_role DML-capable and `SIGNED` default; account deletion lease columns and claim RPC absent; selected maintenance Cron jobs inactive. Global kill switch and financial controls remain closed.
+- Four production-only migration ledger rows remain unmapped; exact index-name overlap of 18 local FK/index effects is evidence of those index effects only, not equivalence for auth/RLS optimization or different function/trigger bodies.
+- No production/staging migration, grants, policies, cron, secret, Didit, Render deployment, signing, broadcast, customer balance, or financial release setting was changed. Mainnet remains NOT READY.
+## Stage LXXXVII — cleaned PG17 pass and Node 24 GitHub Actions modernization (2026-12-20)
+
+- The exact post-run27 cleanup commit `8781d1a712a603ca18714c41ab17d6e775d182e1` passed hosted GitHub Actions run 28 (`50573367523`). PostgreSQL 17.12 full matrix: 34 tests, 34 passed, 0 failed, 0 skipped. Migration preflight: 685/685; custody approval contracts: 14/14; dedicated custody runtime rehearsal: 1/1.
+- Run 28 completed all 9 workflow steps successfully. Full matrix duration 39.28 seconds. This verifies the deduplicated one-RESET withdrawal test fixture on the exact branch commit.
+- Updated `.github/workflows/wayones-custody-pg17-rehearsal.yml` to pin `actions/checkout` v7.0.1 SHA `3d3c42e5aac5ba805825da76410c181273ba90b1` and `actions/setup-node` v7.1.0 SHA `949feb2413d6458794dcd2491c4babbbce0c15c1`; these releases run on Node 24. Set checkout `persist-credentials: false`. Node.js remains pinned to 24.20.0.
+- Prior run 28 passed functionally but warned that checkout@v4/setup-node@v4 still target Node 20 and were forced to Node 24. The action SHA update is CI-only; a new hosted run 29 must verify all nine steps, the 34/34 matrix, and absence of the Node 20 deprecation warning.
+- Original repository remains untouched at HEAD `e603e365a2a8c91f3158c94e08f4527e44ff31c5` with 87 dirty entries. Reconciled branch is isolated.
+- Production remains NOT READY: 370 migrations through `20261218122210`; custody signer durable audit/approval/attestor schema absent; service_role direct signer-table DML and `SIGNED` default remain; account deletion lease columns/RPC absent; selected maintenance cron jobs inactive; source gates hard-coded false; Render still serves old main; Didit live webhook and compliance profile incomplete; PublicAML commercial KYT/LTC coverage unverified. All financial release controls remain closed.
+## Stage LXXXVIII — fresh production database security audit (2026-12-20)
+
+- Hosted run 28 (50573367523) completed SUCCESS on 8781d1a712a603ca18714c41ab17d6e775d182e1: 34/34 PostgreSQL 17.12 rehearsals, zero failures, zero skips; 685/685 migration prefix preflight; custody approval/lock-order 14/14; dedicated custody migration rehearsal 1/1. This is disposable evidence only.
+- The exact current branch tip at the start of the audit was 6aab9ca4903683c7c2caf4db87041b9a885de68c, which pins checkout v7.0.1 and setup-node v7.1.0 action SHAs and sets checkout persist-credentials: false. Hosted run 29 (50573685304) is in progress; do not claim the updated CI action workflow passed until its final run/job state is successful.
+- Fresh production Supabase project check: paxonesflows (eaiwgfxoiwxepinvcykg) ACTIVE_HEALTHY, PostgreSQL 17.6.1.166. Migration ledger remains 370 rows through 20261218122210. Candidate local migration set is 685 files / 685 unique 14-digit prefixes; this difference is not a direct pending-migration count because the semantic crosswalk includes pre-bootstrap baselines, timestamp/name matches, placeholders and four production-only rows.
+- Fresh advisor snapshot: 18 authenticated-executable SECURITY DEFINER functions; four RLS-enabled/no-policy tables; leaked-password protection disabled; insufficient MFA options; 132 informational unused-index findings; no health lints. The four no-policy tables were checked directly: anon/authenticated have no SELECT/INSERT/UPDATE grants on them. Do not add broad policies or indiscriminately revoke legitimate application-facing RPCs.
+- Production P2P helper ACLs remain wider than the candidate: count_user_active_trades, compute_user_p2p_30d_reputation, and get_user_p2p_trade_capacity are executable by authenticated (anon false, service_role true). Candidate migrations 20261219190000, 20261219191000, and 20261220232000 add identity-bound checks and remove direct authenticated execution after validating the postgres-owned trigger call graph. They remain unapplied in production.
+- Two MFA SECURITY DEFINER helpers still use search_path public, auth, pg_temp. Candidate migrations 20261219180000 and 20261219210000 move them to empty search_path while preserving authenticated/service_role execution for RLS policy checks. Keep the required authenticated grants; do not blanket revoke them to silence the advisor.
+- Live initiate_trade_with_escrow still contains a session-role GUC service fallback. Candidate migration 20261219200000 replaces it with JWT-only service-role proof; related worker hardening migrations 20261219203000, 20261219204000, and 20261219205000 need ordered rehearsal and live preflight before rollout.
+- Fresh custody catalog query confirms custody_signer_operations still allows service_role SELECT/INSERT/UPDATE; the targeted audit/approvals/attestor tables are absent. onchain_kyt_screenings exists with service_role SELECT/INSERT and no UPDATE. Signer activation remains blocked.
+- Detailed findings, function classification, exact candidate migrations and next safe actions are documented in docs/production-readiness/PRODUCTION_DATABASE_SECURITY_AUDIT_20261220.md.
+- No production/staging DDL, ACL, RLS policy, Auth setting, cron, secret, deployment, Didit configuration, signing, broadcast, balance movement or financial release action was performed. Mainnet remains NOT READY; keep all financial release controls closed.
+
+## Stage LXXXVIII — Node 24 action pinning and hosted PG17 run 29 (2026-12-20)
+
+- Updated the dedicated PostgreSQL 17 workflow to immutable, verified Node 24-compatible action commits: `actions/checkout` v7.0.1 (`3d3c42e5aac5ba805825da76410c181273ba90b1`) and `actions/setup-node` v7.1.0 (`949feb2413d6458794dcd2491c4babbbce0c15c1`). Checkout now sets `persist-credentials: false`; contents permission remains read-only; Node is pinned to 24.20.0.
+- The exact workflow/action upgrade commit `6aab9ca4903683c7c2caf4db87041b9a885de68c` passed hosted GitHub Actions run 29 (`50573685304`), all nine steps successful.
+- Run 29 on PostgreSQL 17.12: 685 migration files scanned / 685 unique version prefixes; custody approval/lock-order contracts 14/14; standalone custody rehearsal 1/1; full matrix 34/34 passed, 0 failures, 0 skipped (51.00 seconds).
+- Completed workflow logs contain no Node 20 deprecation/forced-runtime warning. This closes the CI action-runtime maintenance issue.
+- No application runtime, production database, secrets, provider settings, Render deployment, cron, keys, balances or financial release gates were changed.
+- Original worktree is still preserved at HEAD `e603e365a2a8c91f3158c94e08f4527e44ff31c5` with 87 dirty entries. Reconciliation branch remains isolated.
+
+Next: continue the read-only production dependency crosswalk and provider contract audit (PublicAML transaction/chain coverage, signer/attestor requirements, Didit compliance and data minimization), then resolve only source-safe blockers without deploying or opening financial flows. Mainnet remains NOT READY.
+## Stage LXXXVII — exact cleaned PG17 pass and production migration semantic crosswalk (2026-12-20)
+
+- Hosted GitHub Actions run 28 (`50573367523`) on exact cleaned commit `8781d1a712a603ca18714c41ab17d6e775d182e1` completed SUCCESS. PostgreSQL 17.12 full matrix: 34/34 pass, 0 fail, 0 skipped. Migration-version preflight: 685/685; custody approval/lock-order contracts 14/14; standalone custody PG17 rehearsal 1/1. The exact single-RESET-ROLE withdrawal fixture is included in this passing commit.
+- Production ledger was re-read: 370 rows, latest `20261218122210`. There are 41 local SQL migration files with versions greater than that ledger boundary.
+- The 41 newer files now classify as 2 verified semantic matches and 39 local-only requiring classification. Both verified matches retain the earlier production version rather than creating a new migration ledger entry:
+  - Local `20261218130000_kyt_evidence_audit_and_signer_intent_binding.sql` maps to production `20261218121716` `kyt_evidence_audit_and_signer_intent_binding`. Verified exact MD5 matches for both Stage 6 guard function bodies; both deposit reorg triggers and custody fresh-KYT trigger enabled; all four expected named indexes; required KYT/block-hash columns; canonical-outcome constraint; custody signer RLS/FORCE RLS; `custody_signer_operations_service_only` policy and exact service-role SELECT/INSERT/UPDATE/no-delete grants.
+  - Local `20261219211000_use_aal2_session_helper_in_rls.sql` maps to production `20261218122210` `use_aal2_session_helper_in_rls`. All six INSERT/UPDATE/DELETE policies on `internal_transfers` and `trades` are RESTRICTIVE, target authenticated, and invoke `assert_current_session_aal2(false)` exactly. The optional `withdrawal_requests` table is absent and is conditionally skipped by the local migration.
+- These are semantic crosswalk matches only; no Supabase migration-repair, schema_migrations insert, or migration replay was executed. The CSV now shows status `verified_semantic_effect_match` for these two rows; 39 newer local-only rows remain unclassified.
+- Four production-only ledger rows remain unmapped: `20261218120848 restore_account_deletion_grace_period_no_cron`, `20261218121435 profile_wallet_identity_guard_current_schema`, `20261218121925 optimize_auth_rls_and_index_new_foreign_keys`, and `20261218122121 enforce_self_scope_p2p_reputation_rpc`.
+- Custody migration chain remains incomplete in production: `custody_signer_operations` base table exists but default is still `SIGNED` and status check excludes `RESERVED`, `SIGNING`, `EXPIRED`, `RETIRED`; immutable audit events, approval table, policy-attestor request ledger and durable attestation table are absent. Direct service_role SELECT/INSERT/UPDATE on signer operations remains. The 19110000 readiness RPC intentionally reports false while the later 19120000 approval table is absent; it does not hard-fail during migration application.
+- Account-deletion base queue and finalizer exist, but queue lease/retry columns and `claim_account_deletion_cleanup_batch(integer,integer)` are missing. No selected WayOnes maintenance cron jobs were returned as active. The `internal.wallet_cron_auth` table and `cron`, Vault, pg_net, pgcrypto extensions exist; `internal.wallet_cron_requests` does not.
+- Base withdrawal gates, asset_networks, platform/system settings, P2P, trade media and deposit tables exist. Those objects still require per-migration body/ACL/drift checks; presence alone is not approval to replay. `asset_networks` has current enabled/deposit/withdrawal flags; `onchain_kyt_screenings` is RLS+FORCE RLS and service-role SELECT/INSERT only.
+- No production write occurred: no migration, ledger repair, ACL/policy/index/trigger/cron change, secret, Didit, Render deploy, signer operation, broadcast or customer balance movement. Global kill switch and all financial releases remain closed. Mainnet NOT READY.
+## Stage LXXXVIII — PublicAML evidence completeness and sanctions precedence hardening (2026-12-20)
+
+- Reviewed the repository's checked-in PublicAML v2 OpenAPI snapshot `docs/production-readiness/specs/publicaml-openapi-2026-12-18.json`. It documents `in_graph=false` as outside the indexed graph, `risk.scored=false`/`not_found` as unscored rather than clean, numeric `scope=direct_only|graph_partial` as partial assessment, `label_store_unavailable`/`rocksdb_*` as score/graph degradation, and `label_store_partial` as display-only degradation. It also documents community claims as unconfirmed and `affects_score=false`.
+- Hardened `src/lib/compliance/publicaml-evidence-aggregator.ts` against premature approval: partial/direct-only/graph-partial score scopes never auto-approve; out-of-graph, unscored, score-affecting degraded, and missing required legal_status/asset_control axes remain UNAVAILABLE; unknown per-entity degradation is fail-closed.
+- A known sanctions, confirmed USDT/Tether issuer-freeze, severe/critical score or score >=90 is now evaluated before degraded/out-of-graph/missing-risk exits, so definitive BLOCKED evidence cannot be downgraded to UNAVAILABLE.
+- Explicit `label_store_partial` is treated as display-only only; when risk is scored and required axes are complete, it does not mark risk evidence partial or prevent an otherwise clean approval, but emits `KYT_PROVIDER_DISPLAY_DATA_DEGRADED`.
+- A `community_claim` basis on `legal_status` or `asset_control` is excluded from definitive sanctions/freeze blocking and instead forces manual REVIEW with `KYT_UNCONFIRMED_COMMUNITY_CLAIM_REQUIRES_REVIEW`. Verified/official sanctions and issuer-freezes still BLOCK. Added regressions for sanctioned out-of-graph, sanction while score store is unavailable, issuer freeze with community-claim basis, legal-sanctions community claim, and display-only degradation.
+- Targeted PublicAML tests: 17/17 PASS, 0 skipped. Full production hardening: PASS, exit 0, 54.98 seconds; included PublicAML/KYT group 28/28, custody adversarial group 25/25, deposit/worker/withdrawal/P2P/maintenance checks. `npm run typecheck`, changed test syntax and `git diff --check` pass.
+- Changes are in three isolated-worktree files only: `src/lib/compliance/publicaml-evidence-aggregator.ts`, `tests/publicaml-chain-verified-transaction.test.ts`, and `tests/publicaml-stage6-kyt-adversarial.test.ts`. No production database, provider, API key, Render variable, release flag, or financial worker was changed.
+- Mainnet remains NOT READY: production `onchainScreening=false`, KYT API key absent from Render direct env names, PEP/sanctions provider scope/SLA not independently contracted, LTC coverage unsupported, and signer gate/configuration remain blocked.
+## Stage LXXXIX — Didit AML warning fail-closed and provider/account audit (2026-12-20)
+
+- Candidate HEAD at start: 4be2cf9276825eac4b9e61a2adf12bd8d47d6990 on isolated branch wayones/full-app-production-closure-reconciled-20261220; corresponding existing PR #113 is draft. Production remains main SHA 445458fd1e053df2b6eb1213ad93d636576ac539 on Render Free.
+- Didit live org/app read-only snapshot: Gogoanim / Gogoanim live application; December free credit balance $10.00 with 0 usage and 0 sessions, auto-refill off. Live KYC+AML workflow stable ID 5558747f-8c69-4ade-8313-79de853de022, version 5, $0.65 session, features OCR/LIVENESS/FACE_MATCH/AML/IP_ANALYSIS; AML thresholds 86/100/93, weights 60/25/15, incomplete data REVIEW; white-label off.
+- Live AML ongoing monitoring was enabled and catalogued at $0.07 per monitored entity/year. Created an unpublished draft from the live workflow and changed only feature_aml.config.is_aml_ongoing_monitoring_enabled=false. Edit API returned applied=true/status=draft/is_live_version=false; subsequent listing confirmed draft exists while published v5 remains live. No verification session/billable check was created; no live workflow setting changed.
+- Read-only Didit configuration blockers: response_attributes=null (Didit says null means ALL produced feature data returned, including document data, selfie image and liveness video); no write tool is available in the current Didit connector for response_attributes. Compliance profile is absent (no_profile), interview first question requires subjectType (persons/businesses/both), app website/terms/privacy/login/redirect links blank, transaction-monitoring rule list count=0. Do not invent company identity/jurisdiction/industry or publish a workflow without these conditions.
+- Current published webhook destination is disabled, v3, status.updated/data.updated, 0 deliveries/0 failures. Production endpoint unauthenticated probes: POST /api/kyc/initiate -> 503 KYC_PROVIDER_DISABLED; POST /api/webhooks/didit -> 410 KYC_PROVIDER_RETIRED. No webhook update, test session, paid API call or credential retrieval occurred.
+- Candidate code change: src/lib/didit-decision.ts now treats material AML warning codes POSSIBLE_MATCH_FOUND, MATCH_FOUND, HIGH_RISK_COUNTRY, ADVERSE_MEDIA_HIT, SANCTIONED_ENTITY, PEP_MATCH as human-review conditions even when per-feature status says Approved. Malformed/unknown AML warnings fail closed; informational ONGOING_MONITORING_ENABLED is non-blocking. src/app/api/webhooks/didit/route.ts records only stable warning codes in safe decision metadata and keeps KYC in_review/unverified/PENDING_REVIEW. Regression tests cover the warning path.
+- Tests after Didit change: tests/didit-decision-contract.test.ts 11/11 pass; tests/kyc-provider-disabled.test.mjs + tests/support-admin-kyc-retry-grant.test.mjs 16/16 pass; npm run typecheck PASS; git diff --check PASS; full npm run test:production-hardening PASS (exit 0, 58.42 seconds). Other hardening groups include edge worker strict typecheck/build, chain verification, policy-attestor mTLS, custody adversarial 25/25, signer boundaries, KYT 28/28, deposit-credit controls 9/9, rate limit/MFA, Vault boundaries and worker controls. All signer/provider integrations in the local harness are mocked; not mainnet signing evidence.
+- Hosted run 30 (`50577850854`) on commit 4be2cf9276825eac4b9e61a2adf12bd8d47d6990 completed all steps successfully: migration prefix preflight 685/685; custody approval/lock-order tests 14/14; disposable PostgreSQL 17 custody migration rehearsal 1/1; complete PG17 release matrix 34/34, zero failures/skips.
+- Detailed Didit state, candidate change, external configuration blockers and safety boundary documented in docs/production-readiness/DIDIT_PRODUCTION_AUDIT_20261220.md.
+- No production migration, ACL, RLS, Auth setting, cron, secret, Render deploy, Didit published workflow, Didit webhook destination, KYC session, signing, broadcast, balance movement or financial release setting changed. Mainnet remains NOT READY.
+
+Next: commit the Didit warning hardening and Didit audit record on the isolated candidate branch, update existing draft PR #113 using a fast-forward-only ref update, verify hosted CI for the new head, then continue with the independent production migration semantic crosswalk and signer/KYT external blockers.
+## Stage XC — Didit webhook AML warning persistence verified (2026-12-20)
+
+- Added a mocked signed-webhook runtime regression in `tests/didit-webhook-runtime.test.ts`: a valid outer `Approved` event with AML `POSSIBLE_MATCH_FOUND` is acknowledged but persisted atomically as `in_review` / `PENDING_REVIEW`, with `is_verified=false`, `id_verified=false` and only the stable warning code written to the decision audit. Test also verifies the warning audit does not copy identity fields.
+- Re-ran `npx tsx --test tests/didit-decision-contract.test.ts tests/didit-webhook-runtime.test.ts`: 21/21 pass, zero fail/skip. Static KYC/webhook/persistence/security contracts: 24/24 pass, zero fail/skip. `npm run typecheck` PASS and `git diff --check` PASS.
+- The additional runtime evidence is documented in `docs/production-readiness/DIDIT_PRODUCTION_AUDIT_20261220.md`. These are mocked code-level tests, not a real Didit delivery or production KYC approval.
+- The test and documentation are staged for the next isolated-branch commit; PR #113 remains draft. No production config, Didit published workflow, webhook, KYC session, production DB, or money movement changed.
+## Stage XCI — full desktop/browser and responsive accessibility regression suite (2026-12-20)
+
+- Current candidate HEAD before this documentation update: b97f239b2e3599e677956508b2e7e9c26bc73987. Isolated branch and origin were identical; worktree was clean before running the browser suite.
+- Ran `npm run test:e2e` using the repository's Playwright configuration (local Next dev server, local Supabase test URL 127.0.0.1:54321, no production Supabase URL/key). Result: **23 passed, 0 failed**, 1 worker, process exit 0, 487.28 seconds.
+- Passed login accessibility; public route smoke and auth gates; authenticated customer routes; mobile/tablet/desktop customer route viewport matrix; non-admin admin-boundary test; full app WCAG 2.1 AA audit; Arabic RTL, Spanish and locale persistence; signup validation; wallet/transfer/trade/ad UI workflows; legal/privacy/terms/FAQ responsive layout; P2P safety guides; public smoke routes; 10-viewport 320–1920px overflow matrix; and signup/privacy/terms Axe WCAG 2.1 A/AA checks.
+- The local dev server repeatedly logged that local Supabase emergency controls, rate limiting, privileged platform-fee reads and some balance/history/safety reads were unavailable because the local Supabase test endpoint/service-role key was intentionally not provisioned. These paths failed closed; browser assertions still passed. This is NOT evidence that a live authenticated production Supabase session or production financial routes work end-to-end. The authenticated UI suite used the mocked Supabase/API contracts described in the E2E fixtures.
+- No production database, secrets, provider config, Render deploy, published Didit workflow, webhook, signing, broadcast, balances or financial switches changed.
+- Previous verification on this same code candidate: lint completed without errors but with existing warnings (including object-injection sink heuristics, React hook dependencies, unoptimized images, Next `next lint` deprecation and an unsafe-regex warning in decimal-currency.ts); production build passed (31/31 static pages, exit 0); TypeScript passed; Didit decision/runtime 21/21; Didit static security/persistence 24/24; full production-hardening passed after warning fix; hosted Rust signer workflow run 134 passed all tests and Clippy.
+
+Next: record this browser verification in PR #113 and update its head by fast-forward only. Continue read-only mainnet schema, provider and deployment checks; no mainnet release controls should be opened.
+## Stage XCII — additional local PostgreSQL 17 check and Windows identity limitation (2026-12-20)
+
+- Executed `npm run test:pg17` on candidate `01d65a5673f1384d1cb2cd8d5ff916e93f25c4be`. The command returned exit code 0, but the node:test summary was **34 tests, 0 pass, 0 fail, 34 skipped**. Every rehearsal's skip reason states PostgreSQL cannot start while the Windows account has enabled local Administrators membership; some call out the requirement for a standard non-admin Windows identity.
+- This is NOT a local PostgreSQL rehearsal pass and must not be represented as one. No PostgreSQL 17 rehearsal test executed on this workstation under the current identity. No OS user/group membership changes or new OS accounts were made.
+- The independent hosted PostgreSQL 17 run 30 (`50577850854`) remains the executed database evidence for the exact unchanged migration/custody sources through candidate `4be2cf9`: 34/34 pass, zero fail/skip, migration prefix preflight 685/685, custody approvals 14/14, dedicated custody migration rehearsal 1/1. Subsequent commits through `01d65a56` change Didit source/tests and documentation only, not migration/custody files.
+- Hosted Rust signer run 134 (`50578878409`) passed on code-identical signer sources at PR head `b97f239b`: formatting, all Rust tests and Clippy with warnings denied. Latest candidate commit `01d65a56` is documentation only.
+- Full UI/browser test suite on candidate b97f239b: 23/23 passed; separate report `docs/production-readiness/UI_E2E_ACCESSIBILITY_AUDIT_20261220.md`. Production Next build and lint completed without errors but legacy warnings remain.
+- This account/identity limitation is a local QA constraint. Do not work around it by changing the Windows admin-group membership. Use independent hosted PG17 evidence until tests can run under a genuinely standard non-admin OS identity. Mainnet remains NOT READY.
+## Stage XCIII — live custody Vault RPC exposure and candidate database-side deny (2026-12-20)
+
+- Read-only inspection of production `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539` found `src/lib/security/custody-vault.ts` allows the service-role app process to retrieve all allowlisted Vault secrets. Unlike the current isolated candidate, deployed `main` does not have `assertProductionRemoteSignerRequired` or a production private-key retrieval deny. The live RPC `public.get_wallet_custody_vault_secret(text)` is `postgres`-owned SECURITY DEFINER with empty search_path, service_role EXECUTE true, anon/authenticated EXECUTE false.
+- Confirmed `vault.secrets` holds names for the deposit HD mnemonic, four private hot-wallet keys and four corresponding public addresses. No private-key or mnemonic value was selected, read, logged or copied.
+- Read-only public-chain balance verification (no signing): the stored BTC, LTC, EVM and TRON public hot-wallet addresses had zero visible supported-asset balances for BTC/LTC/ETH/BNB/USDT/TRX at the query time; BTC/LTC mempool balances zero; TRON account response had no token entries. This is not a proof of all possible tokens/other-chain exposure; see detailed audit.
+- Fresh production SQL counts: wallets 0, wallet_assets 0, nonzero balance rows 0, sum balance 0, sum in_withdrawal 0, ledger_entries 0, onchain_deposits 0, onchain_withdrawals 0, withdrawals 0. Controls remain `withdrawals_enabled=false`, `global_kill_switch_active=true`, `prevent_withdrawals=true`.
+- Added candidate migration `20261220360000_deny_exportable_custody_vault_secret_reads.sql`: strict preflight on live RPC signature, postgres ownership, SECURITY DEFINER, empty search_path and service_role-only ACL; rejects five exportable secret names with SQLSTATE 42501; retains only public hot-wallet addresses plus read-only TRON provider API key; postflight proves owner/SECDEF/path/ACL. It does not delete or modify Vault values.
+- Added `tests/rehearsal-custody-vault-deny-exportable-secrets.pg17.mjs`: synthetic test-only Vault records; baseline can read a mock key; migration applied twice; all five private secrets denied; four addresses and TRON API key remain service-role accessible; anon/authenticated remain denied; owner/SECDEF/search_path/ACL preserved.
+- The local PG17 test is skipped on this Windows session because the account is a member of local Administrators (0 pass/0 fail/1 skipped); not a local pass. Hosted PG17 CI is required before any production application. `scripts/check-migration-versions.mjs` currently scans 686 files/686 unique valid prefixes, including this new migration.
+- Production has NOT received the new migration; no database DDL/ACL change or Vault mutation has occurred. The current migration ledger remains 370 entries and the wider semantic crosswalk is incomplete. Do not apply the rest of the migration backlog out of order. Detailed audit: `docs/production-readiness/CUSTODY_VAULT_RPC_EXPORT_CONTROL_20261220.md`.
+- Next: run final migration prefix/type/static validation, commit migration + PG17 rehearsal + report, fast-forward draft PR #113, wait for hosted PG17 matrix and verify exact test count. Only after hosted pass, decide/apply this *single targeted* database-side deny as an emergency security hotfix with a documented migration-ledger plan; do not deploy the full app or enable funds movement.
+## Stage XCIV — PG17 Vault rehearsal inclusion and exact production preflight correction (2026-12-20)
+
+- Two hosted PG17 runs started by migration/test file changes (`50580900200`, `50580920781`) completed successfully. Each showed migration preflight 686/686, two-phase custody approval/lock-order contracts 14/14, existing main custody migration rehearsal 1/1, full pre-existing PG17 matrix 34/34, zero fail/skip. Both logs confirmed `test:pg17` at that revision did NOT include the newly added Vault RPC export-control test. Therefore neither is counted as proof of the new migration.
+- Fixed candidate migration preflight to check the exact live source's `v_secret_name := NULLIF(pg_catalog.btrim(p_secret_name), '')` and both old signed service-role identity guards before replacing the function.
+- Added `tests/rehearsal-custody-vault-deny-exportable-secrets.pg17.mjs` explicitly to package.json `test:pg17`; added a dedicated CI step; added package.json/package-lock.json to the workflow path filter. This ensures future PG17 workflow runs execute and report the targeted test.
+- Local package JSON parse, target PG17 JS syntax, migration prefix validation (686/686), and `git diff --check` pass. Targeted PG17 test is skipped locally (0 pass / 0 fail / 1 skipped) because current Windows identity is an enabled local Administrator; do not count as execution evidence.
+- The correction/documentation is committed in the next candidate patch and will trigger fresh hosted PG17. The specific Vault guard must show its new dedicated job step and matrix result before production application.
+## Stage XCV — Vault direct-schema ACL bypass closed in candidate (2026-12-20)
+
+- After the RPC-only version passed hosted PG17, a separate read-only ACL audit discovered `service_role` also had `USAGE` on schema `vault`, direct `SELECT`/`DELETE` on both `vault.secrets` and `vault.decrypted_secrets`, and EXECUTE on Vault helper functions. `src` contains no direct Vault-schema client calls; all current application secret reads use public SECURITY DEFINER RPC wrappers.
+- The candidate Vault migration is being strengthened to also `REVOKE ALL ON SCHEMA vault FROM service_role` and `REVOKE ALL ON TABLE vault.secrets, vault.decrypted_secrets FROM service_role`. This closes direct Vault access without relying on PostgREST's exposed-schema configuration. Public `public.get_wallet_custody_vault_secret` remains service-role executable and postgres-owned SECURITY DEFINER, so its approved address/TRON API key reads continue to work; the five exportable signing secrets remain denied.
+- PG17 test fixtures now grant the service role the same direct schema/table privileges observed in production, prove they work before migration, then prove direct Vault SELECT/DELETE is denied after migration, while the public SECURITY DEFINER wrapper still returns only the public address/TRON API key.
+- This stronger ACL revision is not yet executed in hosted PG17. The prior hosted 35/35 pass applied to the previous RPC-only revision and is not sufficient to validate this additional change. A new hosted run is required.
+## Stage XCVI — explicit Vault helper-function grant removal and Supabase managed-owner safety (2026-12-20)
+
+- Production ACL review shows `vault` schema/tables/functions are owned by `supabase_admin`, while `postgres` is not `rolsuper` but does hold grant options for the exact service_role rights observed: schema `USAGE`, table `SELECT`/`DELETE`, and helper-function `EXECUTE`.
+- Candidate migration now uses explicit revokes rather than broad `REVOKE ALL`: revoke schema USAGE; revoke SELECT/DELETE on both Vault secret objects; revoke EXECUTE on `_crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea)`, `create_secret(text,text,text,uuid)`, and `update_secret(uuid,text,text,text,uuid)` from service_role. Public postgres-owned SECURITY DEFINER wrappers remain usable.
+- Preflight now requires the exact baseline grants, fails on any unexpected schema CREATE/table INSERT/UPDATE/TRUNCATE/REFERENCES/TRIGGER privilege, and confirms service_role's EXECUTE on those three helper functions. Postflight asserts schema/table/function access is removed while public custody RPC ACL/SECDEF/empty search_path remain unchanged.
+- PG17 synthetic fixture now creates the three helper functions, grants them to service_role and proves they work in the baseline. It then checks that function execute grants, table select/delete and schema usage are all gone, alongside the five exportable-secret denial and allowed public wrapper assertions.
+- This expanded direct/helper-function revocation has not yet been run in hosted PG17. The current successful hosted run was against the earlier direct-schema version that did not revoke helper-function grants; another fresh hosted run is required before production application.
+## Stage XCVII — Supabase managed-owner PG17 fixture correction after hosted failure (2026-12-20)
+
+- Hosted run 37 on candidate 515b59ce failed specifically because `CUSTODY_VAULT_SECRET_RPC_POSTCONDITION_FAILED`; this version was NOT passed. The run showed the Vault grant revocation needed its rehearsal fixture to reproduce the real Supabase owner/grantor model, not that the production database had been changed.
+- Targeted fixture now creates a disposable `bootstrap` superuser for fixture setup; separate `supabase_admin` owns the Vault schema, two secret tables and Vault helper functions; separate non-superuser `postgres` has LOGIN/CREATEDB/CREATEROLE/BYPASSRLS plus exact schema/table/function grant options observed in live production; `service_role` has the observed direct grants; PUBLIC execute is revoked from helper functions as in production.
+- Public custody SECURITY DEFINER wrapper is created with owner `postgres`. Migration runs over a separate connection as non-superuser `postgres`, and test asserts that role is not superuser. After the migration runs twice (idempotency), the disposable bootstrap role is used only to emulate PostgREST request-role switching for service_role/anon/authenticated assertions.
+- The updated fixture includes checks for five key/mnemonic RPC denials, direct Vault SELECT/DELETE denial, Vault schema USAGE denied, the three explicit Vault helper EXECUTE grants removed, and continued public wrapper access to only the allowed address/TRON provider credential.
+- Package test script and dedicated hosted workflow step already include the new test. JavaScript syntax, migration prefix (686/686), package/workflow inclusion, and diff check pass. Local PG17 test skips due current Windows account enabled Administrators group, not a pass.
+- Current branch before committing this fixture correction: 515b59ce1eda4ef0951f7363bf62fb93c1b45d62; PR #113 draft points to this commit. New hosted PG17 execution is required; previous run 37 failed and must not be represented as passing.
+## Stage XCVIII — production SECURITY DEFINER secret-wrapper review (2026-12-20)
+
+- Read-only query enumerated every production function whose body references `vault.secrets` or `vault.decrypted_secrets`. Among public functions executable by service_role, only `get_wallet_custody_vault_secret(text)` returns the allowlisted secret value; candidate blocks the five private signer/mnemonic values.
+- `get_wallet_custody_runtime_readiness()` checks presence of signer secret names and returns blocker/count/presence metadata only, not secret values. `get_wallet_provider_probe_configuration()` returns backend RPC endpoint configuration; `get_wallet_tron_provider_api_key()` returns the dedicated TRON provider credential; `verify_deposit_confirmation_worker_signature(...)` uses a separate Vault HMAC secret internally and returns only a boolean. These wrappers are postgres-owned SECURITY DEFINER with empty search_path and retain the postgres-owned Vault permissions they need.
+- Account-deletion wrappers that read Vault do not currently grant EXECUTE to service_role. No additional service-role callable function returning the private mnemonic or hot-wallet keys was found. The detailed wrapper inventory is in `docs/production-readiness/CUSTODY_VAULT_RPC_EXPORT_CONTROL_20261220.md`.
+- This function-body inventory is read-only production evidence. The stronger non-superuser/managed-owner PG17 fixture remains unrun hosted after correction; the prior helper-revoke version failed and is not counted.
+## Stage XCIX — replace ineffective Supabase Vault REVOKEs with supported exposed-RPC guard (2026-12-20)
+
+- Production ACL investigation was reconciled with Supabase's current KB (updated 2026-11-04): tables/functions in `vault` are owned and granted by `supabase_admin`; project `postgres` cannot revoke grants issued by `supabase_admin`, even though it has grant-option ACL entries. Supabase also documents that Vault is not a Data API exposed schema and the Dashboard does not allow adding it. See https://supabase.com/kb/troubleshooting/revoking-privileges-on-storage-pg_cron-vault-and-extension-objects-has-no-effect-916576 and https://www.postgresql.org/docs/current/sql-revoke.html.
+- Hosted PG17 diagnostic run 45/46 on `411913a0` confirmed the candidate's attempted direct Vault revokes were ineffective: postflight snapshot showed `vault_usage=true`, table SELECT/DELETE true and helper execute true. This was expected platform behavior, not a DB data change. Those ineffective REVOKE statements and the false postconditions have been removed from the final candidate.
+- The effective fix is the exposed public service-role accessor `public.get_wallet_custody_vault_secret(text)`: production main currently returns allowlisted values including the deposit mnemonic and four hot-wallet private keys; the candidate replaces it to throw `42501 CUSTODY_EXPORTABLE_SIGNING_DISABLED` for those five names, while retaining only four public addresses and the read-only TRON API key. It keeps the existing postgres-owned SECURITY DEFINER / empty search_path / service_role-only ACL.
+- Replaced the temporary migration with a CLI-generated migration file created by `supabase migration new`, then placed it immediately after the live ledger head: `supabase/migrations/20261220053225_deny_exportable_custody_vault_secret_reads.sql` follows latest applied production version `20261218122210` and precedes the first later local migration `20261218130000`. Removed the invalid timestamp `20261220360000` and discarded the later CLI timestamp `20261220052201` after moving the generated file content to the reconciled next version.
+- Updated the synthetic PG17 test to reproduce the real Supabase managed-owner grant model, apply the migration twice as non-superuser `postgres`, assert all five signer names are denied through the public RPC, verify addresses/TRON API key remain available, check anon/authenticated cannot call the RPC, and explicitly assert managed Vault grants remain rather than falsely claiming they were revoked.
+- `docs/production-readiness/CUSTODY_VAULT_RPC_EXPORT_CONTROL_20261220.md` was rewritten to document this supported model and explicitly state that the RPC guard is not an HSM/non-exportable signer. `DATABASE_MIGRATION_RECONCILIATION.md` will include the same correction. No production schema or ACL change has been applied.
+- Next: run migration prefix validation, JavaScript/test syntax, and `git diff --check`; commit/push the corrected migration/test/docs; fast-forward draft PR #113; rerun dedicated hosted PG17 step plus full PG17 matrix. Only after that succeeds should the single next-version hotfix be applied to production and the recorded migration ledger verified. Production deposit/withdrawal/kill-switch settings remain unchanged and closed.
+## Stage C — production custody Vault RPC hotfix applied and ledger reconciled (2026-12-20)
+
+- Hosted PostgreSQL 17 verification on candidate `308f8384ae40f87b24b57bb712d4abdf7fc2ead2` passed in both branch run 47 (`50586061401`) and PR run 48 (`50586093644`). Each run: migration prefix validation 686/686; two-phase custody approval 14/14; dedicated custody migration rehearsal 1/1; new Vault export-control rehearsal 1/1; full PG17 migration/release matrix 35/35; zero failures and zero skips.
+- Applied only `deny_exportable_custody_vault_secret_reads` through the Supabase migration service to production project `eaiwgfxoiwxepinvcykg`. The migration service recorded version `20261220053225`; the production ledger is now 371 records. The previous latest applied version was `20261218122210`. The local migration filename and PG17 `migrationPath` now match the actual recorded version `supabase/migrations/20261220053225_deny_exportable_custody_vault_secret_reads.sql`.
+- Independent production function postflight: `get_wallet_custody_vault_secret(text)` remains owner `postgres`, SECURITY DEFINER=true, empty search_path=true, `service_role EXECUTE=true`, `anon EXECUTE=false`, `authenticated EXECUTE=false`; stored definition contains the denial marker and explicit name guards for all five secret names (deposit mnemonic, EVM, TRON, BTC, LTC private keys) and public address allowlist. No secret value was queried or returned.
+- Supabase critical-security issue check before apply returned 0 critical findings. After apply, warning-level issues remain: insufficient MFA options, leaked-password protection disabled, and 18 authenticated-callable public SECURITY DEFINER functions requiring further argument/caller review. No claim of full security clearance.
+- The failed first apply attempt contained a Remote Desktop file-reader footer and was rejected by PostgreSQL syntax before any DDL committed. Read-only verification confirmed ledger remained 370 and RPC marker absent; retry stripped wrapper lines, applied successfully, and was independently verified.
+- The MCP migration apply service assigned timestamp `20261220053225` rather than the originally prepared `20261218122211`; local filename and test path were renamed to exactly match the recorded migration entry. Do not run `supabase db push`: the broader migration backlog remains unreconciled and would risk applying many unrelated pending migrations.
+- No Vault secret value, Vault managed ACL, Render env, app deployment, Didit published workflow/webhook, wallet balance or financial switch was changed. Deposits, withdrawals, sweeps, signing and broadcast remain disabled; global kill switch remains active.
+- Current PR #113 remains draft/unmerged at candidate `308f8384` (the next code/docs reconciliation commit will advance it). Production `main` still runs SHA `445458fd1e053df2b6eb1213ad93d636576ac539`; the hotfix is DB-only and does not deploy the code candidate. `nonExportableSigner=false`, `onchainScreening=false` remain.
+- Mainnet/commercial custody remains **NOT READY** until independent HSM/KMS threshold signing peers, mTLS/attestation, DKG/rotation/recovery, public-key/address reconciliation, full KYT/sanctions process, data-minimized live Didit, migration/backup/restore reconciliation, and operational/legal release gates are completed.
+## Stage CI — deployed-main custody environment-path containment review (2026-12-20)
+
+- Read-only Render service check confirms `wayones` is still on branch `main`, deployed SHA `445458fd1e053df2b6eb1213ad93d636576ac539`, Free plan. Render environment-name list includes `SUPABASE_SERVICE_ROLE_KEY` and legacy lowercase mnemonic/private-key variable names; no values were retrieved.
+- Exact `git show` of deployed main's `src/lib/security/custody-vault.ts` confirms no direct `process.env` reads of the lowercase `wayones_*_private_key` or `wayones_deposit_hd_mnemonic` environment names. The custody helper uses the service-role Vault RPC when service config exists; RPC errors for private secrets throw and do not fall back to env values. Canonical uppercase development env fallback runs only without Supabase service config and explicitly fails in `NODE_ENV=production`.
+- The newly applied production RPC guard therefore protects the deployed main custody access path given the Render inventory's `SUPABASE_SERVICE_ROLE_KEY`. Lowercase legacy Render secret entries were not read/changed/deleted; retain as dormant copies until a full worker/consumer inventory and rotation/removal plan is verified. Details in `docs/production-readiness/CUSTODY_VAULT_RPC_EXPORT_CONTROL_20261220.md`.
+- Hosted run 49 on exact renamed-file candidate `6fda43a2` completed success with migration prefix validation 686/686, custody approval 14/14, existing custody migration 1/1, Vault export-control 1/1 and full PG17 matrix 35/35, zero failure/skip. Hosted run 50 PR twin still running at last poll.
+## Stage CII — P2P appeal ownership hardening applied and verified (2026-12-20)
+
+- Read-only production schema preflight for `submit_p2p_appeal(uuid,uuid,uuid,text,jsonb)` returned all 17/17 required columns/types, postgres owner, SECURITY DEFINER, empty search_path, authenticated EXECUTE true, anon false, service_role true on the old body, and the expected old restriction-owner guard. The live appeal table contained zero rows; all cross-user/reference mismatch integrity counts were zero.
+- Hosted run 49 (`50586720245`) and PR run 50 (`50586758663`) on candidate `de90654e` included `tests/rehearsal-p2p-safety-controls.pg17.mjs`. The file validates valid self-owned appeal success, duplicate pending appeal rejection, service-role EXECUTE denial, cross-user restriction/event/trade denial, unlinked event rejection, mismatched refs, empty context and malformed/oversized evidence. Full PG17 matrix passed 35/35 with zero failures/skips.
+- Applied only `harden_p2p_appeal_reference_ownership` through Supabase migration service. It recorded production version `20261220054417`; production ledger is now 372. No data rows were changed. Live postflight confirms postgres owner, SECURITY DEFINER, empty search_path, authenticated EXECUTE true, service_role/anon EXECUTE false, and all owner/link/evidence guards present.
+- Renamed local migration to `supabase/migrations/20261220054417_harden_p2p_appeal_reference_ownership.sql` and updated both static contract and PG17 rehearsal file references plus P2P release/database reconciliation docs. New local prefix remains unique and chronologically after custody hotfix `20261220053225`.
+- The appeal endpoint uses the authenticated user's Supabase client; no service-role application call is needed for self-service submission. The only intended runtime role is `authenticated`.
+- Remaining 18-function security items: the MFA helpers' non-empty `search_path`, authenticated missing-UID checks in active-trade count and capacity RPCs, trigger-aware counterparty reputation behavior, and pending-appeal duplicate indexes remain pending separate individually reviewed hotfixes. Do not apply their entire pending migration batch or `db push`.
+## Stage CIII — finish P2P capacity/reputation hardening rehearsal and reconcile overlapping helper ACL migration (2026-12-20)
+
+- Production active-trade count hotfix remains verified at `20261220070217 / fail_closed_active_trade_count_rpc`; live function denies authenticated/anon direct execution and missing-subject authenticated calls, retains service-role/postgres execution, and allows cross-participant evaluation only from trigger depth. Existing postgres-owned ad-enforcement trigger is intact. Supabase advisor count dropped from 18 to 17 authenticated-executable SECURITY DEFINER warnings.
+- Production call-graph preflight across **all schemas** found exactly three helpers calling P2P count/reputation: `public.enforce_p2p_ad_spam_and_pair_limits()`, `public.enforce_user_active_trade_limit()`, and `public.sync_user_ad_capacity_visibility_for_user(uuid)`. All are postgres-owned SECURITY DEFINER functions. No database function calls `get_user_p2p_trade_capacity`; server routes use the service-role client.
+- Corrected pending `20261219191000_fail_closed_p2p_capacity_rpc.sql` to support exactly two reviewed `compute_user_p2p_30d_reputation` source declarations (the original migration definition and the live intermediate self-scoped production definition). The migration requires exactly one declaration anchor plus one identity anchor and refuses all other function generations. The resulting guard requires non-null UID, self scope for direct authenticated calls, and permits counterparty evaluation only with `pg_trigger_depth()>0`; `service_role`/`postgres` remain trusted. Added strict postflight checks for capacity/reputation owner, SECDEF, empty search_path, final role grants, marker, trigger-depth guard, and the postgres-owned trigger caller.
+- Inspected `20261220232000_restrict_p2p_helper_rpc_acl.sql`, which overlaps the count and capacity hardening. Its original preflight required all three functions to still grant authenticated EXECUTE, so it would fail if earlier isolated hardening migrations had already revoked the grants. Updated its preflight to accept either prior ACL state while retaining strict anon/service-role preconditions, verify exactly the three known postgres-owned trigger helpers call count/reputation, verify no DB function calls capacity, revoke the browser grants idempotently, and assert the final least-privilege ACLs.
+- Expanded `tests/rehearsal-p2p-safety-controls.pg17.mjs` to apply the exact sequence including the renamed applied appeal/count migrations, capacity/reputation rewrite, pending appeal indexes, then the helper ACL migration. It now asserts authenticated users cannot directly execute the count helper and still exercises the authenticated trade insertion trigger path. Static contract tests now include dual-anchor and ACL-callgraph/postflight markers.
+- Local verification at this stage: P2P static/security contract suite **16/16 PASS**; migration prefix scan **686/686 PASS**; `node --check` rehearsal **PASS**; `git diff --check` **PASS**. Local disposable PG17 execution explicitly **SKIPPED** because the Windows identity belongs to Administrators. No local PASS is claimed.
+- Fresh hosted PG17 validation has NOT yet been run for these latest dual-anchor and helper-ACL changes. Existing hosted run 51/52 (35/35) predates these edits and is not sufficient. Next: reconcile the final docs, commit/push the branch and advance draft PR #113, then inspect the dedicated P2P rehearsal + full 35-test matrix. Do not apply `20261219191000` or `20261220232000` to production until those hosted steps pass.
+- Production ledger is **373**. No further production migration was applied in this stage; no wallet values, balances, settings, Render deployment, or financial controls changed. Commercial mainnet remains NOT READY.
+## Stage CIV — close the production-generation reputation guard replacement gap before hosted execution (2026-12-20)
+
+- A final source-level review of the live `compute_user_p2p_30d_reputation(uuid)` function found that its intermediate production generation contained a self-only role/UID predicate **after** the initial null-user check. The earlier candidate replaced only the null-user block and would therefore have left the later self-only predicate in place, which would still reject trigger-depth counterparty evaluation. This was caught before production application.
+- Corrected `20261219191000_fail_closed_p2p_capacity_rpc.sql`: it now has paired declaration and complete identity-block anchors for both reviewed function generations. Legacy source replaces its null-ID block; production source replaces the combined null-ID + old self-only role/UID block. Preflight requires exactly one matching declaration and its corresponding identity block, and rejects mixed/unrecognized generations. Both patches install the same trigger-scoped caller boundary.
+- Strengthened postflight to fail if the old `IF v_role NOT IN ('service_role','postgres')` self-only predicate survives, in addition to requiring the marker, non-null caller guard, trigger-depth guard, postgres ownership, SECURITY DEFINER, empty search_path, service-role-only ACL and trusted postgres-owned trigger caller.
+- Expanded disposable P2P PG17 rehearsal: apply the capacity migration to the legacy source; rebuild the exact reviewed intermediate production-style function from the saved definition (caller/role declarations + old self-only predicate); reapply the migration; assert the marker/trigger-depth boundary is present and the old self-only guard is gone. Then apply pending appeal deduplication and the idempotent helper-ACL call-graph migration.
+- Static P2P security contract suite remains **16/16 PASS**; migration prefixes **686/686 PASS**; PG17 JS syntax and diff check pass. Local PG17 runtime explicitly **SKIPPED** under the Windows Administrators identity; it is not a pass.
+- No production changes were made for this new candidate correction. Production ledger remains 373; active-trade count, appeal ownership and custody RPC hotfixes remain applied. Capacity/reputation, helper ACL, MFA search-path, and pending-appeal deduplication remain pending. Fresh hosted PostgreSQL 17 branch/PR runs on the current candidate are required before applying capacity or helper ACL changes.
+- Commercial mainnet remains **NOT READY**; financial gates and global kill switch remain closed.
+## Stage CV — correct false-positive reputation postflight in P2P PG17 run (2026-12-20)
+
+- Hosted run 53 (`50595842347`) and PR run 54 (`50595872191`) on candidate `d52e49b0` both failed the full 35-test matrix at the P2P rehearsal only: `P2P_REPUTATION_RPC_POSTFLIGHT_CALLER_BOUNDARY_MISSING`. The dedicated custody migration and Vault export-control rehearsals passed in both runs. Production was not changed.
+- The migration postflight sentinel used `strpos(..., 'IF v_role NOT IN (...)')`; this also matched the intended new `ELSIF v_role NOT IN (...)` trusted-role branch because `IF` occurs as a substring inside `ELSIF`. The migration's actual source-generation rewrite had executed, but the sentinel misclassified the intended `ELSIF` as the removed old self-only `IF`.
+- Tightened the migration sentinel to search for a newline followed by the standalone old `IF` line: `E'\n  IF v_role NOT IN (...)'`. Updated the P2P static contract assertion to require that exact standalone-line guard.
+- Tightened both dual-source PG17 runtime assertions in `tests/rehearsal-p2p-safety-controls.pg17.mjs` to use a multiline regex anchored on `\n` + indentation + standalone `IF v_role NOT IN`, so the intentional `ELSIF` role branch is not treated as an old self-only predicate. The synthetic production-generation fixture still deliberately contains the old standalone IF and must be removed by the candidate migration.
+- Post-correction local validation: P2P static/security contracts **16/16 PASS**; migration prefixes **686/686 PASS**; targeted PG17 JS syntax **PASS**; `git diff --check` **PASS**. Disposable PG17 runner **SKIP** under the current Windows Administrators identity, not a pass.
+- Next: commit/push this 3-line-equivalent correction, advance draft PR #113, run fresh hosted branch/PR workflows, and inspect the P2P rehearsal and full matrix. The capacity/reputation and helper-ACL migrations remain unapplied to production until both fresh hosted runs complete successfully.
+## Stage CVI — add exact production-source anchor round-trip diagnostics (2026-12-20)
+
+- Hosted run 55 (`50596266504`) and PR run 56 (`50596307600`) on `d2338777` reached the full matrix; the P2P rehearsal now passes the prior false-positive postflight sentinel but fails the second-stage production-source anchor preflight with `P2P_REPUTATION_CALLER_BOUNDARY_PREFLIGHT_FAILED`. The dedicated custody tests remain green. No production changes were made.
+- The candidate preflight now raises a non-secret diagnostic containing all four anchor counts (legacy declaration, production declaration, legacy identity block, production identity block) so the exact mismatch can be identified from hosted PG17. The P2P harness now reads back `pg_get_functiondef` after reconstructing the production-style function and explicitly asserts the complete production declaration and identity block survived the database round-trip before reapplying the migration.
+- Local static gates after this diagnostic change: P2P security contract suite **16/16 PASS**, migration prefixes **686/686 PASS**, targeted PG17 JavaScript syntax **PASS**, diff check **PASS**. Local disposable PG17 remains intentionally skipped on the Windows Administrators identity.
+- Next: commit/push the diagnostic assertions and updated contract string, fast-forward PR #113, and inspect the four hosted anchor counts. Do not apply the capacity/reputation or helper-ACL migrations to production until the full hosted PG17 suite passes. Production ledger remains 373 and the previously applied custody, appeal, and active-trade count hotfixes remain in force.
+## Stage CVII — correct complete identity-anchor prefix accounting (2026-12-20)
+
+- Hosted run 57 (`50596590154`) on commit `50545b69` completed the dedicated custody steps and full matrix; the P2P rehearsal failed closed with the new diagnostic counts: legacy declaration `0`, production declaration `1`, legacy identity `1`, production identity `1`.
+- This is the correct count for the synthetic production source: the complete production identity anchor starts with the legacy null-ID guard, so the shorter legacy anchor is necessarily also present as a prefix. The previous preflight incorrectly required the legacy identity count to be zero for the production generation.
+- Corrected `20261219191000_fail_closed_p2p_capacity_rpc.sql`: for the production generation it now requires production declaration count `1`, complete production identity count `1`, and legacy prefix count `1`. For legacy generation it still requires legacy declaration `1`, legacy identity `1`, and production identity `0`. Unknown/mixed generations still abort.
+- Static P2P security contracts **16/16 PASS**, migration prefix validation **686/686 PASS**, targeted P2P rehearsal syntax **PASS**, diff check **PASS**. Local PG17 test is **SKIPPED** under Windows Administrators identity.
+- Next: commit/push the exact prefix-count correction and static assertion; advance PR #113; require fresh hosted branch+PR full matrices. Do not apply capacity/reputation/helper ACL migrations to production until both hosted runs pass.
+## Stage CVIII — six production security migrations reconciled; only MFA path remains next (2026-12-20)
+
+- Production Supabase ledger verified at **376** records, latest `20261220073725`. Six separately applied security migrations now have matching local migration filenames/test paths and live postflight evidence:
+  - `20261220053225_deny_exportable_custody_vault_secret_reads.sql` — five mnemonic/private-key names denied by the exposed custody Vault RPC.
+  - `20261220054417_harden_p2p_appeal_reference_ownership.sql` — authenticated appeal ownership and cross-reference linkage.
+  - `20261220070217_fail_closed_active_trade_count_rpc.sql` — fail-closed authenticated subject check and backend-only helper ACL.
+  - `20261220073514_fail_closed_p2p_capacity_rpc.sql` — fail-closed capacity and trigger-depth-only reputation counterparty evaluation.
+  - `20261220073702_prevent_duplicate_pending_p2p_appeals.sql` — three partial unique pending-appeal indexes.
+  - `20261220073725_restrict_p2p_helper_rpc_acl.sql` — reviewed call-graph allowlist and final helper ACL.
+- Live postflight confirms all three P2P helper RPCs are postgres-owned SECURITY DEFINER with empty search_path; `authenticated` and `anon` EXECUTE false; `service_role` and `postgres` EXECUTE true. The three postgres-owned trigger callers remain installed; no DB function directly calls capacity. All three partial unique indexes are present. Appeal rows remain zero.
+- Supabase security advisor after these P2P migrations reports 15 authenticated-callable SECURITY DEFINER warnings (down from 18); 13 have empty search_path and only two MFA helpers remain non-empty. The four `rls_enabled_no_policy` warnings, leaked-password protection disabled, and insufficient MFA options remain. The remaining authenticated-callable functions are individually reviewed user-facing/self-service functions; do not blanket-revoke.
+- Hosted PG17 run 59 on candidate `17421616` passed full 35/35 migration/release matrix with zero failures and zero skips; dedicated custody/Vault rehearsals passed; migration prefixes 686/686. The P2P static contract suite passed 16/16 locally. Local PostgreSQL runtime remains explicitly skipped under Windows Administrator guard.
+- Local files now renamed to exact service-generated production versions: capacity `20261220073514`, appeal uniqueness `20261220073702`, helper ACL `20261220073725`. Updated source/test paths and historical release reports. The latest worktree/branch commit still needs a final static validation, commit/push, and hosted PG17 rerun against the exact reconciled filenames.
+- Next security task: apply the isolated MFA search-path migration `20261219180000_harden_mfa_security_definer_search_path.sql` after reading its full SQL and rehearsal contract, rechecking live function ownership/SECDEF/search_path/ACL and rerunning hosted PostgreSQL 17. Then refresh the Auth advisor. Leaked-password protection and MFA options are Auth Dashboard configuration warnings; inspect available authorized Supabase settings APIs before attempting changes.
+- Production Render remains on old `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539`; PR #113 must stay draft; app not deployed. Global kill switch active, withdrawals disabled, financial cron jobs inactive, no balances/funds moved. Commercial mainnet remains **NOT READY**.
+## Stage CX — MFA search-path hardening applied; Auth dashboard warnings classified (2026-12-20)
+
+- Applied `harden_mfa_security_definer_search_path` through Supabase migration service. Production ledger is **377**, with service-generated record `20261220074816`. Independent postflight: `assert_current_session_aal2(boolean)` and `user_has_verified_supabase_totp(uuid)` remain postgres-owned SECURITY DEFINER functions, both `search_path=""`; authenticated/service_role EXECUTE preserved; anon EXECUTE false; `nonempty_mfa_paths=0`.
+- Local migration renamed to `supabase/migrations/20261220074816_harden_mfa_security_definer_search_path.sql`; MFA PG17 rehearsal and static contract references updated. Current `DATABASE_MIGRATION_RECONCILIATION.md`, `P2P_FORWARD_MIGRATION_PREFLIGHT_20261219.md`, `LOCAL_ONLY_MIGRATION_IMPACT_AUDIT_20261219.md`, and `AUTHENTICATED_SECURITY_DEFINER_AUDIT_20261219.md` now carry the final MFA applied status.
+- Supabase Security Advisor after migration still reports 15 authenticated-callable SECURITY DEFINER functions, 4 private-table RLS advisories, leaked-password protection disabled and insufficient MFA options. The 15 functions are individually body-reviewed self-service/admin functions; retain their intentional authenticated grants, no blanket revocation.
+- Supabase docs: leaked-password protection is Pro-plan-only (`https://supabase.com/docs/guides/auth/password-security`). Project is tier_free. Phone MFA requires a configured SMS provider (`https://supabase.com/docs/guides/self-hosting/self-hosted-phone-mfa`); no provider is configured and this adds cost. TOTP remains the enabled zero-SMS factor. No paid upgrade, SMS credentials or project Auth config was changed.
+- The connected Supabase tool catalog exposes no supported Auth config mutation action; do not use undocumented Management API/config paths. Remaining Auth warnings are owner/dashboard configuration items. An app-side HIBP k-anonymity password check is a separate possible free-tier enhancement, but does not replace the native Supabase Auth setting.
+- Current hosted run 61/62 on commit `62fdf275` passed PG17 35/35 before this exact MFA path file was renamed to service version `20261220074816`. The renamed migration/test path and updated reports are now pending final static validation, commit/push, PR update and hosted rerun.
+- Production Render remains on `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539`; PR #113 remains draft/unmerged. No app deployment, provider integration, Auth config or financial switch changed. Kill switch active and withdrawals/trades/ads/financial workers remain disabled.
+
+## 2026-12-22 ? KYT free-tier coverage correction
+
+- Rechecked current PublicAML official pages: `/v2/enrich` is free, keyless and has no paid tier. Anonymous address lookups are documented at 100 units/hour/IP; a free Basic Key raises this to 2,000 units/hour/key. `KYT_SCREENING_API_KEY` is optional for the current v2 aggregator; its absence on Render is a throughput issue, not a hard blocker.
+- PublicAML publishes BTC/ETH/BSC/TRON coverage (Solana labels only), not Litecoin. The application still uses server-verified chain evidence and fails closed on incomplete participant results. No clean live production screening test was sent.
+- Didit managed screening lists LTC at $0.15/screen; connected account credit is $10, but this is not a free recurring plan. Provider preference (Merkle Science) remains unverified, no live screening transaction was created, and LTC remains disabled.
+- GraphSense is MIT/open source and supports LTC, but its reference setup uses a Spark/Cassandra cluster with one master plus eight workers and manual TagPacks. Not viable on Render/Supabase free tiers and not a managed sanctions KYT feed.
+- No production configuration, Supabase migration, Render environment, provider setting, push or deployment was changed.
+
+
+Live read-only PublicAML keyless smoke test (2026-12-22): POST /v2/enrich using a published public sanctions fixture (Ethereum) returned score 100.0, CRITICAL, legal_status=sanction, label Lazarus Group without an API key. This verifies endpoint reachability and a known sanctions classification only; it does not verify clean-address behavior, LTC coverage, transaction-history completeness, or a production clean-deposit flow. No user wallet was queried and no funds or production settings were touched.
+
+## 2026-12-22 - custody signer production feasibility audit
+
+- Read the actual Rust production startup/configuration, share store, gateway, peer config, policy attestor and deployment docs. Confirmed PeerDaemonConfig::validate() unconditionally fails production with CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED; main.rs sets the unprovisioned HSM/KMS mode in production. This is an intentional safety interlock, not a missing Render secret.
+- Confirmed CUSTODY_KMS_KEK_ID is not referenced by Rust runtime code and no PKCS#11/TPM/cloud KMS provider crate exists in Cargo.toml. The Node Policy Attestor currently loads a software Ed25519 private key from env/file and signs in-process; no HSM Ed25519 provider exists.
+- Corrected the deployment specification: it requires five independent trust domains, not four: Gateway, Peer 1, Peer 2, Peer 3, and a separately administered Policy Attestor. Added explicit free-tier infeasibility and no-placeholder-env guidance.
+- Free-only deployment verdict: current Render Free single sleeping ephemeral web service and Supabase Free database cannot supply five independent durable compute/key-custody domains. The connected Windows TPM is only a potential single-peer candidate. No provider was provisioned, no TPM action performed, no secret read, no production config/database change, no push/deploy.
+- Next engineering milestone: choose an actual hardware-backed KMS/PKCS#11/TPM provider for per-peer KEK seal/unseal and a separate HSM-backed Ed25519 attestor provider, then implement and test adapters before any host provisioning or DKG. This is not achievable by adding environment variables alone.
+
+
+## 2026-12-22 - Windows TPM peer KEK feasibility assessment
+
+- Read-only remote TPM check: device online; TPM present/ready, Intel firmware 600.7.0.0, auto-provisioning enabled; `RestartPending=True`. No restart or TPM mutation performed.
+- Inspected actual Rust share-store/config boundary. `ShareKek` contains raw 32-byte key material in process memory and AES-256-GCM is performed in-process. A conventional Windows CNG/TPM RSA-wrapped KEK adapter would protect the KEK at rest but would return plaintext KEK bytes to the process; this does not satisfy the required non-exportable runtime custody boundary.
+- Production peer validation still intentionally returns `CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED`. Preserve it. No CNG/TPM provider is present in Cargo.toml.
+- Remote PowerShell PATH had no `rustc`, `rustup`, or `cargo`; no compile/build test was possible in this session.
+- Added `docs/production-readiness/WINDOWS_TPM_KEK_ADAPTER_FEASIBILITY_20261222.md` with findings and a safe next path. A TPM-only single-peer lab prototype may be explored only after owner-managed restart maintenance, but it is not production custody and does not solve the five-domain topology or HSM-backed Policy Attestor.
+- No TPM key creation, restart, secret access, production config/database change, push, or deployment. Custody remains **NOT MAINNET READY**.
+
+
+## 2026-12-22 - Opaque custody key-provider contract
+
+- Re-inspected concrete Rust share-store usage: `ShareKek` owns raw 32-byte key material; HKDF and AES-256-GCM are executed in process; `PeerDaemonState` stores a concrete `ShareKek`.
+- Added `docs/production-readiness/CUSTODY_OPAQUE_KEY_PROVIDER_CONTRACT_20261222.md`. It defines the intended provider boundary (seal/unseal using opaque key handles, no raw KEK/derived-key return), envelope invariants, failure behavior, hardware attestation requirements, rotation/recovery, and acceptance tests.
+- Explicitly rejects simplistic TPM RSA unwrap / PCR-seal flows that return plaintext KEKs into process memory as non-conforming for the target requirement. Windows CNG/TPM native AEAD capabilities remain unverified.
+- This is a design contract only. No Rust API refactor/provider implementation was made because no conforming hardware provider has been identified or tested; the existing software-key implementation remains test/development only.
+- Production validation remains fail-closed. No TPM mutation, key generation, production secret/database/config change, DKG, push or deployment.
+
+
+## 2026-12-22 - Policy Attestor hardware signing provider contract
+
+- Source audit confirmed `src/attestor.ts` reads Ed25519 private seed from environment/secret file; `PolicyAttestorServerService` receives the seed; `issueServerVerifiedPolicyAuthorization` signs and derives public key in-process.
+- Existing remote attestor client keeps the seed away from web/worker callers, but the isolated attestor still uses a software-resident private key. HMAC, mTLS and DB replay protection do not establish HSM custody.
+- Added `docs/production-readiness/POLICY_ATTESTOR_HARDWARE_SIGNING_PROVIDER_CONTRACT_20261222.md` defining injected opaque Ed25519 signing provider, attested public-key metadata, signature self-verification, production seed-loading removal and separate trust-domain requirements.
+- No provider implementation or private key migration performed. Windows TPM Ed25519 support remains unverified. No production secrets/config/database changes, key generation, push or deployment.
+
+## 2026-12-22 - Hardware provider candidate assessment
+
+- Evaluated Windows Platform Crypto Provider/TPM, Windows CNG primitives, SoftHSM2/PKCS#11, and generic hardware PKCS#11 providers against the opaque peer-KEK and Policy Attestor Ed25519 requirements.
+- Connected Windows device is online; TPM reports present/ready (Intel firmware 600.7.0.0; RestartPending=True). Platform Crypto Provider opens through NCrypt. A read-only algorithm-enumeration probe had unsafe/inconsistent marshaling and is not treated as capability evidence. No TPM key generation or mutation.
+- Found Rust toolchain under %USERPROFILE%\.cargo\bin (cargo 1.100.1, rustc 1.100.1); it is absent from default PATH. SoftHSM2, pkcs11-tool, p11-kit and OpenSSL are not installed.
+- Decision: no candidate currently proves the exact combination of opaque AES-GCM custody operations and hardware-backed Ed25519 signing. SoftHSM2 is only a possible test harness, not production HSM. Do not write an adapter against assumed TPM capabilities.
+- Added docs/production-readiness/HARDWARE_PROVIDER_CANDIDATE_ASSESSMENT_20261222.md with candidate matrix, evidence limits, references and release impact.
+- No package install, key generation, TPM mutation/reboot, secrets, production DB/config, DKG, push or deploy. Custody/Policy Attestor remain NOT MAINNET READY; release interlocks stay intact.
+
+## 2026-12-22 - PKCS#11 / SoftHSM adapter integration decision
+
+- Inspected actual share-store and peer-state call paths. Current ShareKek owns raw [u8;32], derives HKDF subkeys in process, and RustCrypto AES-GCM encrypts/decrypts in process. PeerDaemonState owns a concrete ShareKek. A PKCS#11 unwrap-to-bytes adapter would not satisfy opaque custody.
+- Confirmed cryptoki is a plausible Apache-2.0 Rust PKCS#11 wrapper and its docs describe SoftHSM2 as its development/CI test token. SoftHSM2 is software-only. Published mechanism matrix reports AES-GCM and Ed25519 support, but exact installed build/mechanism/key-attribute checks are still required.
+- No SoftHSM2 / pkcs11-tool / p11-kit / OpenSSL binary is installed. No packages or tokens were installed/initialized. Did not add a fake/mock adapter and call it tested.
+- Added docs/production-readiness/PKCS11_SOFTHSM_TEST_ADAPTER_DECISION_20261222.md. Safe design requires a provider trait at the share persistence boundary; the token must perform HKDF + AES-GCM without exporting KEK/subkey. Policy Attestor needs a separate token-backed Ed25519 signing interface.
+- Ran cargo test --locked and then recovered the completed process output: exit code 0; library tests 4/4 passed, binary 0 tests, integration tests 13/13 passed, doc-tests 0 tests. The seven long-running integration tests subsequently completed successfully. This validates the current software-key implementation only; it does not validate a PKCS#11 adapter or production HSM.
+- No production code/config/DB/secret change, no key/token initialization, DKG, push or deployment. Production custody and attestor interlocks remain closed.
+
+## 2026-12-22 - share-protection provider refactor boundary mapped
+
+- Recovered the prior signer test process: no active RDC sessions remained; PID 8472 output confirmed cargo test --locked exited 0 with 4/4 library tests and 13/13 integration tests passing (0 failures). Seven integration tests that exceeded 60 seconds all completed successfully; total suite runtime was 254.37 seconds.
+- Re-read the complete share_store implementation and peer-state construction/call sites. Confirmed synchronous PeerDaemonState stores concrete ShareKek; synchronous signing, DKG phase 4, refresh phase 1/4, repair-term, and repair-assemble paths call the concrete seal/unseal functions. Envelope digest, AAD binding, metadata, and recovered-party binding checks must remain around the injected crypto provider.
+- Added docs/production-readiness/SHARE_PROTECTION_PROVIDER_REFACTOR_DESIGN_20261222.md: object-safe Send + Sync provider seam, sync API matching existing handlers, token-side HKDF + AES-GCM, explicit v2 token envelope, no automatic v1 migration/fallback, non-extractable key attributes, failure modes, and SoftHSM/real-HSM acceptance tests.
+- This remains a design checkpoint, not a code adapter. SoftHSM2/PKCS#11 module is still absent on the Windows device; do not add an unbuilt or unverified adapter. The current ShareKek implementation remains test/dev only, and production startup remains fail-closed.
+- No package install, token/key creation, TPM mutation/reboot, secret access, production DB/config change, DKG, push, or deployment. Next: validate whether a trustworthy, free SoftHSM2 Windows package is available or use a controlled Linux test environment; only then implement the provider behind a non-default test feature and prove token-side mechanisms/attributes.
+## 2026-12-22 - opaque share-protection provider seam implemented
+
+- Extracted ShareProtectionProvider: Send + Sync from the concrete software ShareKek; it accepts key ID + AAD + plaintext/ciphertext and never exposes KEK or derived-key bytes. Software provider retains HKDF/AES-GCM internally and remains explicitly test/dev only.
+- Refactored PeerDaemonState to own Arc<dyn ShareProtectionProvider>. Updated signing, DKG, refresh and repair share persistence paths plus constructors/tests. Share envelope v1 format and validation, digest, AAD, and recovered-party binding checks remain intact.
+- Full signer suite after refactor: library 4/4 PASS, integration 13/13 PASS, 0 failed; integration runtime 261.48s. cargo test --locked --no-run passed after formatting; cargo fmt --manifest-path services/custody-signer/Cargo.toml -- --check and git diff --check passed.
+- No PKCS#11/HSM provider was added. No provider can currently claim hardware attestation; existing production config validation/startup fail-closed gates were not weakened. This code seam alone does not make custody production-ready.
+- No package/token/key creation, TPM mutation/reboot, secrets, production DB/config change, DKG, push, or deployment. Next: verify a trustworthy free SoftHSM2 runtime or isolated Linux test environment, then add a non-default test-only PKCS#11 adapter and validate key attributes/mechanisms; Policy Attestor remains a separate provider task.
+## 2026-12-22 - SoftHSM runtime availability check
+
+- Checked the connected Windows workstation without installing anything: WSL is not installed; Docker is not available; no SoftHSM2, pkcs11-tool, p11-kit, CMake, MSVC compiler, MSBuild or vcpkg executable was found in PATH.
+- Winget has no SoftHSM package. Chocolatey offers only SoftHSM 2.5.0, published 2019-09-15; the third-party Disig Windows package also publishes 2.5.0. Upstream SoftHSMv2 currently lists 2.7.0 as latest. The upstream Windows build guide requires a full C++ toolchain and dependencies not present on this workstation.
+- Decision: do not install the stale 2019 binary or a large compiler/WSL/Docker stack merely to run a software-token test. No token module or runtime is available locally. A current source build in a controlled Linux/Windows CI environment is the safer next route, provided the environment can be used without paid resources or production secrets.
+- Sources: upstream releases https://github.com/softhsm/SoftHSMv2/releases ; upstream Windows build notes https://github.com/softhsm/SoftHSMv2/blob/main/CMAKE-WIN-NOTES.md ; third-party Windows package https://github.com/disig/SoftHSM2-for-Windows ; Chocolatey package metadata https://community.chocolatey.org/packages/softhsm/2.5.0 .
+- No package installation, token initialization, key creation, environment mutation, reboot, secret access, production config/database change, push or deployment.

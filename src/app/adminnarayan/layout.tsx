@@ -5,13 +5,25 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { AdminShell } from "./admin-shell";
 
 export const dynamic = "force-dynamic";
+export const metadata = {
+  robots: { index: false, follow: false, noarchive: true },
+};
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
-  const auth = await verifyServerAdmin();
-  if (!auth.authorized || !auth.user || auth.supportAdmin === true || auth.supportReadOnly === true) {
+  const auth = await verifyServerAdmin(undefined, { allowSupportReadOnly: true, allowUnenrolled2FA: true });
+  if (!auth.authorized || !auth.user) {
     redirect("/login");
   }
   const user = auth.user;
+
+  // Support operators never receive platform counters or privileged datasets.
+  if (auth.supportAdmin === true || auth.supportReadOnly === true) {
+    return (
+      <AdminShell adminEmail={user.email} adminName="Support Admin" counts={{}}>
+        {children}
+      </AdminShell>
+    );
+  }
 
   // Fetch admin profile details & quick counters only after canonical server-side
   // role, account-state and signed administrator 2FA verification succeeds.

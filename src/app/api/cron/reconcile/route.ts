@@ -7,11 +7,7 @@ export const dynamic = 'force-dynamic';
 
 function isAuthorized(req: NextRequest): boolean {
   const result = verifyWorkerAuth(req, {
-    allowedSecrets: [
-      process.env.CRON_SECRET_KEY,
-      process.env.CRON_SECRET,
-      process.env.WORKER_SECRET,
-    ],
+    allowedSecrets: [process.env.LEDGER_RECONCILIATION_SECRET],
     customHeaderNames: ['x-service-key', 'x-worker-secret'],
   });
 

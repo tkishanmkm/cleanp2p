@@ -46,3 +46,10 @@ test('server fee quote rounds up to token precision using exact integer atomic u
   assert.ok(quote.includes('+ 1n;'));
   assert.match(quote, /getWithdrawalAmountDecimals\(asset, network\)/);
 });
+
+test('USD withdrawal limits use exact multiplication and conservative cent rounding', () => {
+  assert.match(quote, /multiplyPositiveDecimalStringsCeil\(amount, String\(price\), 2\)/);
+  assert.match(quote, /Promise<string>/);
+  assert.match(service, /p_usd_equivalent: usdEquivalentText/);
+  assert.match(service, /BigInt\(usdEquivalentText\.replace\('.', ''\)\) < 500n/);
+});

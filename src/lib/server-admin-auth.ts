@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createClient, getSupabaseAdminClient } from "@/lib/supabase/server";
 import { ADMIN_2FA_COOKIE_NAME, verifyAdmin2FASessionToken } from "@/lib/admin-2fa-session";
+import { enforceSupabaseMfaAal2 } from "@/lib/security/supabase-mfa";
 
 export interface AdminAuthResult {
   authorized: boolean;
@@ -32,12 +33,13 @@ export async function verifyServerAdmin(
     // 1. Verify exactly one credential source. An explicit Bearer token takes
     // precedence over cookies; never silently fall back to a different user.
     const authHeader = req?.headers?.get("authorization");
+    let bearerToken: string | null = null;
     let user: any = null;
     let userError: any = null;
 
     if (authHeader !== null && authHeader !== undefined) {
       const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
-      const bearerToken = bearerMatch?.[1]?.trim() || null;
+      bearerToken = bearerMatch?.[1]?.trim() || null;
       if (!bearerToken) {
         return {
           authorized: false,
@@ -142,6 +144,7 @@ export async function verifyServerAdmin(
     const adminProfile: any = profile;
 
     let isSupportAdmin = false;
+    let supportReadOnly = false;
     let supportEmergencySession: { id: string; expires_at: string } | null = null;
     if (!isAdmin) {
       const { data: supportGrant, error: supportGrantError } = await adminClient
@@ -189,14 +192,10 @@ export async function verifyServerAdmin(
           supportEmergencySession = activeSession;
           isAdmin = true;
         } else if (options.allowSupportReadOnly && options.requireSupport2FA !== true) {
-          return {
-            authorized: true,
-            user,
-            adminId: user.id,
-            adminEmail: user.email || undefined,
-            supportAdmin: true,
-            supportReadOnly: true,
-          };
+          // Read-only support access still requires enrolled admin 2FA, the signed
+          // request-bound session, and the configured Supabase MFA gate below.
+          isAdmin = true;
+          supportReadOnly = true;
         } else if (options.allowSupportReadOnly && options.requireSupport2FA === true) {
           // A 2FA cookie alone is not an emergency authorization. Sensitive
           // support actions require an active, unrevoked, unexpired DB session.
@@ -292,6 +291,20 @@ export async function verifyServerAdmin(
       }
     }
 
+    if (options.allowUnenrolled2FA !== true) {
+      const supabaseMfaGate = await enforceSupabaseMfaAal2(supabase as any, {
+        allowWhenNoVerifiedFactors: process.env.REQUIRE_SUPABASE_MFA_AAL2 !== "true",
+        actionLabel: "access privileged administrator actions",
+        bearerToken,
+      });
+      if (!supabaseMfaGate.ok) {
+        return {
+          authorized: false,
+          response: supabaseMfaGate.response,
+        };
+      }
+    }
+
     if (isSupportAdmin && supportEmergencySession && req) {
       const routePath = req.nextUrl?.pathname || new URL(req.url).pathname;
       const method = req.method.toUpperCase();
@@ -315,20 +328,15 @@ export async function verifyServerAdmin(
         Boolean(routeSegments[2]) &&
         routeSegments[3] === "system-message";
       const isSupportStatusPath = routePath === "/api/admin/support-admins/status";
-      const isSupportKycRetryGrantPath = routePath === "/api/admin/support-admins/grant-kyc-retries";
       const isSupportRestrictUserPath = routePath === "/api/admin/support-admins/restrict-user";
-      const isSupportGlobalWithdrawalsPath = routePath === "/api/admin/support-admins/global-withdrawals";
-      const isSupportDisputeRecommendationPath = routePath === "/api/admin/support-admins/dispute-recommendation";
 
-      // Emergency support sessions are deliberately narrower than full-admin
-      // sessions. Each write route is explicitly allow-listed; all global admin,
-      // wallet/ledger, role, KYC-result, and settlement endpoints remain denied.
+      // The only support-admin write capability is an audited user restriction.
+      // Support never receives trading, chat, KYC, global-control, wallet, ledger,
+      // role-management, or settlement APIs, even during an emergency session.
       const allowedRead =
-        (method === "GET" || method === "HEAD") &&
-        (isTradeIdPath || isTradeMessagesPath || isTradeSystemMessagePath || isSupportStatusPath || isSupportGlobalWithdrawalsPath);
+        (method === "GET" || method === "HEAD") && isSupportStatusPath;
       const allowedWrite =
-        method === "POST" &&
-        (isTradeIdPath || isSupportKycRetryGrantPath || isSupportRestrictUserPath || isSupportGlobalWithdrawalsPath || isSupportDisputeRecommendationPath);
+        method === "POST" && isSupportRestrictUserPath;
 
       if (!allowedRead && !allowedWrite) {
         return {
@@ -367,7 +375,7 @@ export async function verifyServerAdmin(
       adminId: user.id,
       adminEmail: user.email || undefined,
       supportAdmin: isSupportAdmin,
-      supportReadOnly: false,
+      supportReadOnly,
       emergencySessionId: supportEmergencySession?.id,
       emergencyExpiresAt: supportEmergencySession?.expires_at,
     };

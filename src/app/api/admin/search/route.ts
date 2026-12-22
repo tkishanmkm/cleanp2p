@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { enforceApiRateLimit } from "@/lib/security/api-rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -8,6 +9,13 @@ export async function GET(req: NextRequest) {
   try {
     const auth = await verifyServerAdmin(req, { allowSupportReadOnly: true });
     if (!auth.authorized) return auth.response!;
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: "admin:search_read",
+      userId: auth.adminId ?? undefined,
+      maxRequests: 60,
+      windowSeconds: 60,
+    });
+    if (rateLimited) return rateLimited;
     if (auth.supportAdmin === true || auth.supportReadOnly === true) {
       return NextResponse.json(
         { success: false, error: "Full administrator access is required for unrestricted platform search." },
@@ -46,12 +54,12 @@ export async function GET(req: NextRequest) {
       { data: ads },
       { data: disputes },
     ] = await Promise.all([
-      supabase.from("profiles").select("id, username, display_name, full_name, email, role, status, is_banned, is_suspended, is_restricted, account_status, country, avatar_url, photo_url, created_at, is_verified, id_verified, kyc_status"),
-      supabase.from("trades").select("*"),
-      supabase.from("deposits").select("*"),
-      supabase.from("withdrawals").select("*"),
-      supabase.from("advertisements").select("*"),
-      supabase.from("disputes").select("*"),
+      supabase.from("profiles").select("id, username, display_name, full_name, email, role, status, is_banned, is_suspended, is_restricted, account_status, country, avatar_url, photo_url, created_at, is_verified, id_verified, kyc_status").limit(500),
+      supabase.from("trades").select("*").limit(500),
+      supabase.from("deposits").select("*").limit(500),
+      supabase.from("withdrawals").select("*").limit(500),
+      supabase.from("advertisements").select("*").limit(500),
+      supabase.from("disputes").select("*").limit(500),
     ]);
 
     // Build user lookup map
@@ -201,7 +209,7 @@ export async function GET(req: NextRequest) {
   } catch (err: any) {
     console.error("[API/ADMIN/SEARCH] Error:", err);
     return NextResponse.json(
-      { success: false, error: err?.message || "Internal server error" },
+      { success: false, error: "Internal server error" },
       { status: 500 }
     );
   }

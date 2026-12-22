@@ -1,0 +1,71 @@
+﻿name: PKCS#11 SoftHSM integration rehearsal
+
+on:
+  push:
+    branches:
+      - "wayones/full-app-production-closure-20261219"
+    paths:
+      - "services/custody-signer/**"
+      - ".github/workflows/pkcs11-softhsm-rehearsal.yml"
+  pull_request:
+    paths:
+      - "services/custody-signer/**"
+      - ".github/workflows/pkcs11-softhsm-rehearsal.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pkcs11-softhsm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  softhsm-aes-gcm:
+    name: Disposable SoftHSM AES-256-GCM integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
+      SOFTHSM2_CONF: /tmp/wayones-softhsm/softhsm2.conf
+      WAYONES_PKCS11_MODULE: /usr/lib/softhsm/libsofthsm2.so
+      WAYONES_PKCS11_TOKEN_LABEL: wayones-ci-token
+      WAYONES_PKCS11_USER_PIN: "12345678"
+      WAYONES_PKCS11_LOGICAL_KEY_ID: wayones-ci-share-kek
+      WAYONES_PKCS11_OBJECT_ID_HEX: "01"
+      WAYONES_PKCS11_INTEGRATION: "1"
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install SoftHSM2 and PKCS#11 utilities
+        run: sudo apt-get update && sudo apt-get install -y softhsm2 opensc
+
+      - name: Initialize disposable token and generate non-extractable AES-256 key
+        shell: bash
+        run: |
+          mkdir -p /tmp/wayones-softhsm/tokens
+          printf 'directories.tokendir = /tmp/wayones-softhsm/tokens\nobjectstore.backend = file\nlog.level = ERROR\n' > "$SOFTHSM2_CONF"
+          softhsm2-util --init-token --free --label "$WAYONES_PKCS11_TOKEN_LABEL" --so-pin 87654321 --pin "$WAYONES_PKCS11_USER_PIN"
+          pkcs11-tool --module "$WAYONES_PKCS11_MODULE" --token-label "$WAYONES_PKCS11_TOKEN_LABEL" --login --pin "$WAYONES_PKCS11_USER_PIN" --keygen --key-type AES:32 --id "$WAYONES_PKCS11_OBJECT_ID_HEX" --label wayones-ci-share-kek --usage-decrypt --sensitive
+          softhsm2-util --show-slots
+          TOKEN_SERIAL="$(softhsm2-util --show-slots | grep -i -m1 'serial number:' | sed 's/^[^:]*:[[:space:]]*//')"
+          test -n "$TOKEN_SERIAL"
+          echo "WAYONES_PKCS11_TOKEN_SERIAL=$TOKEN_SERIAL" >> "$GITHUB_ENV"
+          pkcs11-tool --module "$WAYONES_PKCS11_MODULE" --token-label "$WAYONES_PKCS11_TOKEN_LABEL" --login --pin "$WAYONES_PKCS11_USER_PIN" --list-objects
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/custody-signer
+
+      - name: Require live integration mode
+        run: test "$WAYONES_PKCS11_INTEGRATION" = "1" && test -n "$WAYONES_PKCS11_TOKEN_SERIAL"
+
+      - name: Execute live PKCS#11 AES-GCM integration test
+        working-directory: services/custody-signer
+        run: cargo test --locked --features pkcs11-hsm pkcs11_aes_gcm_roundtrip_and_authentication_fail_closed -- --nocapture

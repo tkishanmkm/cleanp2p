@@ -58,7 +58,7 @@ test('migration postconditions require fee, total, destination, and ledger repla
 });
 
 test('durable signed-payload and nonce refund guard remains sequenced after paired settlement', () => {
-  assert.match(durableRefundGuard, /must run after 20261106000000_harden_paired_withdrawal_settlement\.sql/);
+  assert.match(durableRefundGuard, /must run after 20261129053557_harden_paired_withdrawal_settlement\.sql/);
   assert.match(durableRefundGuard, /PAIRED_WITHDRAWAL_HASH_MISMATCH/);
   assert.match(durableRefundGuard, /WITHDRAWAL_DURABLE_PAYLOAD_REFUND_GUARD/);
   assert.match(durableRefundGuard, /public\.onchain_withdrawal_broadcasts/);

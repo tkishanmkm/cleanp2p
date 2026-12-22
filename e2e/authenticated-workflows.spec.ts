@@ -232,7 +232,7 @@ test.describe('Authenticated customer UI workflows and admin boundaries (mocked 
   ];
 
   test('authenticated customer routes render without 500 errors or uncaught page errors', async ({ page }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 

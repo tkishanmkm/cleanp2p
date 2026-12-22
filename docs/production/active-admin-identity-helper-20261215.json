@@ -1,0 +1,13 @@
+{
+  "captured_at": "2026-12-15",
+  "project_ref": "eaiwgfxoiwxepinvcykg",
+  "signature": "public.is_active_admin_identity(uuid)",
+  "definition": "CREATE OR REPLACE FUNCTION public.is_active_admin_identity(p_user_id uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  SELECT CASE\n    WHEN p_user_id IS NULL THEN false\n    ELSE EXISTS (\n      SELECT 1\n      FROM auth.users u\n      LEFT JOIN public.profiles p ON p.id = u.id\n      WHERE u.id = p_user_id\n        AND coalesce(p.is_banned, false) = false\n        AND coalesce(p.is_suspended, false) = false\n        AND coalesce(p.is_restricted, false) = false\n        AND coalesce(p.is_on_hold, false) = false\n        AND coalesce(p.is_emergency_frozen, false) = false\n        AND coalesce(p.is_minor_restricted, false) = false\n        AND lower(coalesce(p.status::text, '')) = 'active'\n        AND lower(coalesce(p.account_status, '')) NOT IN (\n          'banned', 'suspended', 'restricted', 'frozen', 'blocked',\n          'on_hold', 'hold', 'deleted', 'inactive', 'closed', 'deletion_pending'\n        )\n        AND (\n          lower(coalesce(p.role::text, '')) = 'admin'\n          OR coalesce(p.is_admin, false) = true\n          OR coalesce(p.is_admin_account, false) = true\n          OR lower(coalesce(u.raw_app_meta_data->>'role', '')) IN ('admin', 'superadmin')\n          OR lower(coalesce(u.raw_app_meta_data->>'is_admin', 'false')) IN ('true', '1')\n          OR lower(coalesce(u.raw_app_meta_data->>'is_superadmin', 'false')) IN ('true', '1')\n          OR EXISTS (\n            SELECT 1\n            FROM public.app_admins a\n            WHERE a.user_id = p_user_id\n          )\n        )\n    )\n  END;\n$function$\n",
+  "source_md5": "40dab5cb3fd4dc34a42cafee593580b5",
+  "owner": "postgres",
+  "security_definer": true,
+  "settings": [
+    "search_path=\"\""
+  ],
+  "acl": "{postgres=X/postgres}"
+}

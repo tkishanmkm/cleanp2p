@@ -689,8 +689,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const body = await readBoundedBody(req);
   if (!body || body.task !== ALLOWED_TASK) return jsonResponse({ status: "invalid_request" }, 400);
 
-  const workerToken = req.headers.get("x-wayones-cron-token") || "";
-  if (workerToken.length < 32 || workerToken.length > 256) {
+  const timestamp = req.headers.get("x-wayones-cron-timestamp") || "";
+  const requestId = req.headers.get("x-wayones-cron-request-id") || "";
+  const signature = req.headers.get("x-wayones-cron-signature") || "";
+  if (!/^[0-9]{10}$/.test(timestamp)
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)
+      || !/^[0-9a-f]{64}$/i.test(signature)) {
     return jsonResponse({ status: "unauthorized" }, 401);
   }
 
@@ -698,15 +702,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const serviceKey = getServiceApiKey();
   if (!supabaseUrl || !serviceKey) return jsonResponse({ status: "not_ready" }, 503);
 
-  let validToken = false;
+  let validSignature = false;
   try {
-    validToken = await postRpc<boolean>(supabaseUrl, serviceKey, "validate_wallet_cron_token", {
-      p_token: workerToken,
+    validSignature = await postRpc<boolean>(supabaseUrl, serviceKey, "verify_wallet_cron_signature", {
+      p_timestamp: timestamp,
+      p_request_id: requestId,
+      p_task: ALLOWED_TASK,
+      p_signature: signature,
     });
   } catch {
     return jsonResponse({ status: "authentication_unavailable" }, 503);
   }
-  if (validToken !== true) return jsonResponse({ status: "unauthorized" }, 401);
+  if (validSignature !== true) return jsonResponse({ status: "unauthorized" }, 401);
 
   const workerId = crypto.randomUUID();
   const startedAt = new Date().toISOString();

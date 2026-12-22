@@ -21,9 +21,10 @@ function getAdminSessionKey(): Buffer {
     key = Buffer.from(cleanKey, 'hex');
   } else if (cleanKey.length === 32) {
     key = Buffer.from(cleanKey, 'utf8');
-  } else if (/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(cleanKey)) {
+  } else if (cleanKey.length === 44) {
+    // A canonical Base64 encoding of 32 bytes is exactly 44 characters.
     key = Buffer.from(cleanKey, 'base64');
-    if (key.toString('base64') !== cleanKey) {
+    if (key.length !== 32 || key.toString('base64') !== cleanKey) {
       throw new Error('ADMIN_2FA_ENCRYPTION_KEY must be canonical Base64.');
     }
   } else {

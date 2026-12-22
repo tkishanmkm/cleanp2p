@@ -15,8 +15,32 @@ import {
 import Link from "next/link";
 import { DashboardCharts } from "./dashboard-charts";
 import { LocalizedText } from '@/components/i18n/localized-text';
+import { verifyServerAdmin } from '@/lib/server-admin-auth';
 
 export default async function AdminDashboardPage() {
+  const supportAuth = await verifyServerAdmin(undefined, { allowSupportReadOnly: true });
+  if (!supportAuth.authorized || !supportAuth.user) {
+    return (
+      <div className="mx-auto max-w-xl rounded-xl border border-red-900/50 bg-slate-900 p-6 text-center text-slate-200">
+        <h1 className="text-lg font-semibold">Administrator access required</h1>
+        <p className="mt-2 text-sm text-slate-400">Your access could not be verified. No administrative data was loaded.</p>
+      </div>
+    );
+  }
+  if (supportAuth.supportAdmin === true || supportAuth.supportReadOnly === true) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4 rounded-xl border border-sky-800/70 bg-slate-900 p-6 text-slate-100">
+        <h1 className="text-xl font-semibold">Support Admin workspace</h1>
+        <p className="text-sm leading-relaxed text-slate-300">
+          Support access is restricted to one action: submit an audited account restriction when an active emergency session and two-factor verification are present. Customer balances, identity documents, trades, disputes, payment records, platform settings and financial controls are not available in this workspace.
+        </p>
+        <p className="text-xs text-slate-400">
+          All account restrictions are checked by the database, recorded for Superadmin oversight and cannot be used to alter escrow or withdraw funds.
+        </p>
+      </div>
+    );
+  }
+
   const cookieStore = await cookies();
   const cookieLanguage = cookieStore.get('paxones-language')?.value;
   const appLocale = cookieLanguage && SUPPORTED_LANGUAGE_CODES.includes(cookieLanguage) ? cookieLanguage : 'en';

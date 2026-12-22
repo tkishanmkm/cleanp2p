@@ -4,11 +4,13 @@ import test from "node:test";
 
 const source = readFileSync(new URL("../supabase/functions/market-price-runner/index.ts", import.meta.url), "utf8");
 
-test("market-price runner is restricted to the scheduled task and private cron token", () => {
+test("market-price runner is restricted to the scheduled task and timestamped one-time HMAC", () => {
   assert.match(source, /const ALLOWED_TASK = "market_price_update"/);
-  assert.match(source, /x-wayones-cron-token/);
-  assert.match(source, /validate_wallet_cron_token/);
-  assert.doesNotMatch(source, /Access-Control-Allow-Origin/);
+  assert.match(source, /x-wayones-cron-timestamp/);
+  assert.match(source, /x-wayones-cron-request-id/);
+  assert.match(source, /x-wayones-cron-signature/);
+  assert.match(source, /verify_wallet_cron_signature/);
+  assert.doesNotMatch(source, /x-wayones-cron-token|validate_wallet_cron_token|Access-Control-Allow-Origin/);
 });
 
 test("market-price runner requires independent, fresh crypto price agreement and a USDT peg band", () => {

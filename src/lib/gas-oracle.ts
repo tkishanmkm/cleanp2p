@@ -56,7 +56,7 @@ async function getAssetUsdPrice(cryptoCode: string): Promise<number> {
           ? 'binancecoin'
           : 'tether'
       }&vs_currencies=usd`,
-      { next: { revalidate: 300 } }
+      { next: { revalidate: 300 }, signal: AbortSignal.timeout(8_000) }
     );
     if (res.ok) {
       const data = await res.json();
@@ -71,7 +71,9 @@ async function getAssetUsdPrice(cryptoCode: string): Promise<number> {
   // 3. Live Binance fetch
   try {
     const binanceSymbol = asset === 'BSC' ? 'BNBUSDT' : `${asset}USDT`;
-    const res = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${binanceSymbol}`);
+    const res = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${binanceSymbol}`, {
+      signal: AbortSignal.timeout(8_000),
+    });
     if (res.ok) {
       const data = await res.json();
       if (data && data.price) {
@@ -110,6 +112,7 @@ async function estimateEvmGasFees(
         id: 1,
       }),
       next: { revalidate: 30 },
+      signal: AbortSignal.timeout(8_000),
     });
 
     if (res.ok) {
@@ -164,6 +167,7 @@ async function estimateBtcGasFees(
   try {
     const res = await fetch('https://mempool.space/api/v1/fees/recommended', {
       next: { revalidate: 60 },
+      signal: AbortSignal.timeout(8_000),
     });
     if (res.ok) {
       const data = await res.json();

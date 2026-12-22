@@ -193,6 +193,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: true, ads, balances });
   } catch (err: any) {
     console.error('Error fetching user ads:', err);
-    return NextResponse.json({ error: err.message || 'Internal Server Error', ads: [] }, { status: 500 });
+    return NextResponse.json({ error: 'Internal Server Error', ads: [] }, { status: 500 });
   }
 }

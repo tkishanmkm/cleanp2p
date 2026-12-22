@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { runDepositIngestion } from '@/jobs/depositIngestion';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +16,17 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized' },
         { status: 401, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
+    }
+
+    if (!resolveWorkerFeatureFlags(process.env).depositIngestion) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'DEPOSIT_INGESTION_DISABLED',
+          error: 'Deposit candidate ingestion is disabled until the ingestion worker is explicitly enabled.',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
       );
     }
 

@@ -1,6 +1,9 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { validatePublicHttpsUrl } from '@/lib/security/safe-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,20 +68,46 @@ export async function PUT(req: NextRequest) {
     const auth = await verifyServerAdmin(req);
     if (!auth.authorized) return auth.response!;
 
-    const body = await req.json().catch(() => null);
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'admin:branding_put',
+      userId: auth.adminId ?? undefined,
+      maxRequests: 20,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || !body.branding || typeof body.branding !== 'object' || Array.isArray(body.branding)) {
       return NextResponse.json({ error: 'A branding object is required.' }, { status: 400 });
     }
 
     const entries = Object.entries(body.branding);
-    if (entries.some(([key, value]) =>
-      !BRANDING_KEYS.has(key) || typeof value !== 'string' || value.length > 2_000_000
-    )) {
-      return NextResponse.json({ error: 'Branding contains an unsupported or oversized value.' }, { status: 400 });
+    const BRANDING_URL_KEYS = new Set([
+      'appLogo', 'appLogoDesktop', 'appLogoMobile',
+      'btcLogo', 'ethLogo', 'ltcLogo', 'usdtLogo',
+    ]);
+    const sanitizedEntries: Array<[string, string]> = [];
+    for (const [key, value] of entries) {
+      if (!BRANDING_KEYS.has(key) || typeof value !== 'string' || value.length > 2_000_000) {
+        return NextResponse.json({ error: 'Branding contains an unsupported or oversized value.' }, { status: 400 });
+      }
+      if (BRANDING_URL_KEYS.has(key)) {
+        const urlCheck = validatePublicHttpsUrl(value, { allowRelativeAssetPath: true });
+        if (!urlCheck.ok) {
+          return NextResponse.json({ error: `Invalid URL for ${key}.` }, { status: 400 });
+        }
+        sanitizedEntries.push([key, urlCheck.value]);
+      } else {
+        sanitizedEntries.push([key, value]);
+      }
     }
 
     const branding = {
-      ...(Object.fromEntries(entries) as Record<string, string>),
+      ...(Object.fromEntries(sanitizedEntries) as Record<string, string>),
       appName: 'Wayones',
     };
     const supabaseAdmin = getSupabaseAdminClient();

@@ -67,6 +67,7 @@ export function AdminShell({
   const [supportMode, setSupportMode] = useState<"none" | "readonly" | "emergency">("none");
   const [emergencyExpiresAt, setEmergencyExpiresAt] = useState<string | null>(null);
   const [emergencyUsesRemaining, setEmergencyUsesRemaining] = useState<number | null>(null);
+  const [support2FAEnabled, setSupport2FAEnabled] = useState(false);
   const [isActivatingEmergency, setIsActivatingEmergency] = useState(false);
   const [isEmergencyDialogOpen, setIsEmergencyDialogOpen] = useState(false);
   const [emergencyCode, setEmergencyCode] = useState("");
@@ -75,36 +76,6 @@ export function AdminShell({
   const [supportRestrictionReason, setSupportRestrictionReason] = useState("");
   const [isRestrictingUser, setIsRestrictingUser] = useState(false);
   const [supportRestrictionMessage, setSupportRestrictionMessage] = useState<string | null>(null);
-  const [supportKycTargetUserId, setSupportKycTargetUserId] = useState("");
-  const [supportKycReason, setSupportKycReason] = useState("");
-  const [isGrantingKycRetries, setIsGrantingKycRetries] = useState(false);
-  const [supportKycGrantMessage, setSupportKycGrantMessage] = useState<string | null>(null);
-  const [supportWithdrawalsState, setSupportWithdrawalsState] = useState<{ configuredEnabled: boolean; withdrawalsEnabled: boolean; globalKillSwitchActive: boolean; emergencyModeActive: boolean; canEnable: boolean } | null>(null);
-  const [supportWithdrawalsReason, setSupportWithdrawalsReason] = useState("");
-  const [isUpdatingSupportWithdrawals, setIsUpdatingSupportWithdrawals] = useState(false);
-  const [supportWithdrawalsMessage, setSupportWithdrawalsMessage] = useState<string | null>(null);
-  const [supportWithdrawalsLoading, setSupportWithdrawalsLoading] = useState(false);
-
-  useEffect(() => {
-    if (supportMode === "none") return;
-    let active = true;
-    setSupportWithdrawalsLoading(true);
-    fetch("/api/admin/support-admins/global-withdrawals", { cache: "no-store" })
-      .then(async (response) => {
-        const result = await response.json().catch(() => null);
-        if (!response.ok || result?.success !== true) throw new Error(result?.error || "Withdrawal status unavailable.");
-        if (active) setSupportWithdrawalsState({
-          configuredEnabled: result.configuredEnabled === true,
-          withdrawalsEnabled: result.withdrawalsEnabled === true,
-          globalKillSwitchActive: result.globalKillSwitchActive === true,
-          emergencyModeActive: result.emergencyModeActive === true,
-          canEnable: result.canEnable === true,
-        });
-      })
-      .catch((error) => { if (active) setSupportWithdrawalsMessage(error instanceof Error ? error.message : "Withdrawal status unavailable."); })
-      .finally(() => { if (active) setSupportWithdrawalsLoading(false); });
-    return () => { active = false; };
-  }, [supportMode]);
 
   // If we are on the login page, render children directly without admin shell chrome
   const isLoginPage = pathname === "/adminnarayan/login";
@@ -146,6 +117,7 @@ export function AdminShell({
                 setSupportMode(supportStatus.emergencyActive ? "emergency" : "readonly");
                 setEmergencyExpiresAt(supportStatus.emergencyExpiresAt || null);
                 setEmergencyUsesRemaining(Number.isInteger(supportStatus.usesRemaining) ? supportStatus.usesRemaining : null);
+                setSupport2FAEnabled(supportStatus.twoFactorEnabled === true);
                 setAuthStatus("authorized");
               }
               return;
@@ -222,37 +194,6 @@ export function AdminShell({
     }
   };
 
-  const handleSupportGlobalWithdrawals = async (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    if (!supportWithdrawalsState || supportWithdrawalsReason.trim().length < 10) return;
-    const enabled = !supportWithdrawalsState.configuredEnabled;
-    setIsUpdatingSupportWithdrawals(true);
-    setSupportWithdrawalsMessage(null);
-    try {
-      const response = await fetch("/api/admin/support-admins/global-withdrawals", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled, reason: supportWithdrawalsReason.trim() }),
-      });
-      const result = await response.json().catch(() => null);
-      if (!response.ok || result?.success !== true) {
-        setSupportWithdrawalsMessage(result?.error || "Global withdrawal control could not be updated.");
-        return;
-      }
-      setSupportWithdrawalsState((current) => current ? {
-        ...current,
-        configuredEnabled: result.configuredEnabled === true,
-        withdrawalsEnabled: result.withdrawalsEnabled === true,
-        globalKillSwitchActive: result.globalKillSwitchActive === true,
-        emergencyModeActive: result.emergencyModeActive === true,
-        canEnable: !result.globalKillSwitchActive && !result.emergencyModeActive,
-      } : current);
-      setSupportWithdrawalsMessage(result.message || "Global withdrawal control updated and audited.");
-      setSupportWithdrawalsReason("");
-    } catch {
-      setSupportWithdrawalsMessage("Global withdrawal control could not be updated. Please retry.");
-    } finally { setIsUpdatingSupportWithdrawals(false); }
-  };
-
   const handleSupportRestriction = async (event: { preventDefault: () => void }) => {
     event.preventDefault();
     setSupportRestrictionMessage(null);
@@ -265,6 +206,17 @@ export function AdminShell({
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || result?.success !== true) {
+        if (response.status === 403 && result?.code === "2FA_REQUIRED") {
+          window.location.href = "/support-admin/reauth";
+          return;
+        }
+        if (response.status === 403 && result?.code === "SUPPORT_EMERGENCY_SESSION_REQUIRED") {
+          // The signed 2FA session remains valid, but the separate emergency
+          // grant expired or was revoked. Return to read-only mode to reactivate
+          // a fresh, audited emergency session.
+          window.location.href = "/adminnarayan/dashboard";
+          return;
+        }
         setSupportRestrictionMessage(result?.error || "The account restriction could not be applied.");
         return;
       }
@@ -275,35 +227,6 @@ export function AdminShell({
       setSupportRestrictionMessage("The account restriction could not be applied. Please retry.");
     } finally {
       setIsRestrictingUser(false);
-    }
-  };
-
-  const handleSupportKycRetryGrant = async (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    setSupportKycGrantMessage(null);
-    setIsGrantingKycRetries(true);
-    try {
-      const response = await fetch("/api/admin/support-admins/grant-kyc-retries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          targetUserId: supportKycTargetUserId.trim(),
-          reason: supportKycReason.trim(),
-          requestId: crypto.randomUUID(),
-        }),
-      });
-      const result = await response.json().catch(() => null);
-      if (!response.ok || result?.success !== true) {
-        setSupportKycGrantMessage(result?.error || "KYC retry allowance could not be granted.");
-        return;
-      }
-      setSupportKycGrantMessage("Three additional KYC attempts were granted and recorded in the audit history.");
-      setSupportKycTargetUserId("");
-      setSupportKycReason("");
-    } catch {
-      setSupportKycGrantMessage("KYC retry allowance could not be granted. Please retry.");
-    } finally {
-      setIsGrantingKycRetries(false);
     }
   };
 
@@ -445,6 +368,7 @@ export function AdminShell({
       badgeVariant: "default" as const,
     },
     { href: "/adminnarayan/ads", label: "P2P Ads", icon: FileText },
+    { href: "/adminnarayan/p2p-risk", label: "P2P Fraud & Risk", icon: ShieldAlert },
     {
       href: "/adminnarayan/support",
       label: "Support Tickets",
@@ -488,7 +412,7 @@ export function AdminShell({
           </Button>
         </div>
         <div className="w-full">
-          <AdminGlobalSearch />
+          {supportMode === "none" && <AdminGlobalSearch />}
         </div>
       </header>
 
@@ -519,7 +443,7 @@ export function AdminShell({
 
         {/* Navigation Links */}
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-          {navItems.filter((item) => supportMode === "none" || item.href !== "/adminnarayan/support-admins").map((item) => {
+          {navItems.filter((item) => supportMode === "none" || item.href === "/adminnarayan/dashboard").map((item) => {
             const isActive =
               item.href === "/adminnarayan/dashboard"
                 ? pathname === "/adminnarayan/dashboard" || pathname === "/adminnarayan"
@@ -591,7 +515,7 @@ export function AdminShell({
         {/* Desktop Top Header */}
         <header className="hidden md:flex items-center justify-between px-8 py-3 border-b border-slate-800/80 bg-slate-900/60 backdrop-blur sticky top-0 z-30">
           <div className="flex-1 max-w-md">
-            <AdminGlobalSearch />
+            {supportMode === "none" && <AdminGlobalSearch />}
           </div>
           <div className="flex items-center gap-3">
             <LanguageSwitcher compact />
@@ -607,48 +531,41 @@ export function AdminShell({
               <section className="mb-5 rounded-xl border border-sky-700/60 bg-sky-950/40 p-4 text-sky-100" role="status">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <h2 className="font-semibold">{<LocalizedText value={"Support Admin — View-only mode"} />}</h2>
-                    <p className="mt-1 text-sm text-sky-200">{<LocalizedText value={"You can inspect platform data, but administrative changes are locked. Emergency mode requires a fresh authenticator code and an available use."} />}</p>
-                    {emergencyUsesRemaining !== null && <p className="mt-1 text-xs text-sky-300">{<LocalizedText value={"Emergency uses remaining: "} />}{emergencyUsesRemaining}</p>}
+                    <h2 className="font-semibold">Support Admin — restricted mode</h2>
+                    <p className="mt-1 text-sm text-sky-200">
+                      No customer, payment, trade, KYC, wallet or platform-setting data is available. Your only privileged action is an audited user restriction.
+                    </p>
+                    {emergencyUsesRemaining !== null && <p className="mt-1 text-xs text-sky-300">Emergency uses remaining: {emergencyUsesRemaining}</p>}
                   </div>
-                  <Button type="button" onClick={() => { setEmergencyActionError(null); setEmergencyCode(""); setIsEmergencyDialogOpen(true); }} className="shrink-0 bg-amber-500 text-slate-950 hover:bg-amber-400">
-                    {<LocalizedText value={"\n                    Activate Emergency Mode\n                  "} />}</Button>
+                  {support2FAEnabled ? (
+                    <Button type="button" onClick={() => { setEmergencyActionError(null); setEmergencyCode(""); setIsEmergencyDialogOpen(true); }} className="shrink-0 bg-amber-500 text-slate-950 hover:bg-amber-400">
+                      Activate Restriction Session
+                    </Button>
+                  ) : (
+                    <Link href="/adminnarayan/support-security" className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-md bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500">
+                      Set up authenticator
+                    </Link>
+                  )}
                 </div>
-                <p className="mt-4 border-t border-sky-800/70 pt-4 text-sm text-sky-200">{<LocalizedText value={"View-only access is active. To restrict a user, grant KYC retries, or change global withdrawals, activate an audited emergency session with your authenticator code."} />}</p>
-                <p className="mt-2 text-sm text-sky-100">{<LocalizedText value={"Global withdrawals: "} />}{supportWithdrawalsLoading ? "Checking…" : supportWithdrawalsState ? (supportWithdrawalsState.withdrawalsEnabled ? "Enabled" : "Disabled") : "Status unavailable"}{supportWithdrawalsState?.globalKillSwitchActive ? " — blocked by global kill switch" : ""}{supportWithdrawalsState?.emergencyModeActive ? " — blocked by emergency mode" : ""}</p>
-                {supportWithdrawalsMessage && <p className="mt-2 text-sm text-amber-200" role="status">{supportWithdrawalsMessage}</p>}
               </section>
-            )}
-            {supportMode === "emergency" && (
+            )}            {supportMode === "emergency" && (
               <section className="mb-5 rounded-xl border border-amber-600/70 bg-amber-950/50 p-4 text-amber-100" role="status">
                 <h2 className="font-semibold">{<LocalizedText value={"Emergency mode active"} />}</h2>
                 <p className="mt-1 text-sm">{<LocalizedText value={"Privileged actions are enabled temporarily and audited. Session expiry: "} />}{emergencyExpiresAt ? new Date(emergencyExpiresAt).toLocaleString(appLocaleForFormatting) : "within three hours of activation"}.</p>
-                <div className="mt-4 grid grid-cols-1 gap-4 border-t border-amber-700/60 pt-4 lg:grid-cols-2">
+                <div className="mt-4 max-w-xl border-t border-amber-700/60 pt-4">
                   <form onSubmit={handleSupportRestriction} className="space-y-3">
-                    <h3 className="text-sm font-semibold">{<LocalizedText value={"Restrict a user account"} />}</h3>
-                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Target user UUID\n                      "} />}<LocalizedInput required value={supportTargetUserId} onChange={(event) => setSupportTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
+                    <h3 className="text-sm font-semibold">Restrict a user account</h3>
+                    <p className="text-xs text-amber-100">
+                      This action blocks the target account from normal platform activity. It cannot release escrow, alter balances, or change another administrator's permissions.
+                    </p>
+                    <label className="block text-xs text-amber-100">Target user UUID
+                      <LocalizedInput required value={supportTargetUserId} onChange={(event) => setSupportTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
                     </label>
-                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Reason (10–2000 characters)\n                      "} />}<LocalizedInput required minLength={10} maxLength={2000} value={supportRestrictionReason} onChange={(event) => setSupportRestrictionReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Reason for restricting this account" />
+                    <label className="block text-xs text-amber-100">Reason (10–2000 characters)
+                      <LocalizedInput required minLength={10} maxLength={2000} value={supportRestrictionReason} onChange={(event) => setSupportRestrictionReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Reason for restricting this account" />
                     </label>
                     <Button type="submit" disabled={isRestrictingUser || !supportTargetUserId.trim() || supportRestrictionReason.trim().length < 10} variant="outline" className="w-full border-amber-700 text-amber-100 hover:bg-amber-900">{isRestrictingUser ? "Restricting…" : "Restrict User"}</Button>
                     {supportRestrictionMessage && <p className="text-sm text-amber-100" role="status">{supportRestrictionMessage}</p>}
-                  </form>
-                  <form onSubmit={handleSupportKycRetryGrant} className="space-y-3">
-                    <h3 className="text-sm font-semibold">{<LocalizedText value={"Grant three KYC attempts"} />}</h3>
-                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Target user UUID\n                      "} />}<LocalizedInput required value={supportKycTargetUserId} onChange={(event) => setSupportKycTargetUserId(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Target user UUID" />
-                    </label>
-                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Reason (10–2000 characters)\n                      "} />}<LocalizedInput required minLength={10} maxLength={2000} value={supportKycReason} onChange={(event) => setSupportKycReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Why another KYC allowance is needed" />
-                    </label>
-                    <Button type="submit" disabled={isGrantingKycRetries || !supportKycTargetUserId.trim() || supportKycReason.trim().length < 10} variant="outline" className="w-full border-amber-700 text-amber-100 hover:bg-amber-900">{isGrantingKycRetries ? "Granting…" : "Grant 3 KYC Attempts"}</Button>
-                    {supportKycGrantMessage && <p className="text-sm text-amber-100" role="status">{supportKycGrantMessage}</p>}
-                  </form>
-                  <form onSubmit={handleSupportGlobalWithdrawals} className="space-y-3">
-                    <h3 className="text-sm font-semibold">{<LocalizedText value={"Global withdrawals control"} />}</h3>
-                    <p className="text-xs text-amber-100">{<LocalizedText value={"Current status: "} />}{supportWithdrawalsLoading ? "Checking…" : supportWithdrawalsState ? (supportWithdrawalsState.withdrawalsEnabled ? "Enabled" : "Disabled") : "Unavailable"}{supportWithdrawalsState?.globalKillSwitchActive ? " — global kill switch active" : ""}{supportWithdrawalsState?.emergencyModeActive ? " — emergency mode active" : ""}</p>
-                    <label className="block text-xs text-amber-100">{<LocalizedText value={"Reason (10–2000 characters)\n                      "} />}<LocalizedInput required minLength={10} maxLength={2000} value={supportWithdrawalsReason} onChange={(event) => setSupportWithdrawalsReason(event.target.value)} className="mt-1 w-full rounded-md border border-amber-800 bg-slate-950 px-3 py-2 text-sm text-white" placeholder="Reason for pausing or resuming withdrawals" />
-                    </label>
-                    <Button type="submit" disabled={isUpdatingSupportWithdrawals || supportWithdrawalsLoading || !supportWithdrawalsState || supportWithdrawalsReason.trim().length < 10 || (!supportWithdrawalsState.configuredEnabled && !supportWithdrawalsState.canEnable)} variant="outline" className="w-full border-amber-700 text-amber-100 hover:bg-amber-900">{isUpdatingSupportWithdrawals ? "Updating…" : supportWithdrawalsState?.configuredEnabled ? "Turn Global Withdrawals Off" : "Turn Global Withdrawals On"}</Button>
-                    {supportWithdrawalsMessage && <p className="text-sm text-amber-100" role="status">{supportWithdrawalsMessage}</p>}
                   </form>
                 </div>
               </section>
@@ -662,7 +579,7 @@ export function AdminShell({
                   <input id="support-emergency-totp" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={emergencyCode} onChange={(event) => setEmergencyCode(event.target.value.replace(/\D/g, "").slice(0, 6))} className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
                   {emergencyActionError && <p className="text-sm text-red-300" role="alert">{emergencyActionError}</p>}
                   <div className="flex flex-wrap gap-2">
-                    <Button type="submit" disabled={isActivatingEmergency || emergencyCode.length !== 6} className="bg-amber-500 text-slate-950 hover:bg-amber-400">{isActivatingEmergency ? "Verifying…" : "Verify & Activate"}</Button>
+                    <Button type="submit" disabled={!support2FAEnabled || isActivatingEmergency || emergencyCode.length !== 6} className="bg-amber-500 text-slate-950 hover:bg-amber-400">{isActivatingEmergency ? "Verifying…" : "Verify & Activate"}</Button>
                     <Button type="button" variant="outline" disabled={isActivatingEmergency} onClick={() => { setIsEmergencyDialogOpen(false); setEmergencyCode(""); setEmergencyActionError(null); }}>{<LocalizedText value={"Cancel"} />}</Button>
                   </div>
                 </form>

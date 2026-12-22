@@ -13,7 +13,8 @@ const gitignore = readFileSync('.gitignore', 'utf8');
 
 test('shared worker authentication requires at least 256-bit internal secrets and uses constant-time equality', () => {
   assert.match(workerAuth, /MIN_INTERNAL_SECRET_BYTES = 32/);
-  assert.match(workerAuth, /Buffer\.byteLength\(normalized, 'utf8'\) >= MIN_INTERNAL_SECRET_BYTES/);
+  assert.match(workerAuth, /const byteLength = Buffer\.byteLength\(normalized, 'utf8'\)/);
+  assert.match(workerAuth, /byteLength >= MIN_INTERNAL_SECRET_BYTES && byteLength <= 4096/);
   assert.match(workerAuth, /filter\(isStrongInternalSecret\)/);
   assert.match(workerAuth, /timingSafeEqualString\(token, secret\)/);
   assert.match(workerAuth, /never logs secret values/i);
@@ -44,9 +45,9 @@ test('chain-ingest and account-cleanup use dedicated, high-entropy, timing-safe 
   assert.match(chainIngestRoute, /const configuredSecret = process\.env\.CHAIN_INGEST_SECRET/);
   assert.match(chainIngestRoute, /isStrongInternalSecret\(configuredSecret\)/);
   assert.match(chainIngestRoute, /timingSafeEqualString\(providedSecret, configuredSecret\.trim\(\)\)/);
-  assert.match(accountCleanupRoute, /const configuredSecret = process\.env\.CRON_SECRET/);
-  assert.match(accountCleanupRoute, /isStrongInternalSecret\(configuredSecret\)/);
-  assert.match(accountCleanupRoute, /timingSafeEqualString\(providedSecret, configuredSecret\.trim\(\)\)/);
+  assert.match(accountCleanupRoute, /allowedSecrets: \[process\.env\.ACCOUNT_DELETION_CLEANUP_SECRET\]/);
+  assert.match(accountCleanupRoute, /verifyWorkerAuth\(request/);
+  assert.match(accountCleanupRoute, /ACCOUNT_DELETION_CLEANUP_SECRET/);
 });
 
 test('checked-in environment template contains names only and real .env files are ignored', () => {

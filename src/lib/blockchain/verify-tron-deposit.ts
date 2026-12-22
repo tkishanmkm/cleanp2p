@@ -1,4 +1,5 @@
 import { ethers } from 'ethers';
+import { parsePlainDecimalParts } from '@/lib/security/bounded-amount';
 
 export interface TronTransferEvent {
   event_name?: string;
@@ -13,14 +14,20 @@ function strictNonNegativeInteger(value: unknown): number | null {
   if (typeof value === 'number') {
     return Number.isSafeInteger(value) && value >= 0 ? value : null;
   }
-  if (typeof value !== 'string' || !/^(0|[1-9]\d*)$/.test(value)) return null;
+  if (typeof value !== 'string' || value.length === 0 || value.length > 16) return null;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 48 || code > 57) return null;
+  }
+  if (value.length > 1 && value.charCodeAt(0) === 48) return null;
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
 function amountUnits(value: string | number): bigint | null {
   const text = String(value).trim();
-  if (!/^\d+(?:\.\d{1,6})?$/.test(text)) return null;
+  const parts = parsePlainDecimalParts(text, { maxLength: 128, maxDecimals: 6 });
+  if (!parts || (text.includes('.') && parts.fraction.length === 0)) return null;
   try {
     const units = ethers.parseUnits(text, 6);
     return units > 0n ? units : null;
@@ -57,7 +64,11 @@ export function verifyTronTransferEvent(input: {
         event.contract_address !== tokenContract ||
         event.result?.to !== destinationAddress ||
         typeof event.result?.value !== 'string' ||
-        !/^\d+$/.test(event.result.value)) return false;
+        event.result.value.length === 0 || event.result.value.length > 78) return false;
+    for (let index = 0; index < event.result.value.length; index += 1) {
+      const code = event.result.value.charCodeAt(index);
+      if (code < 48 || code > 57) return false;
+    }
     try { return BigInt(event.result.value) === expected; } catch { return false; }
   });
   if (matches.length !== 1) return null;

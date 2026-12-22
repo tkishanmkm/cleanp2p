@@ -22,11 +22,12 @@ export async function updateUserRoleAction(userId: string, newRole: "user" | "ad
   }
 
   const adminSupabase = createAdminClient();
-  const { data, error } = await adminSupabase.rpc("admin_update_user_role", {
-    p_admin_id: auth.adminId,
-    p_target_user_id: userId,
-    p_new_role: newRole,
-  });
+  const { data, error } = await adminSupabase.rpc("admin_update_user_role_authorized", {
+p_admin_id: auth.adminId,
+p_admin_email: auth.adminEmail ?? null,
+p_target_user_id: userId,
+p_new_role: newRole,
+});
 
   if (error || !data || typeof data !== "object" || data.success !== true ||
       data.target_user_id !== userId || data.role !== newRole) {

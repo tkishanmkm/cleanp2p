@@ -1,3 +1,5 @@
+import { parsePlainDecimalParts } from '@/lib/security/bounded-amount';
+
 export interface StrictDecimalAmount {
   decimal: string;
   value: number;
@@ -37,11 +39,14 @@ export function parseStrictDecimalAmount(
     return null;
   }
 
-  const match = /^(\d+)(?:\.(\d+))?$/.exec(input);
-  if (!match) return null;
+  const parts = parsePlainDecimalParts(input, {
+    maxLength: maxIntegerDigits + maxDecimals + 1,
+    maxDecimals,
+  });
+  if (!parts) return null;
 
-  const rawWhole = match[1];
-  const fraction = match[2] ?? '';
+  const rawWhole = parts.whole;
+  const fraction = parts.fraction;
   if (rawWhole.length > maxIntegerDigits || fraction.length > maxDecimals) {
     return null;
   }
@@ -108,11 +113,15 @@ export function parseExactPositiveDecimalString(input: unknown, maxDecimals: num
     return null;
   }
 
-  const match = /^(0|[1-9]\d*)(?:\.(\d+))?$/.exec(input);
-  if (!match) return null;
+  const parts = parsePlainDecimalParts(input, {
+    maxLength: 128,
+    maxDecimals,
+    canonicalWhole: true,
+  });
+  if (!parts) return null;
 
-  const whole = match[1];
-  const fraction = match[2] ?? '';
+  const whole = parts.whole;
+  const fraction = parts.fraction;
   if (fraction.length > maxDecimals) return null;
 
   try {

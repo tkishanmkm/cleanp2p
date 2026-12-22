@@ -1,7 +1,10 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
+import { escapePostgresLikePattern } from '@/lib/security/safe-url';
 
-const RESERVED_USERNAMES = ['admin', 'support', 'help', 'system', 'official', 'security', 'p2p'];
+const RESERVED_USERNAMES = ['admin', 'support', 'help', 'system', 'official', 'security', 'p2p', 'wayones', 'moderator'];
 
 export async function POST(req: Request) {
   try {
@@ -12,8 +15,20 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { newUsername } = await req.json();
-    const normalized = newUsername?.trim().toLowerCase();
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'user:username_update',
+      userId: user.id,
+      maxRequests: 10,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const newUsername = typeof boundedJsonBody.data.newUsername === 'string' ? boundedJsonBody.data.newUsername : '';
+    const normalized = newUsername.trim().toLowerCase();
 
     // 1. Length & Format Checks
     const usernameRegex = /^[a-z0-9._]{5,25}$/;
@@ -57,7 +72,7 @@ export async function POST(req: Request) {
     const { data: existing } = await supabase
       .from('profiles')
       .select('id')
-      .ilike('username', normalized)
+      .ilike('username', escapePostgresLikePattern(normalized))
       .maybeSingle();
 
     if (existing) {
@@ -84,7 +99,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       success: true,
       username: normalized,
-      remainingChanges: profile.username_changes_remaining - 1,
+      remainingChanges: 0,
     });
   } catch (err) {
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

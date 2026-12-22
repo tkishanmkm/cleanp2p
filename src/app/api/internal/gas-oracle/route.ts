@@ -43,10 +43,9 @@ export async function GET(req: NextRequest) {
       network,
       gasFees,
     });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
+  } catch {
     return NextResponse.json(
-      { error: `Failed to retrieve gas fees: ${message}` },
+      { error: 'Failed to retrieve gas fees.' },
       { status: 500 }
     );
   }
@@ -93,10 +92,9 @@ export async function POST(req: NextRequest) {
       count: updatedFees.length,
       fees: updatedFees,
     });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
+  } catch {
     return NextResponse.json(
-      { error: `Gas oracle update failed: ${message}` },
+      { error: 'Gas oracle update failed.' },
       { status: 500 }
     );
   }
