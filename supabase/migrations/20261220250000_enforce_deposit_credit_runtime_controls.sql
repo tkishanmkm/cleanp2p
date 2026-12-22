@@ -169,6 +169,7 @@ BEGIN
   END IF;
 
   v_definition := pg_get_functiondef(v_function_oid);
+  v_definition := replace(v_definition, E'\r\n', E'\n');
   v_marker_count := (
     length(v_definition) -
     length(replace(v_definition, 'WAYONES_DEPOSIT_RUNTIME_CONTROLS_V1', ''))

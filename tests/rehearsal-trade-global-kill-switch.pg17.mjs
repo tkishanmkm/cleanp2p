@@ -133,9 +133,18 @@ test('disposable PG17 trade RPC patch denies closed/missing kill switch and pres
     }
   } finally {
     await pool.end().catch(() => undefined);
-    if (pgProc && pgProc.exitCode === null) {
-      pgProc.kill();
-      await new Promise(resolve => pgProc.once('exit', resolve)).catch(() => undefined);
+    // Stop the PostgreSQL cluster through pg_ctl so Windows child backends
+    // release every data-directory handle before recursive cleanup.
+    try {
+      execFileSync(pg17Binary("pg_ctl"), ["-D", clusterDir, "-m", "immediate", "-w", "stop"], { stdio: "ignore", timeout: 10000 });
+    } catch {}
+    if (pgProc && pgProc.exitCode === null && pgProc.signalCode === null) {
+      pgProc.kill("SIGTERM");
+      await new Promise(resolve => {
+        if (pgProc.exitCode !== null || pgProc.signalCode !== null) return resolve();
+        const timer = setTimeout(resolve, 5000);
+        pgProc.once("exit", () => { clearTimeout(timer); resolve(); });
+      });
     }
     rmSync(clusterDir, { recursive: true, force: true });
   }

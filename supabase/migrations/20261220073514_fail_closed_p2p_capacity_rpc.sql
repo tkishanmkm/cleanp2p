@@ -164,6 +164,15 @@ DECLARE
 BEGIN
   SELECT pg_catalog.pg_get_functiondef(v_signature)
     INTO v_definition;
+  v_definition := pg_catalog.replace(v_definition, E'\r\n', E'\n');
+  v_legacy_declare_anchor := pg_catalog.replace(v_legacy_declare_anchor, E'\r\n', E'\n');
+  v_legacy_declare_patch := pg_catalog.replace(v_legacy_declare_patch, E'\r\n', E'\n');
+  v_production_declare_anchor := pg_catalog.replace(v_production_declare_anchor, E'\r\n', E'\n');
+  v_production_declare_patch := pg_catalog.replace(v_production_declare_patch, E'\r\n', E'\n');
+  v_legacy_identity_anchor := pg_catalog.replace(v_legacy_identity_anchor, E'\r\n', E'\n');
+  v_legacy_identity_patch := pg_catalog.replace(v_legacy_identity_patch, E'\r\n', E'\n');
+  v_production_identity_anchor := pg_catalog.replace(v_production_identity_anchor, E'\r\n', E'\n');
+  v_production_identity_patch := pg_catalog.replace(v_production_identity_patch, E'\r\n', E'\n');
 
   IF pg_catalog.strpos(v_definition, 'WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1') > 0 THEN
     NULL;

@@ -82,6 +82,12 @@ $counterparty_replacement$;
   v_acl text;
   v_owner name;
 BEGIN
+  v_admin_anchor := replace(v_admin_anchor, E'\r\n', E'\n');
+  v_caller_anchor := replace(v_caller_anchor, E'\r\n', E'\n');
+  v_counterparty_anchor := replace(v_counterparty_anchor, E'\r\n', E'\n');
+  v_admin_replacement := replace(v_admin_replacement, E'\r\n', E'\n');
+  v_caller_replacement := replace(v_caller_replacement, E'\r\n', E'\n');
+  v_counterparty_replacement := replace(v_counterparty_replacement, E'\r\n', E'\n');
   IF v_oid IS NULL OR v_helper_oid IS NULL THEN
     RAISE EXCEPTION 'Required trade RPC or active-admin helper is missing.';
   END IF;
@@ -91,6 +97,7 @@ BEGIN
     INTO v_owner,v_security_definer,v_config,v_acl,v_definition_hash,v_definition
   FROM pg_proc p
   WHERE p.oid=v_oid;
+  v_definition := replace(v_definition, E'\r\n', E'\n');
 
   IF v_owner IS DISTINCT FROM 'postgres'
      OR v_security_definer IS DISTINCT FROM true

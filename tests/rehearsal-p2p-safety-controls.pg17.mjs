@@ -77,6 +77,7 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
     ].join('\n'));
     await pool.query("INSERT INTO public.profiles (id) VALUES ($1), ($2), ($3), ($4), ($5);", [sellerId, buyer1, buyer2, buyer3, buyer4]);
 
+    const normalizeLf = (value) => value.replace(/\r\n/g, '\n');
     // Apply P2P safety, appeal ownership/deduplication, active-trade count, and capacity RPC hardening migrations
     for (const migFile of [
       'supabase/migrations/20261217090000_p2p_three_active_trade_cap_and_capacity_ads.sql',
@@ -91,50 +92,50 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
       const sql = readFileSync(migFile, 'utf8');
       if (migFile === 'supabase/migrations/20261220073514_fail_closed_p2p_capacity_rpc.sql') {
         // Exercise the legacy declaration/identity generation first.
-        const legacyDefinition = (await pool.query(
+        const legacyDefinition = normalizeLf((await pool.query(
           "SELECT pg_catalog.pg_get_functiondef('public.compute_user_p2p_30d_reputation(uuid)'::regprocedure) AS definition",
-        )).rows[0].definition;
-        const legacyDeclaration = `DECLARE
-  v_now timestamptz := pg_catalog.clock_timestamp();`;
-        const legacyNullGuard = `  IF p_user_id IS NULL THEN
+        )).rows[0].definition);
+        const legacyDeclaration = normalizeLf(`DECLARE
+  v_now timestamptz := pg_catalog.clock_timestamp();`);
+        const legacyNullGuard = normalizeLf(`  IF p_user_id IS NULL THEN
     RAISE EXCEPTION 'User ID required' USING ERRCODE = '22023';
-  END IF;`;
+  END IF;`);
         assert.ok(legacyDefinition.includes(legacyDeclaration), 'legacy declaration source anchor exists');
         assert.ok(legacyDefinition.includes(legacyNullGuard), 'legacy null-ID identity anchor exists');
 
         await pool.query(sql);
-        let rewritten = (await pool.query(
+        let rewritten = normalizeLf((await pool.query(
           "SELECT pg_catalog.pg_get_functiondef('public.compute_user_p2p_30d_reputation(uuid)'::regprocedure) AS definition",
-        )).rows[0].definition;
+        )).rows[0].definition);
         assert.ok(rewritten.includes('WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1'));
         assert.equal(/\n[ \t]+IF v_role NOT IN \('service_role', 'postgres'\)/.test(rewritten), false);
 
         // Restore the exact shape of the reviewed deployed intermediate
         // production generation: caller/role variables plus its self-only
         // predicate after the null-ID check. The migration must replace both.
-        const productionDeclaration = `DECLARE
+        const productionDeclaration = normalizeLf(`DECLARE
   v_caller_id uuid := (SELECT auth.uid());
   v_role text := COALESCE(
     NULLIF((SELECT auth.role()), ''),
     NULLIF(pg_catalog.current_setting('role', true), ''),
     current_user
   );
-  v_now timestamptz := pg_catalog.clock_timestamp();`;
-        const productionIdentity = `${legacyNullGuard}
+  v_now timestamptz := pg_catalog.clock_timestamp();`);
+        const productionIdentity = normalizeLf(`${legacyNullGuard}
 
   IF v_role NOT IN ('service_role', 'postgres')
      AND (v_caller_id IS NULL OR v_caller_id IS DISTINCT FROM p_user_id) THEN
     RAISE EXCEPTION 'Cannot inspect another user P2P reputation.'
       USING ERRCODE = '42501';
-  END IF;`;
+  END IF;`);
         const productionGenerationDefinition = legacyDefinition
           .replace(legacyDeclaration, productionDeclaration)
           .replace(legacyNullGuard, productionIdentity);
         assert.notEqual(productionGenerationDefinition, legacyDefinition, 'production-generation source transformation applied');
         await pool.query(productionGenerationDefinition);
-        const restoredProductionDefinition = (await pool.query(
+        const restoredProductionDefinition = normalizeLf((await pool.query(
           "SELECT pg_catalog.pg_get_functiondef('public.compute_user_p2p_30d_reputation(uuid)'::regprocedure) AS definition",
-        )).rows[0].definition;
+        )).rows[0].definition);
         assert.ok(
           restoredProductionDefinition.includes(productionDeclaration),
           'database round-trip preserves the complete production declaration anchor',
@@ -148,9 +149,9 @@ test('disposable PG17 P2P rehearsal: 3-active-trade cap, ad auto-hide/restore, 3
         // identity anchor and proves idempotent replacement without leaving
         // the old self-only predicate in place.
         await pool.query(sql);
-        rewritten = (await pool.query(
+        rewritten = normalizeLf((await pool.query(
           "SELECT pg_catalog.pg_get_functiondef('public.compute_user_p2p_30d_reputation(uuid)'::regprocedure) AS definition",
-        )).rows[0].definition;
+        )).rows[0].definition);
         assert.ok(rewritten.includes('WAYONES_P2P_REPUTATION_CALLER_BOUNDARY_V1'));
         assert.ok(rewritten.includes('pg_catalog.pg_trigger_depth() = 0'));
         assert.equal(/\n[ \t]+IF v_role NOT IN \('service_role', 'postgres'\)/.test(rewritten), false);

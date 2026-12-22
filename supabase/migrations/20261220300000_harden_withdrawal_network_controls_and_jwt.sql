@@ -11,6 +11,17 @@ DECLARE
   v_secdef boolean;
   v_config text[];
   v_definition text;
+  v_network_anchor text := $anchor$v_network := CASE v_network
+    WHEN 'TRON' THEN 'TRC20'
+    WHEN 'ETH' THEN 'ERC20'
+    WHEN 'ETHEREUM' THEN 'ERC20'
+    WHEN 'BSC' THEN 'BEP20'
+    WHEN 'BINANCE' THEN 'BEP20'
+    ELSE v_network
+  END;$anchor$;
+  v_claim_anchor text := $anchor$  WITH candidates AS (
+    SELECT w.id
+    FROM public.onchain_withdrawals w$anchor$;
   v_legacy_pattern text := $pattern$IF[[:space:]]+auth[.]role[(][)][[:space:]]+IS[[:space:]]+DISTINCT[[:space:]]+FROM[[:space:]]+'service_role'[[:space:]]+AND[[:space:]]+current_setting[(]'role',[[:space:]]*true[)][[:space:]]+IS[[:space:]]+DISTINCT[[:space:]]+FROM[[:space:]]+'service_role'[[:space:]]+THEN$pattern$;
   v_hardened_guard text := $hardened$IF auth.role() IS DISTINCT FROM 'service_role' THEN$hardened$;
   v_legacy_count integer;
@@ -18,6 +29,8 @@ DECLARE
   v_marker_count integer;
   v_anchor_count integer;
 BEGIN
+  v_network_anchor := pg_catalog.replace(v_network_anchor, E'\r\n', E'\n');
+  v_claim_anchor := pg_catalog.replace(v_claim_anchor, E'\r\n', E'\n');
   IF to_regclass('public.asset_networks') IS NULL
      OR to_regclass('public.platform_settings') IS NULL
      OR to_regclass('public.system_settings') IS NULL
@@ -89,6 +102,7 @@ BEGIN
     END IF;
 
     v_definition := pg_get_functiondef(v_oid);
+    v_definition := pg_catalog.replace(v_definition, E'\r\n', E'\n');
     v_legacy_count := regexp_count(v_definition,v_legacy_pattern);
     v_hardened_count := (
       length(v_definition)-length(replace(v_definition,v_hardened_guard,''))
@@ -103,54 +117,40 @@ BEGIN
 
   v_oid := 'public.request_withdrawal_idempotent(uuid,text,text,numeric,numeric,text,numeric,text)'::regprocedure;
   v_definition := pg_get_functiondef(v_oid);
+    v_definition := pg_catalog.replace(v_definition, E'\r\n', E'\n');
   IF position('request_withdrawal(' in v_definition)=0 THEN
     RAISE EXCEPTION 'WITHDRAWAL_NETWORK_GATE_PREFLIGHT_FAILED: idempotent wrapper no longer delegates to canonical request_withdrawal';
   END IF;
 
   v_oid := 'public.request_withdrawal(uuid,text,text,numeric,numeric,text,numeric)'::regprocedure;
   v_definition := pg_get_functiondef(v_oid);
+    v_definition := pg_catalog.replace(v_definition, E'\r\n', E'\n');
   v_marker_count := (
     length(v_definition)-length(replace(v_definition,'WAYONES_WITHDRAWAL_NETWORK_REGISTRY_V1',''))
   )/length('WAYONES_WITHDRAWAL_NETWORK_REGISTRY_V1');
   v_anchor_count := (
-    length(v_definition)-length(replace(v_definition,$anchor$v_network := CASE v_network
-    WHEN 'TRON' THEN 'TRC20'
-    WHEN 'ETH' THEN 'ERC20'
-    WHEN 'ETHEREUM' THEN 'ERC20'
-    WHEN 'BSC' THEN 'BEP20'
-    WHEN 'BINANCE' THEN 'BEP20'
-    ELSE v_network
-  END;$anchor$,''))
-  )/length($anchor$v_network := CASE v_network
-    WHEN 'TRON' THEN 'TRC20'
-    WHEN 'ETH' THEN 'ERC20'
-    WHEN 'ETHEREUM' THEN 'ERC20'
-    WHEN 'BSC' THEN 'BEP20'
-    WHEN 'BINANCE' THEN 'BEP20'
-    ELSE v_network
-  END;$anchor$);
+    length(v_definition)-length(replace(v_definition,v_network_anchor,''))
+  )/length(v_network_anchor);
   IF v_marker_count>1 OR (v_marker_count=0 AND v_anchor_count<>1) THEN
     RAISE EXCEPTION 'WITHDRAWAL_NETWORK_GATE_PREFLIGHT_FAILED: request_withdrawal normalization anchor mismatch';
   END IF;
 
   v_oid := 'public.claim_pending_withdrawals(integer,text)'::regprocedure;
   v_definition := pg_get_functiondef(v_oid);
+    v_definition := pg_catalog.replace(v_definition, E'\r\n', E'\n');
   v_marker_count := (
     length(v_definition)-length(replace(v_definition,'WAYONES_WITHDRAWAL_CLAIM_NETWORK_REGISTRY_V1',''))
   )/length('WAYONES_WITHDRAWAL_CLAIM_NETWORK_REGISTRY_V1');
   v_anchor_count := (
-    length(v_definition)-length(replace(v_definition,$anchor$  WITH candidates AS (
-    SELECT w.id
-    FROM public.onchain_withdrawals w$anchor$,''))
-  )/length($anchor$  WITH candidates AS (
-    SELECT w.id
-    FROM public.onchain_withdrawals w$anchor$);
+    length(v_definition)-length(replace(v_definition,v_claim_anchor,''))
+  )/length(v_claim_anchor);
   IF v_marker_count>1 OR (v_marker_count=0 AND v_anchor_count<>1) THEN
     RAISE EXCEPTION 'WITHDRAWAL_NETWORK_GATE_PREFLIGHT_FAILED: withdrawal queue candidate anchor mismatch';
   END IF;
 
   v_oid := 'public.approve_withdrawal(uuid,uuid)'::regprocedure;
   v_definition := pg_get_functiondef(v_oid);
+    v_definition := pg_catalog.replace(v_definition, E'\r\n', E'\n');
   v_marker_count := (
     length(v_definition)-length(replace(v_definition,'WAYONES_WITHDRAWAL_APPROVAL_NETWORK_GATE_V1',''))
   )/length('WAYONES_WITHDRAWAL_APPROVAL_NETWORK_GATE_V1');
@@ -284,6 +284,11 @@ $patch$;
   v_marker_count integer;
   v_anchor_count integer;
 BEGIN
+  v_network_anchor := pg_catalog.replace(v_network_anchor, E'\r\n', E'\n');
+  v_claim_anchor := pg_catalog.replace(v_claim_anchor, E'\r\n', E'\n');
+  v_network_patch := pg_catalog.replace(v_network_patch, E'\r\n', E'\n');
+  v_claim_patch := pg_catalog.replace(v_claim_patch, E'\r\n', E'\n');
+  v_approval_patch := pg_catalog.replace(v_approval_patch, E'\r\n', E'\n');
   -- Replace session-role fallback with signed service-role JWT verification.
   FOR v_target IN
     SELECT signature
@@ -296,6 +301,7 @@ BEGIN
   LOOP
     v_oid := to_regprocedure(v_target.signature);
     v_definition := pg_get_functiondef(v_oid);
+    v_definition := pg_catalog.replace(v_definition, E'\r\n', E'\n');
     IF regexp_count(v_definition,v_legacy_pattern)=1 THEN
       v_definition := regexp_replace(v_definition,v_legacy_pattern,v_hardened_guard,'g');
       EXECUTE v_definition;
@@ -305,6 +311,7 @@ BEGIN
   -- Request-time network gate, before balance reservation and ledger writes.
   v_oid := 'public.request_withdrawal(uuid,text,text,numeric,numeric,text,numeric)'::regprocedure;
   v_definition := pg_get_functiondef(v_oid);
+    v_definition := pg_catalog.replace(v_definition, E'\r\n', E'\n');
   IF position('WAYONES_WITHDRAWAL_NETWORK_REGISTRY_V1' in v_definition)=0 THEN
     v_anchor_count := (
       length(v_definition)-length(replace(v_definition,v_network_anchor,'')))/length(v_network_anchor);
@@ -319,6 +326,7 @@ BEGIN
   -- CTE takes FOR SHARE locks so an admin disable cannot race the claim commit.
   v_oid := 'public.claim_pending_withdrawals(integer,text)'::regprocedure;
   v_definition := pg_get_functiondef(v_oid);
+    v_definition := pg_catalog.replace(v_definition, E'\r\n', E'\n');
   IF position('WAYONES_WITHDRAWAL_CLAIM_NETWORK_REGISTRY_V1' in v_definition)=0 THEN
     v_anchor_count := (
       length(v_definition)-length(replace(v_definition,v_claim_anchor,'')))/length(v_claim_anchor);
@@ -334,6 +342,7 @@ BEGIN
   -- controls are closed. This runs after the full-admin identity lock/check.
   v_oid := 'public.approve_withdrawal(uuid,uuid)'::regprocedure;
   v_definition := pg_get_functiondef(v_oid);
+    v_definition := pg_catalog.replace(v_definition, E'\r\n', E'\n');
   IF position('WAYONES_WITHDRAWAL_APPROVAL_NETWORK_GATE_V1' in v_definition)=0 THEN
     v_anchor_count := (
       length(v_definition)-length(replace(v_definition,v_approval_anchor,'')))/length(v_approval_anchor);

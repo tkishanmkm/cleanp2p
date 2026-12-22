@@ -82,6 +82,7 @@ $guard$;
   v_acl_after aclitem[];
   v_occurrences integer;
 BEGIN
+  v_guard := pg_catalog.replace(v_guard, E'\r\n', E'\n');
   IF v_approve_oid IS NULL OR v_reject_oid IS NULL THEN
     RAISE EXCEPTION 'Expected service-only withdrawal approval/rejection RPCs are missing.';
   END IF;
@@ -206,6 +207,7 @@ BEGIN
     RAISE EXCEPTION 'Canonical on-chain withdrawal not found';
   END IF;
 $approve_anchor$;
+  v_anchor := pg_catalog.replace(v_anchor, E'\r\n', E'\n');
 
   SELECT pg_catalog.length(v_definition) - pg_catalog.length(pg_catalog.replace(v_definition, v_anchor, ''))
     INTO v_occurrences;
@@ -248,6 +250,7 @@ $approve_anchor$;
       USING ERRCODE = 'P0002';
   END IF;
 $reject_anchor$;
+  v_anchor := pg_catalog.replace(v_anchor, E'\r\n', E'\n');
 
   SELECT pg_catalog.length(v_definition) - pg_catalog.length(pg_catalog.replace(v_definition, v_anchor, ''))
     INTO v_occurrences;

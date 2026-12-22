@@ -286,12 +286,41 @@ test('injected NonExportableSignerProvider executes EVM gas funding and BTC PSBT
     return { data: null, error: null };
   };
 
-  currentFromHandler = (table) => {
-    if (table === 'gas_funding_operations') {
-      return { data: null, error: null };
+  currentFromHandler = (table, filters) => {
+    if (table === 'gas_funding_operations') return { data: null, error: null };
+    if (table === 'crypto_market_prices') return { data: { price_in_fiat: 95000, updated_at: new Date().toISOString() }, error: null };
+    const filterValue = (column: string) => filters.find((filter) => filter.col === column)?.val;
+    if (table === 'sweep_operations') {
+      const sweepId = String(filterValue('id') || '');
+      return { data: { deposit_id: sweepId.includes('btc') ? 'deposit-btc-1' : 'deposit-evm-gas-1' }, error: null };
     }
-    if (table === 'crypto_market_prices') {
-      return { data: { price_in_fiat: 95000, updated_at: new Date().toISOString() }, error: null };
+    if (table === 'onchain_deposits') {
+      const isBtc = String(filterValue('id') || '').includes('btc');
+      return { data: {
+        id: isBtc ? 'deposit-btc-1' : 'deposit-evm-gas-1', user_id: 'isolated-test-user',
+        network: isBtc ? 'BTC' : 'ERC20', asset_symbol: isBtc ? 'BTC' : 'USDT',
+        tx_hash: isBtc ? prevTxId : '0x' + 'ab'.repeat(32), block_number: isBtc ? 850000 : 21000000,
+        to_address: isBtc ? btcChildAddress : recipientEvm, block_hash: isBtc ? 'aa'.repeat(32) : '11'.repeat(32),
+      }, error: null };
+    }
+    if (table === 'onchain_kyt_screenings') {
+      const isBtc = String(filterValue('operation_id') || '').includes('btc');
+      const now = Date.now(); const address = isBtc ? btcChildAddress : recipientEvm;
+      const network = isBtc ? 'BTC' : 'ERC20'; const txHash = isBtc ? prevTxId : '0x' + 'ab'.repeat(32);
+      const blockNumber = isBtc ? 850000 : 21000000; const blockHash = isBtc ? 'aa'.repeat(32) : '11'.repeat(32);
+      return { data: {
+        id: isBtc ? 'kyt-deposit-btc-1' : 'kyt-deposit-evm-gas-1', screening_reference: 'provider-screening-reference',
+        decision: 'APPROVED', canonical_outcome: 'APPROVED', evaluated_at: new Date(now).toISOString(),
+        expires_at: new Date(now + 5 * 60_000).toISOString(), policy_version: 'isolated-test-kyt-v1',
+        user_id: 'isolated-test-user', network_code: network, asset_code: isBtc ? 'BTC' : 'USDT', tx_hash: txHash,
+        transaction_screening_reference: 'provider-transaction-reference', transaction_risk_score: 0,
+        transaction_decision: 'allow', transaction_block_number: blockNumber, transaction_focus_address: address,
+        block_hash: blockHash, raw_response_sha256: 'a'.repeat(64), warnings: [], partial_evidence: false,
+        deprecated_endpoint_detected: false, participant_addresses: [address],
+        sanitized_evidence: { sweepAddressRiskRefresh: true, transactionEvidenceParticipantsComplete: true,
+          transactionEvidenceDigest: 'b'.repeat(64), transactionVerificationMethod: isBtc
+            ? 'UTXO_CANONICAL_TRANSACTION_AND_OUTPUT' : 'EVM_CANONICAL_RECEIPT_AND_TRANSFER' },
+      }, error: null };
     }
     return { data: null, error: null };
   };
@@ -462,7 +491,7 @@ test('injected NonExportableSignerProvider executes EVM gas funding and BTC PSBT
     assert.equal(gasIntent.operationType, 'GAS_FUNDING');
     assert.equal(gasIntent.asset, 'ETH');
     assert.equal(gasIntent.chainId, 1);
-    assert.equal(gasIntent.policyContext?.kytScreeningId, 'kyt-evm-gas-1');
+    assert.equal(gasIntent.policyContext?.kytScreeningId, 'kyt-deposit-evm-gas-1');
     assert.equal(gasIntent.policyContext?.calldataHex, '0x');
 
     // 2) Execute BTC child sweep via injected NonExportableSignerProvider
@@ -480,7 +509,7 @@ test('injected NonExportableSignerProvider executes EVM gas funding and BTC PSBT
     assert.equal(btcIntent.operationType, 'SWEEP');
     assert.equal(btcIntent.policyContext?.derivationIndex, 7);
     assert.equal(btcIntent.policyContext?.derivationPath, "m/84'/0'/0'/0/7");
-    assert.equal(btcIntent.policyContext?.kytScreeningId, 'kyt-btc-sweep-1');
+    assert.equal(btcIntent.policyContext?.kytScreeningId, 'kyt-deposit-btc-1');
 
     // 3) Malicious/tampered signer returning wrong recipient must be rejected before persistence or broadcast
     const persistedBeforeTamper = rpcAuditLog.filter((c) => c.fn === 'persist_signed_btc_ltc_transaction').length;

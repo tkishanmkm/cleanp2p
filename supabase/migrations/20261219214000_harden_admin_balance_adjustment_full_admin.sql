@@ -8,7 +8,7 @@ DECLARE
     'public.admin_adjust_wallet_asset_balance(uuid,uuid,text,text,numeric,text,text)'
   );
   v_definition text;
-  v_old_authorization constant text := $old$
+  v_old_authorization text := $old$
   SELECT EXISTS (
     SELECT 1
     FROM auth.users u
@@ -30,7 +30,7 @@ DECLARE
       )
   ) INTO v_is_admin;
 $old$;
-  v_new_authorization constant text := $new$
+  v_new_authorization text := $new$
   -- Serialize this decision with Support Admin grant mutations. Then require
   -- the canonical full-admin verifier and explicitly reject Support Admin grants.
   PERFORM public.acquire_support_admin_actor_lock(p_admin_id);
@@ -46,6 +46,8 @@ $old$;
 $new$;
   v_position integer;
 BEGIN
+  v_old_authorization := pg_catalog.replace(v_old_authorization, E'\r\n', E'\n');
+  v_new_authorization := pg_catalog.replace(v_new_authorization, E'\r\n', E'\n');
   IF v_oid IS NULL
      OR pg_catalog.to_regprocedure('public.is_active_full_admin_actor(uuid)') IS NULL
      OR pg_catalog.to_regprocedure('public.acquire_support_admin_actor_lock(uuid)') IS NULL
@@ -75,6 +77,7 @@ BEGIN
   END IF;
 
   SELECT pg_catalog.pg_get_functiondef(v_oid) INTO v_definition;
+  v_definition := pg_catalog.replace(v_definition, E'\r\n', E'\n');
   v_position := pg_catalog.strpos(v_definition,v_old_authorization);
   IF v_position=0
      OR pg_catalog.strpos(
@@ -101,6 +104,7 @@ BEGIN
   END IF;
 
   SELECT pg_catalog.pg_get_functiondef(v_oid) INTO v_definition;
+  v_definition := pg_catalog.replace(v_definition, E'\r\n', E'\n');
 
   IF pg_catalog.strpos(v_definition,'public.acquire_support_admin_actor_lock(p_admin_id)')=0
      OR pg_catalog.strpos(v_definition,'public.is_active_full_admin_actor(p_admin_id)')=0
