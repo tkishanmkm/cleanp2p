@@ -380,8 +380,9 @@ fn build_inprocess_gateway(
                 production_mode: false,
             };
             let db = Arc::new(DurableState::open(&cfg.state_db_path).unwrap());
-            let peer_state = PeerDaemonState::new(&cfg, keks[(idx - 1) as usize].clone(), db)
-                .expect("peer init succeeds");
+            let peer_state =
+                PeerDaemonState::new(&cfg, Arc::new(keks[(idx - 1) as usize].clone()), db)
+                    .expect("peer init succeeds");
             peer_map.insert(idx, Arc::new(peer_state));
         }
     }
@@ -530,8 +531,9 @@ async fn test_distributed_dkg_refresh_repair_and_p2p_e2e_isolation() {
             production_mode: false,
         };
         let db = Arc::new(DurableState::open(&cfg.state_db_path).unwrap());
-        let st =
-            Arc::new(PeerDaemonState::new(&cfg, keks[(idx - 1) as usize].clone(), db).unwrap());
+        let st = Arc::new(
+            PeerDaemonState::new(&cfg, Arc::new(keks[(idx - 1) as usize].clone()), db).unwrap(),
+        );
         peer_map.insert(idx, st);
     }
 
@@ -637,7 +639,9 @@ async fn test_distributed_dkg_refresh_repair_and_p2p_e2e_isolation() {
     let mut recovered_map = peer_map.clone();
     recovered_map.insert(
         2,
-        Arc::new(PeerDaemonState::new(&p2_new_cfg, new_kek_2.clone(), p2_new_db).unwrap()),
+        Arc::new(
+            PeerDaemonState::new(&p2_new_cfg, Arc::new(new_kek_2.clone()), p2_new_db).unwrap(),
+        ),
     );
     let repair_transport: Arc<dyn PeerTransport> =
         Arc::new(InProcessPeerTransport::new(recovered_map.clone()));
@@ -993,7 +997,7 @@ fn test_peer_authentication_san_role_ed25519_and_nonce_replay() {
         production_mode: false,
     };
     let db = Arc::new(DurableState::open(&cfg.state_db_path).unwrap());
-    let peer_st = PeerDaemonState::new(&cfg, test_kek(0x12), db).unwrap();
+    let peer_st = PeerDaemonState::new(&cfg, Arc::new(test_kek(0x12)), db).unwrap();
 
     let gw_cert = VerifiedClientCert {
         dns_sans: vec!["gateway.custody.internal".to_string()],
@@ -1147,7 +1151,7 @@ async fn test_peer_router_rejects_oversized_payload() {
     };
     let db = Arc::new(DurableState::open(&cfg.state_db_path).unwrap());
     let router = build_peer_router(Arc::new(
-        PeerDaemonState::new(&cfg, test_kek(0x11), db).unwrap(),
+        PeerDaemonState::new(&cfg, Arc::new(test_kek(0x11)), db).unwrap(),
     ));
 
     let oversized = vec![b' '; MAX_PEER_MESSAGE_BYTES + 1];
@@ -1814,8 +1818,9 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
         };
         assert!(cfg.validate().is_ok());
         let db = Arc::new(DurableState::open(&cfg.state_db_path).unwrap());
-        let st =
-            Arc::new(PeerDaemonState::new(&cfg, keks[(idx - 1) as usize].clone(), db).unwrap());
+        let st = Arc::new(
+            PeerDaemonState::new(&cfg, Arc::new(keks[(idx - 1) as usize].clone()), db).unwrap(),
+        );
         let router = build_peer_router(st);
         let addr = cfg.listen_addr.clone();
         tokio::spawn(async move {

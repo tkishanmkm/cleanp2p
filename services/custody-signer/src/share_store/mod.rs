@@ -25,6 +25,28 @@ pub enum ShareKeyProtectionMode {
     ExternalKmsOrHsmUnprovisioned,
 }
 
+/// Opaque boundary for protecting serialized DKLS party shares.
+/// Production implementations must keep KEK and derived keys inside the device.
+pub trait ShareProtectionProvider: Send + Sync {
+    fn seal(
+        &self,
+        key_id: &str,
+        aad: &[u8],
+        plaintext: &[u8],
+    ) -> Result<SealedSharePayload, String>;
+    fn unseal(
+        &self,
+        key_id: &str,
+        aad: &[u8],
+        nonce: &[u8],
+        ciphertext: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, String>;
+}
+
+pub struct SealedSharePayload {
+    pub nonce: [u8; 12],
+    pub ciphertext: Vec<u8>,
+}
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct ShareKek {
     raw: [u8; 32],
@@ -84,6 +106,56 @@ impl ShareKek {
     }
 }
 
+impl ShareProtectionProvider for ShareKek {
+    fn seal(
+        &self,
+        _key_id: &str,
+        aad: &[u8],
+        plaintext: &[u8],
+    ) -> Result<SealedSharePayload, String> {
+        let wrapping_key = self.derive_subkey(aad)?;
+        let mut nonce = [0u8; 12];
+        rand::rng().fill(&mut nonce);
+        let cipher = Aes256Gcm::new_from_slice(&*wrapping_key)
+            .map_err(|_| "CUSTODY_SHARE_AEAD_INIT_FAILED".to_string())?;
+        let ciphertext = cipher
+            .encrypt(
+                Nonce::from_slice(&nonce),
+                Payload {
+                    msg: plaintext,
+                    aad,
+                },
+            )
+            .map_err(|_| "CUSTODY_SHARE_AEAD_ENCRYPT_FAILED".to_string())?;
+        Ok(SealedSharePayload { nonce, ciphertext })
+    }
+
+    fn unseal(
+        &self,
+        _key_id: &str,
+        aad: &[u8],
+        nonce: &[u8],
+        ciphertext: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, String> {
+        if nonce.len() != 12 {
+            return Err("CUSTODY_SHARE_NONCE_LEN_INVALID".to_string());
+        }
+        let wrapping_key = self.derive_subkey(aad)?;
+        let cipher = Aes256Gcm::new_from_slice(&*wrapping_key)
+            .map_err(|_| "CUSTODY_SHARE_AEAD_INIT_FAILED".to_string())?;
+        let plaintext = cipher
+            .decrypt(
+                Nonce::from_slice(nonce),
+                Payload {
+                    msg: ciphertext,
+                    aad,
+                },
+            )
+            .map_err(|_| "CUSTODY_SHARE_AEAD_DECRYPT_OR_AUTH_FAILED".to_string())?;
+        Ok(Zeroizing::new(plaintext))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SealedShareEnvelope {
     pub version: u32,
@@ -112,7 +184,7 @@ pub fn party_compressed_pk_hex(party: &Party) -> String {
 pub fn seal_party_share(
     key_id: &str,
     party: &Party,
-    kek: &ShareKek,
+    provider: &dyn ShareProtectionProvider,
     out_path: &Path,
 ) -> Result<SealedShareEnvelope, String> {
     let trimmed_key_id = key_id.trim();
@@ -121,29 +193,12 @@ pub fn seal_party_share(
     }
     let pk_hex = party_compressed_pk_hex(party);
     let aad = build_aad(party.party_index.as_u8(), trimmed_key_id, &pk_hex);
-    let wrapping_key = kek.derive_subkey(&aad)?;
-
     let plaintext = Zeroizing::new(
         postcard::to_allocvec(party).map_err(|e| format!("CUSTODY_SHARE_SERIALIZE_FAILED:{e}"))?,
     );
-
-    let mut nonce_bytes = [0u8; 12];
-    rand::rng().fill(&mut nonce_bytes);
-
-    let cipher = Aes256Gcm::new_from_slice(&*wrapping_key)
-        .map_err(|_| "CUSTODY_SHARE_AEAD_INIT_FAILED".to_string())?;
-    let ciphertext = cipher
-        .encrypt(
-            Nonce::from_slice(&nonce_bytes),
-            Payload {
-                msg: &plaintext,
-                aad: &aad,
-            },
-        )
-        .map_err(|_| "CUSTODY_SHARE_AEAD_ENCRYPT_FAILED".to_string())?;
-
-    let nonce_hex = hex::encode(nonce_bytes);
-    let ciphertext_hex = hex::encode(&ciphertext);
+    let sealed = provider.seal(trimmed_key_id, &aad, &plaintext)?;
+    let nonce_hex = hex::encode(sealed.nonce);
+    let ciphertext_hex = hex::encode(&sealed.ciphertext);
     let session_id_hex = hex::encode(&party.session_id);
     let chain_code_hex = hex::encode(party.derivation_data.chain_code);
 
@@ -207,7 +262,7 @@ pub fn unseal_party_share(
     path: &Path,
     expected_party_index: u8,
     expected_key_id: &str,
-    kek: &ShareKek,
+    provider: &dyn ShareProtectionProvider,
 ) -> Result<Party, String> {
     let raw = fs::read_to_string(path).map_err(|e| format!("CUSTODY_SHARE_READ_FAILED:{e}"))?;
     let envelope: SealedShareEnvelope =
@@ -250,20 +305,7 @@ pub fn unseal_party_share(
         hex::decode(&envelope.ciphertext_hex).map_err(|_| "CUSTODY_SHARE_CT_HEX_INVALID")?;
 
     let aad = build_aad(envelope.party_index, &envelope.key_id, &envelope.pk_hex);
-    let wrapping_key = kek.derive_subkey(&aad)?;
-    let cipher = Aes256Gcm::new_from_slice(&*wrapping_key)
-        .map_err(|_| "CUSTODY_SHARE_AEAD_INIT_FAILED".to_string())?;
-    let plaintext = Zeroizing::new(
-        cipher
-            .decrypt(
-                Nonce::from_slice(&nonce_bytes),
-                Payload {
-                    msg: &ciphertext,
-                    aad: &aad,
-                },
-            )
-            .map_err(|_| "CUSTODY_SHARE_AEAD_DECRYPT_OR_AUTH_FAILED".to_string())?,
-    );
+    let plaintext = provider.unseal(expected_key_id.trim(), &aad, &nonce_bytes, &ciphertext)?;
 
     let party: Party = postcard::from_bytes(&plaintext)
         .map_err(|e| format!("CUSTODY_SHARE_DESERIALIZE_FAILED:{e}"))?;

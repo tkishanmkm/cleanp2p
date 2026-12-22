@@ -1,4 +1,4 @@
-﻿# Share-protection provider refactor design — 2026-12-22
+# Share-protection provider refactor design — 2026-12-22
 
 ## Scope and decision
 
@@ -56,3 +56,11 @@ On 2026-12-22, cargo test --locked completed with exit code 0: 4 library tests a
 ## Explicit non-goals
 
 No ShareKek production bypass, no mock promoted as hardware, no token initialization, no key generation, no TPM mutation/reboot, no production secret/config/database change, no DKG, no push, and no deployment.
+
+## Implementation checkpoint — provider seam extracted
+
+- Implemented ShareProtectionProvider: Send + Sync with synchronous seal and unseal methods taking key ID and authenticated context. The interface returns only nonce/ciphertext from sealing and zeroizing plaintext share bytes from unsealing; it exposes no KEK or derived-key API.
+- PeerDaemonState now owns Arc<dyn ShareProtectionProvider>. Signing, DKG phase 4, refresh, and repair persistence all use the injected provider. Filesystem handling, envelope checks, digest checks, AAD construction, and post-decryption party bindings remain in share_store.
+- The existing ShareKek implements this interface only as the current software test/development provider. No PKCS#11 or hardware implementation exists; production configuration/startup interlocks remain unchanged and fail closed.
+- cargo test --locked after the refactor: 4/4 library tests and 13/13 integration tests passed, 0 failed; integration suite runtime 261.48 seconds. cargo test --locked --no-run also passed after formatting. cargo fmt --manifest-path services/custody-signer/Cargo.toml -- --check and git diff --check passed.
+- This is an API seam only, not evidence of non-exportable custody. Next: implement a separately feature-gated PKCS#11 test provider only after a trustworthy SoftHSM2 runtime is available, prove exact token mechanisms/attributes, and separately implement/test the Policy Attestor Ed25519 provider.

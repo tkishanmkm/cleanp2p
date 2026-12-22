@@ -307,7 +307,7 @@ async fn real_main() -> Result<(), String> {
             // Only reached in non-production test/dev environments
             let kek = load_kek_for_test_env("CUSTODY_PEER")?;
             let db = Arc::new(DurableState::open(&state_db_path)?);
-            let state = Arc::new(PeerDaemonState::new(&cfg, kek, db)?);
+            let state = Arc::new(PeerDaemonState::new(&cfg, Arc::new(kek), db)?);
             let router = build_peer_router(state);
             serve_router(&listen_addr, router, tls.as_ref()).await
         }
