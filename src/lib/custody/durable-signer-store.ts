@@ -80,6 +80,21 @@ export class SupabaseCustodySignerDurableStore implements CustodySignerDurableSt
         `CUSTODY_SIGNER_DURABLE_STATE_NOT_READY: ${error?.message || JSON.stringify(data || null)}`,
       );
     }
+
+    const { data: bindingData, error: bindingError } = await client.rpc(
+      'check_custody_signer_withdrawal_kyt_binding_ready',
+      {},
+    );
+    if (
+      bindingError ||
+      !bindingData ||
+      typeof bindingData !== 'object' ||
+      (bindingData as Record<string, unknown>).ready !== true
+    ) {
+      throw new Error(
+        `CUSTODY_SIGNER_WITHDRAWAL_KYT_BINDING_NOT_READY: ${bindingError?.message || JSON.stringify(bindingData || null)}`,
+      );
+    }
   }
 
   async retireInterruptedOperations(operationId?: string): Promise<number> {
@@ -148,6 +163,17 @@ export class SupabaseCustodySignerDurableStore implements CustodySignerDurableSt
 
     const record = data as Record<string, unknown>;
     if (record.outcome === 'IDEMPOTENT_REPLAY') {
+      if (input.intent.operationType === 'WITHDRAWAL') {
+        const { data: replayKytCurrent, error: replayKytError } = await client.rpc(
+          'assert_custody_signer_replay_kyt_current',
+          { p_operation_row_id: String(record.id) },
+        );
+        if (replayKytError || replayKytCurrent !== true) {
+          throw new Error(
+            `CUSTODY_SIGNER_REPLAY_KYT_NOT_CURRENT: ${replayKytError?.message || String(replayKytCurrent)}`,
+          );
+        }
+      }
       return {
         outcome: 'IDEMPOTENT_REPLAY',
         operationRowId: String(record.id),

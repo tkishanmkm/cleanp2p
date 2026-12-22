@@ -27,7 +27,7 @@ import {
   runThresholdDkgPoc,
 } from '../src/lib/custody/threshold-mpc-poc';
 
-function createInMemorySupabaseSignerRpcMock(opts: { ready?: boolean } = {}) {
+function createInMemorySupabaseSignerRpcMock(opts: { ready?: boolean; bindingReady?: boolean; replayKytCurrent?: boolean } = {}) {
   const opsByIdem = new Map<string, any>();
   const opsById = new Map<string, any>();
   const usedAttestations = new Map<string, string>();
@@ -36,6 +36,8 @@ function createInMemorySupabaseSignerRpcMock(opts: { ready?: boolean } = {}) {
   let retiredCalls = 0;
   let rowSeq = 1;
   const readyFlag = opts.ready ?? true;
+  const bindingReadyFlag = opts.bindingReady ?? true;
+  let replayKytCurrentFlag = opts.replayKytCurrent ?? true;
 
   const client = {
     async rpc(fn: string, args: Record<string, any>) {
@@ -63,6 +65,12 @@ function createInMemorySupabaseSignerRpcMock(opts: { ready?: boolean } = {}) {
           return { data: { ready: false, reason: 'SCHEMA_MISSING' }, error: null };
         }
         return { data: { ready: true, version: '20261219110000' }, error: null };
+      }
+      if (fn === 'check_custody_signer_withdrawal_kyt_binding_ready') {
+        return { data: { ready: bindingReadyFlag, trigger: bindingReadyFlag, function: bindingReadyFlag }, error: null };
+      }
+      if (fn === 'assert_custody_signer_replay_kyt_current') {
+        return { data: replayKytCurrentFlag, error: null };
       }
 
       if (fn === 'reserve_custody_signer_operation' || fn === 'reserve_custody_signer_operation_v2') {
@@ -142,7 +150,7 @@ function createInMemorySupabaseSignerRpcMock(opts: { ready?: boolean } = {}) {
     },
   };
 
-  return { client: client as unknown as SupabaseClient, auditEvents, opsById, rpcCalls };
+  return { client: client as unknown as SupabaseClient, auditEvents, opsById, rpcCalls, setReplayKytCurrent: (value: boolean) => { replayKytCurrentFlag = value; } };
 }
 
 function buildTestAttestation(params: {
@@ -334,6 +342,13 @@ test('RemoteKmsSignerAdapter enforces durable reservation, verifyReady, cryptogr
   const env2 = await adapter2.signCanonicalIntent(intent, digest);
   assert.equal(env2.txHash, env1.txHash);
   assert.ok(mock.auditEvents.some((e) => e.event_type === 'IDEMPOTENT_REPLAY'));
+  assert.equal(mock.rpcCalls.filter((name) => name === 'assert_custody_signer_replay_kyt_current').length, 1);
+  mock.setReplayKytCurrent(false);
+  const adapter3 = new RemoteKmsSignerAdapter(adapterEnv, gatewayFetch, durableStore);
+  await assert.rejects(
+    () => adapter3.signCanonicalIntent(intent, digest),
+    /CUSTODY_SIGNER_REPLAY_KYT_NOT_CURRENT/,
+  );
 
   // 7. Reusing same attestationId under a different idempotencyKey/operation fails at DB layer
   const replayAttIntent: SigningIntentContract = {
@@ -353,4 +368,19 @@ test('RemoteKmsSignerAdapter enforces durable reservation, verifyReady, cryptogr
     () => adapter2.signCanonicalIntent(mutated, computeCanonicalSigningIntentDigest(mutated)),
     /CUSTODY_SIGNER_IDEMPOTENCY_CONFLICT/,
   );
+});
+
+
+test('RemoteKmsSignerAdapter fails closed when withdrawal KYT reservation guard is missing', async () => {
+  const { SupabaseCustodySignerDurableStore } = await import('../src/lib/custody/durable-signer-store');
+  const mock = createInMemorySupabaseSignerRpcMock({ bindingReady: false });
+  const store = new SupabaseCustodySignerDurableStore(() => mock.client);
+  await assert.rejects(
+    () => store.verifyReady(),
+    /CUSTODY_SIGNER_WITHDRAWAL_KYT_BINDING_NOT_READY/,
+  );
+  assert.deepEqual(mock.rpcCalls.slice(0, 2), [
+    'check_custody_signer_durable_state_ready',
+    'check_custody_signer_withdrawal_kyt_binding_ready',
+  ]);
 });

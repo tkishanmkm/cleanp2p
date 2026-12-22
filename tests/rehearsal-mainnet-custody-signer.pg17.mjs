@@ -1083,11 +1083,21 @@ $fn$;`,
           'supabase/migrations/20261220330000_enforce_monotonic_custody_signer_transitions.sql',
           'supabase/migrations/20261220340000_serialize_custody_approval_consumption.sql',
           'supabase/migrations/20261220350000_two_phase_custody_approval_reservations.sql',
-        'supabase/migrations/20261220134610_harden_custody_approval_authenticated_search_path.sql',
+          'supabase/migrations/20261220134610_harden_custody_approval_authenticated_search_path.sql',
         'supabase/migrations/20261220134929_index_custody_approval_actor_foreign_keys.sql',
         ]) {
           await client.query(readFileSync(join(process.cwd(), relPath), 'utf8'));
         }
+        const withdrawalBindingMigration = readFileSync(
+          join(process.cwd(), 'supabase/migrations/20261222110000_custody_signer_withdrawal_kyt_reservation_guard.sql'),
+          'utf8',
+        );
+        await client.query(withdrawalBindingMigration);
+        await client.query(withdrawalBindingMigration); // idempotency and postflight
+        const reWithdrawalKytReady = await client.query('SELECT public.check_custody_signer_withdrawal_kyt_binding_ready() AS out');
+        assert.equal(reWithdrawalKytReady.rows[0].out.ready, true);
+        assert.equal(reWithdrawalKytReady.rows[0].out.trigger, true);
+        assert.equal(reWithdrawalKytReady.rows[0].out.function, true);
         const reReady = await client.query('SELECT public.check_custody_signer_durable_state_ready() AS out');
         assert.equal(reReady.rows[0].out.ready, true);
       } finally {
