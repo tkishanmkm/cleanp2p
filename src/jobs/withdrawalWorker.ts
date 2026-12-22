@@ -813,6 +813,7 @@ export async function processWithdrawalQueueWithSigner(
         address: destination,
         tokenContract: expectedContract,
         amountUsd: Number(withdrawal.usd_equivalent ?? 0),
+        amountNative: String(withdrawal.amount ?? ''),
         userId: String(withdrawal.user_id),
       });
       const { data: insertedAudit, error: insertErr } = await supabaseAdmin

@@ -56,6 +56,49 @@ const CORE_GUIDES = [
   },
 ];
 
+const PRACTICAL_GUIDES = [
+  {
+    title: 'Before you accept a trade',
+    description: 'A short preparation checklist that reduces avoidable mistakes before funds are committed.',
+    steps: [
+      'Read the complete offer, limits, settlement window, payment method and counterparty terms before accepting.',
+      'Check that the payment account belongs to the verified person named in the trade. Do not use a friend or third-party account.',
+      'Confirm that the amount, currency and receiving details match the order. Never rely on a changed detail sent outside the trade.',
+      'Keep communication and evidence in the official trade conversation. Never share passwords, one-time codes or recovery phrases.',
+    ],
+  },
+  {
+    title: 'While payment is in progress',
+    description: 'Keep the order traceable and avoid pressure or off-platform instructions.',
+    steps: [
+      'Use only the payment method and beneficiary details shown for the active order.',
+      'Do not split, redirect or send funds to a different account because a counterparty asks you to.',
+      'Treat screenshots, forwarded messages and SMS alerts as unverified until your own bank or payment app confirms settlement.',
+      'If a payment is delayed, disputed or sent by the wrong person, stop and use the trade help or dispute process.',
+    ],
+  },
+  {
+    title: 'Confirming receipt and releasing crypto',
+    description: 'A release is final on-chain or in the platform ledger. Verify the real payment first.',
+    steps: [
+      'Open your bank or payment app independently and confirm the cleared amount in your available balance or transaction history.',
+      'Match the sender name, amount, currency and reference against the active trade before taking any release action.',
+      'Never release crypto because of a receipt image, a promise, a countdown or pressure from the other party.',
+      'If anything does not match, keep the order unchanged and open a dispute with clear evidence.',
+    ],
+  },
+  {
+    title: 'After a trade or when something goes wrong',
+    description: 'Protect your account, preserve records and use the formal support process.',
+    steps: [
+      'Check the final trade status and save the trade reference and relevant payment record.',
+      'Leave feedback that reflects the actual completed transaction, not a promise or incentive.',
+      'For a dispute, provide original and unedited evidence with dates, amounts and references; never alter screenshots or statements.',
+      'Change your password and review active sessions if you suspect account access was shared or compromised.',
+    ],
+  },
+] as const;
+
 export function GuidesHubContent() {
   const { t } = useI18n();
 
@@ -98,7 +141,7 @@ export function GuidesHubContent() {
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
           {CORE_GUIDES.map((guide) => (
             <Link href={guide.href} key={guide.href}>
-              <Card className="h-full hover:border-primary hover:shadow-md transition-all">
+              <Card className="h-full hover:border-primary hover:shadow-md transition-all duration-200 motion-safe:active:scale-[0.99]">
                 <CardHeader>
                   <div className="bg-primary/10 text-primary p-3 rounded-lg w-max mb-2">
                     <guide.icon className="h-6 w-6" />
@@ -114,6 +157,32 @@ export function GuidesHubContent() {
                 </CardContent>
               </Card>
             </Link>
+          ))}
+        </div>
+      </section>
+
+      {/* Practical step-by-step checklists */}
+      <section className="space-y-4">
+        <div className="space-y-1">
+          <h2 className="text-2xl font-bold">Practical Trading Checklists</h2>
+          <p className="text-sm text-muted-foreground">Follow these steps at each stage of a peer-to-peer transaction. If an instruction conflicts with the active order or official support guidance, stop and request a review.</p>
+        </div>
+        <div className="grid gap-5 md:grid-cols-2">
+          {PRACTICAL_GUIDES.map((guide) => (
+            <Card key={guide.title} className="h-full border-border transition-all duration-200 motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-md motion-safe:active:scale-[0.99]">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-start gap-2">
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                  <span>{guide.title}</span>
+                </CardTitle>
+                <CardDescription>{guide.description}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
+                  {guide.steps.map((step) => <li key={step}>{step}</li>)}
+                </ol>
+              </CardContent>
+            </Card>
           ))}
         </div>
       </section>

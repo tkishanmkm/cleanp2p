@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { getDiditKytServerConfig } from '@/lib/didit-config';
+import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
 import { isProductionCapabilityReleased } from '@/lib/security/production-funds-readiness';
 import {
   PUBLICAML_CONTRACT_VERSION,
@@ -36,6 +39,8 @@ export interface KytScreeningRequest {
   addresses?: string[];
   txHash?: string;
   amountUsd: number;
+  /** Exact native-asset amount required by transaction-level KYT providers. */
+  amountNative?: string;
   userId: string;
   /** Set only when the exact on-chain transaction must also be screened. */
   transactionFocusAddress?: string;
@@ -665,6 +670,318 @@ export function evaluateKytRiskPolicy(
   return unavailable(providerName, 'KYT_UNRECOGNIZED_RISK_LEVEL');
 }
 
+
+const DIDIT_KYT_POLICY_VERSION = 'didit-kyt-2026-12-21' as const;
+const DIDIT_KYT_CONTRACT_VERSION = 'didit-transaction-monitoring-v3' as const;
+const DIDIT_KYT_MAX_PARTICIPANT_SCREENS = 4; // 4 x $0.15 + 4 x $0.001 = $0.604 maximum.
+
+function diditUnavailable(reason: string, retryAfterSeconds: number | null = null): KytScreeningEvaluation {
+  return {
+    ...unavailable('didit', reason, retryAfterSeconds),
+    policyVersion: DIDIT_KYT_POLICY_VERSION,
+    providerContractVersion: DIDIT_KYT_CONTRACT_VERSION,
+  };
+}
+
+function diditTransactionId(request: KytScreeningRequest, address: string): string {
+  const timeBucket = Math.floor(Date.now() / 300_000);
+  const material = [
+    request.userId,
+    request.direction,
+    request.networkCode,
+    request.asset,
+    request.txHash ?? '',
+    request.blockHash ?? '',
+    request.blockNumber ?? '',
+    request.transactionFocusAddress ?? '',
+    address,
+    request.amountNative ?? '',
+    timeBucket,
+  ].join('|');
+  return 'wayones-kyt-' + createHash('sha256').update(material).digest('hex').slice(0, 48);
+}
+
+function diditRiskCategories(payload: Record<string, unknown>): string[] {
+  const values: string[] = [];
+  const groups = [payload.risk_factors, payload.source_of_funds, payload.destination_of_funds];
+  for (const entries of groups) {
+    if (!Array.isArray(entries)) continue;
+    for (const entry of entries) {
+      if (!isRecord(entry)) continue;
+      const category = entry.category ?? entry.entity_subtype ?? entry.entity_type;
+      if (typeof category === 'string' && category.trim()) values.push(category.trim().toLowerCase());
+    }
+  }
+  if (payload.sanctions_hit === true) values.push('sanctions');
+  return [...new Set(values)].slice(0, 40);
+}
+
+async function screenDiditLtcParticipant(
+  request: KytScreeningRequest,
+  address: string,
+  env: Readonly<Record<string, string | undefined>>,
+  fetchImpl: typeof fetch,
+): Promise<KytScreeningEvaluation> {
+  const config = getDiditKytServerConfig(env);
+  if (!config) return diditUnavailable('DIDIT_KYT_NOT_CONFIGURED');
+
+  const parsedNativeAmount = parseStrictDecimalAmount(request.amountNative?.trim() ?? '', { maxDecimals: 8, maxIntegerDigits: 18 });
+  if (!parsedNativeAmount) {
+    return diditUnavailable('DIDIT_KYT_NATIVE_AMOUNT_REQUIRED');
+  }
+  const amountNative = parsedNativeAmount.decimal;
+
+  const isPostTransferDeposit = request.direction === 'deposit' && Boolean(request.txHash);
+  if (isPostTransferDeposit && (
+    !request.transactionFocusAddress?.trim() ||
+    !normalizeTransactionHash(request.txHash) ||
+    !Number.isSafeInteger(request.blockNumber) ||
+    (request.blockNumber ?? 0) <= 0 ||
+    !request.blockHash?.trim() ||
+    !request.verifiedTransactionEvidence
+  )) {
+    return diditUnavailable( 'DIDIT_KYT_VERIFIED_TRANSACTION_EVIDENCE_REQUIRED');
+  }
+
+  const transactionId = diditTransactionId(request, address);
+  const isInbound = request.direction === 'deposit';
+  const transactionDetails: Record<string, unknown> = {
+    direction: isInbound ? 'INBOUND' : 'OUTBOUND',
+    amount: amountNative,
+    currency: 'LTC',
+    currency_kind: 'crypto',
+    action_type: isInbound ? 'deposit' : 'withdrawal',
+    crypto_params: { crypto_chain: 'LTC' },
+    ...(isPostTransferDeposit ? { payment_reference_id: request.txHash!.trim() } : {}),
+  };
+  const subject: Record<string, unknown> = {
+    entity_type: 'individual',
+    vendor_data: request.userId,
+    full_name: 'Wayones account holder',
+    ...(isPostTransferDeposit ? {
+      payment_method: {
+        method_type: 'crypto_wallet',
+        account_id: request.transactionFocusAddress!.trim(),
+      },
+    } : {}),
+  };
+  const counterparty: Record<string, unknown> = {
+    entity_type: 'unhostedWallet',
+    full_name: 'External wallet',
+    ...(!isPostTransferDeposit ? {
+      payment_method: {
+        method_type: 'crypto_wallet',
+        account_id: address,
+      },
+    } : {}),
+  };
+  const payload = {
+    transaction_id: transactionId,
+    transaction_category: 'finance',
+    include_crypto_screening: true,
+    transaction_details: transactionDetails,
+    subject,
+    counterparty,
+  };
+
+  try {
+    const response = await fetchImpl(new URL('/v3/transactions/', config.apiBaseUrl).toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': config.apiKey },
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
+    });
+
+    if (!response.ok) {
+      const retryAfterSeconds = response.status === 429 ? parseRetryAfterSeconds(response.headers) : null;
+      const reason = response.status === 402 || response.status === 403
+        ? 'DIDIT_KYT_CREDIT_OR_PERMISSION_UNAVAILABLE'
+        : response.status === 409 || response.status === 400
+          ? 'DIDIT_KYT_DUPLICATE_OR_INVALID_TRANSACTION'
+          : response.status === 429
+            ? 'DIDIT_KYT_RATE_LIMITED'
+            : 'DIDIT_KYT_HTTP_ERROR_' + response.status;
+      return diditUnavailable(reason, retryAfterSeconds);
+    }
+
+    const body: unknown = await response.json();
+    if (!isRecord(body) || !Array.isArray(body.provider_results)) {
+      return diditUnavailable( 'DIDIT_KYT_MALFORMED_PROVIDER_RESPONSE');
+    }
+
+    const expectedResultType = isPostTransferDeposit ? 'TRANSACTION_SCREENING' : 'WALLET_SCREENING';
+    const providerResult = body.provider_results.find((item): item is Record<string, unknown> =>
+      isRecord(item) && item.result_type === expectedResultType && item.status === 'SCREENED'
+    );
+    if (!providerResult || !isRecord(providerResult.payload)) {
+      return diditUnavailable( 'DIDIT_KYT_SCREENING_RESULT_MISSING');
+    }
+
+    if (providerResult.provider !== 'merklescience') {
+      return diditUnavailable('DIDIT_KYT_UNTRUSTED_PROVIDER');
+    }
+
+    const providerPayload = providerResult.payload;
+    if (providerPayload.blockchain !== 'LTC') {
+      return diditUnavailable( 'DIDIT_KYT_CHAIN_MISMATCH');
+    }
+    if (isPostTransferDeposit) {
+      if (normalizeTransactionHash(providerPayload.transaction_hash) !== normalizeTransactionHash(request.txHash)) {
+        return diditUnavailable( 'DIDIT_KYT_TRANSACTION_HASH_MISMATCH');
+      }
+    } else if (providerPayload.wallet_address !== address) {
+      return diditUnavailable( 'DIDIT_KYT_WALLET_ADDRESS_MISMATCH');
+    }
+
+    const score = validProviderScore(providerResult.score ?? providerPayload.risk_score);
+    const severityRaw = providerResult.severity ?? providerPayload.severity;
+    const severity = typeof severityRaw === 'string' ? severityRaw.trim().toLowerCase() : '';
+    if (score === null || score === undefined || !severity || severity === 'unknown') {
+      return diditUnavailable( 'DIDIT_KYT_UNSCORABLE_PROVIDER_RESULT');
+    }
+    if (typeof providerPayload.sanctions_hit !== 'boolean') {
+      return diditUnavailable( 'DIDIT_KYT_SANCTIONS_RESULT_MISSING');
+    }
+
+    const normalized = evaluateKytRiskPolicy({
+      riskLevel: severity,
+      riskScore: score,
+      riskScored: true,
+      sanctioned: providerPayload.sanctions_hit,
+      categories: diditRiskCategories(providerPayload),
+      screeningId: typeof providerResult.uuid === 'string' ? providerResult.uuid : undefined,
+    }, 'didit');
+
+    const transactionStatus = typeof body.status === 'string' ? body.status.toUpperCase() : '';
+    let decision = normalized.decision;
+    let reasonCodes = [...normalized.reasonCodes];
+    if (transactionStatus === 'DECLINED') {
+      decision = 'REJECTED';
+      reasonCodes = [...reasonCodes, 'DIDIT_TRANSACTION_DECLINED'];
+    } else if (['IN_REVIEW', 'AWAITING_USER', 'UNCONFIRMED_OWNERSHIP'].includes(transactionStatus)) {
+      if (decision !== 'REJECTED') decision = 'MANUAL_REVIEW';
+      reasonCodes = [...reasonCodes, 'DIDIT_TRANSACTION_' + transactionStatus];
+    } else if (transactionStatus !== 'APPROVED') {
+      return diditUnavailable( 'DIDIT_KYT_UNKNOWN_TRANSACTION_STATUS');
+    }
+
+    const rawResponseSha256 = createHash('sha256').update(JSON.stringify(body)).digest('hex');
+    const providerUuid = typeof body.uuid === 'string' ? body.uuid :
+      (typeof providerResult.uuid === 'string' ? providerResult.uuid : null);
+    return {
+      ...normalized,
+      decision,
+      outcome: toCanonicalKytOutcome(decision),
+      policyVersion: DIDIT_KYT_POLICY_VERSION,
+      providerContractVersion: DIDIT_KYT_CONTRACT_VERSION,
+      reasonCodes: [...new Set(reasonCodes)],
+      warnings: isPostTransferDeposit ? ['DIDIT_EXACT_LTC_TRANSACTION_SCREENED'] : ['DIDIT_LTC_WALLET_SCREENED'],
+      partialEvidence: false,
+      deprecatedEndpointDetected: false,
+      participantAddresses: [address],
+      rawResponseSha256,
+      sanitizedEvidence: {
+        provider: 'didit',
+        managedScreeningProvider: providerResult.provider,
+        resultType: expectedResultType,
+        providerStatus: providerResult.status,
+        transactionStatus,
+        blockchain: 'LTC',
+        riskScore: score,
+        severity,
+        sanctionsHit: providerPayload.sanctions_hit,
+        riskCategories: diditRiskCategories(providerPayload),
+        transactionHashMatched: isPostTransferDeposit,
+        walletAddressMatched: !isPostTransferDeposit,
+      },
+      blockHash: request.blockHash ?? null,
+      tokenContract: request.tokenContract ?? null,
+      expiresAtIso: new Date(Date.now() + 300_000).toISOString(),
+      screeningId: providerUuid,
+      riskScore: score,
+      providerName: 'didit',
+      evaluatedAtIso: new Date().toISOString(),
+      transactionScreeningReference: isPostTransferDeposit ? providerUuid : null,
+      transactionRiskScore: score,
+      transactionRiskLevel: severity,
+      transactionDecision: decision === 'APPROVED' ? 'allow' : decision === 'MANUAL_REVIEW' ? 'review' : 'block',
+      transactionBlockNumber: Number.isSafeInteger(request.blockNumber) ? request.blockNumber! : null,
+      transactionFocusAddress: request.transactionFocusAddress ?? null,
+    };
+  } catch {
+    return diditUnavailable( 'DIDIT_KYT_TIMEOUT_OR_NETWORK_ERROR');
+  }
+}
+
+async function screenDiditLtcOperation(
+  request: KytScreeningRequest,
+  env: Readonly<Record<string, string | undefined>>,
+  fetchImpl: typeof fetch,
+): Promise<KytScreeningEvaluation> {
+  const config = getDiditKytServerConfig(env);
+  if (!config) return diditUnavailable( 'DIDIT_KYT_NOT_CONFIGURED');
+  if (request.txHash) {
+    return screenDiditLtcParticipant(request, request.address.trim(), env, fetchImpl);
+  }
+
+  const addresses = [...new Set((request.addresses?.length ? request.addresses : [request.address])
+    .map((address) => address.trim()).filter(Boolean))];
+  if (addresses.length === 0) return diditUnavailable( 'DIDIT_KYT_NO_PARTICIPANTS');
+  if (addresses.length > DIDIT_KYT_MAX_PARTICIPANT_SCREENS) {
+    return diditUnavailable( 'DIDIT_KYT_PARTICIPANT_LIMIT_EXCEEDED');
+  }
+
+  const evaluations: KytScreeningEvaluation[] = [];
+  for (const address of addresses) {
+    const evaluation = await screenDiditLtcParticipant(request, address, env, fetchImpl);
+    if (evaluation.decision === 'SCREENING_UNAVAILABLE') return evaluation;
+    evaluations.push(evaluation);
+  }
+
+  const rejected = evaluations.find((item) => item.decision === 'REJECTED');
+  const reviewed = evaluations.find((item) => item.decision === 'MANUAL_REVIEW');
+  const decision: KytRiskDecision = rejected ? 'REJECTED' : reviewed ? 'MANUAL_REVIEW' : 'APPROVED';
+  const riskScores = evaluations.map((item) => item.riskScore).filter((score): score is number => typeof score === 'number');
+  const riskScore = riskScores.length ? Math.max(...riskScores) : null;
+  const reasonCodes = [...new Set(evaluations.flatMap((item) => item.reasonCodes))];
+  const rawResponseSha256 = createHash('sha256').update(evaluations.map((item) => item.rawResponseSha256 || '').join('|')).digest('hex');
+  return {
+    decision,
+    outcome: toCanonicalKytOutcome(decision),
+    policyVersion: DIDIT_KYT_POLICY_VERSION,
+    providerContractVersion: DIDIT_KYT_CONTRACT_VERSION,
+    reasonCodes,
+    warnings: ['DIDIT_LTC_ALL_PARTICIPANTS_SCREENED'],
+    partialEvidence: false,
+    deprecatedEndpointDetected: false,
+    participantAddresses: addresses,
+    rawResponseSha256,
+    sanitizedEvidence: {
+      provider: 'didit',
+      resultType: 'WALLET_SCREENING',
+      blockchain: 'LTC',
+      screenedAddressCount: addresses.length,
+      riskScore,
+      decisions: evaluations.map((item) => item.decision),
+    },
+    blockHash: request.blockHash ?? null,
+    tokenContract: request.tokenContract ?? null,
+    expiresAtIso: new Date(Date.now() + 300_000).toISOString(),
+    screeningId: evaluations.map((item) => item.screeningId).filter(Boolean).join(',').slice(0, 128) || null,
+    riskScore,
+    providerName: 'didit',
+    evaluatedAtIso: new Date().toISOString(),
+    transactionScreeningReference: null,
+    transactionRiskScore: riskScore,
+    transactionRiskLevel: evaluations.map((item) => item.transactionRiskLevel).find((value) => Boolean(value)) ?? null,
+    transactionDecision: decision === 'APPROVED' ? 'allow' : decision === 'MANUAL_REVIEW' ? 'review' : 'block',
+    transactionBlockNumber: Number.isSafeInteger(request.blockNumber) ? request.blockNumber! : null,
+    transactionFocusAddress: request.transactionFocusAddress ?? null,
+  };
+}
+
 const DEFAULT_KYT_CACHE_TTL_MS = 300_000;
 const MAX_KYT_CACHE_ENTRIES = 1000;
 const kytInFlightRequests = new Map<string, Promise<KytScreeningEvaluation>>();
@@ -698,6 +1015,9 @@ function buildKytCacheKey(
     request.strictNonDeprecatedTxApproval ?? true,
     endpoint,
     env.NODE_ENV ?? '',
+    env.DIDIT_KYT_ENABLED ?? '',
+    env.DIDIT_KYT_PROVIDER_CONFIGURED ?? '',
+    env.DIDIT_API_URL ?? '',
   ]);
 }
 
@@ -708,6 +1028,12 @@ async function executeScreenOnchainOperationUncached(
 ): Promise<KytScreeningEvaluation> {
   if (!request.address?.trim() || !Number.isFinite(request.amountUsd) || request.amountUsd < 0) {
     return unavailable(env.KYT_PROVIDER_NAME?.trim() || 'publicaml', 'KYT_INVALID_REQUEST');
+  }
+
+  // Litecoin uses Didit's managed KYT provider. Other supported networks
+  // continue through the existing PublicAML evidence aggregator.
+  if (request.networkCode === 'LTC') {
+    return screenDiditLtcOperation(request, env, fetchImpl);
   }
 
   const aggregated = await screenTransactionWithEvidenceAggregator(

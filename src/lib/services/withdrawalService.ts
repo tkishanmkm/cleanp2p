@@ -661,6 +661,7 @@ export async function executeCanonicalWithdrawal(input: WithdrawalRequestInput):
     networkCode: networkCode as 'BTC' | 'LTC' | 'ETH' | 'ERC20' | 'BEP20' | 'BSC' | 'TRC20' | 'TRON',
     address: validDestination,
     amountUsd: usdEquivalent,
+    amountNative: strictAmount.decimal,
     userId: user.id,
   });
   // Persist every withdrawal screening decision before any balance reservation.

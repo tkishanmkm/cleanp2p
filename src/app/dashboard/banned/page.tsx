@@ -25,6 +25,7 @@ export default function BannedUserDashboard() {
   const [wallets, setWallets] = useState<any[]>([]);
   const [selectedCurrency, setSelectedCurrency] = useState('');
   const [withdrawalAddress, setWithdrawalAddress] = useState('');
+  const [totpCode, setTotpCode] = useState('');
   const [network, setNetwork] = useState('TRC20');
   const [loading, setLoading] = useState(true);
   const [submittingWithdrawal, setSubmittingWithdrawal] = useState(false);
@@ -49,21 +50,23 @@ export default function BannedUserDashboard() {
 
       const { data: prof } = await supabase
         .from('profiles')
-        .select('id, username, email, ban_reason, suspension_reason, status, is_banned, is_suspended, is_on_hold, account_status, banned_at, created_at')
+        .select('id, username, email, ban_reason, suspension_reason, status, is_banned, is_suspended, is_on_hold, account_status, is_2fa_enabled, is_mfa_enabled, two_factor_enabled, banned_at, created_at')
         .eq('id', user.id)
         .maybeSingle();
       
       setProfile(prof);
 
-      // Fetch wallets with positive balance (> 0)
-      const { data: wData } = await supabase
-        .from('wallets')
-        .select('currency, balance')
+      // Read the canonical asset ledger projection used by the withdrawal pipeline.
+      // The legacy `wallets` table can be empty while `wallet_assets` holds balances.
+      const { data: wData, error: walletsError } = await supabase
+        .from('wallet_assets')
+        .select('asset_symbol, balance')
         .eq('user_id', user.id);
+      if (walletsError) throw walletsError;
 
-      const positiveWallets = (wData || []).filter(
-        (w: any) => Number(w.balance || 0) > 0
-      );
+      const positiveWallets = (wData || [])
+        .map((wallet: any) => ({ currency: wallet.asset_symbol, balance: wallet.balance }))
+        .filter((wallet: any) => Number(wallet.balance || 0) > 0);
 
       setWallets(positiveWallets);
       if (positiveWallets.length > 0) {
@@ -73,6 +76,7 @@ export default function BannedUserDashboard() {
         if (cur === 'USDT') setNetwork('TRC20');
         else if (cur === 'BTC') setNetwork('Bitcoin');
         else if (cur === 'ETH') setNetwork('ERC20');
+        else if (cur === 'LTC') setNetwork('Litecoin');
         else setNetwork('Mainnet');
       }
     } catch (err) {
@@ -92,7 +96,7 @@ export default function BannedUserDashboard() {
     if (cur === 'USDT') setNetwork('TRC20');
     else if (cur === 'BTC') setNetwork('Bitcoin');
     else if (cur === 'ETH') setNetwork('ERC20');
-    else if (cur === 'SOL') setNetwork('Solana');
+    else if (cur === 'LTC') setNetwork('Litecoin');
     else setNetwork('Mainnet');
   };
 
@@ -121,22 +125,24 @@ export default function BannedUserDashboard() {
           currency: selectedCurrency,
           address: withdrawalAddress.trim(),
           network,
+          ...(totpCode ? { totpCode } : {}),
         }),
       });
 
       const data = await res.json();
 
       if (!res.ok || data.error) {
-        setWithdrawalError(data.error || 'Withdrawal failed. Please try again.');
+        setWithdrawalError(data.error || 'Review request failed. Please try again.');
       } else {
         setWithdrawalSuccess(
-          data.message || `Successfully scheduled one-time withdrawal for ${selectedCurrency}!`
+          data.message || `Your final-withdrawal review request was submitted. No funds have moved.`
         );
         setWithdrawalAddress('');
+        setTotpCode('');
         await loadBannedUserData();
       }
     } catch (err: any) {
-      setWithdrawalError(err.message || 'An unexpected error occurred during withdrawal.');
+      setWithdrawalError(err.message || 'An unexpected error occurred while submitting the review request.');
     } finally {
       setSubmittingWithdrawal(false);
     }
@@ -246,7 +252,7 @@ export default function BannedUserDashboard() {
     );
   }
 
-  const banReason = profile?.ban_reason || profile?.suspension_reason || 'No minor allowed for minor safety';
+  const banReason = profile?.ban_reason || profile?.suspension_reason || 'No additional reason was provided. Contact support for clarification.';
   const hasCoins = wallets.length > 0;
 
   return (
@@ -277,9 +283,9 @@ export default function BannedUserDashboard() {
             </div>
             <div className="space-y-1">
               <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-                {<LocalizedText value={"\r\n                You are Banned\r\n              "} />}</h1>
+                {<LocalizedText value={"\r\n                Account Access Restricted\r\n              "} />}</h1>
               <p className="text-xs sm:text-sm text-rose-300 font-medium">
-                {<LocalizedText value={"\r\n                Your Wayones account access has been permanently terminated.\r\n              "} />}</p>
+                {<LocalizedText value={"\r\n                Your account is currently restricted. The sections below explain the limited options that may remain available.\r\n              "} />}</p>
             </div>
           </div>
 
@@ -291,13 +297,14 @@ export default function BannedUserDashboard() {
             </p>
           </div>
 
-          {/* No Appeal Entertained Notice */}
-          <div className="p-4 rounded-xl bg-rose-950/60 border border-rose-800/50 flex items-start gap-3 text-rose-200">
-            <Lock className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-            <div className="text-xs sm:text-sm leading-relaxed">
-              <span className="font-bold block text-rose-100 uppercase tracking-wide">
-                {<LocalizedText value={"\r\n                No Appeal Entertained\r\n              "} />}</span>
-              {<LocalizedText value={"\r\n              This suspension is definitive and permanent under Wayones platform security and regulatory compliance policies. Appeals, tickets, or reinstatement requests will not be entertained.\r\n            "} />}</div>
+          {/* Review and support guidance */}
+          <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-700 flex items-start gap-3 text-slate-200">
+            <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            <div className="text-xs sm:text-sm leading-relaxed min-w-0">
+              <span className="font-bold block text-white uppercase tracking-wide">Review and support</span>
+              <p className="mt-1 text-slate-300">If you believe this restriction is incorrect, contact support and include your account email and any relevant trade reference. Support can explain the decision and review eligible cases; access is not restored automatically.</p>
+              <a href="mailto:support@wayones.com?subject=Account%20Restriction%20Review" className="mt-2 inline-flex min-h-10 items-center rounded-lg border border-slate-600 px-3 py-2 font-semibold text-white hover:bg-slate-800 transition-colors">Contact support</a>
+            </div>
           </div>
         </div>
 
@@ -310,9 +317,8 @@ export default function BannedUserDashboard() {
               </div>
               <div>
                 <h2 className="text-lg font-bold text-white">
-                  {<LocalizedText value={"\r\n                  One-Time Final Balance Withdrawal\r\n                "} />}</h2>
-                <p className="text-xs text-slate-400">
-                  {<LocalizedText value={"\r\n                  Withdraw remaining assets. Only the maximum full balance can be selected per coin.\r\n                "} />}</p>
+                  {<LocalizedText value={"\r\n                  Final Withdrawal Review Request\r\n                "} />}</h2>
+                <p className="text-xs text-slate-400">Banned accounts cannot make automatic withdrawals. Submit a full-balance request for superadmin/compliance review. This request does not move or reserve funds; any future release must pass all legal, identity, KYT and custody controls. Support admins cannot approve or execute withdrawals.</p>
               </div>
             </div>
 
@@ -376,14 +382,39 @@ export default function BannedUserDashboard() {
                   onChange={(e) => setNetwork(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
                 >
-                  <option value="TRC20">{<LocalizedText value={"TRON (TRC20) - Low Fee"} />}</option>
-                  <option value="ERC20">{<LocalizedText value={"Ethereum (ERC20)"} />}</option>
-                  <option value="Bitcoin">{<LocalizedText value={"Bitcoin Mainnet"} />}</option>
-                  <option value="Litecoin">{<LocalizedText value={"Litecoin Mainnet"} />}</option>
-                  <option value="Solana">{<LocalizedText value={"Solana (SOL)"} />}</option>
-                  <option value="BEP20">{<LocalizedText value={"BNB Smart Chain (BEP20)"} />}</option>
+                  {selectedCurrency.toUpperCase() === 'USDT' ? (
+                    <>
+                      <option value="TRC20">{<LocalizedText value={"TRON (TRC20)"} />}</option>
+                      <option value="ERC20">{<LocalizedText value={"Ethereum (ERC20)"} />}</option>
+                      <option value="BEP20">{<LocalizedText value={"BNB Smart Chain (BEP20)"} />}</option>
+                    </>
+                  ) : selectedCurrency.toUpperCase() === 'BTC' ? (
+                    <option value="Bitcoin">{<LocalizedText value={"Bitcoin Mainnet"} />}</option>
+                  ) : selectedCurrency.toUpperCase() === 'LTC' ? (
+                    <option value="Litecoin">{<LocalizedText value={"Litecoin Mainnet"} />}</option>
+                  ) : (
+                    <option value="ERC20">{<LocalizedText value={"Ethereum (ERC20)"} />}</option>
+                  )}
                 </select>
               </div>
+
+              {Boolean(profile?.is_2fa_enabled || profile?.is_mfa_enabled || profile?.two_factor_enabled) && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-slate-300 font-semibold">Authenticator code</Label>
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    pattern="[0-9]{6}"
+                    required
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="Enter your 6-digit code"
+                    className="bg-slate-950 border-slate-800 text-white font-mono text-sm tracking-widest"
+                  />
+                </div>
+              )}
 
               {/* Destination Address */}
               <div className="space-y-1.5">
@@ -397,7 +428,7 @@ export default function BannedUserDashboard() {
                   className="bg-slate-950 border-slate-800 text-white font-mono text-sm"
                 />
                 <p className="text-[11px] text-slate-400">
-                  {<LocalizedText value={"\r\n                  Verify the receiving address carefully. Transfers on the blockchain cannot be reversed.\r\n                "} />}</p>
+                  {<LocalizedText value={"\r\n                  Provide the destination address you want reviewed. No blockchain transaction is sent by submitting this request.\r\n                "} />}</p>
               </div>
 
               <Button
@@ -406,11 +437,11 @@ export default function BannedUserDashboard() {
                 className="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-black font-bold text-sm transition-colors gap-2"
               >
                 {submittingWithdrawal ? (
-                  <span>{<LocalizedText value={"Processing Withdrawal..."} />}</span>
+                  <span>{<LocalizedText value={"Submitting Request..."} />}</span>
                 ) : (
                   <>
                     <Send className="w-4 h-4" />
-                    <span>{<LocalizedText value={"Withdraw Max "} />}{selectedCurrency.toUpperCase()} ({selectedWallet?.balance || 0})</span>
+                    <span>{<LocalizedText value={"Request Final Withdrawal Review"} />}</span>
                   </>
                 )}
               </Button>
@@ -461,9 +492,9 @@ export default function BannedUserDashboard() {
 
             <div className="space-y-1.5">
               <h3 className="text-lg font-bold text-white">
-                {<LocalizedText value={"\r\n                Permanently Delete Account?\r\n              "} />}</h3>
+                {<LocalizedText value={"\r\n                Close and Anonymise Account?\r\n              "} />}</h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                {<LocalizedText value={"\r\n                This action is irreversible. All your profile information and active advertisements will be deleted from the system.\r\n              "} />}</p>
+                {<LocalizedText value={"\r\n                Your account is locked immediately and your public name, profile email, avatar and address details are hidden immediately. After the 20-day grace period, your public username is replaced with a neutral account reference. Trade history, feedback, blocks, disputes and required financial records remain for platform integrity and legal recordkeeping. Your sign-in email remains privately reserved and is not displayed publicly.\r\n              "} />}</p>
             </div>
 
             {deleteError && (

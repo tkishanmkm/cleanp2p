@@ -178,7 +178,7 @@ test('issuer freeze for another stablecoin is not incorrectly treated as a Tethe
   assert.equal(decision.reasonCodes.includes('TOKEN_ISSUER_FREEZE_MATCH'), false);
 });
 
-test('PublicAML unsupported Litecoin coverage and provider outages fail closed', async () => {
+test('Didit Litecoin provider remains disabled until configured and provider outages fail closed', async () => {
   let called = false;
   const unsupported = await screenOnchainOperation(
     { direction: 'deposit', asset: 'LTC', networkCode: 'LTC', address: 'L-address', amountUsd: 20, userId: 'user-2' },
@@ -186,7 +186,7 @@ test('PublicAML unsupported Litecoin coverage and provider outages fail closed',
     async () => { called = true; return new Response('{}'); },
   );
   assert.equal(unsupported.decision, 'SCREENING_UNAVAILABLE');
-  assert.ok(unsupported.reasonCodes.includes('KYT_PROVIDER_UNSUPPORTED_NETWORK'));
+  assert.ok(unsupported.reasonCodes.includes('DIDIT_KYT_NOT_CONFIGURED'));
   assert.equal(called, false);
 
   const outage = await screenOnchainOperation(

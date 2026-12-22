@@ -304,6 +304,9 @@ export default function SettingsPage() {
   const [isMinorModalOpen, setIsMinorModalOpen] = useState(false);
   const [calculatedAge, setCalculatedAge] = useState<number>(0);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [isAccountClosureModalOpen, setIsAccountClosureModalOpen] = useState(false);
+  const [isClosingAccount, setIsClosingAccount] = useState(false);
+  const [accountClosureError, setAccountClosureError] = useState<string | null>(null);
   const [isDisable2faModalOpen, setIsDisable2faModalOpen] = useState(false);
   const [disable2faOtp, setDisable2faOtp] = useState('');
   const [password2faOtp, setPassword2faOtp] = useState('');
@@ -829,6 +832,23 @@ export default function SettingsPage() {
       notify('error', err.message || 'Error deleting account');
     } finally {
       setIsDeletingAccount(false);
+    }
+  };
+
+  const handleRequestAccountClosure = async () => {
+    setIsClosingAccount(true);
+    setAccountClosureError(null);
+    try {
+      const response = await fetch('/api/user/delete-account', { method: 'POST' });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true) {
+        throw new Error(result.error || 'Your account closure request could not be completed.');
+      }
+      await supabase.auth.signOut().catch(() => undefined);
+      window.location.href = '/login?account=deletion_pending';
+    } catch (error) {
+      setAccountClosureError(error instanceof Error ? error.message : 'Your account closure request could not be completed.');
+      setIsClosingAccount(false);
     }
   };
 
@@ -1519,14 +1539,14 @@ export default function SettingsPage() {
               <div className="space-y-5 sm:space-y-6">
                 {/* Profile Picture: Upload, Delete & Default Monochrome Avatar */}
                 <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-border">
+                  <div className="flex flex-col items-start gap-2 pb-3 border-b border-border sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <h2 className="text-base font-bold text-foreground">{t('settingsUi.profilePicture')}</h2>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {t('settingsUi.profilePictureDescription')}
                       </p>
                     </div>
-                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/20 shrink-0">
+                    <span className="inline-flex max-w-full shrink-0 whitespace-nowrap text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/20">
                       {avatarUrl ? t('settingsUi.customPictureActive') : t('settingsUi.defaultAvatar')}
                     </span>
                   </div>
@@ -1545,7 +1565,7 @@ export default function SettingsPage() {
                     {/* Actions */}
                     <div className="space-y-3 flex-1 text-center sm:text-left">
                       <div>
-                        <p className="text-sm font-semibold text-foreground">
+                        <p className="max-w-full truncate whitespace-nowrap text-sm font-semibold text-foreground" title={profile?.username ? "@" + profile.username : userEmail}>
                           {profile?.username ? `@${profile.username}` : userEmail}
                         </p>
                         <p className="text-xs text-muted-foreground mt-0.5">
@@ -1627,7 +1647,7 @@ export default function SettingsPage() {
                           <span className="flex items-center gap-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
                             <X className="w-3.5 h-3.5" /> {<LocalizedText value={"Taken / Invalid"} />}</span>
                         ) : (
-                          <span className="inline-flex w-fit max-w-full whitespace-nowrap text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full border border-primary/20">
+                          <span className="inline-flex w-fit max-w-full shrink-0 whitespace-nowrap text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full border border-primary/20">
                             {t('settingsUi.oneChangeAvailable')}
                           </span>
                         )}
@@ -1697,7 +1717,7 @@ export default function SettingsPage() {
                 {/* Personal Information: Full Name, Date of Birth, Email, Name Visibility & Save Button */}
                 {/* Note: Full Name & DOB are disabled when KYC verified according to KYC document */}
                 <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-                  <div className="pb-3 border-b border-border flex items-center justify-between">
+                  <div className="pb-3 border-b border-border flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <h2 className="text-base font-bold text-foreground">{t('settingsUi.personalInformation')}</h2>
                       <p className="text-xs text-muted-foreground mt-0.5">
@@ -1903,6 +1923,20 @@ export default function SettingsPage() {
                     </button>
                   </div>
                 </div>
+              <section className="rounded-2xl border border-rose-500/25 bg-rose-500/[0.035] p-5 sm:p-6 space-y-3">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                    <Trash2 className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-sm font-bold text-foreground">Close your account</h2>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">You can request account closure after all open trades and disputes are resolved. Access is locked immediately and your public name, profile email, avatar and address details are hidden immediately. After the 20-day grace period, the public username is replaced with a neutral account reference. Trade history, feedback, blocks, disputes and required financial records are retained.</p>
+                  </div>
+                </div>
+                <Button type="button" variant="destructive" onClick={() => { setAccountClosureError(null); setIsAccountClosureModalOpen(true); }} className="min-h-10 w-full sm:w-auto active:scale-[0.98] transition-transform">
+                  <Trash2 className="mr-2 h-4 w-4" /> Close account and anonymise profile
+                </Button>
+              </section>
               </div>
             )}
 
@@ -2977,7 +3011,7 @@ export default function SettingsPage() {
 
                 {/* Submit Identification Documents (Regional Country with search + Permanent Save) */}
                 <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-                  <div className="pb-3 border-b border-border flex items-center justify-between">
+                  <div className="pb-3 border-b border-border flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <h2 className="text-base font-bold text-foreground">
                         {<LocalizedText value={"\n                        Submit Identification Documents\n                      "} />}</h2>
@@ -2985,7 +3019,7 @@ export default function SettingsPage() {
                         {<LocalizedText value={"\n                        Select your regional country with flags, enter document details, and upload scans. Once submitted, records are permanently saved and locked.\n                      "} />}</p>
                     </div>
                     {isKycSubmitted && (
-                      <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 flex items-center gap-1 shrink-0">
+                      <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 flex items-center gap-1 shrink-0 whitespace-nowrap">
                         <Check className="w-3.5 h-3.5" /> {<LocalizedText value={" Permanently Saved\n                      "} />}</span>
                     )}
                   </div>
@@ -3485,6 +3519,27 @@ export default function SettingsPage() {
               ) : (
                 <span>{<LocalizedText value={"Delete Account"} />}</span>
               )}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isAccountClosureModalOpen} onOpenChange={(open) => { if (!isClosingAccount) setIsAccountClosureModalOpen(open); }}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400">
+              <AlertTriangle className="h-6 w-6" />
+            </div>
+            <DialogTitle className="text-base font-bold">Request account closure?</DialogTitle>
+            <DialogDescription className="pt-1 text-xs leading-relaxed">
+              This immediately locks your account and hides your public name, profile email, avatar and address details. After the 20-day grace period, your public username is replaced with a neutral account reference. Your trade history, feedback, blocked-user records, disputes and required financial records remain for safety and recordkeeping. Your sign-in email remains privately reserved and is not shown publicly.
+            </DialogDescription>
+          </DialogHeader>
+          {accountClosureError && <p role="alert" className="rounded-lg border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400">{accountClosureError}</p>}
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="outline" disabled={isClosingAccount} onClick={() => setIsAccountClosureModalOpen(false)}>Keep my account</Button>
+            <Button type="button" variant="destructive" disabled={isClosingAccount} onClick={handleRequestAccountClosure}>
+              {isClosingAccount ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Submitting...</> : 'Confirm account closure'}
             </Button>
           </div>
         </DialogContent>

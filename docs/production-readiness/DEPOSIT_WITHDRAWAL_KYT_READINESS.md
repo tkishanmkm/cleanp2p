@@ -40,7 +40,7 @@
   - Added canonical outcome mapping `toCanonicalKytOutcome` (`APPROVED | REVIEW | BLOCKED | UNAVAILABLE`) preserving existing DB enum compatibility, plus `KYT_POLICY_VERSION`.
   - Rejected explicit `not_found` entries, `warnings` (`MANUAL_REVIEW` / `REVIEW` on `/v2/enrich`), `txs_truncated`/`partial`/`degraded` flags on `/v1/tx-enrich`, missing receiver transfers, and partial UTXO sender sets (`KYT_TRANSACTION_PARTIAL_UTXO_SET`).
   - Preserved HTTP `429 Retry-After` seconds (`retryAfterSeconds`) and added bounded TTL freshness caching + single-flight request deduplication (`screenOnchainOperation`).
-- **LTC & Release Gate Status:** Litecoin (`LTC`) remains **disabled (`BLOCKED`)**, `/v1/tx-enrich` remains marked `Deprecation: true` upstream without SLA/API key in Render, and `PRODUCTION_FUNDS_CAPABILITIES.onchainScreening` remains **`false`**.
+- **LTC & Release Gate Status:** Litecoin (`LTC`) now has a Didit-managed KYT adapter in source, but remains **disabled (`BLOCKED`)** until managed screening configuration and a live response are independently verified. The PublicAML legacy `/v1/tx-enrich` endpoint remains deprecated, and `PRODUCTION_FUNDS_CAPABILITIES.onchainScreening` remains **`false`**.
 
 ---
 
@@ -57,14 +57,14 @@
 - Current source-controlled production capability `onchainScreening=false`; it cannot be overridden by Render variables. The main `screenOnchainOperation` path delegates to the v2 PublicAML evidence aggregator, but returns unavailable before a provider request while the source gate is closed.
 - The older direct `/v1/tx-enrich` transaction helper is explicitly blocked in production with `KYT_TX_ENRICH_DEPRECATED_PRODUCTION_BLOCKED`; it must not be treated as commercial transaction screening. The v2 aggregator requires evidence-complete participant screening and fails closed on unsupported/partial/deprecated provider results.
 - The v2 aggregator reads `KYT_SCREENING_API_KEY` (optional at source level but expected for a commercial provider account where required). Render's direct env-name list has only `KYT_PROVIDER_NAME` and `KYT_SCREENING_API_URL`; no `KYT_SCREENING_API_KEY`. Values were not read.
-- Litecoin transaction graph coverage remains explicitly unsupported by the PublicAML adapter and is fail-closed; do not claim LTC screening availability.
+- PublicAML does not provide verified Litecoin graph coverage. A separate Didit-managed LTC adapter is now implemented, but it remains disabled until managed provider configuration and a live result are independently verified; do not claim LTC screening availability.
 - KYT gate cannot be released until a currently supported contract and commercial SLA are verified, authenticated API key is configured, EVM/BTC/TRON chain-specific participant coverage is tested, LTC is either contractually covered or excluded from financial operations, transaction screening evidence is complete, and production trigger/worker interlocks pass.
 - No KYT provider setting, credential, release flag, production SQL, Render deployment or financial operation was changed. Mainnet remains NOT READY.
 ## Stage LXXXVI — current KYT release boundary after hosted PG17 pass (2026-12-20)
 
 Hosted PG17 passing the disposable matrix does not validate a commercial KYT account or enable production screening. Source `onchainScreening=false` remains hard-coded in `PRODUCTION_FUNDS_CAPABILITIES` and cannot be enabled by environment variable.
 
-The production aggregator uses PublicAML v2 enrichment combined with independently chain-verified transaction/participant evidence. The legacy direct `/v1/tx-enrich` helper refuses production calls. Render has `KYT_PROVIDER_NAME` and `KYT_SCREENING_API_URL`, but no `KYT_SCREENING_API_KEY`; no provider credential values were read. Litecoin coverage remains unsupported/fail-closed. No commercial SLA or verified PEP/sanctions source coverage is claimed.
+The production aggregator uses PublicAML v2 enrichment combined with independently chain-verified transaction/participant evidence. The legacy direct `/v1/tx-enrich` helper refuses production calls. Render has `KYT_PROVIDER_NAME` and `KYT_SCREENING_API_URL`, but no `KYT_SCREENING_API_KEY`; no provider credential values were read. The new Didit LTC adapter is fail-closed and gated by DIDIT_KYT_ENABLED plus DIDIT_KYT_PROVIDER_CONFIGURED; neither flag is enabled in production and no live provider response has been verified. No commercial SLA or verified PEP/sanctions source coverage is claimed.
 
 Do not release the gate until supported endpoint/API contract, account/SLA, authenticated credentials, chain-specific coverage, transaction evidence, block reorg behavior, LTC treatment and sanctions/freeze screening have external evidence and production tests.
 ## Stage LXXXVIII — PublicAML evidence quality and sanctions precedence (2026-12-20)
@@ -80,4 +80,14 @@ Recent KYT hardening is based on the repository's pinned PublicAML v2 OpenAPI re
 
 Verification: PublicAML-specific chain-verified/Stage6/history tests 17/17 pass; full `npm run test:production-hardening` pass, exit 0 (54.98 seconds); TypeScript typecheck pass; source diff check pass.
 
-This code-level hardening does not release the production KYT gate. `onchainScreening` remains false; Render lacks the direct `KYT_SCREENING_API_KEY`; commercial endpoint/SLA and independent PEP/sanctions coverage remain to be verified; Litecoin remains unsupported/fail-closed.
+This code-level hardening does not release the production KYT gate. `onchainScreening` remains false; Render lacks the direct `KYT_SCREENING_API_KEY`; commercial endpoint/SLA and independent PEP/sanctions coverage remain to be verified; Litecoin has a source-level Didit adapter but remains disabled and unverified; production screening remains fail-closed.
+
+## 2026-12-21 - Didit-managed Litecoin KYT adapter (code complete, provider gate closed)
+
+- Read-only Didit account inspection confirmed the live application has the Transactions product enabled, an API key/application ID configured, a $10 monthly free credit, no automatic refill and no payment method. No credential values were read. The application currently has zero transaction rules, zero recorded transactions and its existing KYC webhook is disabled; no webhook change was made.
+- Didit's managed crypto screening documentation lists LTC among supported networks. Account pricing currently reports $0.15 per crypto AML screening plus $0.001 per monitored transaction. Four address screens are the code-level maximum per operation ($0.604 including transaction-monitoring events); larger participant sets fail closed before any provider call.
+- Added screenDiditLtcOperation in src/lib/compliance/onchain-kyt-screening.ts. It sends exact LTC transaction hashes with the verified receiving address for inbound deposits, and destination/source wallet addresses for pre-transfer withdrawals and sweep refreshes. It requires a matching Merkle Science provider result for LTC, exact transaction hash or wallet address, a scored result, and an explicit boolean sanctions result. Sanctions/stolen-funds signals block; elevated scores require manual review; missing, malformed, duplicate, rate-limited, unauthorized or credit-exhausted responses fail closed.
+- Added separate DIDIT_KYT_ENABLED and DIDIT_KYT_PROVIDER_CONFIGURED gates. Both default to false; they are not set in Render. The existing source-controlled PRODUCTION_FUNDS_CAPABILITIES.onchainScreening remains false, so production cannot invoke this adapter yet. No billable live test was sent.
+- Remaining verification: confirm managed provider preferences in the Didit Business Console, run a controlled live LTC test within the free credit, verify the synchronous provider_results payload and transaction-status behavior, then obtain an independent KYT coverage/SLA review. Until then LTC deposits/withdrawals remain blocked in production.
+
+References: Didit crypto screening network and request contract: https://docs.didit.me/hi/transaction-monitoring/aml-screening ; response/provider-results schema: https://docs.didit.me/transaction-monitoring/response-schema ; transaction monitoring quickstart and duplicate-ID behavior: https://didit.me/blog/real-time-transaction-monitoring/ .

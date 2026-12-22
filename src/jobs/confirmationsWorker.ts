@@ -573,6 +573,7 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             // PublicAML screens addresses; the exact transaction amount is verified
             // from chain data separately. USDT is approximately USD-parity here.
             amountUsd: assetSymbol === 'USDT' ? Number(deposit.amount) : 0,
+            amountNative: String(deposit.amount ?? ''),
             userId: deposit.user_id,
             transactionFocusAddress: destinationAddress,
             blockNumber: typeof blockNumber === 'number' ? blockNumber : Number.NaN,

@@ -1,0 +1,442 @@
+# WAYONES production migration-ledger reconciliation
+
+- Snapshot date: 2026-12-21T17:00:00+05:30
+- Project ref: eaiwgfxoiwxepinvcykg
+- Method: read-only comparison of the Supabase migration ledger with local SQL filenames.
+- No migration was applied, repaired, skipped, or deleted by this audit.
+
+## Summary
+
+- Local SQL migrations: **692**
+- Production recorded migrations: **402**
+- Matching version prefixes: **352**
+- Latest production version: **20261221162457**
+- Source migrations not recorded in production: **340**
+- Source-only versions at or before the latest production version: **340**
+- Source-only versions after the latest production version: **0**
+- Production versions missing from source: **50**
+- Version/name mismatches: **1**
+- Duplicate/invalid records: **0**
+
+## Release gate: BLOCKED_REQUIRES_MANUAL_RECONCILIATION
+
+Source-only migrations before or at the latest applied production version need an explicit disposition. They may reflect branch history, migration renames, or unapplied schema changes; this comparison does not infer which. Do not replay them in bulk.
+
+## Interleaved source-only migrations requiring disposition
+
+- `20260831000000` — `20260831000000_init_schema.sql`
+- `20260831000001` — `20260831000001_realtime_chat.sql`
+- `20260831000002` — `20260831000002_deposit_listener.sql`
+- `20260831000003` — `20260831000003_address_derivation_counters.sql`
+- `20260903000000` — `20260903000000_onchain_deposits_and_worker.sql`
+- `20260903000001` — `20260903000001_onchain_withdrawals.sql`
+- `20260903000002` — `20260903000002_withdrawal_rpcs.sql`
+- `20260903000003` — `20260903000003_sweeper_and_deposit_addresses.sql`
+- `20260903000004` — `20260903000004_add_needs_approval_to_onchain_withdrawals.sql`
+- `20260903000005` — `20260903000005_reconciliation_and_user_wallets.sql`
+- `20260903000006` — `20260903000006_system_alerts_and_request_withdrawal_v2.sql`
+- `20260903000007` — `20260903000007_process_withdrawal_request.sql`
+- `20260905000000` — `20260905000000_hot_wallet_hardened.sql`
+- `20260905000001` — `20260905000001_step3_hot_wallet_workers.sql`
+- `20260905000002` — `20260905000002_step4_security_and_audit.sql`
+- `20260906000000` — `20260906000000_name_privacy_and_trader_requirements.sql`
+- `20260907000000` — `20260907000000_security_hotfix.sql`
+- `20260907000001` — `20260907000001_fix_withdrawal_escrow_separation.sql`
+- `20260908000000` — `20260908000000_schema_and_metrics_patch.sql`
+- `20260909000000` — `20260909000000_hardened_core_rpcs.sql`
+- `20260910000000` — `20260910000000_strict_typecasting_and_rls_hardening.sql`
+- `20260910000001` — `20260910000001_add_process_user_deposit_rpc.sql`
+- `20260910000002` — `20260910000002_onboarding_and_username_system.sql`
+- `20260911000000` — `20260911000000_didit_kyc_system.sql`
+- `20260914000000` — `20260914000000_p2p_wallet_fix.sql`
+- `20260917000000` — `20260917000000_add_reserved_balance_and_sync.sql`
+- `20260917000001` — `20260917000001_fix_trade_status_metrics_trigger.sql`
+- `20260918000000` — `20260918000000_fix_oauth_username_and_defaults.sql`
+- `20260918000001` — `20260918000001_complete_trade_escrow_sync.sql`
+- `20260918000002` — `20260918000002_didit_kyc_sync.sql`
+- `20260918000003` — `20260918000003_add_feedback_is_positive_and_align_schema.sql`
+- `20260919000000` — `20260919000000_fix_trade_status_lower_function.sql`
+- `20260919010000` — `20260919010000_complete_didit_kyc_system.sql`
+- `20260919020000` — `20260919020000_add_buyer_marked_paid_enum.sql`
+- `20260919040000` — `20260919040000_kyc_24hr_rules.sql`
+- `20260919050000` — `20260919050000_fix_enum_trade_status_all_variants.sql`
+- `20260920000000` — `20260920000000_buyer_dispute_cancel_and_balance_fix.sql`
+- `20260920000001` — `20260920000001_security_advisor_hardening.sql`
+- `20260920000002` — `20260920000002_fix_all_trade_rpc_type_casts.sql`
+- `20260920000003` — `20260920000003_fix_trade_record_column_references.sql`
+- `20260920000004` — `20260920000004_fix_available_balance_column_error.sql`
+- `20260920000005` — `20260920000005_fix_wallet_assets_column_error.sql`
+- `20260921000000` — `20260921000000_fix_user_registration_and_enum.sql`
+- `20260924000000` — `20260924000000_canonical_deposit_rpc_v2.sql`
+- `20260925000000` — `20260925000000_sweeper_hardening.sql`
+- `20260925000001` — `20260925000001_blocker_2_recovery_hardening.sql`
+- `20260925000002` — `20260925000002_blocker_2_state_machine_hardening.sql`
+- `20260925000004` — `20260925000004_deposit_address_nonce_fail_safe.sql`
+- `20260925000005` — `20260925000005_blocker_4_state_machine_hardening.sql`
+- `20260925000006` — `20260925000006_add_sweep_nonce_column.sql`
+- `20260925000007` — `20260925000007_add_signed_tx_hex_column.sql`
+- `20260925000008` — `20260925000008_deposit_address_nonce_durability_rpc.sql`
+- `20260925000009` — `20260925000009_harden_persist_signed_evm_transaction.sql`
+- `20260925000010` — `20260925000010_harden_utxo_reservations_rpc.sql`
+- `20260925000011` — `20260925000011_add_persist_signed_btc_ltc_transaction_rpc.sql`
+- `20260925000012` — `20260925000012_tron_resource_pool.sql`
+- `20260925000013` — `20260925000013_tron_resource_pool_hardening.sql`
+- `20260925000014` — `20260925000014_fix_profile_and_wallet_index_provisioning.sql`
+- `20260925000015` — `20260925000015_allow_testnet_usdt_contracts_in_deposit_rpc.sql`
+- `20260925000016` — `20260925000016_canonical_nile_usdt_contract.sql`
+- `20260926000000` — `20260926000000_btc_testnet4_address_resolution.sql`
+- `20260928000000` — `20260928000000_platform_ledger_entries.sql`
+- `20260928010000` — `20260928010000_p2p_escrow_hardened_rpcs.sql`
+- `20260928020000` — `20260928020000_withdrawal_hardened_rpcs.sql`
+- `20260928030000` — `20260928030000_withdrawal_governance_and_limits.sql`
+- `20260928040000` — `20260928040000_withdrawal_security_boundary_hardening.sql`
+- `20260928050000` — `20260928050000_kyc_and_admin_security_hardening.sql`
+- `20260928060000` — `20260928060000_admin_escrow_and_actions_hardening.sql`
+- `20260928070000` — `20260928070000_canonical_p2p_state_machine_and_rpcs.sql`
+- `20260928080000` — `20260928080000_p2p_trade_flow_and_rls_hardening.sql`
+- `20260929000000` — `20260929000000_withdrawal_double_payout_and_state_hardening.sql`
+- `20261001000000` — `20261001000000_canonical_process_deposit_atomic_part6k7.sql`
+- `20261001010000` — `20261001010000_part6k14_controlled_blocker_remediation.sql`
+- `20261001020000` — `20261001020000_gas_funding_broadcast_durability_and_abuse_protection.sql`
+- `20261001030000` — `20261001030000_remove_testnet_and_unsupported_networks.sql`
+- `20261001040000` — `20261001040000_final_production_consistency_hardening.sql`
+- `20261002000000` — `20261002000000_canonical_internal_transfer_and_platform_fee.sql`
+- `20261002010000` — `20261002010000_p2p_enum_typecast_hotfix.sql`
+- `20261002010100` — `20261002010100_remove_legacy_trade_escrow_trigger.sql`
+- `20261002020000` — `20261002020000_p2p_uuid_text_typecast_hotfix.sql`
+- `20261002030000` — `20261002030000_p2p_trade_status_enum_coalesce_hotfix.sql`
+- `20261003000000` — `20261003000000_p2p_dispute_schema_and_resolution_alignment.sql`
+- `20261003010000` — `20261003010000_fix_cancel_expired_p2p_trades_enum_cast.sql`
+- `20261003020000` — `20261003020000_harden_cancel_expired_p2p_trades_acl_and_guard.sql`
+- `20261003030000` — `20261003030000_fix_admin_authorization_rpcs.sql`
+- `20261003040000` — `20261003040000_fix_admin_authorization_rpcs.sql`
+- `20261004000000` — `20261004000000_secure_global_platform_controls.sql`
+- `20261004010000` — `20261004010000_safe_bulk_user_snapshots.sql`
+- `20261004020000` — `20261004020000_harden_bulk_snapshots_and_conflict_resolution.sql`
+- `20261004030000` — `20261004030000_deterministic_status_operation_ownership.sql`
+- `20261004040000` — `20261004040000_unspoofable_bulk_status_operation_ownership.sql`
+- `20261004050000` — `20261004050000_final_bulk_status_operation_ownership.sql`
+- `20261004060000` — `20261004060000_trade_moderator_participation.sql`
+- `20261004070000` — `20261004070000_admin_security_foundation.sql`
+- `20261004080000` — `20261004080000_admin_security_foundation_hardening.sql`
+- `20261005000000` — `20261005000000_withdrawal_security_holds_and_approval_lockout.sql`
+- `20261005010000` — `20261005010000_harden_initiate_trade_emergency_freeze.sql`
+- `20261005020000` — `20261005020000_canonical_individual_emergency_freeze.sql`
+- `20261005030000` — `20261005030000_enforce_individual_emergency_freeze_financial_rpcs.sql`
+- `20261005040000` — `20261005040000_canonical_global_emergency_mode.sql`
+- `20261006000000` — `20261006000000_lockdown_user_profile_security.sql`
+- `20261006010000` — `20261006010000_user_2fa_security_foundation.sql`
+- `20261006020000` — `20261006020000_canonical_kyc_tier_business_rules.sql`
+- `20261007010000` — `20261007010000_canonical_public_ads_identifier_resolution.sql`
+- `20261008000000` — `20261008000000_canonical_kyc_tier_enforcement.sql`
+- `20261008010000` — `20261008010000_canonical_kyc_tier_and_privilege_lockdown.sql`
+- `20261009000000` — `20261009000000_archive_and_disable_obsolete_financial_rpcs.sql`
+- `20261017010000` — `20261017010000_enforce_trade_account_restrictions.sql`
+- `20261017170500` — `20261017170500_trade_chat_message_limits_and_retention.sql`
+- `20261017170600` — `20261017170600_enforce_user_active_ad_limit.sql`
+- `20261017170700` — `20261017170700_account_deletion_grace_period.sql`
+- `20261017170800` — `20261017170800_deactivate_ads_after_offline_attempts.sql`
+- `20261018100000` — `20261018100000_restrict_didit_kyc_rpc_execution.sql`
+- `20261018110000` — `20261018110000_restrict_public_financial_write_policies.sql`
+- `20261019080000` — `20261019080000_guard_trade_participant_account_status.sql`
+- `20261019100000` — `20261019100000_add_financial_fk_indexes.sql`
+- `20261019100100` — `20261019100100_restrict_trusted_caller_id_fallback_to_service_role.sql`
+- `20261019110000` — `20261019110000_harden_verify_admin_login_identity.sql`
+- `20261019120000` — `20261019120000_harden_trade_escrow_rpc_search_path.sql`
+- `20261019130000` — `20261019130000_remove_user_metadata_admin_trust_from_trade_rpcs.sql`
+- `20261019140000` — `20261019140000_block_disabled_account_idempotency_replay.sql`
+- `20261019150000` — `20261019150000_harden_security_definer_search_paths.sql`
+- `20261019160000` — `20261019160000_restrict_public_ad_reads.sql`
+- `20261019170000` — `20261019170000_harden_release_cancel_escrow_rpc_auth.sql`
+- `20261019180000` — `20261019180000_add_idempotent_withdrawal_wrapper.sql`
+- `20261019190000` — `20261019190000_enforce_trade_media_quota.sql`
+- `20261020100000` — `20261020100000_enforce_user_active_trade_limit.sql`
+- `20261020110000` — `20261020110000_trade_chat_limit_support_requests.sql`
+- `20261020120000` — `20261020120000_fail_closed_withdrawal_usd_valuation.sql`
+- `20261020150000` — `20261020150000_atomic_withdrawal_broadcast_state.sql`
+- `20261020170000` — `20261020170000_restrict_withdrawal_queue_claim_rpc.sql`
+- `20261020190000` — `20261020190000_withdrawal_reconciliation_candidates.sql`
+- `20261020200000` — `20261020200000_withdrawal_idempotency_replay_lookup.sql`
+- `20261022041632` — `20261022041632_add_crypto_deposit_address_sets.sql`
+- `20261022050000` — `20261022050000_restore_platform_wallets_contract.sql`
+- `20261024100000` — `20261024100000_withdrawal_refund_rpc_forward_hardening.sql`
+- `20261024110000` — `20261024110000_withdrawal_approval_rpc_forward_hardening.sql`
+- `20261024120000` — `20261024120000_deposit_pending_registration_hardening.sql`
+- `20261024150000` — `20261024150000_withdrawal_confirmation_scheduling.sql`
+- `20261024160000` — `20261024160000_system_alert_active_deduplication.sql`
+- `20261024170000` — `20261024170000_withdrawal_worker_lease.sql`
+- `20261024193706` — `20261024193706_guard_didit_kyc_active_session.sql`
+- `20261025045656` — `20261025045656_withdrawal_worker_owner_lease.sql`
+- `20261025070000` — `20261025070000_harden_bulk_admin_audit_actor.sql`
+- `20261025100000` — `20261025100000_reconcile_ltc_deposit_confirmation_threshold.sql`
+- `20261026100000` — `20261026100000_support_admin_emergency_mode.sql`
+- `20261026120000` — `20261026120000_harden_withdrawal_rpc_restrictions_and_minimum.sql`
+- `20261026120100` — `20261026120100_bind_admin_role_audit_actor.sql`
+- `20261026123000` — `20261026123000_harden_emergency_mode_actor.sql`
+- `20261026124500` — `20261026124500_harden_emergency_freeze_actor.sql`
+- `20261026131000` — `20261026131000_restrict_bulk_account_control_rpc_acl.sql`
+- `20261026134500` — `20261026134500_atomic_admin_withdrawal_rejection.sql`
+- `20261026141000` — `20261026141000_fail_closed_withdrawal_refunds.sql`
+- `20261026143000` — `20261026143000_restore_deposit_worker_rpc_grant.sql`
+- `20261026160000` — `20261026160000_fix_onchain_withdrawal_idempotency_insert.sql`
+- `20261028123000` — `20261028123000_enforce_hot_wallet_only.sql`
+- `20261028140000` — `20261028140000_withdrawal_worker_database_fencing.sql`
+- `20261028160000` — `20261028160000_fail_closed_legacy_deposit_state_mismatch.sql`
+- `20261030000002` — `20261030000002_lock_down_mark_p2p_trade_paid_rpc.sql`
+- `20261030000003` — `20261030000003_protect_profile_security_fields.sql`
+- `20261030100000` — `20261030100000_harden_trade_initiation_ad_authority.sql`
+- `20261030120000` — `20261030120000_add_merchant_profile_schema.sql`
+- `20261030130000` — `20261030130000_harden_resolve_trade_dispute_trusted_caller.sql`
+- `20261030140000` — `20261030140000_harden_escrow_admin_context.sql`
+- `20261030150000` — `20261030150000_harden_remaining_trade_rpc_caller_fallbacks.sql`
+- `20261030210000` — `20261030210000_contain_legacy_withdrawal_claim_rpcs.sql`
+- `20261031100000` — `20261031100000_restrict_legacy_trade_table_writes.sql`
+- `20261031110000` — `20261031110000_lock_down_system_settings_access.sql`
+- `20261031111719` — `20261031111719_require_server_mediated_admin_trade_actions.sql`
+- `20261031113546` — `20261031113546_align_user_2fa_status_flag_logic.sql`
+- `20261031115820` — `20261031115820_reconcile_legacy_withdrawal_ledger_schema.sql`
+- `20261031120000` — `20261031120000_remediate_live_database_advisors.sql`
+- `20261031130000` — `20261031130000_reconcile_financial_settings_contract.sql`
+- `20261031140000` — `20261031140000_restore_withdrawal_idempotency_contract.sql`
+- `20261031150000` — `20261031150000_configure_transfer_and_escrow_fees.sql`
+- `20261031160000` — `20261031160000_harden_live_trade_ad_limits_and_payment_methods.sql`
+- `20261031170000` — `20261031170000_restrict_admin_financial_overview_view.sql`
+- `20261031180306` — `20261031180306_paxones_security_and_feedback_hardening.sql`
+- `20261101090000` — `20261101090000_atomic_admin_dispute_settlement.sql`
+- `20261101101500` — `20261101101500_atomic_admin_balance_adjustment.sql`
+- `20261101110000` — `20261101110000_align_deposit_credit_worker_rpc_response.sql`
+- `20261101111500` — `20261101111500_harden_admin_mark_paid_wrapper_identity.sql`
+- `20261101120000` — `20261101120000_fix_database_advisor_findings.sql`
+- `20261101125944` — `20261101125944_secure_profile_public_projection.sql`
+- `20261101130000` — `20261101130000_align_live_didit_webhook_schema_and_event_leases.sql`
+- `20261101140000` — `20261101140000_remove_exact_duplicate_permissive_policies.sql`
+- `20261101150000` — `20261101150000_remove_redundant_permissive_policies.sql`
+- `20261101170000` — `20261101170000_persist_admin_2fa_rate_limits.sql`
+- `20261101180000` — `20261101180000_persist_user_2fa_rate_limits.sql`
+- `20261101190000` — `20261101190000_atomic_user_2fa_lifecycle.sql`
+- `20261101200000` — `20261101200000_atomic_admin_2fa_lifecycle.sql`
+- `20261101210000` — `20261101210000_atomic_admin_2fa_recovery_rotation.sql`
+- `20261101220000` — `20261101220000_atomic_user_2fa_recovery_code_audit.sql`
+- `20261102000000` — `20261102000000_add_restricted_user_status.sql`
+- `20261102000001` — `20261102000001_remove_raw_user_metadata_admin_trade_bypass.sql`
+- `20261102000002` — `20261102000002_paxones_admin_user_action_hardening.sql`
+- `20261102000003` — `20261102000003_harden_public_system_settings_controls.sql`
+- `20261104120000` — `20261104120000_withdrawal_confirmation_and_control_flags.sql`
+- `20261104140000` — `20261104140000_least_privilege_financial_reads.sql`
+- `20261104150000` — `20261104150000_claim_sweep_reconciliation.sql`
+- `20261104160000` — `20261104160000_restore_deposit_sweep_nonce_allocator.sql`
+- `20261104170000` — `20261104170000_bind_hot_wallet_nonces_to_funding_operations.sql`
+- `20261104180000` — `20261104180000_record_evm_gas_funding_receipts.sql`
+- `20261104202853` — `20261104202853_restrict_direct_check_is_admin_rpc_access.sql`
+- `20261105100000` — `20261105100000_harden_signed_evm_sweep_persistence.sql`
+- `20261105110000` — `20261105110000_bind_evm_sweep_intent.sql`
+- `20261105120000` — `20261105120000_bind_btc_ltc_sweep_intent.sql`
+- `20261105130000` — `20261105130000_protect_signed_utxo_reservations.sql`
+- `20261105140000` — `20261105140000_proven_utxo_conflict_resolution.sql`
+- `20261105150000` — `20261105150000_require_utxo_finality_proof.sql`
+- `20261105160000` — `20261105160000_bind_reserved_utxo_values.sql`
+- `20261105170000` — `20261105170000_preserve_reserved_withdrawal_nonces.sql`
+- `20261105180000` — `20261105180000_serialize_shared_evm_hot_wallet_nonce_stream.sql`
+- `20261105190000` — `20261105190000_require_persisted_evm_withdrawal_receipts.sql`
+- `20261105200000` — `20261105200000_record_unresolved_evm_withdrawal_nonce_incidents.sql`
+- `20261105210000` — `20261105210000_record_unresolved_evm_gas_funding_nonce_incidents.sql`
+- `20261105220000` — `20261105220000_reconcile_authoritative_fee_configuration.sql`
+- `20261105230000` — `20261105230000_admin_platform_controls_atomic.sql`
+- `20261105240000` — `20261105240000_enforce_verified_registration.sql`
+- `20261105260000` — `20261105260000_withdrawal_replay_before_market_checks.sql`
+- `20261105270000` — `20261105270000_persist_admin_2fa_rate_limits.sql`
+- `20261105320000` — `20261105320000_restrict_financial_table_dml.sql`
+- `20261105330000` — `20261105330000_harden_remaining_financial_and_feedback_policies.sql`
+- `20261106000000` — `20261106000000_harden_paired_withdrawal_settlement.sql`
+- `20261106010000` — `20261106010000_restrict_legacy_trade_chat_client_writes.sql`
+- `20261106020000` — `20261106020000_lock_trade_counterparty_withdrawal_state.sql`
+- `20261106030000` — `20261106030000_retire_legacy_admin_escrow_rpcs_and_harden_expiry_search_path.sql`
+- `20261106040000` — `20261106040000_install_atomic_admin_dispute_settlement.sql`
+- `20261106050000` — `20261106050000_retire_legacy_wallet_transfer_rpc_and_verify_transfer_contract.sql`
+- `20261106060000` — `20261106060000_harden_withdrawal_admin_review_identity_and_paired_state.sql`
+- `20261106070000` — `20261106070000_prevent_refund_with_durable_withdrawal_state.sql`
+- `20261106080000` — `20261106080000_gate_stale_withdrawal_claims_on_nonce_state.sql`
+- `20261106112502` — `20261106112502_harden_evm_gas_funding_receipt_finality.sql`
+- `20261106114027` — `20261106114027_fence_sweeper_worker_leases_and_gas_funding_claims.sql`
+- `20261106115041` — `20261106115041_withdrawal_reconciliation_canonical_aggregation.sql`
+- `20261106121000` — `20261106121000_fence_withdrawal_confirmation_scheduler_claims.sql`
+- `20261107100000` — `20261107100000_fence_shared_evm_nonce_recovery_claims.sql`
+- `20261107120000` — `20261107120000_revoke_direct_hot_wallet_nonce_allocators.sql`
+- `20261107130000` — `20261107130000_revoke_direct_nonce_and_sweeper_table_writes.sql`
+- `20261107140000` — `20261107140000_repair_sweep_operations_ready_to_broadcast_status.sql`
+- `20261107150000` — `20261107150000_harden_sweep_status_and_tron_cleanup_rpcs.sql`
+- `20261107160000` — `20261107160000_restrict_legacy_financial_mutation_helpers.sql`
+- `20261107170000` — `20261107170000_snapshot_transfer_fee_rate_in_authoritative_receipt.sql`
+- `20261107180000` — `20261107180000_restrict_legacy_trade_kyc_helper_execution.sql`
+- `20261107200000` — `20261107200000_retire_legacy_trade_escrow_mutation_rpcs.sql`
+- `20261107210000` — `20261107210000_harden_trade_expiry_search_path.sql`
+- `20261107220000` — `20261107220000_guard_admin_trade_cancellation_on_open_dispute.sql`
+- `20261107230000` — `20261107230000_restore_admin_mark_paid_authorized_rpc.sql`
+- `20261107235500` — `20261107235500_restore_didit_webhook_event_leases.sql`
+- `20261108001000` — `20261108001000_retire_legacy_didit_kyc_status_writer.sql`
+- `20261108014000` — `20261108014000_restore_authenticated_presence_rpc.sql`
+- `20261108020000` — `20261108020000_guard_offline_ad_trade_opening.sql`
+- `20261108030000` — `20261108030000_restore_2fa_rate_limit_contracts.sql`
+- `20261108031000` — `20261108031000_restore_atomic_user_2fa_contracts.sql`
+- `20261108032000` — `20261108032000_restore_atomic_admin_2fa_contracts.sql`
+- `20261108040000` — `20261108040000_add_restricted_user_status.sql`
+- `20261108041000` — `20261108041000_restore_admin_user_action_contracts.sql`
+- `20261108042000` — `20261108042000_restore_admin_mark_paid_authorized_rpc.sql`
+- `20261108043000` — `20261108043000_restore_atomic_admin_dispute_settlement.sql`
+- `20261108050000` — `20261108050000_restore_trade_event_and_chat_limit_tables.sql`
+- `20261108051000` — `20261108051000_restore_admin_wallet_and_deposit_address_registries.sql`
+- `20261108052000` — `20261108052000_restore_account_deletion_grace_period.sql`
+- `20261108060000` — `20261108060000_rebrand_wayones_database_messages_and_callbacks.sql`
+- `20261108070000` — `20261108070000_secure_profile_public_projection.sql`
+- `20261108080000` — `20261108080000_unify_wallet_index_allocation.sql`
+- `20261108081000` — `20261108081000_restore_admin_kyc_action_contracts.sql`
+- `20261108082000` — `20261108082000_atomic_ad_status_mirror_updates.sql`
+- `20261108104511` — `20261108104511_atomic_ad_soft_delete_status.sql`
+- `20261108111210` — `20261108111210_serialize_trade_open_with_ad_status_changes.sql`
+- `20261108121644` — `20261108121644_atomic_bulk_ad_controls.sql`
+- `20261108135907` — `20261108135907_atomic_ad_content_mirror_updates.sql`
+- `20261108162000` — `20261108162000_harden_trade_escrow_replay_and_ad_lock.sql`
+- `20261108170000` — `20261108170000_allow_authorized_offline_ad_replay.sql`
+- `20261108190000` — `20261108190000_empty_profile_trigger_search_paths.sql`
+- `20261108200000` — `20261108200000_empty_wallet_provisioning_search_path.sql`
+- `20261118135339` — `20261118135339_p2p_trade_creation_invariants.sql`
+- `20261118135340` — `20261118135340_secure_dispute_resolution_audit.sql`
+- `20261118135344` — `20261118135344_harden_cancel_trade_admin_identity.sql`
+- `20261118135356` — `20261118135356_admin_trade_intervention_atomic.sql`
+- `20261118135402` — `20261118135402_harden_mark_paid_admin_boundary.sql`
+- `20261118140009` — `20261118140009_secure_dispute_resolution_audit.sql`
+- `20261118140125` — `20261118140125_harden_cancel_trade_admin_identity.sql`
+- `20261118140154` — `20261118140154_admin_trade_intervention_atomic.sql`
+- `20261118140221` — `20261118140221_harden_mark_paid_admin_boundary.sql`
+- `20261118154249` — `20261118154249_enforce_wallet_provisioning_identity.sql`
+- `20261121190000` — `20261121190000_harden_wallet_transfer_and_worker_lock_search_paths.sql`
+- `20261121210000` — `20261121210000_persist_tron_sweep_amount_with_signed_payload.sql`
+- `20261121220000` — `20261121220000_freeze_persisted_sweep_amount.sql`
+- `20261122170000` — `20261122170000_harden_signup_wallet_index_trigger.sql`
+- `20261122180000` — `20261122180000_harden_chain_address_case_identity.sql`
+- `20261216090000` — `20261216090000_trade_chat_server_side_security_guards.sql`
+- `20261216091000` — `20261216091000_atomic_user_block_operation.sql`
+- `20261216092000` — `20261216092000_feedback_ledger_private_reads.sql`
+- `20261216100000` — `20261216100000_create_asset_networks_canonical_registry.sql`
+- `20261216101000` — `20261216101000_archive_legacy_orphaned_deposit_addresses.sql`
+- `20261216102000` — `20261216102000_distributed_api_rate_limiting.sql`
+- `20261216103000` — `20261216103000_harden_expire_p2p_trade_admin_identity.sql`
+- `20261217090000` — `20261217090000_p2p_three_active_trade_cap_and_capacity_ads.sql`
+- `20261217091000` — `20261217091000_p2p_reliability_strikes_cancellations_reputation_appeals.sql`
+- `20261217092000` — `20261217092000_p2p_ad_spam_guard_and_fraud_evidence_registry.sql`
+- `20261217100000` — `20261217100000_kyc_identity_fingerprint_minimisation.sql`
+- `20261217130000` — `20261217130000_publicaml_kyt_audit_and_deposit_credit_gate.sql`
+- `20261218100000` — `20261218100000_gcra_distributed_rate_limiting.sql`
+- `20261218110000` — `20261218110000_consolidate_permissive_select_policies.sql`
+- `20261218120000` — `20261218120000_supabase_mfa_aal2_rls_and_rpc_guards.sql`
+- `20261218130000` — `20261218130000_kyt_evidence_audit_and_signer_intent_binding.sql`
+- `20261219100000` — `20261219100000_custody_signer_durable_state.sql`
+- `20261219110000` — `20261219110000_custody_signer_strict_recovery.sql`
+- `20261219120000` — `20261219120000_custody_authoritative_approvals.sql`
+- `20261219130000` — `20261219130000_custody_approval_authenticated_boundary.sql`
+- `20261219135042` — `20261219135042_restrict_raw_withdrawal_reservation_rpc.sql`
+- `20261219140000` — `20261219140000_custody_authoritative_withdrawal_limits.sql`
+- `20261219150000` — `20261219150000_custody_atomic_withdrawal_approval_policy.sql`
+- `20261219160000` — `20261219160000_custody_durable_attestor_replay.sql`
+- `20261219200000` — `20261219200000_harden_trade_rpc_service_role_jwt_fallback.sql`
+- `20261219201000` — `20261219201000_harden_admin_login_service_role_jwt.sql`
+- `20261219202000` — `20261219202000_revoke_browser_maintain_financial_tables.sql`
+- `20261219203000` — `20261219203000_harden_withdrawal_worker_service_role_jwt.sql`
+- `20261219204000` — `20261219204000_harden_withdrawal_reservation_service_role_jwt.sql`
+- `20261219205000` — `20261219205000_harden_deposit_sweep_worker_service_role_jwt.sql`
+- `20261219210000` — `20261219210000_harden_aal2_totp_security_definer_paths.sql`
+- `20261219211000` — `20261219211000_use_aal2_session_helper_in_rls.sql`
+- `20261219212000` — `20261219212000_atomic_trade_media_quotas.sql`
+- `20261219213000` — `20261219213000_enforce_one_open_dispute_per_trade.sql`
+- `20261219214000` — `20261219214000_harden_admin_balance_adjustment_full_admin.sql`
+- `20261220134929` — `20261220134929_index_custody_approval_actor_foreign_keys.sql`
+- `20261220220000` — `20261220220000_harden_withdrawal_approval_full_admin.sql`
+- `20261220231000` — `20261220231000_secure_wallet_cron_pgnet_hmac.sql`
+- `20261220240000` — `20261220240000_lock_custody_signer_state_writes_to_rpcs.sql`
+- `20261220250000` — `20261220250000_enforce_deposit_credit_runtime_controls.sql`
+- `20261220260000` — `20261220260000_enforce_trade_creation_global_kill_switch.sql`
+- `20261220270000` — `20261220270000_enforce_internal_transfer_global_kill_switch.sql`
+- `20261220280000` — `20261220280000_retire_legacy_admin_escrow_service_rpc.sql`
+- `20261220281000` — `20261220281000_tighten_feedback_and_utxo_table_grants.sql`
+- `20261220290000` — `20261220290000_schedule_wayones_maintenance_jobs.sql`
+- `20261220300000` — `20261220300000_harden_withdrawal_network_controls_and_jwt.sql`
+- `20261220310000` — `20261220310000_harden_admin_withdrawal_governance_full_admin.sql`
+- `20261220330000` — `20261220330000_enforce_monotonic_custody_signer_transitions.sql`
+- `20261220340000` — `20261220340000_serialize_custody_approval_consumption.sql`
+- `20261220350000` — `20261220350000_two_phase_custody_approval_reservations.sql`
+
+## Source migrations newer than production
+
+- None
+
+## Production versions missing from this source tree
+
+- `20261218120711` — database name `restore_admin_user_action_contracts`
+- `20261218120829` — database name `restore_trade_event_and_chat_limit_tables`
+- `20261218120836` — database name `restore_admin_wallet_and_deposit_address_registries`
+- `20261218120848` — database name `restore_account_deletion_grace_period_no_cron`
+- `20261218120855` — database name `unify_wallet_index_allocation`
+- `20261218120904` — database name `restore_admin_kyc_action_contracts`
+- `20261218120912` — database name `atomic_ad_status_mirror_updates`
+- `20261218120921` — database name `atomic_bulk_ad_controls`
+- `20261218120930` — database name `atomic_ad_content_mirror_updates`
+- `20261218120943` — database name `secure_dispute_resolution_audit`
+- `20261218120948` — database name `admin_trade_intervention_atomic`
+- `20261218121435` — database name `profile_wallet_identity_guard_current_schema`
+- `20261218121459` — database name `trade_chat_server_side_security_guards`
+- `20261218121510` — database name `atomic_user_block_operation`
+- `20261218121515` — database name `feedback_ledger_private_reads`
+- `20261218121521` — database name `create_asset_networks_canonical_registry`
+- `20261218121526` — database name `archive_legacy_orphaned_deposit_addresses`
+- `20261218121536` — database name `distributed_api_rate_limiting`
+- `20261218121543` — database name `harden_expire_p2p_trade_admin_identity`
+- `20261218121553` — database name `p2p_three_active_trade_cap_and_capacity_ads`
+- `20261218121559` — database name `p2p_reliability_strikes_cancellations_reputation_appeals`
+- `20261218121609` — database name `p2p_ad_spam_guard_and_fraud_evidence_registry`
+- `20261218121619` — database name `kyc_identity_fingerprint_minimisation`
+- `20261218121640` — database name `publicaml_kyt_audit_and_deposit_credit_gate`
+- `20261218121649` — database name `gcra_distributed_rate_limiting`
+- `20261218121659` — database name `consolidate_permissive_select_policies`
+- `20261218121711` — database name `supabase_mfa_aal2_rls_and_rpc_guards`
+- `20261218121716` — database name `kyt_evidence_audit_and_signer_intent_binding`
+- `20261218121925` — database name `optimize_auth_rls_and_index_new_foreign_keys`
+- `20261218122121` — database name `enforce_self_scope_p2p_reputation_rpc`
+- `20261218122210` — database name `use_aal2_session_helper_in_rls`
+- `20261220123859` — database name `custody_signer_durable_state`
+- `20261220123923` — database name `custody_signer_strict_recovery`
+- `20261220123957` — database name `custody_authoritative_approvals`
+- `20261220124102` — database name `custody_approval_authenticated_boundary`
+- `20261220124113` — database name `custody_authoritative_withdrawal_limits`
+- `20261220124124` — database name `custody_atomic_withdrawal_approval_policy`
+- `20261220124137` — database name `custody_durable_attestor_replay`
+- `20261220124216` — database name `enforce_monotonic_custody_signer_transitions`
+- `20261220124222` — database name `serialize_custody_approval_consumption`
+- `20261220133323` — database name `lock_custody_signer_state_writes_to_rpcs`
+- `20261220133401` — database name `two_phase_custody_approval_reservations`
+- `20261220140129` — database name `index_custody_approval_actor_foreign_keys`
+- `20261220180746` — database name `harden_legacy_p2p_chat_sender_identity`
+- `20261220181450` — database name `optimize_kyc_service_only_rls_initplans`
+- `20261221121515` — database name `kyc_didit_session_creation_reservations`
+- `20261221154551` — database name `trade_seller_reminder_after_ten_minutes`
+- `20261221160933` — database name `superadmin_only_user_role_changes`
+- `20261221162216` — database name `kyc_regulatory_declaration_unique_version`
+- `20261221162457` — database name `anonymize_deleted_trade_display_snapshots`
+
+## Migration version/name mismatches
+
+- `20261217080216`: source `database_p2p_production_release_interlocks`, database `20261217110000_database_p2p_production_release_interlocks`
+
+## Invalid and duplicate records
+
+- None
+
+## Required next action
+
+Manually classify every interleaved source-only version against migration history and actual schema state, then prepare a reviewed forward-only reconciliation plan. A clean filename comparison is not proof that the database schema matches the source.
+
+
+## Superseding semantic crosswalk note — 2026-12-21
+
+This document is the raw exact-version comparison only. It intentionally reports version-only differences and must not be interpreted as the final semantic migration mapping. Use `docs/release/migration-reconciliation-20261221.csv` and `DATABASE_MIGRATION_RECONCILIATION.md` for the reviewed crosswalk.
+
+The refreshed crosswalk maps 398 of 402 production records: 359 exact version matches, 36 timestamp/name aliases, and 3 verified semantic-effect matches. Four recovered production-only SQL archives remain semantically unmapped and non-replayable. Seven production-applied SQL sources were restored at their exact production versions. The 190 local-only migrations still require individual classification. No production SQL was applied.

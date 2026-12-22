@@ -76,3 +76,17 @@ Production remains on `tier_free` without automatic PITR snapshots. No migration
 1. Full logical backup (`pg_dump --format=custom --schema=public --schema=private --schema=auth`) is captured and restore-verified in disposable PostgreSQL 17.
 2. `20261216102000` + `20261218100000` (and prerequisite Nov/Dec migrations) are applied inside verified transaction rehearsal BEFORE Render candidate deployment (since distributed rate limiting fails closed on missing RPCs).
 3. Financial kill switches (`global_kill_switch_active`, `prevent_withdrawals`, `prevent_transfers`, `prevent_new_trades`, `prevent_new_ads`) remain closed throughout schema rollout and verification.
+
+
+## Live refresh — 2026-12-21
+
+- Project status: ACTIVE_HEALTHY; PostgreSQL 17.6.1.166.
+- Production migration ledger: 402 entries, latest `20261221162457`.
+- Financial safety controls remain closed: global kill switch active; withdrawals disabled; UTXO withdrawals disabled; deposit and withdrawal flags disabled on the reviewed asset networks; Litecoin remains disabled.
+- The 17 SECURITY DEFINER advisor findings were reviewed read-only. All 17 functions have an empty `search_path`, deny `anon` execution, and reference the authenticated actor. Their function bodies and caller contracts still require ongoing regression coverage; the generic advisor warning is not a reason to revoke required RPC grants blindly.
+- Eight RLS-enabled tables with no browser policies are intentionally private/service-only. They remain inaccessible to `anon` and `authenticated` roles by design.
+- Auth advisor warnings remain: leaked-password protection is disabled and the project exposes only the configured MFA option(s). The documented leaked-password-protection control requires a paid Supabase plan; no paid upgrade or SMS factor was enabled under the free-tier-only constraint.
+- One unindexed foreign key was identified on `kyc_session_initiation_reservations.actor_id`; it is a performance follow-up, not an authorization bypass. Do not apply a new index migration until migration source reconciliation and rehearsal are complete.
+- The staging project currently has only 9 recorded migrations and is not a schema-equivalent rehearsal target. Continue using disposable PostgreSQL 17 for migration rehearsal; do not promote staging results as production parity.
+
+No production SQL, Auth settings, cron schedules, secrets, or deployment configuration were changed by this refresh.

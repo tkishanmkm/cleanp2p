@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { useOptionalI18n } from "@/context/i18n-context";
 
 const buttonVariants = cva(
-  "inline-flex min-w-0 max-w-full items-center justify-center whitespace-normal break-words rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [overflow-wrap:anywhere]",
+  "inline-flex min-w-0 max-w-full items-center justify-center whitespace-normal break-words rounded-md text-sm font-medium ring-offset-background transition-colors motion-safe:transition-transform motion-safe:duration-150 motion-safe:active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [overflow-wrap:anywhere]",
   {
     variants: {
       variant: {

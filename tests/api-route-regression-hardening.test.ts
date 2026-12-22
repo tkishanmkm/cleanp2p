@@ -410,8 +410,8 @@ test('PUT /api/ads/[adId] authenticates before looking up ads and POST /api/admi
 
 test('middleware exempts opaque Didit webhook routes and admin login sanitizes redirectTo', () => {
   const middleware = readFileSync('src/middleware.ts', 'utf8');
-  const loginPage = readFileSync('src/app/adminnarayan/login/page.tsx', 'utf8');
-  const challengePage = readFileSync('src/app/adminnarayan/login/challenge/page.tsx', 'utf8');
+  const loginPage = readFileSync('src/app/(admin-auth)/adminnarayan/login/page.tsx', 'utf8');
+  const challengePage = readFileSync('src/app/(admin-auth)/adminnarayan/login/challenge/page.tsx', 'utf8');
 
   assert.match(middleware, /isDiditOpaqueWebhook/);
   assert.match(middleware, /webhook\\\/didit/);

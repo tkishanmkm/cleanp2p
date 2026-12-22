@@ -316,10 +316,10 @@ export default function UserProfileClient({
         </div>
       )}
       {/* Top Trader Profile Card */}
-      <div className="p-6 sm:p-8 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200/90 dark:border-neutral-800 shadow-sm mb-6">
+      <div className="p-6 sm:p-8 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200/90 dark:border-neutral-800 shadow-sm mb-6 transition-shadow duration-200 motion-safe:hover:shadow-md">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           {/* Avatar & User Identifiers */}
-          <div className="flex items-start sm:items-center gap-4 sm:gap-5">
+          <div className="flex min-w-0 items-start sm:items-center gap-4 sm:gap-5">
             <div className="relative shrink-0">
               <UserAvatar
                 userId={profile.id}
@@ -335,9 +335,9 @@ export default function UserProfileClient({
               />
             </div>
 
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+                <h1 className="min-w-0 max-w-full truncate whitespace-nowrap text-lg sm:text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
                   @{cleanUsername}
                 </h1>
 

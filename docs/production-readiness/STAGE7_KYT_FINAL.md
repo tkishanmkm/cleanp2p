@@ -57,3 +57,13 @@ Before changing `PRODUCTION_FUNDS_CAPABILITIES.onchainScreening = true`:
 1. Provision commercial KYT vendor API credentials (`KYT_PROVIDER_NAME`, `KYT_SCREENING_API_URL`, `KYT_SCREENING_API_KEY`) under a documented commercial agreement permitting exchange/P2P custody screening.
 2. Verify warning-free, non-deprecated transaction-level verdicts across `BTC`, `ETH`/`ERC20`, `BSC`/`BEP20`, and `TRON`/`TRC20` (and keep `LTC` disabled unless the chosen commercial provider explicitly certifies `LTC`).
 3. Apply `20261216100000`, `20261217130000`, and `20261218130000` to production `eaiwgfxoiwxepinvcykg` so `onchain_kyt_screenings` and DB reorg/freshness triggers enforce policy atomically.
+
+
+## Stage 8 Addendum — Free-Tier Provider Revalidation (2026-12-21)
+
+- Rechecked the current PublicAML API documentation. The documented `POST /v2/enrich` endpoint is free, requires no signup or API key, and publishes coverage for BTC, ETH, BSC and TRON. Litecoin is not in the published coverage table. The current production aggregator uses the documented v2 address-enrichment path combined with independently verified transaction participants; the deprecated v1 transaction-enrichment helper is blocked in production.
+- Rechecked GetBlock Crypto AML documentation: Litecoin address and transaction screening is supported, but checks consume the account's prepaid credit balance. This is not an eligible free-tier dependency.
+- Rechecked MistTrack pricing: Litecoin is supported, but automated OpenAPI access is listed from $20/year. This is also outside the free-tier constraint.
+- The absence of `KYT_SCREENING_API_KEY` alone is not a blocker for PublicAML's currently documented free endpoint. It remains optional for increased rate limits. It does not solve the absence of Litecoin coverage or provide a contractual uptime/SLA guarantee.
+- Decision: retain `PRODUCTION_FUNDS_CAPABILITIES.onchainScreening = false`; keep Litecoin disabled for customer-fund movement; do not substitute a general blockchain explorer or a once-daily/manual free lookup for transaction-level KYT. Reopen only with independently verified coverage, current API contract, risk/sanctions tests and acceptable operational guarantees.
+- No paid KYT account, prepaid credit, or subscription was activated.

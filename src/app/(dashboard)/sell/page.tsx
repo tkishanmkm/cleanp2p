@@ -662,23 +662,23 @@ function P2PMarketplaceContent() {
                     <div 
                       id="tour-action-toggle"
                       className={cn(
-                        "grid w-full grid-cols-2 items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700 transition-all duration-300 sm:flex sm:w-auto",
+                        "grid w-full grid-cols-2 items-center flex-nowrap bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700 transition-all duration-300 sm:flex sm:w-auto",
                         tourStep === 0 && "ring-4 ring-amber-400 scale-105 shadow-2xl z-50"
                       )}
                     >
                         <Button 
                           size="sm" 
                           onClick={() => handleToggle('buy')} 
-                          className={cn('h-9 min-h-9 w-full sm:w-auto inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-2 sm:px-4 text-xs font-semibold leading-none transition-all duration-200', isBuyPage ? 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-md' : 'bg-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white')}
+                          className={cn('h-9 min-h-9 w-full sm:w-auto inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-2 sm:px-4 py-0 text-xs font-semibold !leading-none transition-all duration-200 active:scale-[0.98]', isBuyPage ? 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-md' : 'bg-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white')}
                         >
-                            <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span className="inline-flex shrink-0 items-center whitespace-nowrap align-middle leading-none">{t("marketplacePage.buy")}</span>
+                            <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span className="inline-flex h-full shrink-0 items-center justify-center whitespace-nowrap align-middle !leading-none">{t("marketplacePage.buy")}</span>
                         </Button>
                         <Button 
                           size="sm" 
                           onClick={() => handleToggle('sell')} 
-                          className={cn('h-9 min-h-9 w-full sm:w-auto inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-2 sm:px-4 text-xs font-semibold leading-none transition-all duration-200', !isBuyPage ? 'bg-rose-700 hover:bg-rose-800 text-white shadow-md' : 'bg-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white')}
+                          className={cn('h-9 min-h-9 w-full sm:w-auto inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-2 sm:px-4 py-0 text-xs font-semibold !leading-none transition-all duration-200 active:scale-[0.98]', !isBuyPage ? 'bg-rose-700 hover:bg-rose-800 text-white shadow-md' : 'bg-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white')}
                         >
-                            <ArrowUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span className="inline-flex shrink-0 items-center whitespace-nowrap align-middle leading-none">{t('marketplacePage.sell')}</span>
+                            <ArrowUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span className="inline-flex h-full shrink-0 items-center justify-center whitespace-nowrap align-middle !leading-none">{t('marketplacePage.sell')}</span>
                         </Button>
                     </div>
 

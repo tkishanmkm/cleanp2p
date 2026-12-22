@@ -6155,6 +6155,7 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
       address: priorParticipantAddresses[0],
       addresses: priorParticipantAddresses,
       amountUsd: kytSweepAsset === 'USDT' ? Number(depositForKyt.amount) : 0,
+      amountNative: String(depositForKyt.amount ?? ''),
       userId: String(depositForKyt.user_id),
     });
 

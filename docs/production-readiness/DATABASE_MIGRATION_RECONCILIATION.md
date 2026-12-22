@@ -681,3 +681,25 @@ This section is the latest production snapshot and supersedes older migration co
 - Limitation: no real support account/browser was used for a live TOTP reauthentication session. The browser E2E lifecycle remains an operational validation item; static contracts and compile/build evidence do not substitute for it.
 
 **Release status remains NOT READY.** This change does not enable support financial controls, create emergency sessions automatically, change global financial gates or address the independent custody HSM/KMS, KYT, Didit compliance, migration-classification and legal/operational blockers.
+
+## Stage XCV — live production ledger refresh and source recovery (2026-12-21)
+
+A fresh read-only Supabase ledger export for project `eaiwgfxoiwxepinvcykg` reports **402 applied migrations through `20261221162457`**. The current source tree contains **699** versioned migration files. The raw version-only report is not the semantic crosswalk and must not be used as an execution queue.
+
+The refreshed `docs/release/migration-reconciliation-20261221.csv` records:
+
+- 359 exact version matches;
+- 36 MCP timestamp/name aliases (name match only, not semantic proof);
+- 3 verified semantic-effect matches;
+- 107 pre-bootstrap baseline files;
+- 4 zero-byte placeholders;
+- 190 local-only migrations still requiring classification;
+- 4 production-only migrations whose exact SQL is archived under `supabase/recovered-production-migrations/` but remains semantically unmapped and non-replayable.
+
+Seven production-applied migration sources were recovered from the authorized `wayones/production-hardening-20261215` GitHub branch and restored at their exact production versions: `20261220180746`, `20261220181450`, `20261221121515`, `20261221154551`, `20261221160933`, `20261221162216`, and `20261221162457`.
+
+The remaining index-only production record `20261220140129_index_custody_approval_actor_foreign_keys` was semantically matched to local `20261220134929_index_custody_approval_actor_foreign_keys.sql` after live read-only checks confirmed the exact three index definitions, all three FK definitions, postgres ownership, and forced RLS on `custody_operation_approvals`. This is recorded as a verified semantic-effect match, not an exact source/timestamp match.
+
+**Current production mapping coverage is 398/402; the four archived production-only SQL records remain intentionally unmapped.** The 190 local-only migrations are not assumed applied and must be classified by exact function body, table/column state, RLS, grants, indexes, triggers, dependencies and preconditions. Do not run `supabase db push`, do not replay the 4 recovered archives, and do not bulk-apply local-only files.
+
+No production schema or migration ledger change was made during this refresh. The release gate remains blocked pending individual semantic reconciliation and disposable PostgreSQL 17 rehearsal of any forward-only changes.

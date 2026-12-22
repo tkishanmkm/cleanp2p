@@ -19,12 +19,16 @@ export type DiditConfigurationReadiness = {
     webhook_secret: boolean;
     callback_origin: boolean;
     api_url: boolean;
+    workflow_settings_uuid: boolean;
+    response_minimization_confirmed: boolean;
+    document_fingerprint_secret: boolean;
   };
 };
 
 export type DiditServerConfig = {
   apiKey: string;
   workflowId: string;
+  workflowSettingsUuid: string;
   applicationId: string;
   environment: 'live' | 'sandbox';
   apiBaseUrl: string;
@@ -87,9 +91,13 @@ export function getDiditConfigurationReadiness(env: Env = process.env): DiditCon
 
   const apiKey = env.DIDIT_API_KEY?.trim() || '';
   const workflowId = env.DIDIT_WORKFLOW_ID?.trim() || '';
+  const workflowSettingsUuid = env.DIDIT_WORKFLOW_SETTINGS_UUID?.trim() || '';
   const applicationId = env.DIDIT_APPLICATION_ID?.trim() || '';
   const webhookSecret = env.DIDIT_WEBHOOK_SECRET?.trim() || '';
   const previousWebhookSecret = env.DIDIT_WEBHOOK_PREVIOUS_SECRET?.trim() || '';
+  const responseMinimizationConfirmed =
+    env.DIDIT_RESPONSE_MINIMIZATION_CONFIRMED?.trim().toLowerCase() === 'true';
+  const documentFingerprintSecret = env.KYC_DOCUMENT_FINGERPRINT_SECRET?.trim() || '';
   const callbackOrigin = getAllowedAppBaseUrl(env);
   const apiBaseUrl = getApiBaseUrl(env);
   const rawEnvironment = env.DIDIT_ENVIRONMENT?.trim().toLowerCase() || 'live';
@@ -100,6 +108,14 @@ export function getDiditConfigurationReadiness(env: Env = process.env): DiditCon
 
   if (!workflowId) missing.push('DIDIT_WORKFLOW_ID');
   else if (!UUID_PATTERN.test(workflowId)) invalid.push('DIDIT_WORKFLOW_ID');
+
+  if (!workflowSettingsUuid) missing.push('DIDIT_WORKFLOW_SETTINGS_UUID');
+  else if (!UUID_PATTERN.test(workflowSettingsUuid)) invalid.push('DIDIT_WORKFLOW_SETTINGS_UUID');
+
+  if (!responseMinimizationConfirmed) missing.push('DIDIT_RESPONSE_MINIMIZATION_CONFIRMED');
+
+  if (!documentFingerprintSecret) missing.push('KYC_DOCUMENT_FINGERPRINT_SECRET');
+  else if (!isStrongInternalSecret(documentFingerprintSecret)) invalid.push('KYC_DOCUMENT_FINGERPRINT_SECRET');
 
   if (!applicationId) missing.push('DIDIT_APPLICATION_ID');
   else if (!UUID_PATTERN.test(applicationId)) invalid.push('DIDIT_APPLICATION_ID');
@@ -148,8 +164,45 @@ export function getDiditConfigurationReadiness(env: Env = process.env): DiditCon
       webhook_secret: isStrongInternalSecret(webhookSecret),
       callback_origin: Boolean(callbackOrigin),
       api_url: Boolean(apiBaseUrl),
+      workflow_settings_uuid: UUID_PATTERN.test(workflowSettingsUuid),
+      response_minimization_confirmed: responseMinimizationConfirmed,
+      document_fingerprint_secret: isStrongInternalSecret(documentFingerprintSecret),
     },
   };
+}
+
+export type DiditKytServerConfig = {
+  apiKey: string;
+  applicationId: string;
+  environment: 'live' | 'sandbox';
+  apiBaseUrl: string;
+};
+
+/**
+ * Independent KYT configuration. KYC may be disabled while crypto address
+ * screening remains separately enabled. The separate provider-configured flag
+ * is an explicit operator attestation that managed screening is enabled in Didit.
+ */
+export function getDiditKytServerConfig(env: Env = process.env): DiditKytServerConfig | null {
+  if (env.DIDIT_KYT_ENABLED?.trim().toLowerCase() !== 'true' || env.DIDIT_KYT_PROVIDER_CONFIGURED?.trim().toLowerCase() !== 'true') return null;
+
+  const apiKey = env.DIDIT_API_KEY?.trim() || '';
+  const applicationId = env.DIDIT_APPLICATION_ID?.trim() || '';
+  const apiBaseUrl = getApiBaseUrl(env);
+  const rawEnvironment = env.DIDIT_ENVIRONMENT?.trim().toLowerCase() || 'live';
+  const environment = rawEnvironment === 'sandbox' ? 'sandbox' : 'live';
+
+  if (
+    apiKey.length < 16 ||
+    /\s/.test(apiKey) ||
+    /^(?:placeholder|changeme|change-me|replace-me)$/i.test(apiKey) ||
+    !UUID_PATTERN.test(applicationId) ||
+    !apiBaseUrl ||
+    (rawEnvironment !== 'live' && rawEnvironment !== 'sandbox') ||
+    (env.NODE_ENV === 'production' && environment !== 'live')
+  ) return null;
+
+  return { apiKey, applicationId, environment, apiBaseUrl };
 }
 
 /** Read Didit credentials only from the active server environment. */
@@ -159,6 +212,7 @@ export function getDiditServerConfig(env: Env = process.env): DiditServerConfig 
 
   const apiKey = env.DIDIT_API_KEY!.trim();
   const workflowId = env.DIDIT_WORKFLOW_ID!.trim();
+  const workflowSettingsUuid = env.DIDIT_WORKFLOW_SETTINGS_UUID!.trim();
   const applicationId = env.DIDIT_APPLICATION_ID!.trim();
   const environment = (env.DIDIT_ENVIRONMENT?.trim().toLowerCase() || 'live') as 'live' | 'sandbox';
   const apiBaseUrl = getApiBaseUrl(env);
@@ -169,6 +223,7 @@ export function getDiditServerConfig(env: Env = process.env): DiditServerConfig 
   return {
     apiKey,
     workflowId,
+    workflowSettingsUuid,
     applicationId,
     environment,
     apiBaseUrl,

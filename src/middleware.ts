@@ -105,7 +105,21 @@ export async function middleware(request: NextRequest) {
       url.pathname === '/robots.txt' ||
       url.pathname === '/sitemap.xml';
 
-    if (user && !isPublicAccountRoute && !url.pathname.startsWith('/dashboard/banned')) {
+    const isBannedFinalWithdrawalApi =
+      url.pathname === '/api/user/banned-withdrawal' && request.method === 'POST';
+    // Restricted users may still close their own account. The handler performs
+    // its own session, trade-history and idempotency checks; no other API access
+    // is opened by this narrow lifecycle exception.
+    const isAccountClosureApi =
+      url.pathname === '/api/user/delete-account' && request.method === 'POST';
+
+    if (
+      user &&
+      !isPublicAccountRoute &&
+      !url.pathname.startsWith('/dashboard/banned') &&
+      !isBannedFinalWithdrawalApi &&
+      !isAccountClosureApi
+    ) {
       const { data: accountState, error: accountStateError } = await supabase
         .from('profiles')
         .select('is_banned, is_suspended, is_restricted, is_on_hold, is_emergency_frozen, is_minor_restricted, status, account_status, onboarding_completed, dob, date_of_birth, security_question, terms_accepted_at, terms_accepted_version, privacy_policy_accepted_at, privacy_policy_accepted_version')
@@ -423,12 +437,23 @@ export async function middleware(request: NextRequest) {
       url.pathname.startsWith('/adminanarayan/');
 
     if (isLegacyAdminRoute) {
-      if (url.pathname.startsWith('/admin/disputes')) {
-        url.pathname = '/adminnarayan/disputes';
-      } else {
-        url.pathname = '/adminnarayan';
+      return new NextResponse(null, { status: 404, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
+    }
+
+    // The privileged console is entered from an already authenticated account.
+    // Keep its login/challenge routes undiscoverable to anonymous and non-admin users.
+    const isAdminLoginRoute = url.pathname === '/adminnarayan/login' || url.pathname.startsWith('/adminnarayan/login/');
+    if (isAdminLoginRoute) {
+      if (!user) {
+        const loginUrl = request.nextUrl.clone();
+        loginUrl.pathname = '/login';
+        loginUrl.search = '';
+        return NextResponse.redirect(loginUrl);
       }
-      return NextResponse.redirect(url);
+      const { data: loginVerification, error: loginVerificationError } = await supabase.rpc('verify_admin_login', { user_uuid: user.id });
+      if (loginVerificationError || loginVerification?.[0]?.is_valid !== true) {
+        return new NextResponse(null, { status: 404, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
+      }
     }
 
     const isAdminRoute = (url.pathname.startsWith('/adminnarayan') && !url.pathname.startsWith('/adminnarayan/login')) || url.pathname.startsWith('/api/admin') || url.pathname === '/support-admin/reauth';
@@ -439,8 +464,7 @@ export async function middleware(request: NextRequest) {
         if (url.pathname.startsWith('/api/admin')) {
           return NextResponse.json({ success: false, error: 'Authentication required. Admin privileges needed.' }, { status: 401 });
         }
-        url.pathname = '/adminnarayan/login';
-        return NextResponse.redirect(url);
+        return new NextResponse(null, { status: 404, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
       }
 
       // 2. Use the canonical admin-verification RPC. Do not trust role metadata
@@ -487,8 +511,7 @@ export async function middleware(request: NextRequest) {
         if (url.pathname.startsWith('/api/admin')) {
           return NextResponse.json({ success: false, error: 'Access denied. Administrator privileges required.' }, { status: 403 });
         }
-        url.pathname = '/unauthorized';
-        return NextResponse.redirect(url);
+        return new NextResponse(null, { status: 404, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
       }
 
       // 4. Admin 2FA Enforcement Gate

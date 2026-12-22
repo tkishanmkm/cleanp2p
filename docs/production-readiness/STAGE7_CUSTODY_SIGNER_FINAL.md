@@ -68,3 +68,12 @@ Every production signer call passes immutable `SigningIntentContract` + `Custody
 - `tests/rehearsal-stage6-custody-kyt-audit.pg17.mjs` & `tests/rehearsal-stage7-backup-restore-and-ledger.pg17.mjs`: **PASS** (`local PostgreSQL 17`).
 
 **Important Disclosure:** All passing tests above exercise mocked signers, local single-host test keys, and local PostgreSQL 17. Live multi-host custody signing remains **`NON-EXPORTABLE SIGNER NOT PRODUCTION ATTESTED`**.
+
+
+## Stage 8 Addendum — Remote Signer Preflight Revalidation (2026-12-21)
+
+- The remote signer client now validates HTTPS-only endpoint configuration, rejects URL credentials/fragments, rejects malformed or control-character key identifiers, and requires at least 32 bytes of HMAC secret before worker preflight can proceed to nonce/UTXO reservation. The signing adapter repeats these checks immediately before signing.
+- Regression tests cover insecure/malformed endpoints, weak HMAC configuration, valid non-production transport configuration, and the immutable production release gate.
+- The source-controlled `nonExportableSigner` capability remains false. No production remote signer endpoint, application HMAC credential or signer key ID is provisioned in the current service inventory. No independently attested HSM/MPC service, production key ceremony, peer-loss/recovery drill or external cryptographic assurance has been demonstrated.
+- `CUSTODY_KMS_KEK_ID` is not consumed by the WayOnes application adapter. The selected remote signer service must hold and enforce its KMS KEK configuration inside its own protected service boundary; the app must not be made responsible for direct KMS key management unless a reviewed gateway contract explicitly requires it.
+- Free-tier application hosting cannot establish the independent hardware-backed key custody, durable multi-host quorum and recovery guarantees required for production signing. Keep the release gate false and all customer-fund movement disabled.

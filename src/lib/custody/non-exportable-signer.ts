@@ -1236,6 +1236,47 @@ export function verifyReconstructedSignedEnvelope(
  * and verified remote signer endpoint/credentials are present, AND re-parses
  * the returned signed transaction against the approved immutable intent.
  */
+type RemoteSignerConfiguration = {
+  endpoint: URL;
+  hmacKey: string;
+  keyId: string;
+};
+
+/**
+ * Validate remote signer transport and authentication before a worker reserves
+ * nonces/UTXOs. Keep the same checks in the signer itself as a second boundary.
+ */
+function resolveRemoteSignerConfiguration(
+  env: Readonly<Record<string, string | undefined>>,
+  preferredKeyId?: string,
+): RemoteSignerConfiguration {
+  const endpointRaw = env.CUSTODY_SIGNER_ENDPOINT?.trim() || '';
+  const hmacKey = env.CUSTODY_SIGNER_HMAC_SECRET?.trim() || '';
+  const keyId = preferredKeyId?.trim() || env.CUSTODY_SIGNER_KEY_ID?.trim() || '';
+
+  if (!endpointRaw || !hmacKey || !keyId) {
+    throw new Error('CUSTODY_SIGNER_CONFIG_MISSING: Remote HSM/KMS gateway endpoint or key configuration is incomplete.');
+  }
+  if (new TextEncoder().encode(hmacKey).byteLength < 32) {
+    throw new Error('CUSTODY_SIGNER_HMAC_SECRET_TOO_WEAK: Remote signer HMAC secret must contain at least 32 bytes.');
+  }
+  if (keyId.length > 256 || /[\x00-\x1F\x7F]/.test(keyId)) {
+    throw new Error('CUSTODY_SIGNER_KEY_ID_INVALID');
+  }
+
+  let endpoint: URL;
+  try {
+    endpoint = new URL(endpointRaw);
+  } catch {
+    throw new Error('CUSTODY_SIGNER_ENDPOINT_INVALID');
+  }
+  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || !endpoint.hostname || endpoint.hash) {
+    throw new Error('CUSTODY_SIGNER_ENDPOINT_MUST_BE_HTTPS');
+  }
+
+  return { endpoint, hmacKey, keyId };
+}
+
 export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
   readonly providerName = 'remote_non_exportable_kms_gateway';
   private readonly seenOperationKeys = new Set<string>();
@@ -1255,23 +1296,7 @@ export class RemoteKmsSignerAdapter implements NonExportableSignerProvider {
       throw new Error('CUSTODY_SIGNER_NOT_PROVISIONED: Non-exportable HSM/KMS signer capability is disabled in source release gates.');
     }
 
-    const endpointRaw = this.env.CUSTODY_SIGNER_ENDPOINT?.trim() || '';
-    const hmacKey = this.env.CUSTODY_SIGNER_HMAC_SECRET?.trim() || '';
-    const keyId = intent.keyId?.trim() || this.env.CUSTODY_SIGNER_KEY_ID?.trim() || '';
-
-    if (!endpointRaw || !hmacKey || !keyId) {
-      throw new Error('CUSTODY_SIGNER_CONFIG_MISSING: Remote HSM/KMS gateway endpoint or key configuration is incomplete.');
-    }
-
-    let endpoint: URL;
-    try {
-      endpoint = new URL(endpointRaw);
-    } catch {
-      throw new Error('CUSTODY_SIGNER_ENDPOINT_INVALID');
-    }
-    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) {
-      throw new Error('CUSTODY_SIGNER_ENDPOINT_MUST_BE_HTTPS');
-    }
+    const { endpoint, hmacKey, keyId } = resolveRemoteSignerConfiguration(this.env, intent.keyId);
 
     const policyCheck = verifySigningIntentPolicy(intent, expectedIntentDigest);
     if (!policyCheck.valid || !policyCheck.intentDigest) {
@@ -1514,14 +1539,7 @@ export function assertNonExportableSignerAvailable(
         'CUSTODY_SIGNER_NOT_PROVISIONED: Non-exportable HSM/KMS signer capability is disabled in source release gates.',
       );
     }
-    const endpointRaw = env.CUSTODY_SIGNER_ENDPOINT?.trim() || '';
-    const hmacKey = env.CUSTODY_SIGNER_HMAC_SECRET?.trim() || '';
-    const keyId = env.CUSTODY_SIGNER_KEY_ID?.trim() || '';
-    if (!endpointRaw || !hmacKey || !keyId) {
-      throw new Error(
-        'CUSTODY_SIGNER_CONFIG_MISSING: Remote HSM/KMS gateway endpoint or key configuration is incomplete.',
-      );
-    }
+    resolveRemoteSignerConfiguration(env);
     if ((env.NODE_ENV === 'production' || env.CUSTODY_REQUIRE_DURABLE_STORE === 'true') && !durableStore) {
       throw new Error(
         'CUSTODY_SIGNER_DURABLE_STORE_REQUIRED: Production custody signing cannot proceed without verified durable database storage.',
