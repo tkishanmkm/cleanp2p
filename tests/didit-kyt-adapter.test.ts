@@ -161,3 +161,17 @@ test('adapter fails closed on sandbox, duplicate IDs and HTTP/provider errors', 
   const duplicate = await screenDiditLtcTransaction(request, { DIDIT_API_KEY: 'test-api-key-not-a-secret', DIDIT_ENVIRONMENT: 'live' }, async () => new Response('{}', { status: 409 }));
   assert.ok(duplicate.reasonCodes[0].includes('RECONCILIATION_REQUIRED'));
 });
+
+test('adapter rejects whitespace-containing API keys before making a provider request', async () => {
+  let calls = 0;
+  const result = await screenDiditLtcTransaction(request, {
+    DIDIT_API_KEY: 'test-api-key- with-whitespace',
+    DIDIT_ENVIRONMENT: 'live',
+  }, async () => {
+    calls += 1;
+    return new Response(JSON.stringify(response()), { status: 201 });
+  });
+  assert.equal(calls, 0);
+  assert.equal(result.decision, 'SCREENING_UNAVAILABLE');
+  assert.ok(result.reasonCodes.includes('DIDIT_KYT_API_KEY_MISSING_OR_INVALID'));
+});
