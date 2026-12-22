@@ -13,7 +13,7 @@ function transactionResponse() {
     txn_id: 'wayones-deposit-deposit-123',
     currency: 'LTC', direction: 'INBOUND', status: 'APPROVED',
     custom_values: { aml_screening_status: 'COMPLETED' },
-    payment_methods: [{ role: 'DESTINATION', type: 'CRYPTO_WALLET', account_id: address }],
+    payment_methods: [{ role: 'DESTINATION', payment_method_type: 'crypto_wallet', account_id: address }],
     provider_results: [{
       uuid: 'd2a00000-0000-4000-8000-000000000002',
       result_type: 'TRANSACTION_SCREENING', provider: 'merklescience', status: 'SCREENED',
