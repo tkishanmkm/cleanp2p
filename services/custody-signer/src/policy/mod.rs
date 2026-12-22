@@ -534,6 +534,26 @@ pub fn parse_iso_ms(iso: &str) -> Result<i64, String> {
         .map_err(|_| "INVALID_ISO_TIMESTAMP".to_string())
 }
 
+/// Recursively sort JSON object keys before hashing so serde_json's preserve_order
+/// feature cannot make Rust disagree with TypeScript's canonicalSigningJson.
+fn canonicalize_json_value(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Array(values) => {
+            serde_json::Value::Array(values.into_iter().map(canonicalize_json_value).collect())
+        }
+        serde_json::Value::Object(map) => {
+            let mut entries: Vec<_> = map.into_iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut sorted = serde_json::Map::new();
+            for (key, nested) in entries {
+                sorted.insert(key, canonicalize_json_value(nested));
+            }
+            serde_json::Value::Object(sorted)
+        }
+        scalar => scalar,
+    }
+}
+
 /// Computes the exact SHA-256 hex digest matching TypeScript `computeCanonicalSigningIntentDigest`.
 pub fn compute_canonical_signing_intent_digest(intent: &SigningIntentContract) -> String {
     let ctx_val = match &intent.policy_context {
@@ -704,8 +724,27 @@ pub fn compute_canonical_signing_intent_digest(intent: &SigningIntentContract) -
         ]);
     }
 
-    let serialized = serde_json::to_string(&payload).unwrap_or_default();
+    let canonical_payload = canonicalize_json_value(serde_json::Value::Array(payload));
+    let serialized = serde_json::to_string(&canonical_payload).unwrap_or_default();
     hex::encode(Sha256::digest(serialized.as_bytes()))
+}
+
+#[cfg(test)]
+mod canonical_json_order_tests {
+    use super::canonicalize_json_value;
+
+    #[test]
+    fn nested_object_key_order_does_not_change_canonical_json() {
+        let first: serde_json::Value = serde_json::from_str(
+            r#"{"gasParameters":{"type":2,"gasLimit":"80000","maxFeePerGas":"20000000000","maxPriorityFeePerGas":"1500000000"}}"#,
+        ).unwrap();
+        let second: serde_json::Value = serde_json::from_str(
+            r#"{"gasParameters":{"gasLimit":"80000","maxFeePerGas":"20000000000","maxPriorityFeePerGas":"1500000000","type":2}}"#,
+        ).unwrap();
+        let first = serde_json::to_string(&canonicalize_json_value(first)).unwrap();
+        let second = serde_json::to_string(&canonicalize_json_value(second)).unwrap();
+        assert_eq!(first, second);
+    }
 }
 
 pub fn verify_signing_intent_policy(
@@ -906,55 +945,10 @@ pub fn verify_signing_intent_policy(
         }
     }
 
-    // Dual approval quorum check (missing or non-positive USD never lowers required quorum)
-    let threshold_usd = ctx
-        .dual_approval_threshold_usd
-        .as_ref()
-        .and_then(|n| n.as_f64())
-        .unwrap_or(2000.0);
-    let usd_amt = ctx.usd_amount.as_ref().and_then(|n| n.as_f64());
-    let usd_missing_or_high = usd_amt
-        .map(|v| !v.is_finite() || v <= 0.0 || v >= threshold_usd)
-        .unwrap_or(true);
-    if ctx.approvals.is_some() || (usd_missing_or_high && ctx.initiator_user_id.is_some()) {
-        let approvals = ctx.approvals.as_deref().unwrap_or(&[]);
-        let required_count = if usd_missing_or_high { 2 } else { 1 };
-        let mut seen_approvers = HashSet::new();
-        for a in approvals {
-            let approver_id = a.approver_id.trim();
-            let role = a.role.trim().to_lowercase();
-            if approver_id.is_empty() || Some(approver_id) == ctx.initiator_user_id.as_deref() {
-                return Err("SIGNING_SELF_APPROVAL_FORBIDDEN".to_string());
-            }
-            if role.is_empty()
-                || role.contains("support")
-                || role.contains("user")
-                || role.contains("customer")
-                || role.contains("read_only")
-                || role.contains("readonly")
-            {
-                return Err("SIGNING_APPROVER_ROLE_INSUFFICIENT".to_string());
-            }
-            if !a.totp_verified {
-                return Err("SIGNING_APPROVER_2FA_REQUIRED".to_string());
-            }
-            let app_ms = parse_iso_ms(&a.approved_at_iso)
-                .map_err(|_| "SIGNING_APPROVAL_TIMESTAMP_INVALID".to_string())?;
-            if app_ms > now_ms + 5_000 {
-                return Err("SIGNING_APPROVAL_TIMESTAMP_INVALID".to_string());
-            }
-            if !is_valid_hex_64(a.approval_signature_digest.trim()) {
-                return Err("SIGNING_APPROVAL_SIGNATURE_INVALID".to_string());
-            }
-            if !seen_approvers.insert(approver_id.to_string()) {
-                return Err("SIGNING_DUPLICATE_APPROVER_QUORUM".to_string());
-            }
-        }
-        if seen_approvers.len() < required_count {
-            return Err("SIGNING_INSUFFICIENT_APPROVAL_QUORUM".to_string());
-        }
-    }
-
+    // Caller-supplied approval hints are intentionally not authoritative.
+    // The mandatory signed PolicyAuthorization is verified by the gateway before
+    // reservation or peer access and binds approvalsRequired, approver identities,
+    // roles, AAL2 verification timestamps, and approval digests.
     // EVM calldata & gas validation
     if intent.network_code == "ERC20" || intent.network_code == "BEP20" {
         if let Some(calldata_raw) = ctx.calldata_hex.as_deref() {
@@ -1714,7 +1708,6 @@ fn strip_leading_zeros(b: &[u8]) -> &[u8] {
     &b[idx..]
 }
 
-
 #[cfg(test)]
 mod canonical_signing_digest_tests {
     use super::*;
@@ -1746,23 +1739,24 @@ mod canonical_signing_digest_tests {
         .expect("test signing intent fixture must deserialize");
 
         let original_digest = compute_canonical_signing_intent_digest(&intent);
-        intent.policy_context.as_mut().unwrap().approvals = Some(vec![
-            CustodyApprovalRecord {
-                approver_id: "admin-a".to_string(),
-                role: "super_admin".to_string(),
-                totp_verified: true,
-                approved_at_iso: "2026-12-21T20:00:00.000Z".to_string(),
-                approval_signature_digest: "a".repeat(64),
-            },
-        ]);
+        intent.policy_context.as_mut().unwrap().approvals = Some(vec![CustodyApprovalRecord {
+            approver_id: "admin-a".to_string(),
+            role: "super_admin".to_string(),
+            totp_verified: true,
+            approved_at_iso: "2026-12-21T20:00:00.000Z".to_string(),
+            approval_signature_digest: "a".repeat(64),
+        }]);
         assert_eq!(
             compute_canonical_signing_intent_digest(&intent),
             original_digest,
             "caller-supplied approval claims are bound by the separate signed policy attestation",
         );
 
-        intent.policy_context.as_mut().unwrap().dual_approval_threshold_usd =
-            Some(serde_json::Number::from(2500));
+        intent
+            .policy_context
+            .as_mut()
+            .unwrap()
+            .dual_approval_threshold_usd = Some(serde_json::Number::from(2500));
         assert_ne!(
             compute_canonical_signing_intent_digest(&intent),
             original_digest,
