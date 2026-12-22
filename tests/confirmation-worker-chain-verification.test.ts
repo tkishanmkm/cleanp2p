@@ -68,3 +68,7 @@ test('missing, unsupported, or mismatched stored thresholds fail closed before t
   assert.match(worker.slice(guard, rpc), /Stored confirmation threshold mismatch/);
   assert.match(worker.slice(guard, rpc), /continue;/);
 });
+
+test('Litecoin deposit verification is identified as UTXO evidence for the Didit transaction-screening contract', () => {
+  assert.match(worker, /verificationMethod: normNet === 'BTC' \|\| normNet === 'LTC'[\s\S]*?'UTXO_CANONICAL_TRANSACTION_AND_OUTPUT'/);
+});

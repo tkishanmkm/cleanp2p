@@ -76,3 +76,8 @@
 - The production P2P release gate remains closed (`new_p2p_trades_enabled=false`, `p2p_advertisements_enabled=false`). The system settings also retain `prevent_new_trades=true` and `prevent_new_ads=true`. LTC remains disabled in the asset-network registry.
 - The Supabase security advisor still reports 17 authenticated SECURITY DEFINER RPCs. A read-only review confirmed actor binding for user-facing calls (including admin identity, AAL2, trade participant, self-presence, own-device, own-appeal and own-block checks); these grants are required by the current client RPC contract and should not be revoked wholesale. Eight RLS-enabled/no-policy tables remain intentionally deny-all/service-only. The leaked-password warning remains intentionally unchanged under the existing account preference.
 - PostgreSQL 17 disposable rehearsal tests were invoked but all 37 were skipped because the connected Windows account belongs to the local Administrators group; PostgreSQL refuses to run its server under that token. This is not counted as a passing rehearsal.
+
+
+### 2026-12-22 KYT provider availability correction
+
+PublicAML's current `/v2/enrich` API is free and keyless; `KYT_SCREENING_API_KEY` is optional and only raises the rate limit. Published coverage is BTC/ETH/BSC/TRON (Solana labels only), not LTC. Didit managed screening lists LTC at USD 0.15 per screening, but there is no free recurring coverage after the account credit. GraphSense is open-source LTC analytics but requires a large self-hosted Spark/Cassandra stack and manual TagPacks, not a free-tier KYT feed. No live provider test has been run and `onchainScreening` remains source-locked false.

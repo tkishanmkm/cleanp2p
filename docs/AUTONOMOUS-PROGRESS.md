@@ -3776,3 +3776,14 @@ Next: record this browser verification in PR #113 and update its head by fast-fo
 - The connected Supabase tool catalog exposes no supported Auth config mutation action; do not use undocumented Management API/config paths. Remaining Auth warnings are owner/dashboard configuration items. An app-side HIBP k-anonymity password check is a separate possible free-tier enhancement, but does not replace the native Supabase Auth setting.
 - Current hosted run 61/62 on commit `62fdf275` passed PG17 35/35 before this exact MFA path file was renamed to service version `20261220074816`. The renamed migration/test path and updated reports are now pending final static validation, commit/push, PR update and hosted rerun.
 - Production Render remains on `main` SHA `445458fd1e053df2b6eb1213ad93d636576ac539`; PR #113 remains draft/unmerged. No app deployment, provider integration, Auth config or financial switch changed. Kill switch active and withdrawals/trades/ads/financial workers remain disabled.
+
+## 2026-12-22 ? KYT free-tier coverage correction
+
+- Rechecked current PublicAML official pages: `/v2/enrich` is free, keyless and has no paid tier. Anonymous address lookups are documented at 100 units/hour/IP; a free Basic Key raises this to 2,000 units/hour/key. `KYT_SCREENING_API_KEY` is optional for the current v2 aggregator; its absence on Render is a throughput issue, not a hard blocker.
+- PublicAML publishes BTC/ETH/BSC/TRON coverage (Solana labels only), not Litecoin. The application still uses server-verified chain evidence and fails closed on incomplete participant results. No clean live production screening test was sent.
+- Didit managed screening lists LTC at $0.15/screen; connected account credit is $10, but this is not a free recurring plan. Provider preference (Merkle Science) remains unverified, no live screening transaction was created, and LTC remains disabled.
+- GraphSense is MIT/open source and supports LTC, but its reference setup uses a Spark/Cassandra cluster with one master plus eight workers and manual TagPacks. Not viable on Render/Supabase free tiers and not a managed sanctions KYT feed.
+- No production configuration, Supabase migration, Render environment, provider setting, push or deployment was changed.
+
+
+Live read-only PublicAML keyless smoke test (2026-12-22): POST /v2/enrich using a published public sanctions fixture (Ethereum) returned score 100.0, CRITICAL, legal_status=sanction, label Lazarus Group without an API key. This verifies endpoint reachability and a known sanctions classification only; it does not verify clean-address behavior, LTC coverage, transaction-history completeness, or a production clean-deposit flow. No user wallet was queried and no funds or production settings were touched.

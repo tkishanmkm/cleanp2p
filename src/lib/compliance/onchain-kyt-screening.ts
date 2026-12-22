@@ -125,12 +125,12 @@ interface PublicAmlEntity {
 const SANCTIONS_CATEGORIES = new Set([
   'sanction',
   'sanctions',
+  'sanctioned',
   'ofac',
   'terrorism',
   'terrorist_financing',
   'csam',
-  'stolen_funds',
-  'ransomware',
+  'child_exploitation',
 ]);
 
 const HIGH_RISK_CATEGORIES = new Set([
@@ -142,6 +142,15 @@ const HIGH_RISK_CATEGORIES = new Set([
   'illicit_actor',
   'phishing',
   'hack',
+  'stolen_funds',
+  'ransomware',
+  'high_risk_exchange',
+  'hacked_exchange',
+  'seized_funds',
+  'high_risk_exposure',
+  'sanctions_exposure',
+  'high_risk_jurisdiction',
+  'gambling_unlicensed',
   'issuer-freeze-unattributed',
 ]);
 
@@ -608,12 +617,13 @@ export function evaluateKytRiskPolicy(
     return unavailable(providerName, 'KYT_INCOMPLETE_EVIDENCE');
   }
 
+  const sanctionsCategoryMatch = categories.some((category) => SANCTIONS_CATEGORIES.has(category));
   if (
     sanctioned ||
     issuerFrozen ||
     riskLevel === 'severe' ||
     riskLevel === 'critical' ||
-    categories.some((category) => SANCTIONS_CATEGORIES.has(category)) ||
+    sanctionsCategoryMatch ||
     (riskScore !== null && riskScore >= 90)
   ) {
     return {
@@ -621,9 +631,9 @@ export function evaluateKytRiskPolicy(
       outcome: 'BLOCKED',
       policyVersion: KYT_POLICY_VERSION,
       reasonCodes: [
-        ...(sanctioned ? ['SANCTIONS_MATCH'] : []),
+        ...(sanctioned || sanctionsCategoryMatch ? ['SANCTIONS_MATCH'] : []),
         ...(issuerFrozen ? ['TOKEN_ISSUER_FREEZE_MATCH'] : []),
-        ...(!sanctioned && !issuerFrozen ? ['SEVERE_ILLICIT_EXPOSURE'] : []),
+        ...(!sanctioned && !issuerFrozen && !sanctionsCategoryMatch ? ['SEVERE_ILLICIT_EXPOSURE'] : []),
       ],
       screeningId,
       riskScore,
@@ -703,16 +713,29 @@ function diditTransactionId(request: KytScreeningRequest, address: string): stri
 
 function diditRiskCategories(payload: Record<string, unknown>): string[] {
   const values: string[] = [];
+  const walletSanctioned = payload.wallet_sanctioned === true;
+  const normalizeCategory = (value: string): string => {
+    const category = value.trim().toLowerCase();
+    if (!walletSanctioned && ['sanction', 'sanctions', 'sanctioned', 'ofac'].includes(category)) {
+      return 'sanctions_exposure';
+    }
+    return category;
+  };
   const groups = [payload.risk_factors, payload.source_of_funds, payload.destination_of_funds];
+  if (typeof payload.dominant_risk_category === 'string' && payload.dominant_risk_category.trim()) {
+    values.push(normalizeCategory(payload.dominant_risk_category));
+  }
   for (const entries of groups) {
     if (!Array.isArray(entries)) continue;
     for (const entry of entries) {
       if (!isRecord(entry)) continue;
       const category = entry.category ?? entry.entity_subtype ?? entry.entity_type;
-      if (typeof category === 'string' && category.trim()) values.push(category.trim().toLowerCase());
+      if (typeof category === 'string' && category.trim()) values.push(normalizeCategory(category));
+      if (entry.is_high_risk === true) values.push('high_risk_exposure');
     }
   }
-  if (payload.sanctions_hit === true) values.push('sanctions');
+  if (walletSanctioned) values.push('sanctions');
+  else if (payload.sanctions_hit === true) values.push('sanctions_exposure');
   return [...new Set(values)].slice(0, 40);
 }
 
@@ -732,15 +755,33 @@ async function screenDiditLtcParticipant(
   const amountNative = parsedNativeAmount.decimal;
 
   const isPostTransferDeposit = request.direction === 'deposit' && Boolean(request.txHash);
-  if (isPostTransferDeposit && (
-    !request.transactionFocusAddress?.trim() ||
-    !normalizeTransactionHash(request.txHash) ||
-    !Number.isSafeInteger(request.blockNumber) ||
-    (request.blockNumber ?? 0) <= 0 ||
-    !request.blockHash?.trim() ||
-    !request.verifiedTransactionEvidence
-  )) {
-    return diditUnavailable( 'DIDIT_KYT_VERIFIED_TRANSACTION_EVIDENCE_REQUIRED');
+  if (isPostTransferDeposit) {
+    const evidence = request.verifiedTransactionEvidence;
+    const requestedParticipants = [...new Set((request.addresses?.length ? request.addresses : [request.address])
+      .map((value) => value.trim()).filter(Boolean))].sort();
+    const evidenceParticipants = [...new Set(evidence?.participantAddresses ?? [])].sort();
+    const evidenceMatches = Boolean(
+      evidence &&
+      evidence.verificationMethod === 'UTXO_CANONICAL_TRANSACTION_AND_OUTPUT' &&
+      normalizeTransactionHash(evidence.txHash) === normalizeTransactionHash(request.txHash) &&
+      evidence.blockNumber === request.blockNumber &&
+      evidence.blockHash.trim().toLowerCase() === request.blockHash?.trim().toLowerCase() &&
+      evidence.focusAddress === request.transactionFocusAddress?.trim() &&
+      (evidence.tokenContract ?? null) === (request.tokenContract ?? null) &&
+      requestedParticipants.length > 0 &&
+      requestedParticipants.length === evidenceParticipants.length &&
+      requestedParticipants.every((value, index) => value === evidenceParticipants[index])
+    );
+    if (
+      !request.transactionFocusAddress?.trim() ||
+      !normalizeTransactionHash(request.txHash) ||
+      !Number.isSafeInteger(request.blockNumber) ||
+      (request.blockNumber ?? 0) <= 0 ||
+      !/^[0-9a-f]{64}$/i.test(request.blockHash?.trim() ?? '') ||
+      !evidenceMatches
+    ) {
+      return diditUnavailable('DIDIT_KYT_VERIFIED_UTXO_EVIDENCE_MISMATCH');
+    }
   }
 
   const transactionId = diditTransactionId(request, address);
@@ -808,7 +849,11 @@ async function screenDiditLtcParticipant(
 
     const body: unknown = await response.json();
     if (!isRecord(body) || !Array.isArray(body.provider_results)) {
-      return diditUnavailable( 'DIDIT_KYT_MALFORMED_PROVIDER_RESPONSE');
+      return diditUnavailable('DIDIT_KYT_MALFORMED_PROVIDER_RESPONSE');
+    }
+    const customValues = isRecord(body.custom_values) ? body.custom_values : null;
+    if (customValues?.aml_screening_status !== 'COMPLETED') {
+      return diditUnavailable('DIDIT_KYT_SCREENING_NOT_COMPLETED');
     }
 
     const expectedResultType = isPostTransferDeposit ? 'TRANSACTION_SCREENING' : 'WALLET_SCREENING';
@@ -841,16 +886,22 @@ async function screenDiditLtcParticipant(
     if (score === null || score === undefined || !severity || severity === 'unknown') {
       return diditUnavailable( 'DIDIT_KYT_UNSCORABLE_PROVIDER_RESULT');
     }
-    if (typeof providerPayload.sanctions_hit !== 'boolean') {
-      return diditUnavailable( 'DIDIT_KYT_SANCTIONS_RESULT_MISSING');
+    const sanctionsHit = customValues.sanctions_hit;
+    const walletSanctioned = customValues.wallet_sanctioned;
+    if (typeof sanctionsHit !== 'boolean' || typeof walletSanctioned !== 'boolean') {
+      return diditUnavailable('DIDIT_KYT_SANCTIONS_RESULT_MISSING');
     }
+    if (typeof providerPayload.sanctions_hit === 'boolean' && providerPayload.sanctions_hit !== sanctionsHit) {
+      return diditUnavailable('DIDIT_KYT_SANCTIONS_RESULT_MISMATCH');
+    }
+    const riskPayload = { ...providerPayload, sanctions_hit: sanctionsHit, wallet_sanctioned: walletSanctioned };
 
     const normalized = evaluateKytRiskPolicy({
       riskLevel: severity,
       riskScore: score,
       riskScored: true,
-      sanctioned: providerPayload.sanctions_hit,
-      categories: diditRiskCategories(providerPayload),
+      sanctioned: walletSanctioned,
+      categories: diditRiskCategories(riskPayload),
       screeningId: typeof providerResult.uuid === 'string' ? providerResult.uuid : undefined,
     }, 'didit');
 
@@ -877,10 +928,12 @@ async function screenDiditLtcParticipant(
       policyVersion: DIDIT_KYT_POLICY_VERSION,
       providerContractVersion: DIDIT_KYT_CONTRACT_VERSION,
       reasonCodes: [...new Set(reasonCodes)],
-      warnings: isPostTransferDeposit ? ['DIDIT_EXACT_LTC_TRANSACTION_SCREENED'] : ['DIDIT_LTC_WALLET_SCREENED'],
+      warnings: [],
       partialEvidence: false,
       deprecatedEndpointDetected: false,
-      participantAddresses: [address],
+      participantAddresses: isPostTransferDeposit && request.addresses?.length
+        ? [...new Set(request.addresses.map((value) => value.trim()).filter(Boolean))]
+        : [address],
       rawResponseSha256,
       sanitizedEvidence: {
         provider: 'didit',
@@ -891,7 +944,8 @@ async function screenDiditLtcParticipant(
         blockchain: 'LTC',
         riskScore: score,
         severity,
-        sanctionsHit: providerPayload.sanctions_hit,
+        sanctionsHit,
+        walletSanctioned,
         riskCategories: diditRiskCategories(providerPayload),
         transactionHashMatched: isPostTransferDeposit,
         walletAddressMatched: !isPostTransferDeposit,
@@ -1026,6 +1080,13 @@ async function executeScreenOnchainOperationUncached(
   env: Readonly<Record<string, string | undefined>>,
   fetchImpl: typeof fetch,
 ): Promise<KytScreeningEvaluation> {
+  // Enforce the source-controlled production release interlock before provider
+  // dispatch. This applies equally to Litecoin's Didit adapter and PublicAML;
+  // provider environment flags are configuration, never release authorization.
+  if (!isProductionCapabilityReleased('onchainScreening', env)) {
+    return unavailable(env.KYT_PROVIDER_NAME?.trim() || 'kyt', 'ONCHAIN_SCREENING_RELEASE_DISABLED');
+  }
+
   if (!request.address?.trim() || !Number.isFinite(request.amountUsd) || request.amountUsd < 0) {
     return unavailable(env.KYT_PROVIDER_NAME?.trim() || 'publicaml', 'KYT_INVALID_REQUEST');
   }

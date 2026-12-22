@@ -580,7 +580,7 @@ async function executeConfirmationsWorker(): Promise<ConfirmationWorkerResult> {
             blockHash: blockHash ?? undefined,
             tokenContract: tokenContract ?? null,
             verifiedTransactionEvidence: {
-              verificationMethod: normNet === 'BTC'
+              verificationMethod: normNet === 'BTC' || normNet === 'LTC'
                 ? 'UTXO_CANONICAL_TRANSACTION_AND_OUTPUT'
                 : normNet === 'TRC20'
                   ? 'TRON_SOLIDITY_RECEIPT_AND_TRANSFER'

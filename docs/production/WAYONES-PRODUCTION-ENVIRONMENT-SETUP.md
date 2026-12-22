@@ -41,7 +41,7 @@
 | `ALCHEMY_WEBHOOK_SIGNING_KEY` | Raw-body HMAC verification key for Alchemy EVM deposit webhooks |
 | `ETH_RPC_URL`, `BSC_RPC_URL`, `BTC_RPC_URL`, `LTC_RPC_URL`, `TRON_FULLNODE_URL`, `TRON_SECONDARY_RPC_URL`, `TRON_API_KEY` | Primary & independent secondary RPC endpoints (`TRON_SECONDARY_RPC_URL` must use a distinct host for two-provider TRON quorum) |
 | `CUSTODY_SIGNER_ENDPOINT`, `CUSTODY_SIGNER_HMAC_SECRET`, `CUSTODY_SIGNER_KEY_ID` | External non-exportable HSM/KMS/MPC signing gateway credentials (never expose in `NEXT_PUBLIC_*`) |
-| `KYT_PROVIDER_NAME`, `KYT_SCREENING_API_URL`, `KYT_SCREENING_API_KEY` | Real on-chain KYT & sanctions screening vendor settings (`onchainScreening` remains false until active) |
+| `KYT_PROVIDER_NAME`, `KYT_SCREENING_API_URL`, optional `KYT_SCREENING_API_KEY` | PublicAML v2 KYT settings (keyless free API; optional free key increases rate limits; `onchainScreening` remains false until live verified) |
 | `ACCOUNT_DELETION_CLEANUP_SECRET`, `LEDGER_RECONCILIATION_SECRET`, `MARKET_PRICE_CRON_SECRET` | Separate high-entropy cron route bearer/HMAC credentials |
 
 ### Release Safety & Didit Final-Stage Flags

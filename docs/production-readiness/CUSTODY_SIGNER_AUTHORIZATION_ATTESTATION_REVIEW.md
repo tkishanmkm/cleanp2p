@@ -29,4 +29,4 @@
 ## 3. Unresolved External Integration Prerequisites
 
 - **Isolated Policy-Attestor Service Deployment:** No live isolated policy-attestor daemon/HSM holding the Ed25519 attestor key separately from the web app, worker runtime, and peers has been provisioned by the infrastructure owner (`CUSTODY_TRUSTED_ATTESTOR_PUBKEYS`).
-- **Live PublicAML / KYT Gate:** `PRODUCTION_FUNDS_CAPABILITIES.onchainScreening` remains `false`; `KYT_SCREENING_API_KEY` and commercial license readiness remain external prerequisites, and `SERVER_DB_VERIFIED` reflects the absence of vendor-signed PublicAML attestations.
+- **Live PublicAML / KYT Gate:** `PRODUCTION_FUNDS_CAPABILITIES.onchainScreening` remains `false`; a clean live PublicAML v2 verification and an acceptable provider assurance/SLA decision remain external prerequisites (the PublicAML API key is optional; Didit LTC screening is not free recurring), and `SERVER_DB_VERIFIED` reflects the absence of vendor-signed PublicAML attestations.

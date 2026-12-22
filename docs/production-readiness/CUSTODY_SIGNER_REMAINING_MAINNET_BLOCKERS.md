@@ -32,7 +32,7 @@ All identified code-level security defects in `wayones-custody-signer`, the Type
 
 ## 6. External PublicAML Commercial KYT Readiness
 - **Status:** `PRODUCTION_FUNDS_CAPABILITIES.onchainScreening` remains `false`.
-- **Required:** Verify commercial `KYT_SCREENING_API_KEY`, PublicAML endpoint terms/coverage (without enabling LTC), and honest `SERVER_DB_VERIFIED` trust assumptions before customer funds release.
+- **Required:** Verify PublicAML v2 live coverage/terms and a clean end-to-end screen; its API key is optional (free Basic Key only increases throughput), not a hard prerequisite. Confirm the lack of contractual SLA is acceptable; keep LTC disabled because Didit managed screening is not free recurring. Preserve honest `SERVER_DB_VERIFIED` trust assumptions.
 
 ## 7. Independent Third-Party Cryptographic & Penetration Audit
 - **Status:** Pinned `0xCarbon/DKLs23` `v0.6.2` (`beb6d3b066f870421e1707a22bd400b735e300d7`), `services/custody-signer`, `SealedPeerMessage`, mTLS transport, and multi-host operations have **not** undergone an independent third-party commercial security audit.
