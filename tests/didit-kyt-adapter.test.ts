@@ -70,9 +70,21 @@ test('approves only an exact live Litecoin provider screening result', () => {
   const result = evaluateDiditLtcTransactionResponse(response(), expected);
   assert.equal(result.decision, 'APPROVED');
   assert.equal(result.transactionRiskScore, 12);
+  assert.equal(result.transactionRiskLevel, 'low');
+  assert.equal(result.transactionDecision, 'allow');
   assert.equal(result.screeningId, 'd2a00000-0000-4000-8000-000000000002');
   assert.equal(result.transactionScreeningReference, 'd2a00000-0000-4000-8000-000000000001');
   assert.equal(result.transactionBlockNumber, expected.blockNumber);
+});
+
+test('normalizes Didit transaction states to database decision vocabulary', () => {
+  const review = evaluateDiditLtcTransactionResponse(response({
+    status: 'IN_REVIEW', custom_values: { aml_screening_status: 'PENDING' },
+  }), expected);
+  assert.equal(review.transactionDecision, 'review');
+
+  const declined = evaluateDiditLtcTransactionResponse(response({ status: 'DECLINED' }), expected);
+  assert.equal(declined.transactionDecision, 'block');
 });
 
 test('transaction APPROVED without provider screening fails closed', () => {
