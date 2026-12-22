@@ -48,8 +48,8 @@ jobs:
           mkdir -p /tmp/wayones-softhsm/tokens
           printf 'directories.tokendir = /tmp/wayones-softhsm/tokens\nobjectstore.backend = file\nlog.level = ERROR\n' > "$SOFTHSM2_CONF"
           softhsm2-util --init-token --free --label "$WAYONES_PKCS11_TOKEN_LABEL" --so-pin 87654321 --pin "$WAYONES_PKCS11_USER_PIN"
-          pkcs11-tool --module "$WAYONES_PKCS11_MODULE" --token-label "$WAYONES_PKCS11_TOKEN_LABEL" --login --pin "$WAYONES_PKCS11_USER_PIN" --keygen --key-type AES:32 --id "$WAYONES_PKCS11_OBJECT_ID_HEX" --label wayones-ci-share-kek --usage-decrypt --sensitive
-          TOKEN_SERIAL="$(softhsm2-util --show-slots | awk -v label="$WAYONES_PKCS11_TOKEN_LABEL" 'tolower($0) ~ /token label:/ && index(tolower($0), tolower(label)) { found=1; next } found && tolower($0) ~ /serial number:/ { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }')"
+          pkcs11-tool --module "$WAYONES_PKCS11_MODULE" --token-label "$WAYONES_PKCS11_TOKEN_LABEL" --login --pin "$WAYONES_PKCS11_USER_PIN" --keygen --key-type AES:32 --id "$WAYONES_PKCS11_OBJECT_ID_HEX" --label wayones-ci-share-kek --usage-decrypt --sensitive --allowed-mechanisms AES-GCM
+          TOKEN_SERIAL="$(softhsm2-util --show-slots | awk -v label="$WAYONES_PKCS11_TOKEN_LABEL" 'tolower($0) ~ /label:/ && index(tolower($0), tolower(label)) { found=1; next } found && tolower($0) ~ /serial number:/ { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }')"
           test -n "$TOKEN_SERIAL"
           echo "WAYONES_PKCS11_TOKEN_SERIAL=$TOKEN_SERIAL" >> "$GITHUB_ENV"
           pkcs11-tool --module "$WAYONES_PKCS11_MODULE" --token-label "$WAYONES_PKCS11_TOKEN_LABEL" --login --pin "$WAYONES_PKCS11_USER_PIN" --list-objects
