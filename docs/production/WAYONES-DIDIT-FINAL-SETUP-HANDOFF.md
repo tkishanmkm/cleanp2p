@@ -3,7 +3,9 @@
 **Date:** 2026-12-16  
 **Source & Precedence:** Reconciles `docs/production/22-didit-only-environment-setup-20261215.md` and `src/app/api/webhooks/didit/route.ts` with current test results.
 
-> **Important:** Per owner instruction and Gate 9, `WAYONES_DISABLE_DIDIT_KYC` MUST remain `'true'` until every external Didit Console configuration and live signed webhook verification test below succeeds.
+> **SUPERSEDED — DO NOT FOLLOW THIS CHECKLIST FOR CURRENT PRODUCTION SETUP.** This 2026-12-16 handoff contains stale Didit application/workflow identifiers, pricing/balance observations, environment-variable names and callback assumptions. The current source of truth is [`DIDIT_GOGOANIM_OWNER_CONFIGURATION.md`](../production-readiness/DIDIT_GOGOANIM_OWNER_CONFIGURATION.md) for the account-specific owner steps and [`DIDIT_LTC_KYT_IMPLEMENTATION_2026-12-22.md`](../production-readiness/DIDIT_LTC_KYT_IMPLEMENTATION_2026-12-22.md) for Litecoin transaction screening gates. Do not copy identifiers or env names from this historical handoff. Keep Didit KYC disabled until the current guide's data-minimization, signed sandbox webhook, candidate deployment and DB prerequisites are verified. Keep LTC deposit credit blocked until live transaction screening and end-to-end credit-gate verification pass. The USD 0.70/session identity-verification ceiling does **not** include separately billed KYT lookups.
+
+> **Historical note:** Per owner instruction and Gate 9, `WAYONES_DISABLE_DIDIT_KYC` MUST remain `'true'` until every external Didit Console configuration and live signed webhook verification test below succeeds.
 
 ---
 
