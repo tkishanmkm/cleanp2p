@@ -74,6 +74,10 @@ jobs:
             tests/custody-signer-kyt-tron-quorum.test.ts \
             tests/custody-chain-signing-psbt-evm-tron.test.ts \
             tests/custody-attack-and-kyt-rehearsal.test.ts
+      - name: Run Didit Litecoin KYT and database credit-gate contracts
+        run: |
+          npm run test:didit-kyt
+          node --test tests/litecoin-deposit-credit-safety-gate.test.mjs tests/kyt-deposit-credit-gate.test.mjs
       - name: Run disposable PostgreSQL 17 custody durability, approvals & rollback rehearsal
         run: node --test tests/rehearsal-mainnet-custody-signer.pg17.mjs
       - name: Run disposable PostgreSQL 17 Didit KYC reservation concurrency and privilege rehearsal
