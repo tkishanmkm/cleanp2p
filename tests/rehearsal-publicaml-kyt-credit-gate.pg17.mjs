@@ -55,12 +55,18 @@ test('disposable PostgreSQL 17: PublicAML KYT audit, UTXO multi-sender credit, d
   const depositG = 'abababab-abab-4bab-8bab-abababababab';
   const depositH = '12121212-1212-4212-8212-121212121212';
   const depositI = '13131313-1313-4313-8313-131313131313';
+  const depositL = '16161616-1616-4616-8616-161616161616';
+  const depositM = '17171717-1717-4717-8717-171717171717';
   const txA = '0x' + 'a'.repeat(64);
   const txB = '0x' + 'b'.repeat(64);
   const txF = '0x' + 'f'.repeat(64);
   const txG = '0x' + '9'.repeat(64);
   const txH = '0x' + '8'.repeat(64);
   const txI = '0x' + '7'.repeat(64);
+  const txL = '0x' + '1'.repeat(64);
+  const txM = '0x' + '2'.repeat(64);
+  const ltcAddress = 'ltc1qdiditverifieddestination0000000000000000000000000000000000000';
+  const ltcSource = 'ltc1qdiditsource000000000000000000000000000000000000000000000000000';
   const sourceA = 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE';
   const sourceB = 'bc1qsourceaddress0000000000000000000000000';
 
@@ -95,8 +101,10 @@ test('disposable PostgreSQL 17: PublicAML KYT audit, UTXO multi-sender credit, d
       "CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.role', true), ''), current_user::text) $$;",
       'CREATE TABLE auth.users (id uuid PRIMARY KEY);',
       'CREATE TABLE public.assets (code text PRIMARY KEY, name text NOT NULL, decimals integer NOT NULL, is_enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());',
+      'CREATE TABLE public.system_settings (key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());',
+      'GRANT SELECT ON public.system_settings TO service_role;',
       'CREATE TABLE public.deposits (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), chain text NOT NULL, token_symbol text NOT NULL, tx_hash text NOT NULL, amount numeric NOT NULL, from_address text NOT NULL, to_address text, status text, output_index integer NOT NULL DEFAULT 0, block_number bigint, block_hash text, asset text NOT NULL DEFAULT \'USDT\', created_at timestamptz NOT NULL DEFAULT now());',
-      'CREATE TABLE public.onchain_deposits (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), tx_hash text NOT NULL, network text NOT NULL, asset_symbol text NOT NULL, address text NOT NULL, amount numeric NOT NULL, status text NOT NULL DEFAULT \'PENDING\', output_index integer NOT NULL DEFAULT 0, to_address text, block_number bigint, block_hash text, confirmation_worker_id text, confirmation_lease_expires_at timestamptz, updated_at timestamptz DEFAULT now(), asset text NOT NULL DEFAULT \'USDT\');',
+      'CREATE TABLE public.onchain_deposits (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id), tx_hash text NOT NULL, network text NOT NULL, asset_symbol text NOT NULL, address text NOT NULL, amount numeric NOT NULL, status text NOT NULL DEFAULT \'PENDING\', output_index integer NOT NULL DEFAULT 0, to_address text, block_number bigint, block_hash text, confirmation_worker_id text, confirmation_lease_expires_at timestamptz, updated_at timestamptz DEFAULT now(), asset text NOT NULL DEFAULT \'USDT\', network_code text, asset_code text);',
     ].join('\n'));
 
     await pool.query("INSERT INTO auth.users(id) VALUES ($1), ($2)", [userA, userB]);
@@ -146,6 +154,10 @@ test('disposable PostgreSQL 17: PublicAML KYT audit, UTXO multi-sender credit, d
 
     const hardenedKytMigration = readFileSync('supabase/migrations/20261221140000_harden_kyt_sql_evidence_quality_gates.sql', 'utf8');
     await pool.query(hardenedKytMigration);
+    const ltcGuardMigration = readFileSync('supabase/migrations/20261222062441_disable_ltc_onchain_deposit_credit.sql', 'utf8');
+    await pool.query(ltcGuardMigration);
+    const diditLtcReleaseMigration = readFileSync('supabase/migrations/20261222190000_allow_didit_ltc_kyt_behind_flag.sql', 'utf8');
+    await pool.query(diditLtcReleaseMigration);
     await pool.query("CREATE TRIGGER trg_guard_custody_signer_ops_fresh_approved_kyt BEFORE INSERT ON public.custody_signer_operations FOR EACH ROW EXECUTE FUNCTION public.guard_custody_signer_operation_requires_fresh_approved_kyt()");
 
 
@@ -165,6 +177,62 @@ test('disposable PostgreSQL 17: PublicAML KYT audit, UTXO multi-sender credit, d
 
     const client = await pool.connect();
     try {
+      const diditFlag = await pool.query("SELECT value FROM public.system_settings WHERE key='didit_ltc_kyt_enabled'");
+      assert.equal(diditFlag.rows[0].value, false);
+      const settingPrivileges = await pool.query("SELECT has_table_privilege('service_role','public.system_settings','SELECT') AS service_select, has_table_privilege('anon','public.system_settings','SELECT') AS anon_select");
+      assert.deepEqual(settingPrivileges.rows[0], { service_select: true, anon_select: false });
+
+      await pool.query("UPDATE public.assets SET is_enabled=true WHERE code='LTC'");
+      await pool.query("UPDATE public.asset_networks SET is_enabled=true, is_deposit_enabled=true WHERE asset_code='LTC' AND network_code='LTC'");
+      await assert.rejects(
+        pool.query(
+          "INSERT INTO public.onchain_deposits(id,user_id,tx_hash,network,asset_symbol,address,amount,status,output_index,to_address,block_number,block_hash,asset,network_code,asset_code) VALUES ($1,$2,$3,'LTC','LTC',$4,0.25,'PENDING',0,$4,2800000,$5,'LTC','LTC','LTC')",
+          [depositL,userA,txL,ltcAddress,'3'.repeat(64)],
+        ),
+        /LTC_ONCHAIN_DEPOSITS_DISABLED/,
+      );
+
+      await pool.query("UPDATE public.system_settings SET value='true'::jsonb, updated_at=now() WHERE key='didit_ltc_kyt_enabled'");
+      const insertLtcPending = async (id, txHash, blockHash) => {
+        await pool.query(
+          "INSERT INTO public.onchain_deposits(id,user_id,tx_hash,network,asset_symbol,address,amount,status,output_index,to_address,block_number,block_hash,asset,network_code,asset_code) VALUES ($1,$2,$3,'LTC','LTC',$4,0.25,'PENDING',0,$4,2800000,$5,'LTC','LTC','LTC')",
+          [id,userA,txHash,ltcAddress,blockHash],
+        );
+        await pool.query(
+          "INSERT INTO public.deposits(id,user_id,chain,token_symbol,tx_hash,amount,from_address,to_address,status,output_index,block_number,block_hash,asset) VALUES ($1,$2,'LTC','LTC',$3,0.25,$4,$5,'pending',0,2800000,$6,'LTC')",
+          [id,userA,txHash,ltcSource,ltcAddress,blockHash],
+        );
+      };
+      const insertDiditEvidence = async ({ id, txHash, blockHash, riskScore, riskLevel, transactionDecision, decision, outcome, reasonCode, suffix }) => {
+        await withRole(client, 'service_role', '', () => client.query(
+          "INSERT INTO public.onchain_kyt_screenings(operation_type,operation_id,user_id,direction,network_code,asset_code,counterparty_addresses,participant_addresses,tx_hash,provider_name,decision,canonical_outcome,reason_codes,screening_reference,transaction_screening_reference,risk_score,transaction_risk_score,transaction_risk_level,transaction_decision,transaction_block_number,transaction_focus_address,block_hash,raw_response_sha256,policy_version,provider_contract_version,warnings,partial_evidence,deprecated_endpoint_detected,expires_at,evaluated_at,token_contract) VALUES ('deposit',$1,$2,'deposit','LTC','LTC',ARRAY[$3],ARRAY[$4,$3],$5,'didit',$6,$7,ARRAY[$8],$9,$10,$11,$11,$12,$13,2800000,$4,$14,$15,'didit-ltc-kyt-2026-12-22','didit-managed-crypto-screening-2026-12-17',ARRAY[]::text[],false,false,now()+interval '5 minutes',now(),NULL)",
+          [id,userA,ltcSource,ltcAddress,txHash,decision,outcome,reasonCode,'didit-screen-'+suffix,'didit-tx-'+suffix,riskScore,riskLevel,transactionDecision,blockHash,'e'.repeat(64)],
+        ));
+      };
+
+      const diditBlockHash = '3'.repeat(64);
+      await insertLtcPending(depositL,txL,diditBlockHash);
+      await insertDiditEvidence({
+        id:depositL,txHash:txL,blockHash:diditBlockHash,riskScore:12,riskLevel:'low',
+        transactionDecision:'allow',decision:'APPROVED',outcome:'APPROVED',reasonCode:'DIDIT_KYT_CLEAR',suffix:'approved',
+      });
+      await pool.query("UPDATE public.onchain_deposits SET status='CONFIRMED' WHERE id=$1",[depositL]);
+      await pool.query("UPDATE public.deposits SET status='confirmed' WHERE id=$1",[depositL]);
+      const diditConfirmed = await pool.query("SELECT od.status AS onchain_status, d.status AS deposit_status FROM public.onchain_deposits od JOIN public.deposits d ON d.id=od.id WHERE od.id=$1",[depositL]);
+      assert.equal(diditConfirmed.rows[0].onchain_status,'CONFIRMED');
+      assert.equal(diditConfirmed.rows[0].deposit_status,'confirmed');
+
+      const reviewBlockHash = '4'.repeat(64);
+      await insertLtcPending(depositM,txM,reviewBlockHash);
+      await insertDiditEvidence({
+        id:depositM,txHash:txM,blockHash:reviewBlockHash,riskScore:55,riskLevel:'medium',
+        transactionDecision:'review',decision:'MANUAL_REVIEW',outcome:'REVIEW',reasonCode:'DIDIT_KYT_ELEVATED_RISK',suffix:'review',
+      });
+      await assert.rejects(
+        pool.query("UPDATE public.onchain_deposits SET status='CONFIRMED' WHERE id=$1",[depositM]),
+        /STAGE6_KYT_BLOCK_HASH_OR_EXPIRY_GATE_FAILED|ONCHAIN_KYT_APPROVAL_REQUIRED/,
+      );
+
       const signerScreening = await withRole(client, 'service_role', '', () => client.query(
         "INSERT INTO public.onchain_kyt_screenings(operation_type,operation_id,user_id,direction,network_code,asset_code,counterparty_addresses,provider_name,decision,canonical_outcome,screening_reference,raw_response_sha256,policy_version,provider_contract_version,warnings,partial_evidence,deprecated_endpoint_detected,expires_at,evaluated_at) VALUES ('withdrawal',$1,$2,'withdrawal','TRC20','USDT',ARRAY['T-DEST-SIGN'],'publicaml','APPROVED','APPROVED','req-signer-good',$3,'publicaml-policy-test-v1','publicaml-contract-test-v1',ARRAY[]::text[],false,false,now()+interval '5 minutes',now()) RETURNING id",
         ['14141414-1414-4414-8414-141414141414',userA,'c'.repeat(64)],
