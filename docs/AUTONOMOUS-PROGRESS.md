@@ -3831,3 +3831,12 @@ Live read-only PublicAML keyless smoke test (2026-12-22): POST /v2/enrich using 
 - Decision: no candidate currently proves the exact combination of opaque AES-GCM custody operations and hardware-backed Ed25519 signing. SoftHSM2 is only a possible test harness, not production HSM. Do not write an adapter against assumed TPM capabilities.
 - Added docs/production-readiness/HARDWARE_PROVIDER_CANDIDATE_ASSESSMENT_20261222.md with candidate matrix, evidence limits, references and release impact.
 - No package install, key generation, TPM mutation/reboot, secrets, production DB/config, DKG, push or deploy. Custody/Policy Attestor remain NOT MAINNET READY; release interlocks stay intact.
+
+## 2026-12-22 - PKCS#11 / SoftHSM adapter integration decision
+
+- Inspected actual share-store and peer-state call paths. Current ShareKek owns raw [u8;32], derives HKDF subkeys in process, and RustCrypto AES-GCM encrypts/decrypts in process. PeerDaemonState owns a concrete ShareKek. A PKCS#11 unwrap-to-bytes adapter would not satisfy opaque custody.
+- Confirmed cryptoki is a plausible Apache-2.0 Rust PKCS#11 wrapper and its docs describe SoftHSM2 as its development/CI test token. SoftHSM2 is software-only. Published mechanism matrix reports AES-GCM and Ed25519 support, but exact installed build/mechanism/key-attribute checks are still required.
+- No SoftHSM2 / pkcs11-tool / p11-kit / OpenSSL binary is installed. No packages or tokens were installed/initialized. Did not add a fake/mock adapter and call it tested.
+- Added docs/production-readiness/PKCS11_SOFTHSM_TEST_ADAPTER_DECISION_20261222.md. Safe design requires a provider trait at the share persistence boundary; the token must perform HKDF + AES-GCM without exporting KEK/subkey. Policy Attestor needs a separate token-backed Ed25519 signing interface.
+- Ran cargo test --locked: library tests passed 4/4; binary 0 tests; integration suite started (13 tests declared), six printed passing, but process remained running without further output. Full suite result is INCOMPLETE/UNVERIFIED; no full-suite pass claimed.
+- No production code/config/DB/secret change, no key/token initialization, DKG, push or deployment. Production custody and attestor interlocks remain closed.
