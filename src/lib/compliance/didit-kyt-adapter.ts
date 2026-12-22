@@ -170,8 +170,14 @@ export function evaluateDiditLtcTransactionResponse(
   // from request parties. Bind the response to the exact wallet being screened.
   const paymentMethods = Array.isArray(rawRecord.payment_methods) ? rawRecord.payment_methods : [];
   const focusAddress = expected.focusAddress.trim();
+  // Both deposit and withdrawal post-transfer screening must be bound to
+  // the destination side of the transfer, not merely any participant wallet.
+  // Match Didit's documented response fields exactly.
   const hasExpectedWallet = paymentMethods.some((item) =>
-    isRecord(item) && typeof item.account_id === 'string' &&
+    isRecord(item) &&
+    String(item.role ?? '').toUpperCase() === 'DESTINATION' &&
+    String(item.payment_method_type ?? '').toLowerCase() === 'crypto_wallet' &&
+    typeof item.account_id === 'string' &&
     (/^ltc1/i.test(focusAddress)
       ? item.account_id.trim().toLowerCase() === focusAddress.toLowerCase()
       : item.account_id.trim() === focusAddress),
@@ -248,7 +254,8 @@ export function evaluateDiditLtcTransactionResponse(
     transactionScreeningReference: transactionReference,
     transactionRiskScore: score,
     transactionRiskLevel: rawSeverity === 'UNKNOWN' ? 'none' : rawSeverity.toLowerCase() as DiditKytRiskLevel,
-    transactionDecision: 'allow',
+    transactionDecision: decision === 'APPROVED' ? 'allow'
+      : decision === 'MANUAL_REVIEW' ? 'review' : 'block',
     transactionBlockNumber: expected.blockNumber,
     transactionFocusAddress: focusAddress,
     reasonCodes: reasons,
