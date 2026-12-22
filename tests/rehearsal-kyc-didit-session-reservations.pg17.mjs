@@ -69,7 +69,9 @@ test('disposable PostgreSQL 17 Didit reservation: serialization, lease fencing, 
   async function withRole(role, fn) {
     const client = await pool.connect();
     try {
+      if (!['service_role', 'anon'].includes(role)) throw new Error('Unsupported rehearsal role');
       await client.query('BEGIN');
+      await client.query(`SET LOCAL ROLE ${role}`);
       await client.query("SELECT set_config('request.jwt.claim.role', $1, true)", [role]);
       const value = await fn(client);
       await client.query('COMMIT');
