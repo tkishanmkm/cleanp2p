@@ -304,7 +304,6 @@ async function resolveTronHotWalletPrivateKey(): Promise<string> {
 export interface SweeperSignerOptions {
   signerProvider?: NonExportableSignerProvider;
   attestorClient?: PolicyAttestorClient;
-  kytScreeningId?: string | null;
 }
 
 export interface SweepKytMetadata {
@@ -339,19 +338,9 @@ function extractTronIntentMetadata(
   return undefined;
 }
 
-async function resolveSweepKytMetadata(
-  sweepId: string,
-  explicitKytScreeningId?: string | null,
-): Promise<SweepKytMetadata> {
-  const direct = typeof explicitKytScreeningId === 'string' ? explicitKytScreeningId.trim() : '';
-  if (direct) {
-    return {
-      screeningId: direct,
-      evaluatedAtIso: new Date().toISOString(),
-      policyVersion: 'stage7-v1',
-    };
-  }
-
+async function resolveSweepKytMetadata(sweepId: string): Promise<SweepKytMetadata> {
+  // Never trust a caller-supplied screening ID: it is only a reference, not proof
+  // that the exact deposit still has a fresh, persisted, approved KYT decision.
   const { data: sweepOp, error: sweepErr } = await supabaseAdmin
     .from('sweep_operations')
     .select('deposit_id')
@@ -360,35 +349,111 @@ async function resolveSweepKytMetadata(
 
   if (sweepErr || !sweepOp?.deposit_id) {
     throw new Error(
-      'CUSTODY_SIGNING_KYT_NOT_APPROVED: Unable to correlate sweep operation with an approved KYT deposit screening.',
+      'CUSTODY_SIGNING_KYT_NOT_APPROVED: Unable to correlate sweep operation with its deposit.',
     );
   }
 
+  const depositId = String(sweepOp.deposit_id);
+  const { data: deposit, error: depositErr } = await supabaseAdmin
+    .from('onchain_deposits')
+    .select('id, user_id, network, asset_symbol, tx_hash, block_number, to_address, block_hash')
+    .eq('id', depositId)
+    .maybeSingle();
+
+  if (
+    depositErr ||
+    !deposit?.user_id ||
+    !deposit.network ||
+    !deposit.asset_symbol ||
+    !deposit.tx_hash ||
+    !deposit.to_address ||
+    !deposit.block_hash ||
+    !Number.isSafeInteger(Number(deposit.block_number))
+  ) {
+    throw new Error(
+      'CUSTODY_SIGNING_KYT_NOT_APPROVED: Canonical deposit identity or chain proof is incomplete.',
+    );
+  }
+
+  // Read the newest row regardless of decision. Filtering to APPROVED here would
+  // let an older approval survive a later REVIEW/BLOCKED/UNAVAILABLE assessment.
   const { data: screening, error: screeningErr } = await supabaseAdmin
     .from('onchain_kyt_screenings')
-    .select('id, screening_reference, canonical_outcome, evaluated_at, expires_at, policy_version')
+    .select('id, screening_reference, decision, canonical_outcome, evaluated_at, expires_at, policy_version, user_id, network_code, asset_code, tx_hash, transaction_screening_reference, transaction_risk_score, transaction_decision, transaction_block_number, transaction_focus_address, block_hash, raw_response_sha256, warnings, partial_evidence, deprecated_endpoint_detected, participant_addresses, sanitized_evidence')
     .eq('operation_type', 'deposit')
-    .eq('operation_id', String(sweepOp.deposit_id))
-    .eq('decision', 'APPROVED')
+    .eq('operation_id', depositId)
     .order('evaluated_at', { ascending: false })
     .limit(1)
     .maybeSingle();
 
-  const resolved = String(screening?.id || screening?.screening_reference || '').trim();
-  const canonicalOk = !screening?.canonical_outcome || screening.canonical_outcome === 'APPROVED';
   const nowMs = Date.now();
   const evalMs = screening?.evaluated_at ? Date.parse(String(screening.evaluated_at)) : Number.NaN;
-  const freshOk = Number.isFinite(evalMs) && nowMs - evalMs >= -60_000 && nowMs - evalMs <= 15 * 60_000;
-  const notExpired = Boolean(screening?.expires_at && Date.parse(String(screening.expires_at)) > nowMs);
-  if (screeningErr || !resolved || !canonicalOk || !freshOk || !notExpired) {
+  const expiryMs = screening?.expires_at ? Date.parse(String(screening.expires_at)) : Number.NaN;
+  const evidence = screening?.sanitized_evidence && typeof screening.sanitized_evidence === 'object'
+    ? screening.sanitized_evidence as Record<string, unknown>
+    : {};
+  const warnings = Array.isArray(screening?.warnings) ? screening.warnings : null;
+  const participants = Array.isArray(screening?.participant_addresses) ? screening.participant_addresses : [];
+  const responseHash = String(screening?.raw_response_sha256 || '').trim();
+  const providerReference = String(screening?.screening_reference || '').trim();
+  const transactionReference = String(screening?.transaction_screening_reference || '').trim();
+  const expectedVerificationMethod = ['UTXO_CANONICAL_TRANSACTION_AND_OUTPUT', 'TRON_SOLIDITY_RECEIPT_AND_TRANSFER', 'EVM_CANONICAL_RECEIPT_AND_TRANSFER'];
+  const completeChainEvidence =
+    evidence.sweepAddressRiskRefresh === true &&
+    evidence.transactionEvidenceParticipantsComplete === true &&
+    typeof evidence.transactionEvidenceDigest === 'string' &&
+    /^[a-f0-9]{64}$/i.test(evidence.transactionEvidenceDigest) &&
+    expectedVerificationMethod.includes(String(evidence.transactionVerificationMethod || ''));
+  const rawDepositNetwork = String(deposit.network).toUpperCase().trim();
+  const expectedKytNetwork = rawDepositNetwork === 'ETHEREUM'
+    ? 'ETH'
+    : rawDepositNetwork === 'BINANCE' || rawDepositNetwork === 'BSC'
+      ? 'BEP20'
+      : rawDepositNetwork === 'TRON'
+        ? 'TRC20'
+        : rawDepositNetwork;
+  const exactDepositBinding =
+    String(screening?.user_id || '') === String(deposit.user_id) &&
+    String(screening?.network_code || '').toUpperCase() === expectedKytNetwork &&
+    String(screening?.asset_code || '').toUpperCase() === String(deposit.asset_symbol).toUpperCase() &&
+    String(screening?.tx_hash || '').toLowerCase() === String(deposit.tx_hash).toLowerCase() &&
+    Number(screening?.transaction_block_number) === Number(deposit.block_number) &&
+    String(screening?.transaction_focus_address || '').toLowerCase() === String(deposit.to_address).toLowerCase() &&
+    String(screening?.block_hash || '').toLowerCase() === String(deposit.block_hash).toLowerCase();
+  const freshAndUnexpired =
+    Number.isFinite(evalMs) && nowMs - evalMs >= -60_000 && nowMs - evalMs <= 15 * 60_000 &&
+    Number.isFinite(expiryMs) && expiryMs > nowMs;
+  const providerEvidenceComplete =
+    providerReference.length > 0 &&
+    /^[a-f0-9]{64}$/i.test(responseHash) &&
+    transactionReference.length > 0 &&
+    Number.isFinite(Number(screening?.transaction_risk_score)) &&
+    screening?.transaction_decision === 'allow' &&
+    warnings !== null && warnings.length === 0 &&
+    screening?.partial_evidence === false &&
+    screening?.deprecated_endpoint_detected === false &&
+    participants.length > 0 && participants.length <= 100 &&
+    completeChainEvidence;
+
+  if (
+    screeningErr ||
+    !screening?.id ||
+    screening.decision !== 'APPROVED' ||
+    screening.canonical_outcome !== 'APPROVED' ||
+    !String(screening.policy_version || '').trim() ||
+    !exactDepositBinding ||
+    !freshAndUnexpired ||
+    !providerEvidenceComplete
+  ) {
     throw new Error(
-      'CUSTODY_SIGNING_KYT_NOT_APPROVED: No fresh approved KYT screening decision exists for this deposit sweep.',
+      'CUSTODY_SIGNING_KYT_NOT_APPROVED: Latest persisted KYT decision is missing, stale, incomplete, or not approved for this exact deposit.',
     );
   }
+
   return {
-    screeningId: resolved,
-    evaluatedAtIso: String(screening!.evaluated_at),
-    policyVersion: String(screening!.policy_version || 'stage7-v1'),
+    screeningId: String(screening.id),
+    evaluatedAtIso: String(screening.evaluated_at),
+    policyVersion: String(screening.policy_version),
   };
 }
 
@@ -1121,7 +1186,7 @@ export async function fundGasForAddress(
   // Step 8: Sign transaction and compute deterministic hash
   let signedTxHex: string;
   if (remoteSigner) {
-    const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
+    const kytMeta = await resolveSweepKytMetadata(sweepId);
     const custodyNetwork: SupportedCustodyNetwork = chainId === 56 ? 'BEP20' : 'ERC20';
     const effectiveFeeCap = (maxFeePerGas ?? priorityGasPrice) * fundingTxGasLimit;
     const intent: SigningIntentContract = {
@@ -1461,7 +1526,7 @@ export async function fundTronGasForAddress(
   let deterministicTxHash: string;
   try {
     if (remoteSigner) {
-      const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
+      const kytMeta = await resolveSweepKytMetadata(sweepId);
       const tronMetadata = extractTronIntentMetadata(txObj, '0');
       const intent: SigningIntentContract = {
         operationId: `gas-${sweepId}`,
@@ -1860,7 +1925,7 @@ export async function delegateEnergyFromPool(
   let deterministicTxHash;
   try {
     if (remoteSigner) {
-      const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
+      const kytMeta = await resolveSweepKytMetadata(sweepId);
       const tronMetadata = extractTronIntentMetadata(delegationTxObj, '0');
       const intent: SigningIntentContract = {
         operationId: `del-${sweepId}`,
@@ -2102,7 +2167,7 @@ export async function undelegateEnergyToPool(
 
     try {
       if (remoteSigner) {
-        const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
+        const kytMeta = await resolveSweepKytMetadata(sweepId);
         const tronMetadata = extractTronIntentMetadata(undelegationTxObj, '0');
         const intent: SigningIntentContract = {
           operationId: `undel-${sweepId}`,
@@ -2502,7 +2567,7 @@ export async function sweepTronDepositAddress(
     let signedTx: any;
     let deterministicTxHash: string;
     if (remoteSigner) {
-      const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
+      const kytMeta = await resolveSweepKytMetadata(sweepId);
       const tronMetadata = extractTronIntentMetadata(triggerTx.transaction, '30000000');
       const intent: SigningIntentContract = {
         operationId: `sweep-${sweepId}`,
@@ -2977,7 +3042,7 @@ export async function sweepBtcDepositAddress(
     let deterministicTxHash: string;
     let rawTxHex: string;
     if (remoteSigner) {
-      const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
+      const kytMeta = await resolveSweepKytMetadata(sweepId);
       const btcScriptHex = bitcoin.address
         .toOutputScript(btcChildAddress, bitcoin.networks.bitcoin)
         .toString('hex');
@@ -3334,7 +3399,7 @@ export async function sweepLtcDepositAddress(
     let deterministicTxHash: string;
     let rawTxHex: string;
     if (remoteSigner) {
-      const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
+      const kytMeta = await resolveSweepKytMetadata(sweepId);
       const intent: SigningIntentContract = {
         operationId: `sweep-${sweepId}`,
         operationType: 'SWEEP',
@@ -3683,7 +3748,7 @@ export async function sweepUserDepositAddress(
 
       let signedTxHex: string;
       if (remoteSigner) {
-        const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
+        const kytMeta = await resolveSweepKytMetadata(sweepId);
         const intent: SigningIntentContract = {
           operationId: `sweep-${sweepId}`,
           operationType: 'SWEEP',
@@ -3953,7 +4018,7 @@ export async function sweepUserDepositAddress(
 
     let signedTxHex: string;
     if (remoteSigner) {
-      const kytMeta = await resolveSweepKytMetadata(sweepId, options?.kytScreeningId);
+      const kytMeta = await resolveSweepKytMetadata(sweepId);
       const evmChainId = normNet === 'BEP20' || normNet === 'BSC' ? 56 : 1;
       const custodyNetwork: SupportedCustodyNetwork = evmChainId === 56 ? 'BEP20' : 'ERC20';
       const transferCalldata = tokenContract.interface.encodeFunctionData('transfer', [evmHotWalletAddress, balanceRaw]);
@@ -6212,7 +6277,7 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
         evaluated_at: sweepKytResult.evaluatedAtIso,
       });
 
-    if (sweepKytAuditError || sweepKytResult.decision !== 'APPROVED') {
+    if (sweepKytAuditError || sweepKytResult.decision !== 'APPROVED' || sweepKytResult.outcome !== 'APPROVED' || !sweepKytResult.screeningId?.trim() || !sweepKytResult.rawResponseSha256 || !sweepKytResult.expiresAtIso) {
       await transitionSweepStatus(sweepId, workerId, 'CLAIMED', 'FAILED', {
         errorMessage: 'KYT pre-sweep screening did not approve the deposit; no funds were swept.',
       });
@@ -6269,7 +6334,6 @@ export async function runAutomatedSweeperJob(options?: SweeperSignerOptions): Pr
       workerId,
       {
         ...options,
-        kytScreeningId: sweepKytResult.screeningId?.trim() || depositId,
       }
     );
 

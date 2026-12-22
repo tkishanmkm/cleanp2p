@@ -68,3 +68,42 @@ test('sweeping requires a distinct enable flag and broadcast approval flag', () 
   assert.match(featureBlock, /WAYONES_WORKER_SWEEP_BROADCAST_APPROVED/);
   assert.equal((featureBlock.match(/explicitlyEnabled\(env,/g) || []).length, 2);
 });
+
+
+test('remote signer sweep KYT metadata is resolved only from the latest persisted, exact-deposit approval', () => {
+  const resolverStart = worker.indexOf('async function resolveSweepKytMetadata(');
+  const resolverEnd = worker.indexOf('async function signSweeperIntent(', resolverStart);
+  assert.ok(resolverStart >= 0 && resolverEnd > resolverStart);
+  const resolver = worker.slice(resolverStart, resolverEnd);
+
+  assert.match(resolver, /\.from\('sweep_operations'\)/);
+  assert.match(resolver, /\.from\('onchain_deposits'\)/);
+  assert.match(resolver, /\.from\('onchain_kyt_screenings'\)/);
+  assert.match(resolver, /\.order\('evaluated_at',\s*\{\s*ascending:\s*false\s*\}\)/);
+  assert.doesNotMatch(resolver, /\.eq\('decision',\s*'APPROVED'\)/);
+  assert.match(resolver, /screening\.decision !== 'APPROVED'/);
+  assert.match(resolver, /screening\.canonical_outcome !== 'APPROVED'/);
+  assert.match(resolver, /screening\?\.partial_evidence === false/);
+  assert.match(resolver, /screening\?\.deprecated_endpoint_detected === false/);
+  assert.match(resolver, /screening\?\.transaction_decision === 'allow'/);
+  assert.match(resolver, /screening\?\.transaction_screening_reference/);
+  assert.match(resolver, /screening\?\.raw_response_sha256/);
+  assert.match(resolver, /evidence\.sweepAddressRiskRefresh === true/);
+  assert.match(resolver, /evidence\.transactionEvidenceParticipantsComplete === true/);
+  assert.match(resolver, /rawDepositNetwork === 'ETHEREUM'/);
+  assert.match(resolver, /evidence\.transactionEvidenceDigest/);
+  assert.match(resolver, /screening\?\.expires_at/);
+  assert.match(resolver, /screening\?\.block_hash/);
+  assert.match(resolver, /screening\?\.transaction_block_number/);
+  assert.match(resolver, /screening\?\.transaction_focus_address/);
+  assert.doesNotMatch(resolver, /explicitKytScreeningId|new Date\(\)\.toISOString\(\)/);
+  assert.doesNotMatch(worker, /kytScreeningId:\s*sweepKytResult\.screeningId.*\|\|\s*depositId/);
+  assert.doesNotMatch(worker, /options\?\.kytScreeningId/);
+});
+
+test('sweep cannot proceed without a provider screening reference, response hash and expiry', () => {
+  assert.match(worker, /sweepKytResult\.outcome !== 'APPROVED'/);
+  assert.match(worker, /!sweepKytResult\.screeningId\?\.trim\(\)/);
+  assert.match(worker, /!sweepKytResult\.rawResponseSha256/);
+  assert.match(worker, /!sweepKytResult\.expiresAtIso/);
+});
