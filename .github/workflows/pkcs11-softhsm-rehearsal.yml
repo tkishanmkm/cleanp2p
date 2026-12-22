@@ -1,6 +1,12 @@
 ﻿name: PKCS#11 SoftHSM integration rehearsal
 
 on:
+  push:
+    branches:
+      - "wayones/full-app-production-closure-20261219"
+    paths:
+      - "services/custody-signer/**"
+      - ".github/workflows/pkcs11-softhsm-rehearsal.yml"
   pull_request:
     paths:
       - "services/custody-signer/**"
