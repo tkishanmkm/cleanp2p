@@ -3822,3 +3822,12 @@ Live read-only PublicAML keyless smoke test (2026-12-22): POST /v2/enrich using 
 - Existing remote attestor client keeps the seed away from web/worker callers, but the isolated attestor still uses a software-resident private key. HMAC, mTLS and DB replay protection do not establish HSM custody.
 - Added `docs/production-readiness/POLICY_ATTESTOR_HARDWARE_SIGNING_PROVIDER_CONTRACT_20261222.md` defining injected opaque Ed25519 signing provider, attested public-key metadata, signature self-verification, production seed-loading removal and separate trust-domain requirements.
 - No provider implementation or private key migration performed. Windows TPM Ed25519 support remains unverified. No production secrets/config/database changes, key generation, push or deployment.
+
+## 2026-12-22 - Hardware provider candidate assessment
+
+- Evaluated Windows Platform Crypto Provider/TPM, Windows CNG primitives, SoftHSM2/PKCS#11, and generic hardware PKCS#11 providers against the opaque peer-KEK and Policy Attestor Ed25519 requirements.
+- Connected Windows device is online; TPM reports present/ready (Intel firmware 600.7.0.0; RestartPending=True). Platform Crypto Provider opens through NCrypt. A read-only algorithm-enumeration probe had unsafe/inconsistent marshaling and is not treated as capability evidence. No TPM key generation or mutation.
+- Found Rust toolchain under %USERPROFILE%\.cargo\bin (cargo 1.100.1, rustc 1.100.1); it is absent from default PATH. SoftHSM2, pkcs11-tool, p11-kit and OpenSSL are not installed.
+- Decision: no candidate currently proves the exact combination of opaque AES-GCM custody operations and hardware-backed Ed25519 signing. SoftHSM2 is only a possible test harness, not production HSM. Do not write an adapter against assumed TPM capabilities.
+- Added docs/production-readiness/HARDWARE_PROVIDER_CANDIDATE_ASSESSMENT_20261222.md with candidate matrix, evidence limits, references and release impact.
+- No package install, key generation, TPM mutation/reboot, secrets, production DB/config, DKG, push or deploy. Custody/Policy Attestor remain NOT MAINNET READY; release interlocks stay intact.
