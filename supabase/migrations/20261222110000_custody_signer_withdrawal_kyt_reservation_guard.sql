@@ -2,6 +2,53 @@ BEGIN;
 
 -- Bind every durable withdrawal reservation to the newest, complete KYT record
 -- and the exact signed policy artifact. Re-check it at the SIGNING/SIGNED boundary.
+CREATE OR REPLACE FUNCTION public.lock_withdrawal_kyt_evidence()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.operation_type = 'withdrawal' THEN
+      IF OLD.operation_id IS NOT NULL THEN
+        PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('wayones:withdrawal-kyt:' || OLD.operation_id::text, 0));
+      END IF;
+      RAISE EXCEPTION 'WITHDRAWAL_KYT_EVIDENCE_IMMUTABLE' USING ERRCODE = 'P0001';
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.operation_type = 'withdrawal' OR NEW.operation_type = 'withdrawal' THEN
+      IF OLD.operation_id IS NOT NULL THEN
+        PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('wayones:withdrawal-kyt:' || OLD.operation_id::text, 0));
+      END IF;
+      IF NEW.operation_id IS NOT NULL THEN
+        PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('wayones:withdrawal-kyt:' || NEW.operation_id::text, 0));
+      END IF;
+      RAISE EXCEPTION 'WITHDRAWAL_KYT_EVIDENCE_IMMUTABLE' USING ERRCODE = 'P0001';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.operation_type = 'withdrawal' THEN
+    IF NEW.operation_id IS NULL OR NEW.direction <> 'withdrawal' THEN
+      RAISE EXCEPTION 'WITHDRAWAL_KYT_OPERATION_ID_REQUIRED' USING ERRCODE = 'P0001';
+    END IF;
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('wayones:withdrawal-kyt:' || NEW.operation_id::text, 0));
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+ALTER FUNCTION public.lock_withdrawal_kyt_evidence() OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.lock_withdrawal_kyt_evidence() FROM PUBLIC, anon, authenticated, service_role;
+DROP TRIGGER IF EXISTS trg_lock_withdrawal_kyt_evidence ON public.onchain_kyt_screenings;
+CREATE TRIGGER trg_lock_withdrawal_kyt_evidence
+  BEFORE INSERT OR UPDATE OR DELETE ON public.onchain_kyt_screenings
+  FOR EACH ROW
+  EXECUTE FUNCTION public.lock_withdrawal_kyt_evidence();
 CREATE OR REPLACE FUNCTION public.guard_custody_signer_withdrawal_kyt_binding()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -58,6 +105,8 @@ BEGIN
     RAISE EXCEPTION 'CUSTODY_SIGNER_WITHDRAWAL_BINDING_ARGUMENTS_INVALID'
       USING ERRCODE = 'P0001';
   END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('wayones:withdrawal-kyt:' || NEW.operation_id, 0));
 
   SELECT s.* INTO v_kyt
   FROM public.onchain_kyt_screenings s
@@ -130,10 +179,10 @@ BEGIN
       END = v_network
       AND pg_catalog.lower(COALESCE(a.payload->>'tokenContract', '')) = pg_catalog.lower(COALESCE(NEW.token_contract, ''))
       AND pg_catalog.lower(a.payload->>'sourceHotWalletAddress') = pg_catalog.lower(NEW.source_address)
-      AND CASE
-        WHEN v_network IN ('ERC20', 'BEP20') THEN pg_catalog.lower(a.payload->>'destinationAddress') = pg_catalog.lower(v_destination)
-        ELSE a.payload->>'destinationAddress' = v_destination
-      END
+      AND (
+        (v_network IN ('ERC20', 'BEP20') AND pg_catalog.lower(a.payload->>'destinationAddress') = pg_catalog.lower(v_destination))
+        OR (v_network NOT IN ('ERC20', 'BEP20') AND a.payload->>'destinationAddress' = v_destination)
+      )
       AND a.payload->>'amountBaseUnits' = NEW.amount_base_units
       AND a.payload->>'maxFeeBaseUnits' = NEW.max_fee_base_units
       AND a.payload->>'intentDigest' = NEW.intent_digest
@@ -163,17 +212,13 @@ BEGIN
      OR v_kyt.transaction_decision <> 'allow'
      OR NULLIF(pg_catalog.btrim(COALESCE(v_kyt.transaction_screening_reference, '')), '') IS NULL
      OR NULLIF(pg_catalog.btrim(COALESCE(v_kyt.transaction_focus_address, '')), '') IS NULL
-     OR CASE
-       WHEN v_network IN ('ERC20', 'BEP20') THEN pg_catalog.lower(pg_catalog.btrim(v_kyt.transaction_focus_address)) <> pg_catalog.lower(v_destination)
-       ELSE pg_catalog.btrim(v_kyt.transaction_focus_address) <> v_destination
-     END
+     OR (v_network IN ('ERC20', 'BEP20') AND pg_catalog.lower(pg_catalog.btrim(v_kyt.transaction_focus_address)) <> pg_catalog.lower(v_destination))
+     OR (v_network NOT IN ('ERC20', 'BEP20') AND pg_catalog.btrim(v_kyt.transaction_focus_address) <> v_destination)
      OR NOT EXISTS (
        SELECT 1
        FROM pg_catalog.unnest(COALESCE(v_kyt.counterparty_addresses, ARRAY[]::text[])) AS cp(addr)
-       WHERE CASE
-         WHEN v_network IN ('ERC20', 'BEP20') THEN pg_catalog.lower(pg_catalog.btrim(cp.addr)) = pg_catalog.lower(v_destination)
-         ELSE pg_catalog.btrim(cp.addr) = v_destination
-       END
+       WHERE (v_network IN ('ERC20', 'BEP20') AND pg_catalog.lower(pg_catalog.btrim(cp.addr)) = pg_catalog.lower(v_destination))
+          OR (v_network NOT IN ('ERC20', 'BEP20') AND pg_catalog.btrim(cp.addr) = v_destination)
      )
      OR pg_catalog.lower(pg_catalog.btrim(COALESCE(v_kyt.risk_path_status, ''))) <> 'complete'
      OR pg_catalog.cardinality(COALESCE(v_kyt.participant_addresses, ARRAY[]::text[])) = 0
@@ -215,6 +260,7 @@ DECLARE
   v_operation public.custody_signer_operations%ROWTYPE;
   v_kyt public.onchain_kyt_screenings%ROWTYPE;
   v_network text;
+  v_kyt_network text;
   v_destination text;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role'
@@ -242,6 +288,10 @@ BEGIN
       USING ERRCODE = 'P0001';
   END IF;
 
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('wayones:withdrawal-kyt:' || v_operation.operation_id, 0)
+  );
+
   SELECT s.* INTO v_kyt
   FROM public.onchain_kyt_screenings s
   WHERE s.id = v_operation.kyt_screening_id;
@@ -258,8 +308,61 @@ BEGIN
     WHEN 'TRX' THEN 'TRC20'
     ELSE pg_catalog.upper(pg_catalog.btrim(v_operation.network_code))
   END;
+  v_kyt_network := CASE pg_catalog.upper(pg_catalog.btrim(v_kyt.network_code))
+    WHEN 'ETH' THEN 'ERC20'
+    WHEN 'BSC' THEN 'BEP20'
+    WHEN 'BNB' THEN 'BEP20'
+    WHEN 'TRON' THEN 'TRC20'
+    WHEN 'TRX' THEN 'TRC20'
+    ELSE pg_catalog.upper(pg_catalog.btrim(v_kyt.network_code))
+  END;
   v_destination := pg_catalog.btrim(v_operation.destination_address);
 
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.custody_policy_attestations a
+    WHERE a.attestation_id = v_operation.attestation_id
+      AND a.operation_id = v_operation.operation_id
+      AND a.operation_type = v_operation.operation_type
+      AND a.intent_digest = v_operation.intent_digest
+      AND a.attestor_key_id = v_operation.attestor_key_id
+      AND a.expires_at > pg_catalog.clock_timestamp()
+      AND (a.payload->>'expiresAtIso')::timestamptz = a.expires_at
+      AND a.payload->>'attestationId' = v_operation.attestation_id
+      AND a.payload->>'keyId' = v_operation.key_id
+      AND a.payload->>'operationId' = v_operation.operation_id
+      AND a.payload->>'operationType' = v_operation.operation_type
+      AND a.payload->>'initiatorUserId' = v_operation.user_id::text
+      AND pg_catalog.upper(a.payload->>'asset') = pg_catalog.upper(v_operation.asset_code)
+      AND CASE pg_catalog.upper(a.payload->>'networkCode')
+        WHEN 'ETH' THEN 'ERC20'
+        WHEN 'BSC' THEN 'BEP20'
+        WHEN 'BNB' THEN 'BEP20'
+        WHEN 'TRON' THEN 'TRC20'
+        WHEN 'TRX' THEN 'TRC20'
+        ELSE pg_catalog.upper(a.payload->>'networkCode')
+      END = v_network
+      AND pg_catalog.lower(COALESCE(a.payload->>'tokenContract', '')) = pg_catalog.lower(COALESCE(v_operation.token_contract, ''))
+      AND pg_catalog.lower(a.payload->>'sourceHotWalletAddress') = pg_catalog.lower(v_operation.source_address)
+      AND (
+        (v_network IN ('ERC20', 'BEP20') AND pg_catalog.lower(a.payload->>'destinationAddress') = pg_catalog.lower(v_destination))
+        OR (v_network NOT IN ('ERC20', 'BEP20') AND a.payload->>'destinationAddress' = v_destination)
+      )
+      AND a.payload->>'amountBaseUnits' = v_operation.amount_base_units
+      AND a.payload->>'maxFeeBaseUnits' = v_operation.max_fee_base_units
+      AND a.payload->>'intentDigest' = v_operation.intent_digest
+      AND a.payload->>'kytScreeningId' = v_kyt.id::text
+      AND (a.payload->>'kytEvaluatedAtIso')::timestamptz = v_kyt.evaluated_at
+      AND a.payload->>'policyVersion' = COALESCE(v_kyt.policy_version, 'stage7-v1')
+      AND pg_catalog.lower(a.payload->>'kytProviderName') = pg_catalog.lower(v_kyt.provider_name)
+      AND a.payload->>'kytDecision' = 'APPROVED'
+      AND a.payload->>'kytOutcome' = 'APPROVED'
+      AND a.payload->>'kytVerificationMode' = 'SERVER_DB_VERIFIED'
+      AND pg_catalog.lower(a.payload->>'kytRawResponseSha256') = pg_catalog.lower(v_kyt.raw_response_sha256)
+  ) THEN
+    RAISE EXCEPTION 'CUSTODY_SIGNER_REPLAY_ATTESTATION_INVALID_OR_EXPIRED'
+      USING ERRCODE = 'P0001';
+  END IF;
   IF v_kyt.operation_type <> 'withdrawal'
      OR v_kyt.direction <> 'withdrawal'
      OR v_kyt.operation_id::text IS DISTINCT FROM v_operation.operation_id
@@ -267,16 +370,18 @@ BEGIN
      OR v_kyt.decision <> 'APPROVED'
      OR v_kyt.canonical_outcome <> 'APPROVED'
      OR pg_catalog.lower(pg_catalog.btrim(v_kyt.provider_name)) <> 'publicaml'
-     OR pg_catalog.upper(pg_catalog.btrim(v_kyt.network_code)) <> v_network
+     OR v_kyt_network <> v_network
      OR pg_catalog.upper(pg_catalog.btrim(v_kyt.asset_code)) <> pg_catalog.upper(pg_catalog.btrim(v_operation.asset_code))
      OR pg_catalog.lower(pg_catalog.btrim(COALESCE(v_kyt.token_contract, ''))) <> pg_catalog.lower(pg_catalog.btrim(COALESCE(v_operation.token_contract, '')))
      OR v_kyt.transaction_decision <> 'allow'
      OR NULLIF(pg_catalog.btrim(COALESCE(v_kyt.transaction_screening_reference, '')), '') IS NULL
      OR NULLIF(pg_catalog.btrim(COALESCE(v_kyt.transaction_focus_address, '')), '') IS NULL
-     OR CASE WHEN v_network IN ('ERC20', 'BEP20') THEN pg_catalog.lower(pg_catalog.btrim(v_kyt.transaction_focus_address)) <> pg_catalog.lower(v_destination) ELSE pg_catalog.btrim(v_kyt.transaction_focus_address) <> v_destination END
+     OR (v_network IN ('ERC20', 'BEP20') AND pg_catalog.lower(pg_catalog.btrim(v_kyt.transaction_focus_address)) <> pg_catalog.lower(v_destination))
+     OR (v_network NOT IN ('ERC20', 'BEP20') AND pg_catalog.btrim(v_kyt.transaction_focus_address) <> v_destination)
      OR NOT EXISTS (
        SELECT 1 FROM pg_catalog.unnest(COALESCE(v_kyt.counterparty_addresses, ARRAY[]::text[])) AS cp(addr)
-       WHERE CASE WHEN v_network IN ('ERC20', 'BEP20') THEN pg_catalog.lower(pg_catalog.btrim(cp.addr)) = pg_catalog.lower(v_destination) ELSE pg_catalog.btrim(cp.addr) = v_destination END
+       WHERE (v_network IN ('ERC20', 'BEP20') AND pg_catalog.lower(pg_catalog.btrim(cp.addr)) = pg_catalog.lower(v_destination))
+          OR (v_network NOT IN ('ERC20', 'BEP20') AND pg_catalog.btrim(cp.addr) = v_destination)
      )
      OR pg_catalog.lower(pg_catalog.btrim(COALESCE(v_kyt.risk_path_status, ''))) <> 'complete'
      OR pg_catalog.cardinality(COALESCE(v_kyt.participant_addresses, ARRAY[]::text[])) = 0
@@ -325,41 +430,62 @@ SET search_path = ''
 AS $function$
 DECLARE
   v_trigger_ok boolean;
+  v_screening_trigger_ok boolean;
   v_function_ok boolean;
+  v_screening_lock_function_ok boolean;
+  v_replay_function_ok boolean;
 BEGIN
   SELECT EXISTS (
     SELECT 1 FROM pg_catalog.pg_trigger t
     WHERE t.tgrelid = 'public.custody_signer_operations'::regclass
       AND t.tgname = 'trg_guard_custody_signer_withdrawal_kyt_binding'
-      AND t.tgenabled IN ('O', 'A')
-      AND NOT t.tgisinternal
+      AND t.tgenabled IN ('O', 'A') AND NOT t.tgisinternal
   ) INTO v_trigger_ok;
+
+  SELECT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_trigger t
+    WHERE t.tgrelid = 'public.onchain_kyt_screenings'::regclass
+      AND t.tgname = 'trg_lock_withdrawal_kyt_evidence'
+      AND t.tgenabled IN ('O', 'A') AND NOT t.tgisinternal
+  ) INTO v_screening_trigger_ok;
 
   SELECT EXISTS (
     SELECT 1 FROM pg_catalog.pg_proc p
     WHERE p.oid = 'public.guard_custody_signer_withdrawal_kyt_binding()'::regprocedure
-      AND p.proowner = 'postgres'::regrole
-      AND p.prosecdef IS TRUE
+      AND p.proowner = 'postgres'::regrole AND p.prosecdef IS TRUE
       AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=""']
       AND NOT pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE')
-      AND EXISTS (
-        SELECT 1 FROM pg_catalog.pg_proc replay_fn
-        WHERE replay_fn.oid = pg_catalog.to_regprocedure('public.assert_custody_signer_replay_kyt_current(uuid)')
-          AND replay_fn.proowner = 'postgres'::regrole
-          AND replay_fn.prosecdef IS TRUE
-          AND COALESCE(replay_fn.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=""']
-      )
-      AND pg_catalog.has_function_privilege('service_role', 'public.assert_custody_signer_replay_kyt_current(uuid)', 'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('anon', 'public.assert_custody_signer_replay_kyt_current(uuid)', 'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('authenticated', 'public.assert_custody_signer_replay_kyt_current(uuid)', 'EXECUTE')
   ) INTO v_function_ok;
 
+  SELECT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc p
+    WHERE p.oid = 'public.lock_withdrawal_kyt_evidence()'::regprocedure
+      AND p.proowner = 'postgres'::regrole AND p.prosecdef IS TRUE
+      AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=""']
+      AND NOT pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE')
+  ) INTO v_screening_lock_function_ok;
+
+  SELECT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc p
+    WHERE p.oid = 'public.assert_custody_signer_replay_kyt_current(uuid)'::regprocedure
+      AND p.proowner = 'postgres'::regrole AND p.prosecdef IS TRUE
+      AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=""']
+      AND pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
+  ) INTO v_replay_function_ok;
+
   RETURN pg_catalog.jsonb_build_object(
-    'ready', COALESCE(v_trigger_ok AND v_function_ok, false),
+    'ready', COALESCE(v_trigger_ok AND v_screening_trigger_ok AND v_function_ok AND v_screening_lock_function_ok AND v_replay_function_ok, false),
     'trigger', COALESCE(v_trigger_ok, false),
-    'function', COALESCE(v_function_ok, false)
+    'screeningTrigger', COALESCE(v_screening_trigger_ok, false),
+    'function', COALESCE(v_function_ok, false),
+    'screeningLockFunction', COALESCE(v_screening_lock_function_ok, false),
+    'replayFunction', COALESCE(v_replay_function_ok, false)
   );
 END;
 $function$;
@@ -370,6 +496,9 @@ GRANT EXECUTE ON FUNCTION public.check_custody_signer_withdrawal_kyt_binding_rea
 
 DO $postflight$
 BEGIN
+  IF (public.check_custody_signer_withdrawal_kyt_binding_ready()->>'ready')::boolean IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'CUSTODY_SIGNER_WITHDRAWAL_KYT_READINESS_POSTFLIGHT_FAILED';
+  END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_catalog.pg_proc p
     WHERE p.oid = 'public.check_custody_signer_withdrawal_kyt_binding_ready()'::regprocedure

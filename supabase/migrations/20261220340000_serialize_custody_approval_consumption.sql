@@ -37,7 +37,7 @@ BEGIN
     RAISE EXCEPTION 'CUSTODY_APPROVAL_CONSUMER_FUNCTION_MISSING';
   END IF;
 
-  v_definition := pg_catalog.pg_get_functiondef(v_signature);
+  v_definition := pg_catalog.replace(pg_catalog.pg_get_functiondef(v_signature), E'\r\n', E'\n');
   IF pg_catalog.strpos(v_definition, 'public.acquire_support_admin_actor_lock(v_actor_id)') > 0 THEN
     RETURN;
   END IF;

@@ -38,6 +38,12 @@ test('withdrawal signer reservation is bound to the newest exact KYT evidence', 
     'assert_custody_signer_replay_kyt_current',
     'CUSTODY_SIGNER_REPLAY_KYT_SUPERSEDED',
     'CUSTODY_SIGNER_REPLAY_KYT_INVALID_OR_EXPIRED',
+    'CUSTODY_SIGNER_REPLAY_ATTESTATION_INVALID_OR_EXPIRED',
+    'lock_withdrawal_kyt_evidence',
+    'trg_lock_withdrawal_kyt_evidence',
+    'WITHDRAWAL_KYT_EVIDENCE_IMMUTABLE',
+    'wayones:withdrawal-kyt:',
+    'v_kyt_network <> v_network',
     "a.payload->>'kytScreeningId' = v_kyt.id::text",
     "a.payload->>'kytRawResponseSha256'",
     "a.payload->>'amountBaseUnits' = NEW.amount_base_units",
@@ -71,6 +77,8 @@ test('reserved signing identity and KYT reference cannot be mutated after reserv
 
 test('database postflight verifies trigger, runtime readiness, and service-only boundary', () => {
   assert.match(migration, /trg_guard_custody_signer_withdrawal_kyt_binding/);
+  assert.match(migration, /trg_lock_withdrawal_kyt_evidence/);
+  assert.match(migration, /screeningTrigger/);
   assert.match(migration, /check_custody_signer_withdrawal_kyt_binding_ready/);
   assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.assert_custody_signer_replay_kyt_current\(uuid\) TO service_role/);
   assert.match(migration, /relrowsecurity IS TRUE/);

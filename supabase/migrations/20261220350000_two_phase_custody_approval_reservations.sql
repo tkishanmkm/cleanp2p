@@ -180,7 +180,9 @@ BEGIN
   IF v_signature IS NULL THEN
     RAISE EXCEPTION 'CUSTODY_APPROVAL_RESERVATION_CONSUMER_MISSING';
   END IF;
-  v_definition := pg_catalog.pg_get_functiondef(v_signature);
+  v_definition := pg_catalog.replace(pg_catalog.pg_get_functiondef(v_signature), E'\r\n', E'\n');
+  v_old_update := pg_catalog.replace(v_old_update, E'\r\n', E'\n');
+  v_new_update := pg_catalog.replace(v_new_update, E'\r\n', E'\n');
   IF pg_catalog.strpos(v_definition, 'reserved_by_attestation_id') > 0 THEN
     RETURN;
   END IF;
