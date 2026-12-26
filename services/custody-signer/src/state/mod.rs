@@ -32,6 +32,13 @@ pub enum ReservationCheck {
     IdempotentReplay(String),
 }
 
+#[derive(Debug, Clone)]
+pub struct PendingGatewayQuarantine {
+    pub incident_id: String,
+    pub payload_json: String,
+    pub pending_party_indices: Vec<u8>,
+}
+
 pub struct DurableState {
     conn: Mutex<Connection>,
 }
@@ -776,6 +783,148 @@ impl DurableState {
         tx.commit()
             .map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
         Ok(())
+    }
+
+    /// Atomically persist the incident lock and the complete peer fan-out outbox.
+    /// This closes the crash window between locking the gateway key and creating retries.
+    pub fn record_gateway_quarantine_with_fanout(
+        &self,
+        incident_id: &str,
+        key_id: &str,
+        banned_party_index: u8,
+        reporter_party_index: u8,
+        phase: &str,
+        incident_digest: &str,
+        abort_json: &str,
+        request_json: &str,
+        peer_party_indices: &[u8],
+        now_iso: &str,
+    ) -> Result<(), String> {
+        let incident_id = incident_id.trim();
+        let key_id = key_id.trim();
+        let phase = phase.trim();
+        let digest = incident_digest.trim().to_ascii_lowercase();
+        if incident_id.is_empty() || incident_id.len() > 128
+            || key_id.is_empty() || key_id.len() > 128
+            || phase.is_empty() || phase.len() > 64
+            || banned_party_index == 0 || reporter_party_index == 0
+            || digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+            || peer_party_indices.is_empty() || peer_party_indices.iter().any(|p| *p == 0)
+        {
+            return Err("CUSTODY_GATEWAY_QUARANTINE_INPUT_INVALID".to_string());
+        }
+        serde_json::from_str::<serde_json::Value>(abort_json)
+            .map_err(|_| "CUSTODY_GATEWAY_QUARANTINE_ABORT_INVALID".to_string())?;
+        serde_json::from_str::<serde_json::Value>(request_json)
+            .map_err(|_| "CUSTODY_GATEWAY_QUARANTINE_REQUEST_INVALID".to_string())?;
+        let mut roster = peer_party_indices.to_vec();
+        roster.sort_unstable();
+        roster.dedup();
+        if roster.len() != peer_party_indices.len() {
+            return Err("CUSTODY_GATEWAY_QUARANTINE_DUPLICATE_PEER".to_string());
+        }
+
+        let mut conn = self.conn.lock()
+            .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
+        let tx = conn.transaction()
+            .map_err(|e| format!("CUSTODY_STATE_TX_START_FAILED:{e}"))?;
+        tx.execute(
+            "INSERT INTO peer_quarantine_incidents
+             (incident_id, key_id, banned_party_index, reporter_party_index, phase, incident_digest, payload_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(incident_id) DO NOTHING",
+            params![incident_id, key_id, banned_party_index as i64, reporter_party_index as i64,
+                phase, digest, abort_json, now_iso],
+        ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_INCIDENT_INSERT_FAILED:{e}"))?;
+        let stored: (String, i64, i64, String, String, String) = tx.query_row(
+            "SELECT key_id, banned_party_index, reporter_party_index, phase, incident_digest, payload_json
+             FROM peer_quarantine_incidents WHERE incident_id = ?1",
+            params![incident_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
+        ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_INCIDENT_QUERY_FAILED:{e}"))?;
+        if stored.0 != key_id || stored.1 != banned_party_index as i64
+            || stored.2 != reporter_party_index as i64 || stored.3 != phase
+            || stored.4 != digest || stored.5 != abort_json
+        {
+            return Err("CUSTODY_GATEWAY_QUARANTINE_INCIDENT_CONFLICT".to_string());
+        }
+        tx.execute(
+            "INSERT INTO peer_quarantined_keys (key_id, first_incident_id, locked_at)
+             VALUES (?1, ?2, ?3) ON CONFLICT(key_id) DO NOTHING",
+            params![key_id, incident_id, now_iso],
+        ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_LOCK_FAILED:{e}"))?;
+
+        let existing: Option<(String, String)> = tx.query_row(
+            "SELECT key_id, incident_digest FROM gateway_quarantine_fanout
+             WHERE incident_id = ?1 LIMIT 1",
+            params![incident_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional().map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_QUERY_FAILED:{e}"))?;
+        if let Some((stored_key, stored_digest)) = existing {
+            if stored_key != key_id || stored_digest != digest {
+                return Err("CUSTODY_GATEWAY_QUARANTINE_FANOUT_CONFLICT".to_string());
+            }
+            let count: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM gateway_quarantine_fanout WHERE incident_id = ?1",
+                params![incident_id], |row| row.get(0),
+            ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_COUNT_FAILED:{e}"))?;
+            if count != roster.len() as i64 {
+                return Err("CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_CONFLICT".to_string());
+            }
+        } else {
+            for party in &roster {
+                tx.execute(
+                    "INSERT INTO gateway_quarantine_fanout
+                     (incident_id, party_index, key_id, incident_digest, payload_json,
+                      status, attempts, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, 'PENDING', 0, ?6, ?6)",
+                    params![incident_id, *party as i64, key_id, digest, request_json, now_iso],
+                ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_INSERT_FAILED:{e}"))?;
+            }
+        }
+        tx.commit().map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
+        Ok(())
+    }
+
+    /// Return persisted incidents with at least one peer still awaiting a durable ACK.
+    pub fn pending_gateway_quarantine_incidents(
+        &self,
+    ) -> Result<Vec<PendingGatewayQuarantine>, String> {
+        let conn = self.conn.lock()
+            .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
+        let base = {
+            let mut stmt = conn.prepare(
+                "SELECT DISTINCT incident_id, payload_json FROM gateway_quarantine_fanout
+                 WHERE status = 'PENDING' ORDER BY incident_id"
+            ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_INCIDENTS_PREPARE_FAILED:{e}"))?;
+            let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+                .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_INCIDENTS_QUERY_FAILED:{e}"))?;
+            let mut items = Vec::new();
+            for row in rows {
+                items.push(row.map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_INCIDENT_ROW_FAILED:{e}"))?);
+            }
+            items
+        };
+        let mut pending = Vec::with_capacity(base.len());
+        for (incident_id, payload_json) in base {
+            let mut stmt = conn.prepare(
+                "SELECT party_index FROM gateway_quarantine_fanout
+                 WHERE incident_id = ?1 AND status = 'PENDING' ORDER BY party_index"
+            ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PEERS_PREPARE_FAILED:{e}"))?;
+            let rows = stmt.query_map(params![incident_id], |row| row.get::<_, i64>(0))
+                .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PEERS_QUERY_FAILED:{e}"))?;
+            let mut peers = Vec::new();
+            for row in rows {
+                let value = row.map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PEER_ROW_FAILED:{e}"))?;
+                peers.push(u8::try_from(value)
+                    .map_err(|_| "CUSTODY_GATEWAY_QUARANTINE_PARTY_INDEX_CORRUPT".to_string())?);
+            }
+            pending.push(PendingGatewayQuarantine {
+                incident_id,
+                payload_json,
+                pending_party_indices: peers,
+            });
+        }
+        Ok(pending)
     }
 
     /// Persist the complete peer fan-out plan before the first network request.
