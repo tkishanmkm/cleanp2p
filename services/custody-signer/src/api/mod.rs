@@ -388,6 +388,14 @@ pub async fn process_gateway_sign(
             gathered_sigs = temp_sigs;
             break;
         }
+
+        // DKLs23 may return AbortKind::BanCounterparty when a peer's OT or
+        // multiplication consistency check fails. Until that typed abort is
+        // durably propagated and acknowledged by every peer, retrying another
+        // quorum could reuse the same key's correlated OT state with a peer
+        // that must be permanently excluded. Fail closed on the first failed
+        // quorum; never try an overlapping or alternate peer set here.
+        break;
     }
 
     let (Some(peers_used), Some(derived_pk)) = (chosen_peers, derived_pk_opt) else {
