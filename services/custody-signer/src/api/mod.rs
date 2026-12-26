@@ -385,13 +385,17 @@ pub async fn run_gateway_quarantine_reconciler(state: Arc<GatewayAppState>) {
                                     && ack.party_index == party_index
                                     && ack.locked =>
                             {
-                                if state.db.acknowledge_gateway_quarantine_peer(
-                                    &req.incident_id,
-                                    party_index,
-                                    &req.key_id,
-                                    &req.incident_digest,
-                                    &chrono::Utc::now().to_rfc3339(),
-                                ).is_err() {
+                                if state
+                                    .db
+                                    .acknowledge_gateway_quarantine_peer(
+                                        &req.incident_id,
+                                        party_index,
+                                        &req.key_id,
+                                        &req.incident_digest,
+                                        &chrono::Utc::now().to_rfc3339(),
+                                    )
+                                    .is_err()
+                                {
                                     eprintln!("CUSTODY_QUARANTINE_RECONCILE_ACK_PERSIST_FAILED");
                                 }
                             }

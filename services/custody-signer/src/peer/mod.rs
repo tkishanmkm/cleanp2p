@@ -1761,9 +1761,7 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
         }))
     }
 
-    fn parse_bounded_utf8(
-        body: &Bytes,
-    ) -> Result<&str, (StatusCode, Json<serde_json::Value>)> {
+    fn parse_bounded_utf8(body: &Bytes) -> Result<&str, (StatusCode, Json<serde_json::Value>)> {
         if body.len() > MAX_PEER_MESSAGE_BYTES {
             return Err((
                 StatusCode::PAYLOAD_TOO_LARGE,
