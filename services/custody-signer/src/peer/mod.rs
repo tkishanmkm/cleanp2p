@@ -1590,3 +1590,37 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
         .layer(axum::extract::DefaultBodyLimit::max(MAX_PEER_MESSAGE_BYTES))
         .with_state(state)
 }
+
+
+#[cfg(test)]
+mod dkls23_abort_transport_tests {
+    use super::{encode_dkls23_abort, Abort, PartyIndex};
+    use dkls23_core::protocols::{AbortKind, AbortReason};
+
+    #[test]
+    fn ban_counterparty_abort_round_trips_without_losing_peer_index() {
+        let local = PartyIndex::new(1).expect("valid local party");
+        let counterparty = PartyIndex::new(2).expect("valid counterparty");
+        let abort = Abort::ban(
+            local,
+            counterparty,
+            AbortReason::OtConsistencyCheckFailed { counterparty },
+        );
+
+        let encoded = encode_dkls23_abort("SIGN_PHASE2", abort.clone());
+        let payload = encoded
+            .strip_prefix("PEER_DKLS23_ABORT:")
+            .expect("typed abort prefix");
+        let value: serde_json::Value =
+            serde_json::from_str(payload).expect("valid abort JSON");
+        assert_eq!(value["phase"], "SIGN_PHASE2");
+
+        let decoded: Abort = serde_json::from_value(value["abort"].clone())
+            .expect("typed abort must deserialize");
+        assert_eq!(decoded, abort);
+        assert!(matches!(
+            decoded.kind,
+            AbortKind::BanCounterparty(index) if index == counterparty
+        ));
+    }
+}
