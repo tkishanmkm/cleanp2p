@@ -228,9 +228,24 @@ pub async fn run_gateway_quarantine_reconciler(state: Arc<GatewayAppState>) {
                             continue;
                         }
                     };
+                    let (reporter_party, banned_party) = match &req.abort.kind {
+                        AbortKind::BanCounterparty(counterparty) =>
+                            (req.abort.index.as_u8(), counterparty.as_u8()),
+                        AbortKind::Recoverable => {
+                            eprintln!("CUSTODY_QUARANTINE_RECONCILE_NON_BAN_INCIDENT");
+                            continue;
+                        }
+                    };
+                    let configured: std::collections::HashSet<u8> =
+                        state.config.peers.iter().map(|peer| peer.party_index).collect();
+                    let key_locked = state.db.is_key_quarantined(&req.key_id).unwrap_or(false);
                     if req.incident_id != incident.incident_id
                         || req.key_id.trim().is_empty()
                         || req.incident_digest != peer_quarantine_digest(&req).unwrap_or_default()
+                        || reporter_party == banned_party
+                        || !configured.contains(&reporter_party)
+                        || !configured.contains(&banned_party)
+                        || !key_locked
                     {
                         eprintln!("CUSTODY_QUARANTINE_RECONCILE_STORED_REQUEST_BINDING_INVALID");
                         continue;
