@@ -93,14 +93,19 @@ fn generate_quorum_candidates(peer_indices: &[u8], k: usize) -> Vec<Vec<u8>> {
     results
 }
 
-fn parse_dkls23_abort_error(error: &str) -> Option<(String, Abort)> {
+fn parse_dkls23_abort_error(error: &str) -> Option<(u8, String, Abort)> {
     let marker = "_DKLS23_ABORT:";
     let offset = error.find(marker)?;
+    let peer_prefix = error.get(..offset)?;
+    let peer_index = peer_prefix.rsplit('_').next()?.parse::<u8>().ok()?;
     let payload = error.get(offset + marker.len()..)?;
     let details: serde_json::Value = serde_json::from_str(payload).ok()?;
     let phase = details.get("phase")?.as_str()?.to_string();
     let abort: Abort = serde_json::from_value(details.get("abort")?.clone()).ok()?;
-    Some((phase, abort))
+    if abort.index.as_u8() != peer_index {
+        return None;
+    }
+    Some((peer_index, phase, abort))
 }
 
 async fn propagate_dkls23_ban(
@@ -450,8 +455,8 @@ pub async fn process_gateway_sign(
                 }
                 Err(e) => {
                     last_err = e;
-                    if let Some((phase, abort)) = parse_dkls23_abort_error(&last_err) {
-                        match abort.kind {
+                    if let Some((_reporting_peer, phase, abort)) = parse_dkls23_abort_error(&last_err) {
+                        match &abort.kind {
                             AbortKind::BanCounterparty(_) => {
                                 match propagate_dkls23_ban(state, &key_id, &phase, abort).await {
                                     Ok(incident_id) => {
