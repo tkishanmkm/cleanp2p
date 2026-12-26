@@ -142,6 +142,27 @@ impl DurableState {
                 phase_completed INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
             );
+
+            -- A quarantine incident is immutable and independently replayable.
+            -- The key lock is separate so any incident permanently blocks all use.
+            CREATE TABLE IF NOT EXISTS peer_quarantine_incidents (
+                incident_id TEXT PRIMARY KEY,
+                key_id TEXT NOT NULL,
+                banned_party_index INTEGER NOT NULL,
+                reporter_party_index INTEGER NOT NULL,
+                phase TEXT NOT NULL,
+                incident_digest TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_peer_quarantine_incidents_key
+                ON peer_quarantine_incidents(key_id);
+
+            CREATE TABLE IF NOT EXISTS peer_quarantined_keys (
+                key_id TEXT PRIMARY KEY,
+                first_incident_id TEXT NOT NULL,
+                locked_at TEXT NOT NULL
+            );
             ",
         )
         .map_err(|e| format!("CUSTODY_STATE_SCHEMA_INIT_FAILED:{e}"))?;
@@ -708,6 +729,86 @@ impl DurableState {
         Ok(())
     }
 
+    /// Permanently lock a key after an authenticated DKLs23 BanCounterparty incident.
+    /// Authentication, roster validation, and signature verification must happen before
+    /// calling this method. The lock and immutable incident are committed atomically.
+    pub fn record_peer_quarantine(
+        &self,
+        incident_id: &str,
+        key_id: &str,
+        banned_party_index: u8,
+        reporter_party_index: u8,
+        phase: &str,
+        incident_digest: &str,
+        payload_json: &str,
+        now_iso: &str,
+    ) -> Result<(), String> {
+        let incident_id = incident_id.trim();
+        let key_id = key_id.trim();
+        let phase = phase.trim();
+        let incident_digest = incident_digest.trim().to_ascii_lowercase();
+        if incident_id.is_empty() || incident_id.len() > 128
+            || key_id.is_empty() || key_id.len() > 128
+            || phase.is_empty() || phase.len() > 64
+            || banned_party_index == 0 || reporter_party_index == 0
+            || incident_digest.len() != 64
+            || !incident_digest.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err("CUSTODY_PEER_QUARANTINE_INPUT_INVALID".to_string());
+        }
+        serde_json::from_str::<serde_json::Value>(payload_json)
+            .map_err(|_| "CUSTODY_PEER_QUARANTINE_PAYLOAD_INVALID".to_string())?;
+
+        let mut conn = self.conn.lock()
+            .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
+        let tx = conn.transaction()
+            .map_err(|e| format!("CUSTODY_STATE_TX_START_FAILED:{e}"))?;
+
+        tx.execute(
+            "INSERT INTO peer_quarantine_incidents
+             (incident_id, key_id, banned_party_index, reporter_party_index, phase, incident_digest, payload_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(incident_id) DO NOTHING",
+            params![incident_id, key_id, banned_party_index as i64, reporter_party_index as i64,
+                phase, incident_digest, payload_json, now_iso],
+        ).map_err(|e| format!("CUSTODY_PEER_QUARANTINE_INCIDENT_INSERT_FAILED:{e}"))?;
+
+        let stored: (String, i64, i64, String, String, String) = tx.query_row(
+            "SELECT key_id, banned_party_index, reporter_party_index, phase, incident_digest, payload_json
+             FROM peer_quarantine_incidents WHERE incident_id = ?1",
+            params![incident_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
+        ).map_err(|e| format!("CUSTODY_PEER_QUARANTINE_INCIDENT_QUERY_FAILED:{e}"))?;
+        if stored.0 != key_id || stored.1 != banned_party_index as i64
+            || stored.2 != reporter_party_index as i64 || stored.3 != phase
+            || stored.4 != incident_digest || stored.5 != payload_json
+        {
+            return Err("CUSTODY_PEER_QUARANTINE_INCIDENT_CONFLICT".to_string());
+        }
+
+        tx.execute(
+            "INSERT INTO peer_quarantined_keys (key_id, first_incident_id, locked_at)
+             VALUES (?1, ?2, ?3) ON CONFLICT(key_id) DO NOTHING",
+            params![key_id, incident_id, now_iso],
+        ).map_err(|e| format!("CUSTODY_PEER_QUARANTINE_LOCK_FAILED:{e}"))?;
+
+        tx.commit().map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
+        Ok(())
+    }
+
+    /// Returns true for any key with a durable quarantine lock. There is deliberately
+    /// no expiry or automatic unlock path.
+    pub fn is_key_quarantined(&self, key_id: &str) -> Result<bool, String> {
+        let conn = self.conn.lock()
+            .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
+        let found: Option<String> = conn.query_row(
+            "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
+            params![key_id.trim()],
+            |row| row.get(0),
+        ).optional().map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
+        Ok(found.is_some())
+    }
+
     pub fn record_peer_ceremony_phase(
         &self,
         session_key: &str,
@@ -767,5 +868,56 @@ impl DurableState {
         tx.commit()
             .map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
         Ok(())
+    }
+}
+ 
+#[cfg(test)]
+mod quarantine_tests {
+    use super::DurableState;
+
+    #[test]
+    fn peer_quarantine_is_durable_and_idempotent_for_same_incident() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        let payload = r#"{"kind":"BanCounterparty","bannedPartyIndex":2}"#;
+        state.record_peer_quarantine(
+            "incident-001", "key-main", 2, 1, "SIGN_PHASE2",
+            &"a".repeat(64), payload, "2026-12-26T00:00:00Z",
+        ).unwrap();
+        assert!(state.is_key_quarantined("key-main").unwrap());
+        state.record_peer_quarantine(
+            "incident-001", "key-main", 2, 1, "SIGN_PHASE2",
+            &"a".repeat(64), payload, "2026-12-26T00:00:01Z",
+        ).unwrap();
+        assert!(!state.is_key_quarantined("another-key").unwrap());
+    }
+
+    #[test]
+    fn peer_quarantine_rejects_conflicting_replay() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        let digest = "b".repeat(64);
+        state.record_peer_quarantine(
+            "incident-002", "key-main", 2, 1, "SIGN_PHASE3",
+            &digest, r#"{"incident":2}"#, "2026-12-26T00:00:00Z",
+        ).unwrap();
+        let conflict = state.record_peer_quarantine(
+            "incident-002", "key-main", 3, 1, "SIGN_PHASE3",
+            &digest, r#"{"incident":2}"#, "2026-12-26T00:00:01Z",
+        );
+        assert_eq!(conflict.unwrap_err(), "CUSTODY_PEER_QUARANTINE_INCIDENT_CONFLICT");
+        assert!(state.is_key_quarantined("key-main").unwrap());
+    }
+
+    #[test]
+    fn peer_quarantine_rejects_invalid_digest_and_payload() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        assert!(state.record_peer_quarantine(
+            "incident-003", "key-main", 2, 1, "SIGN_PHASE1",
+            "not-a-digest", r#"{}"#, "2026-12-26T00:00:00Z",
+        ).is_err());
+        assert!(state.record_peer_quarantine(
+            "incident-004", "key-main", 2, 1, "SIGN_PHASE1",
+            &"c".repeat(64), "not-json", "2026-12-26T00:00:00Z",
+        ).is_err());
+        assert!(!state.is_key_quarantined("key-main").unwrap());
     }
 }
