@@ -33,7 +33,8 @@ use crate::policy::{
 };
 use crate::state::{DurableState, ReservationCheck, SignedTransactionEnvelope};
 use crate::transport::{
-    coordinate_distributed_signature, extract_verified_cert_sans, peer_quarantine_digest,
+    coordinate_distributed_dkg, coordinate_distributed_refresh, coordinate_distributed_signature,
+    extract_verified_cert_sans, peer_quarantine_digest, DistributedCeremonyPublicResult,
     PeerQuarantineRequest, PeerTransport, VerifiedClientCert,
 };
 use dkls23_core::protocols::{Abort, AbortKind};
@@ -211,6 +212,54 @@ async fn propagate_dkls23_ban(
         return Err("DKLS23_QUARANTINE_FANOUT_INCOMPLETE".to_string());
     }
     Ok(req.incident_id)
+}
+
+/// Run distributed DKG under the same gateway operation fence as signing.
+/// A typed BanCounterparty abort is escalated to the durable cluster-wide quarantine
+/// path before the caller receives the failure.
+pub async fn coordinate_gateway_dkg(
+    state: &GatewayAppState,
+    party_indices: &[u8],
+    threshold: u8,
+    key_id: &str,
+) -> Result<DistributedCeremonyPublicResult, String> {
+    let operation_guard = state.operation_gate.clone().read_owned().await;
+    match coordinate_distributed_dkg(&state.transport, party_indices, threshold, key_id).await {
+        Ok(result) => Ok(result),
+        Err(error) => {
+            if let Some((_reporting_peer, phase, abort)) = parse_dkls23_abort_error(&error) {
+                if matches!(&abort.kind, AbortKind::BanCounterparty(_)) {
+                    drop(operation_guard);
+                    propagate_dkls23_ban(state, key_id, &phase, abort).await?;
+                    return Err("DKLS23_DKG_ABORT_QUARANTINED".to_string());
+                }
+            }
+            Err(error)
+        }
+    }
+}
+
+/// Run distributed RefreshComplete under the gateway operation fence and
+/// propagate typed BanCounterparty aborts through the durable quarantine outbox.
+pub async fn coordinate_gateway_refresh(
+    state: &GatewayAppState,
+    party_indices: &[u8],
+    key_id: &str,
+) -> Result<DistributedCeremonyPublicResult, String> {
+    let operation_guard = state.operation_gate.clone().read_owned().await;
+    match coordinate_distributed_refresh(&state.transport, party_indices, key_id).await {
+        Ok(result) => Ok(result),
+        Err(error) => {
+            if let Some((_reporting_peer, phase, abort)) = parse_dkls23_abort_error(&error) {
+                if matches!(&abort.kind, AbortKind::BanCounterparty(_)) {
+                    drop(operation_guard);
+                    propagate_dkls23_ban(state, key_id, &phase, abort).await?;
+                    return Err("DKLS23_REFRESH_ABORT_QUARANTINED".to_string());
+                }
+            }
+            Err(error)
+        }
+    }
 }
 
 /// Retry durable quarantine fan-outs after startup and periodically thereafter.
