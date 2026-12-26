@@ -389,6 +389,7 @@ async fn real_main() -> Result<(), String> {
                 config: cfg,
                 db,
                 transport,
+                operation_gate: Arc::new(tokio::sync::RwLock::new(())),
             });
             let router = build_gateway_router(gw_state);
             serve_router(&listen_addr, router, tls.as_ref()).await
