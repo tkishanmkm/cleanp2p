@@ -15,11 +15,12 @@ use dkls23_core::protocols::repair::{repair_assemble, RepairTerm};
 use dkls23_core::protocols::signing::{
     KeepPhase1to2, KeepPhase2to3, SignData, UniqueKeep1to2, UniqueKeep2to3,
 };
-use dkls23_core::protocols::{Abort, Parameters, PartyIndex};
+use dkls23_core::protocols::{Abort, AbortKind, Parameters, PartyIndex};
 use dkls23_secp256k1::{
     compute_btc_address, compute_eth_address, compute_tron_address, Party, PublicKeyPackage,
 };
 use ed25519_dalek::{SigningKey, VerifyingKey};
+use sha2::{Digest, Sha256};
 use k256::{AffinePoint, ProjectivePoint, Secp256k1};
 
 use crate::config::{PeerDaemonConfig, TrustedPeerIdentity};
@@ -1519,7 +1520,98 @@ pub fn verify_gateway_caller(
     Ok(())
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PeerQuarantineRequest {
+    incident_id: String,
+    key_id: String,
+    phase: String,
+    session_key: String,
+    incident_digest: String,
+    abort: Abort,
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PeerQuarantineResponse {
+    incident_id: String,
+    key_id: String,
+    incident_digest: String,
+    party_index: u8,
+    locked: bool,
+}
+
+fn peer_roster_contains(state: &PeerDaemonState, party_index: u8) -> bool {
+    party_index == state.party_index || state.peer_directory.contains_key(&party_index)
+}
+
 pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
+    async fn quarantine(
+        State(st): State<Arc<PeerDaemonState>>,
+        cert_ext: Option<Extension<VerifiedClientCert>>,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Result<Json<PeerQuarantineResponse>, (StatusCode, Json<serde_json::Value>)> {
+        let raw = parse_bounded_utf8(&body)?;
+        let req: PeerQuarantineRequest = serde_json::from_str(raw)
+            .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": format!("BAD_QUARANTINE_JSON:{e}")}))))?;
+        let cert_ref = cert_ext.as_ref().map(|e| &e.0);
+        verify_gateway_caller(&st, cert_ref, &headers, &req.session_key, raw)
+            .map_err(|(code, message)| (code, Json(serde_json::json!({"error": message}))))?;
+
+        let key_id = req.key_id.trim();
+        if !st.allowed_key_ids.iter().any(|allowed| allowed == key_id) {
+            return Err((StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"PEER_KEY_ID_UNAUTHORIZED"}))));
+        }
+        if req.incident_id.trim().is_empty() || req.incident_id.len() > 128
+            || req.phase.trim().is_empty() || req.phase.len() > 64
+            || req.session_key.trim().is_empty() || req.session_key.len() > 256
+        {
+            return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"CUSTODY_PEER_QUARANTINE_INPUT_INVALID"}))));
+        }
+
+        let (reporter_party_index, banned_party_index) = match req.abort.kind {
+            AbortKind::BanCounterparty(counterparty) => (req.abort.index.as_u8(), counterparty.as_u8()),
+            AbortKind::Recoverable => {
+                return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"CUSTODY_PEER_QUARANTINE_REQUIRES_BAN_ABORT"}))));
+            }
+        };
+        if reporter_party_index == banned_party_index
+            || !peer_roster_contains(&st, reporter_party_index)
+            || !peer_roster_contains(&st, banned_party_index)
+        {
+            return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"CUSTODY_PEER_QUARANTINE_PARTY_OUTSIDE_ROSTER"}))));
+        }
+
+        let abort_json = serde_json::to_string(&req.abort)
+            .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": format!("CUSTODY_PEER_QUARANTINE_ABORT_SERIALIZE_FAILED:{e}")}))))?;
+        let digest_input = format!("wayones-dkls23-quarantine-v1|{}|{}|{}|{}|{}",
+            req.incident_id.trim(), key_id, req.phase.trim(), req.session_key.trim(), abort_json);
+        let expected_digest = hex::encode(Sha256::digest(digest_input.as_bytes()));
+        if req.incident_digest.trim().to_ascii_lowercase() != expected_digest {
+            return Err((StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"CUSTODY_PEER_QUARANTINE_DIGEST_MISMATCH"}))));
+        }
+
+        st.db.record_peer_quarantine(
+            req.incident_id.trim(),
+            key_id,
+            banned_party_index,
+            reporter_party_index,
+            req.phase.trim(),
+            &expected_digest,
+            &abort_json,
+            &chrono::Utc::now().to_rfc3339(),
+        ).map_err(|e| (StatusCode::CONFLICT, Json(serde_json::json!({"error":e}))))?;
+
+        Ok(Json(PeerQuarantineResponse {
+            incident_id: req.incident_id.trim().to_string(),
+            key_id: key_id.to_string(),
+            incident_digest: expected_digest,
+            party_index: st.party_index,
+            locked: true,
+        }))
+    }
+
     async fn health(State(st): State<Arc<PeerDaemonState>>) -> Json<serde_json::Value> {
         Json(serde_json::json!({
             "status": "ok",
@@ -1585,6 +1677,7 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
 
     Router::new()
         .route("/healthz", get(health))
+        .route("/peer/quarantine", post(quarantine))
         .route("/peer/sign/round1", post(round1))
         .route("/peer/sign/round2", post(round2))
         .route("/peer/sign/round3", post(round3))
