@@ -1246,7 +1246,7 @@ pub async fn coordinate_distributed_signature(
 
 /// Orchestrates GENUINE distributed 2-of-3 DKG across `share_count` live independent peers.
 /// Coordinator NEVER receives any secret key share, fragment, OT seed, ZeroShare seed, or KEK!
-pub(crate) async fn coordinate_distributed_dkg(
+pub async fn coordinate_distributed_dkg(
     transport: &Arc<dyn PeerTransport>,
     party_indices: &[u8],
     threshold: u8,
@@ -1360,7 +1360,7 @@ pub(crate) async fn coordinate_distributed_dkg(
 }
 
 /// Orchestrates GENUINE distributed `RefreshComplete` across all `party_indices`.
-pub(crate) async fn coordinate_distributed_refresh(
+pub async fn coordinate_distributed_refresh(
     transport: &Arc<dyn PeerTransport>,
     party_indices: &[u8],
     key_id: &str,
@@ -1477,7 +1477,7 @@ pub(crate) async fn coordinate_distributed_refresh(
 }
 
 /// Orchestrates GENUINE distributed lost-peer Repair (sealed E2E terms -> replacement target -> RefreshComplete).
-pub(crate) async fn coordinate_distributed_repair(
+pub async fn coordinate_distributed_repair(
     transport: &Arc<dyn PeerTransport>,
     all_party_indices: &[u8],
     helpers: &[u8],
