@@ -1053,7 +1053,9 @@ mod failover_error_tests {
         assert!(is_retryable_missing_peer("PEER_2_MISSING"));
         assert!(is_retryable_missing_peer("PEER_255_MISSING"));
         assert!(!is_retryable_missing_peer("PEER_0_MISSING"));
-        assert!(!is_retryable_missing_peer("PEER_2_HTTP_UNAVAILABLE:timeout"));
+        assert!(!is_retryable_missing_peer(
+            "PEER_2_HTTP_UNAVAILABLE:timeout"
+        ));
         assert!(!is_retryable_missing_peer("PEER_2_BODY_READ_FAILED:closed"));
         assert!(!is_retryable_missing_peer("PEER_2_DKLS23_ABORT:{}"));
         assert!(!is_retryable_missing_peer("PEER_2_NOT_CONFIGURED"));
