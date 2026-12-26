@@ -172,11 +172,10 @@ async fn propagate_dkls23_ban(
     )?;
 
     for peer in &state.config.peers {
-        if state
+        if !state
             .db
             .pending_gateway_quarantine_peers(&req.incident_id)?
             .contains(&peer.party_index)
-            == false
         {
             continue;
         }
@@ -386,13 +385,13 @@ pub async fn run_gateway_quarantine_reconciler(state: Arc<GatewayAppState>) {
                                     && ack.party_index == party_index
                                     && ack.locked =>
                             {
-                                if let Err(_) = state.db.acknowledge_gateway_quarantine_peer(
+                                if state.db.acknowledge_gateway_quarantine_peer(
                                     &req.incident_id,
                                     party_index,
                                     &req.key_id,
                                     &req.incident_digest,
                                     &chrono::Utc::now().to_rfc3339(),
-                                ) {
+                                ).is_err() {
                                     eprintln!("CUSTODY_QUARANTINE_RECONCILE_ACK_PERSIST_FAILED");
                                 }
                             }
@@ -682,7 +681,7 @@ pub async fn process_gateway_sign(
     let mut gathered_sigs: Vec<([u8; 32], [u8; 32], u8)> = Vec::new();
     let mut last_err = String::from("QUORUM_UNAVAILABLE");
 
-    for quorum in &candidates {
+    if let Some(quorum) = candidates.first() {
         let mut quorum_failed = false;
         let mut temp_sigs = Vec::with_capacity(sig_count);
         let mut pk_ref = None;
@@ -759,7 +758,6 @@ pub async fn process_gateway_sign(
         // quorum could reuse the same key's correlated OT state with a peer
         // that must be permanently excluded. Fail closed on the first failed
         // quorum; never try an overlapping or alternate peer set here.
-        break;
     }
 
     let (Some(peers_used), Some(derived_pk)) = (chosen_peers, derived_pk_opt) else {
@@ -934,6 +932,7 @@ pub fn build_gateway_router(state: Arc<GatewayAppState>) -> Router {
         .with_state(state)
 }
 
+#[allow(deprecated)] // The crate enables rustls-ring only; no alternative provider is configured.
 pub fn build_rustls_server_config(tls: &TlsMaterialPaths) -> Result<ServerConfig, String> {
     let cert_file =
         fs::File::open(&tls.cert_pem_path).map_err(|e| format!("TLS_CERT_OPEN_FAILED:{e}"))?;
