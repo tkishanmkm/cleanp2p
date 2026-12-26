@@ -9,6 +9,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
+use axum::response::IntoResponse;
 use hmac::{Hmac, KeyInit, Mac};
 use hyper::body::Incoming;
 use hyper_util::rt::{TokioExecutor, TokioIo};
@@ -181,6 +182,7 @@ pub async fn process_gateway_sign(
     client_cert: Option<&VerifiedClientCert>,
     headers: &HeaderMap,
     raw_bytes: &[u8],
+    operation_guard: &mut Option<tokio::sync::OwnedRwLockReadGuard<()>>,
 ) -> (StatusCode, Json<serde_json::Value>) {
     if state.config.production_mode || state.config.enforce_mtls {
         if state.config.expected_client_sans.is_empty() {
@@ -277,10 +279,6 @@ pub async fn process_gateway_sign(
     }
 
     let key_id = parsed_req.key_id.trim().to_string();
-    // Hold a gateway-wide read permit from reservation through completion and
-    // response construction. DurableState independently rejects quarantined
-    // keys, covering requests that acquire this permit after quarantine.
-    let mut operation_guard = Some(state.operation_gate.clone().read_owned().await);
     let idempotency_key: Option<String> = {
         let candidate = if !header_idem.is_empty() {
             header_idem
@@ -648,8 +646,20 @@ pub fn build_gateway_router(state: Arc<GatewayAppState>) -> Router {
         cert_ext: Option<Extension<VerifiedClientCert>>,
         headers: HeaderMap,
         body: Bytes,
-    ) -> (StatusCode, Json<serde_json::Value>) {
-        process_gateway_sign(&st, cert_ext.as_ref().map(|e| &e.0), &headers, &body).await
+    ) -> axum::response::Response {
+        // Keep the read permit through Axum's Json -> HTTP response conversion.
+        let mut operation_guard = Some(st.operation_gate.clone().read_owned().await);
+        let (status, json) = process_gateway_sign(
+            &st,
+            cert_ext.as_ref().map(|e| &e.0),
+            &headers,
+            &body,
+            &mut operation_guard,
+        )
+        .await;
+        let response = (status, json).into_response();
+        drop(operation_guard);
+        response
     }
 
     Router::new()
