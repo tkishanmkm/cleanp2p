@@ -815,8 +815,15 @@ impl DurableState {
         }
         serde_json::from_str::<serde_json::Value>(abort_json)
             .map_err(|_| "CUSTODY_GATEWAY_QUARANTINE_ABORT_INVALID".to_string())?;
-        serde_json::from_str::<serde_json::Value>(request_json)
+        let request_value: serde_json::Value = serde_json::from_str(request_json)
             .map_err(|_| "CUSTODY_GATEWAY_QUARANTINE_REQUEST_INVALID".to_string())?;
+        if request_value.get("incidentId").and_then(|v| v.as_str()) != Some(incident_id)
+            || request_value.get("keyId").and_then(|v| v.as_str()) != Some(key_id)
+            || request_value.get("incidentDigest").and_then(|v| v.as_str())
+                .map(|v| v.to_ascii_lowercase()) != Some(digest.clone())
+        {
+            return Err("CUSTODY_GATEWAY_QUARANTINE_REQUEST_BINDING_INVALID".to_string());
+        }
         let mut roster = peer_party_indices.to_vec();
         roster.sort_unstable();
         roster.dedup();
@@ -1380,5 +1387,82 @@ mod gateway_quarantine_fanout_tests {
             &[0, 1], "2026-12-26T00:00:00Z",
         );
         assert_eq!(zero.unwrap_err(), "CUSTODY_GATEWAY_QUARANTINE_FANOUT_INPUT_INVALID");
+    }
+}
+
+
+#[cfg(test)]
+mod gateway_quarantine_atomic_recovery_tests {
+    use super::DurableState;
+    use std::path::PathBuf;
+
+    fn db_path() -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "wayones-quarantine-atomic-{}.sqlite",
+            uuid::Uuid::new_v4()
+        ))
+    }
+
+    fn request(incident: &str, key: &str, digest: &str) -> String {
+        serde_json::json!({
+            "incidentId": incident,
+            "keyId": key,
+            "phase": "SIGN_PHASE2",
+            "sessionKey": incident,
+            "incidentDigest": digest,
+            "abort": {"kind":"BanCounterparty","index":1}
+        }).to_string()
+    }
+
+    #[test]
+    fn incident_lock_and_outbox_are_atomic_and_restart_discoverable() {
+        let path = db_path();
+        let digest = "e".repeat(64);
+        {
+            let state = DurableState::open(&path).unwrap();
+            state.record_gateway_quarantine_with_fanout(
+                "incident-atomic", "key-atomic", 2, 1, "SIGN_PHASE2",
+                &digest, r#"{"kind":"BanCounterparty"}"#,
+                &request("incident-atomic", "key-atomic", &digest),
+                &[1, 2, 3], "2026-12-26T00:00:00Z",
+            ).unwrap();
+            assert!(state.is_key_quarantined("key-atomic").unwrap());
+            let pending = state.pending_gateway_quarantine_incidents().unwrap();
+            assert_eq!(pending.len(), 1);
+            assert_eq!(pending[0].incident_id, "incident-atomic");
+            assert_eq!(pending[0].pending_party_indices, vec![1, 2, 3]);
+        }
+        {
+            let state = DurableState::open(&path).unwrap();
+            let pending = state.pending_gateway_quarantine_incidents().unwrap();
+            assert_eq!(pending.len(), 1);
+            assert_eq!(pending[0].pending_party_indices, vec![1, 2, 3]);
+            state.acknowledge_gateway_quarantine_peer(
+                "incident-atomic", 1, "key-atomic", &digest,
+                "2026-12-26T00:00:01Z",
+            ).unwrap();
+            assert_eq!(
+                state.pending_gateway_quarantine_incidents().unwrap()[0].pending_party_indices,
+                vec![2, 3]
+            );
+        }
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite-shm"));
+    }
+
+    #[test]
+    fn atomic_quarantine_rejects_mismatched_persisted_request_binding() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        let digest = "f".repeat(64);
+        let err = state.record_gateway_quarantine_with_fanout(
+            "incident-atomic", "key-atomic", 2, 1, "SIGN_PHASE2",
+            &digest, r#"{"kind":"BanCounterparty"}"#,
+            &request("different-incident", "key-atomic", &digest),
+            &[1, 2, 3], "2026-12-26T00:00:00Z",
+        );
+        assert_eq!(err.unwrap_err(), "CUSTODY_GATEWAY_QUARANTINE_REQUEST_BINDING_INVALID");
+        assert!(!state.is_key_quarantined("key-atomic").unwrap());
+        assert!(state.pending_gateway_quarantine_incidents().unwrap().is_empty());
     }
 }
