@@ -2,6 +2,8 @@ use std::fs;
 use std::io::BufReader;
 use std::sync::Arc;
 
+use tokio::sync::RwLock;
+
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -41,6 +43,8 @@ pub struct GatewayAppState {
     pub config: GatewayConfig,
     pub db: Arc<DurableState>,
     pub transport: Arc<dyn PeerTransport>,
+    /// Serializes complete gateway signing operations against key quarantine.
+    pub operation_gate: Arc<RwLock<()>>,
 }
 
 fn verify_gateway_hmac(
@@ -127,6 +131,9 @@ async fn propagate_dkls23_ban(
         return Err("DKLS23_ABORT_PARTY_NOT_IN_CONFIGURED_PEER_ROSTER".to_string());
     }
 
+    // Exclude new gateway signing operations and drain all in-flight requests
+    // before the durable quarantine lock is recorded and fanned out.
+    let _quarantine_guard = state.operation_gate.clone().write_owned().await;
     let incident_id = Uuid::new_v4().to_string();
     let req = PeerQuarantineRequest {
         incident_id: incident_id.clone(),
@@ -270,6 +277,10 @@ pub async fn process_gateway_sign(
     }
 
     let key_id = parsed_req.key_id.trim().to_string();
+    // Hold a gateway-wide read permit from reservation through completion and
+    // response construction. DurableState independently rejects quarantined
+    // keys, covering requests that acquire this permit after quarantine.
+    let mut operation_guard = Some(state.operation_gate.clone().read_owned().await);
     let idempotency_key: Option<String> = {
         let candidate = if !header_idem.is_empty() {
             header_idem
@@ -458,6 +469,9 @@ pub async fn process_gateway_sign(
                     last_err = e;
                     if let Some((_reporting_peer, phase, abort)) = parse_dkls23_abort_error(&last_err) {
                         if matches!(&abort.kind, AbortKind::BanCounterparty(_)) {
+                            // Never upgrade a held read permit: release it before
+                            // waiting for the exclusive quarantine/drain permit.
+                            drop(operation_guard.take());
                             match propagate_dkls23_ban(state, &key_id, &phase, abort).await {
                                 Ok(incident_id) => {
                                     last_err = format!("DKLS23_BAN_QUARANTINED_INCIDENT_{incident_id}");
