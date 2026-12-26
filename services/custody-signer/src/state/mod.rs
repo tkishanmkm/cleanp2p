@@ -870,11 +870,24 @@ impl DurableState {
             if stored_key != key_id || stored_digest != digest {
                 return Err("CUSTODY_GATEWAY_QUARANTINE_FANOUT_CONFLICT".to_string());
             }
-            let count: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM gateway_quarantine_fanout WHERE incident_id = ?1",
-                params![incident_id], |row| row.get(0),
-            ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_COUNT_FAILED:{e}"))?;
-            if count != roster.len() as i64 {
+            let stored_roster = {
+                let mut stmt = tx.prepare(
+                    "SELECT party_index, payload_json FROM gateway_quarantine_fanout
+                     WHERE incident_id = ?1 ORDER BY party_index"
+                ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_PREPARE_FAILED:{e}"))?;
+                let rows = stmt.query_map(params![incident_id], |row| {
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                }).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_QUERY_FAILED:{e}"))?;
+                let mut values = Vec::new();
+                for row in rows {
+                    values.push(row.map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_ROW_FAILED:{e}"))?);
+                }
+                values
+            };
+            let expected: Vec<(i64, String)> = roster.iter()
+                .map(|party| (*party as i64, request_json.to_string()))
+                .collect();
+            if stored_roster != expected {
                 return Err("CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_CONFLICT".to_string());
             }
         } else {
