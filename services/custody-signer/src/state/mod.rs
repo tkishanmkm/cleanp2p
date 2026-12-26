@@ -685,6 +685,14 @@ impl DurableState {
         let tx = conn
             .transaction()
             .map_err(|e| format!("CUSTODY_STATE_TX_START_FAILED:{e}"))?;
+        let quarantined: Option<String> = tx.query_row(
+            "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
+            params![key_id],
+            |row| row.get(0),
+        ).optional().map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
+        if quarantined.is_some() {
+            return Err("CUSTODY_PEER_KEY_QUARANTINED".to_string());
+        }
         let existing: Option<(String, String, i64)> = tx
             .query_row(
                 "SELECT key_id, intent_digest, phase_completed FROM peer_seen_sessions WHERE session_key = ?1",
@@ -826,6 +834,14 @@ impl DurableState {
         let tx = conn
             .transaction()
             .map_err(|e| format!("CUSTODY_STATE_TX_START_FAILED:{e}"))?;
+        let quarantined: Option<String> = tx.query_row(
+            "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
+            params![key_id],
+            |row| row.get(0),
+        ).optional().map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
+        if quarantined.is_some() {
+            return Err("CUSTODY_PEER_KEY_QUARANTINED".to_string());
+        }
         let existing: Option<(String, String, i64)> = tx
             .query_row(
                 "SELECT protocol, key_id, phase_completed FROM peer_ceremony_sessions WHERE session_key = ?1",
