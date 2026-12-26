@@ -456,20 +456,17 @@ pub async fn process_gateway_sign(
                 Err(e) => {
                     last_err = e;
                     if let Some((_reporting_peer, phase, abort)) = parse_dkls23_abort_error(&last_err) {
-                        match &abort.kind {
-                            AbortKind::BanCounterparty(_) => {
-                                match propagate_dkls23_ban(state, &key_id, &phase, abort).await {
-                                    Ok(incident_id) => {
-                                        last_err = format!("DKLS23_BAN_QUARANTINED_INCIDENT_{incident_id}");
-                                    }
-                                    Err(quarantine_error) => {
-                                        last_err = format!("DKLS23_BAN_QUARANTINE_INCOMPLETE:{quarantine_error}");
-                                    }
+                        if matches!(&abort.kind, AbortKind::BanCounterparty(_)) {
+                            match propagate_dkls23_ban(state, &key_id, &phase, abort).await {
+                                Ok(incident_id) => {
+                                    last_err = format!("DKLS23_BAN_QUARANTINED_INCIDENT_{incident_id}");
+                                }
+                                Err(quarantine_error) => {
+                                    last_err = format!("DKLS23_BAN_QUARANTINE_INCOMPLETE:{quarantine_error}");
                                 }
                             }
-                            AbortKind::Recoverable => {
-                                last_err = format!("DKLS23_RECOVERABLE_ABORT:{last_err}");
-                            }
+                        } else {
+                            last_err = format!("DKLS23_RECOVERABLE_ABORT:{last_err}");
                         }
                     } else if last_err.contains("_DKLS23_ABORT:") {
                         last_err = format!("DKLS23_ABORT_UNPARSEABLE_FAIL_CLOSED:{last_err}");
