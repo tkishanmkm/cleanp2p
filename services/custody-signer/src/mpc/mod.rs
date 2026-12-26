@@ -73,7 +73,7 @@ pub fn derive_party_for_intent(
         {
             let rel_path = format!("m/0/{idx}");
             return party
-                .derive_from_path(&rel_path, |pk| compute_eth_address(pk))
+                .derive_from_path(&rel_path, compute_eth_address)
                 .map_err(|e| format!("CUSTODY_DERIVATION_FAILED:{}", e.description));
         }
     }
@@ -357,7 +357,7 @@ pub fn run_lost_peer_repair_and_refresh(
         terms.push(term);
     }
 
-    let hollow_target = repair_assemble(package, target, &terms, |pk| compute_eth_address(pk))
+    let hollow_target = repair_assemble(package, target, &terms, compute_eth_address)
         .map_err(|e| format!("REPAIR_ASSEMBLE_FAILED:{e:?}"))?;
 
     let mut all_parties: Vec<Party> = surviving_helpers.iter().map(|&p| p.clone()).collect();
