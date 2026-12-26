@@ -1038,7 +1038,7 @@ impl DurableState {
             || digest.len() != 64
             || !digest.bytes().all(|b| b.is_ascii_hexdigit())
             || peer_party_indices.is_empty()
-            || peer_party_indices.iter().any(|p| *p == 0)
+            || peer_party_indices.contains(&0)
         {
             return Err("CUSTODY_GATEWAY_QUARANTINE_FANOUT_INPUT_INVALID".to_string());
         }
