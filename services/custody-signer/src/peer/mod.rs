@@ -1201,7 +1201,7 @@ impl PeerDaemonState {
         let party = unseal_party_share(&self.share_file_path(key_id), self.party_index, key_id, &self.kek)?;
         let term = party
             .repair_term(&helpers, target, &repair_id)
-            .map_err(|e| format!("PEER_REPAIR_TERM_FAILED:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("REPAIR_TERM", e))?;
 
         let target_id = self.peer_identity(req.target_party)?;
         let bytes = serde_json::to_vec(&term).map_err(|e| e.to_string())?;
@@ -1264,7 +1264,7 @@ impl PeerDaemonState {
         let hollow = repair_assemble(&req.public_package, target, &terms, |pk| {
             compute_eth_address(pk)
         })
-        .map_err(|e| format!("PEER_REPAIR_ASSEMBLE_FAILED:{e:?}"))?;
+        .map_err(|e| encode_dkls23_abort("REPAIR_ASSEMBLE", e))?;
 
         seal_party_share(key_id, &hollow, &self.kek, &self.share_file_path(key_id))?;
 
