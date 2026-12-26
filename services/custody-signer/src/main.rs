@@ -16,12 +16,12 @@ use wayones_custody_signer::share_store::{
     load_public_key_package, save_public_key_package, ShareKek, ShareKeyProtectionMode,
 };
 use wayones_custody_signer::state::DurableState;
-type CeremonyTlsMaterial = (Option<Vec<u8>>, Option<Vec<u8>>);
-
 use wayones_custody_signer::transport::{
     coordinate_distributed_dkg, coordinate_distributed_refresh, coordinate_distributed_repair,
     HttpPeerTransport, PeerTransport,
 };
+
+type CeremonyTlsMaterial = (Option<Vec<u8>>, Option<Vec<u8>>);
 
 fn env_required(name: &str) -> Result<String, String> {
     env::var(name)
