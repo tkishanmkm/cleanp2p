@@ -18,7 +18,10 @@ impl std::fmt::Debug for SecretHexString {
 }
 
 pub fn ed25519_pubkey_hex_from_seed_hex(seed_hex: &str) -> Result<String, String> {
-    let clean = seed_hex.trim().trim_start_matches("0x").trim_start_matches("0X");
+    let clean = seed_hex
+        .trim()
+        .trim_start_matches("0x")
+        .trim_start_matches("0X");
     let raw = hex::decode(clean).map_err(|_| "ED25519_SEED_INVALID_HEX".to_string())?;
     if raw.len() != 32 {
         return Err("ED25519_SEED_MUST_BE_32_BYTES".to_string());
@@ -31,7 +34,10 @@ pub fn ed25519_pubkey_hex_from_seed_hex(seed_hex: &str) -> Result<String, String
 }
 
 pub fn secp256k1_pubkey_hex_from_priv_hex(priv_hex: &str) -> Result<String, String> {
-    let clean = priv_hex.trim().trim_start_matches("0x").trim_start_matches("0X");
+    let clean = priv_hex
+        .trim()
+        .trim_start_matches("0x")
+        .trim_start_matches("0X");
     let raw = hex::decode(clean).map_err(|_| "SECP256K1_PRIV_INVALID_HEX".to_string())?;
     if raw.len() != 32 {
         return Err("SECP256K1_PRIV_MUST_BE_32_BYTES".to_string());
@@ -43,8 +49,8 @@ pub fn secp256k1_pubkey_hex_from_priv_hex(priv_hex: &str) -> Result<String, Stri
 }
 
 pub fn extract_url_host(raw_url: &str) -> Result<String, String> {
-    let parsed = reqwest::Url::parse(raw_url.trim())
-        .map_err(|_| "CUSTODY_PEER_URL_INVALID".to_string())?;
+    let parsed =
+        reqwest::Url::parse(raw_url.trim()).map_err(|_| "CUSTODY_PEER_URL_INVALID".to_string())?;
     let host = parsed
         .host_str()
         .map(str::trim)
@@ -134,14 +140,23 @@ pub fn validate_peer_endpoint_set(
                 return Err("CUSTODY_DUPLICATE_PEER_SAN".to_string());
             }
             // Production peer endpoints must match their pinned TLS SAN hostname (and reject loopback IPs).
-            if host == "127.0.0.1" || host == "localhost" || host == "::1" || host != san.to_lowercase() {
+            if host == "127.0.0.1"
+                || host == "localhost"
+                || host == "::1"
+                || host != san.to_lowercase()
+            {
                 return Err("CUSTODY_PEER_ENDPOINT_SAN_MISMATCH".to_string());
             }
         } else {
             if !allow_insecure_http_loopback && !norm.starts_with("https://") {
                 return Err("CUSTODY_PEER_URL_MUST_BE_HTTPS".to_string());
             }
-            if let Some(san) = peer.expected_tls_san.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(san) = peer
+                .expected_tls_san
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 if !seen_sans.insert(san.to_lowercase()) {
                     return Err("CUSTODY_DUPLICATE_PEER_SAN".to_string());
                 }
@@ -292,7 +307,10 @@ impl PeerDaemonConfig {
         let own_box_pk = secp256k1_pubkey_hex_from_priv_hex(&self.peer_box_privkey_hex.value)
             .map_err(|_| "CUSTODY_PEER_BOX_PRIVKEY_INVALID".to_string())?;
 
-        let gw_pk = self.trusted_gateway_ed25519_pubkey_hex.trim().to_lowercase();
+        let gw_pk = self
+            .trusted_gateway_ed25519_pubkey_hex
+            .trim()
+            .to_lowercase();
         if hex::decode(&gw_pk).map(|b| b.len()).unwrap_or(0) != 32 {
             return Err("CUSTODY_TRUSTED_GATEWAY_PUBKEY_INVALID".to_string());
         }
@@ -340,10 +358,18 @@ impl PeerDaemonConfig {
         }
 
         if let Some(self_entry) = self.peer_directory.get(&self.party_index) {
-            if !self_entry.ed25519_pubkey_hex.trim().eq_ignore_ascii_case(&own_ed_pk) {
+            if !self_entry
+                .ed25519_pubkey_hex
+                .trim()
+                .eq_ignore_ascii_case(&own_ed_pk)
+            {
                 return Err("CUSTODY_PEER_DIRECTORY_ED25519_MISMATCH".to_string());
             }
-            if !self_entry.box_pubkey_hex.trim().eq_ignore_ascii_case(&own_box_pk) {
+            if !self_entry
+                .box_pubkey_hex
+                .trim()
+                .eq_ignore_ascii_case(&own_box_pk)
+            {
                 return Err("CUSTODY_PEER_DIRECTORY_BOX_PK_MISMATCH".to_string());
             }
         }

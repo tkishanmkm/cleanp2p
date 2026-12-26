@@ -67,8 +67,9 @@ impl ShareKek {
 
     pub fn derive_subkey(&self, aad_context: &[u8]) -> Result<Zeroizing<[u8; 32]>, String> {
         // RFC 5869 HKDF-SHA256 Extract + single-block Expand (32 bytes)
-        let mut extract = <HmacSha256 as HmacKeyInit>::new_from_slice(b"wayones-custody-kek-salt-v1")
-            .map_err(|_| "HKDF_EXTRACT_INIT_FAILED".to_string())?;
+        let mut extract =
+            <HmacSha256 as HmacKeyInit>::new_from_slice(b"wayones-custody-kek-salt-v1")
+                .map_err(|_| "HKDF_EXTRACT_INIT_FAILED".to_string())?;
         extract.update(&self.raw);
         let prk = Zeroizing::new(extract.finalize().into_bytes());
 
@@ -123,8 +124,7 @@ pub fn seal_party_share(
     let wrapping_key = kek.derive_subkey(&aad)?;
 
     let plaintext = Zeroizing::new(
-        postcard::to_allocvec(party)
-            .map_err(|e| format!("CUSTODY_SHARE_SERIALIZE_FAILED:{e}"))?,
+        postcard::to_allocvec(party).map_err(|e| format!("CUSTODY_SHARE_SERIALIZE_FAILED:{e}"))?,
     );
 
     let mut nonce_bytes = [0u8; 12];
@@ -147,21 +147,19 @@ pub fn seal_party_share(
     let session_id_hex = hex::encode(&party.session_id);
     let chain_code_hex = hex::encode(party.derivation_data.chain_code);
 
-    let envelope_sha256 = hex::encode(
-        Sha256::digest(
-            format!(
-                "1|aes-256-gcm|hkdf-sha256-v1|{}|{}|{}|{}|{}|{}|{}",
-                party.party_index.as_u8(),
-                trimmed_key_id,
-                session_id_hex,
-                pk_hex,
-                chain_code_hex,
-                nonce_hex,
-                ciphertext_hex
-            )
-            .as_bytes(),
-        ),
-    );
+    let envelope_sha256 = hex::encode(Sha256::digest(
+        format!(
+            "1|aes-256-gcm|hkdf-sha256-v1|{}|{}|{}|{}|{}|{}|{}",
+            party.party_index.as_u8(),
+            trimmed_key_id,
+            session_id_hex,
+            pk_hex,
+            chain_code_hex,
+            nonce_hex,
+            ciphertext_hex
+        )
+        .as_bytes(),
+    ));
 
     let envelope = SealedShareEnvelope {
         version: 1,
@@ -178,8 +176,7 @@ pub fn seal_party_share(
     };
 
     if let Some(parent) = out_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("CUSTODY_SHARE_CREATE_DIR_FAILED:{e}"))?;
+        fs::create_dir_all(parent).map_err(|e| format!("CUSTODY_SHARE_CREATE_DIR_FAILED:{e}"))?;
     }
     let serialized = serde_json::to_string_pretty(&envelope)
         .map_err(|e| format!("CUSTODY_SHARE_JSON_ENCODE_FAILED:{e}"))?;
@@ -192,8 +189,7 @@ pub fn seal_party_share(
         use std::os::unix::fs::PermissionsExt;
         let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600));
     }
-    fs::rename(&tmp_path, out_path)
-        .map_err(|e| format!("CUSTODY_SHARE_RENAME_FAILED:{e}"))?;
+    fs::rename(&tmp_path, out_path).map_err(|e| format!("CUSTODY_SHARE_RENAME_FAILED:{e}"))?;
 
     Ok(envelope)
 }
@@ -204,14 +200,11 @@ pub fn unseal_party_share(
     expected_key_id: &str,
     kek: &ShareKek,
 ) -> Result<Party, String> {
-    let raw = fs::read_to_string(path)
-        .map_err(|e| format!("CUSTODY_SHARE_READ_FAILED:{e}"))?;
-    let envelope: SealedShareEnvelope = serde_json::from_str(&raw)
-        .map_err(|e| format!("CUSTODY_SHARE_JSON_DECODE_FAILED:{e}"))?;
+    let raw = fs::read_to_string(path).map_err(|e| format!("CUSTODY_SHARE_READ_FAILED:{e}"))?;
+    let envelope: SealedShareEnvelope =
+        serde_json::from_str(&raw).map_err(|e| format!("CUSTODY_SHARE_JSON_DECODE_FAILED:{e}"))?;
 
-    if envelope.version != 1
-        || envelope.cipher != "aes-256-gcm"
-        || envelope.kdf != "hkdf-sha256-v1"
+    if envelope.version != 1 || envelope.cipher != "aes-256-gcm" || envelope.kdf != "hkdf-sha256-v1"
     {
         return Err("CUSTODY_SHARE_UNSUPPORTED_ENVELOPE".to_string());
     }
@@ -222,21 +215,19 @@ pub fn unseal_party_share(
         return Err("CUSTODY_SHARE_KEY_ID_MISMATCH".to_string());
     }
 
-    let expected_sha = hex::encode(
-        Sha256::digest(
-            format!(
-                "1|aes-256-gcm|hkdf-sha256-v1|{}|{}|{}|{}|{}|{}|{}",
-                envelope.party_index,
-                envelope.key_id,
-                envelope.session_id_hex,
-                envelope.pk_hex,
-                envelope.chain_code_hex,
-                envelope.nonce_hex,
-                envelope.ciphertext_hex
-            )
-            .as_bytes(),
-        ),
-    );
+    let expected_sha = hex::encode(Sha256::digest(
+        format!(
+            "1|aes-256-gcm|hkdf-sha256-v1|{}|{}|{}|{}|{}|{}|{}",
+            envelope.party_index,
+            envelope.key_id,
+            envelope.session_id_hex,
+            envelope.pk_hex,
+            envelope.chain_code_hex,
+            envelope.nonce_hex,
+            envelope.ciphertext_hex
+        )
+        .as_bytes(),
+    ));
     if expected_sha != envelope.envelope_sha256 {
         return Err("CUSTODY_SHARE_INTEGRITY_DIGEST_MISMATCH".to_string());
     }
@@ -282,8 +273,7 @@ pub fn save_public_key_package(
     out_path: &Path,
 ) -> Result<(), String> {
     if let Some(parent) = out_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("CUSTODY_PKG_CREATE_DIR_FAILED:{e}"))?;
+        fs::create_dir_all(parent).map_err(|e| format!("CUSTODY_PKG_CREATE_DIR_FAILED:{e}"))?;
     }
     #[derive(Serialize)]
     struct WrappedPkg<'a> {

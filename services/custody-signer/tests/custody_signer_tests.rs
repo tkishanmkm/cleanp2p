@@ -28,8 +28,8 @@ use wayones_custody_signer::peer::{
 use wayones_custody_signer::policy::{
     canonical_policy_authorization_bytes, compute_canonical_signing_intent_digest,
     verify_low_s_and_pubkey, verify_signing_intent_policy, CustodyApprovalRecord,
-    CustodySigningPolicyContext, CustodyUtxoInputSpec, CustodyUtxoOutputSpec,
-    GatewaySignRequest, PolicyAuthorizationPayload, SignedPolicyAuthorization, SigningIntentContract,
+    CustodySigningPolicyContext, CustodyUtxoInputSpec, CustodyUtxoOutputSpec, GatewaySignRequest,
+    PolicyAuthorizationPayload, SignedPolicyAuthorization, SigningIntentContract,
     VerifiedAdminApprovalClaim,
 };
 use wayones_custody_signer::share_store::{
@@ -148,7 +148,9 @@ fn sign_policy_auth(
             role: "super_admin".to_string(),
             approval_record_id: format!("apr-{attestation_id}"),
             aal2_session_verified_at_iso: (now - chrono::Duration::seconds(30)).to_rfc3339(),
-            approval_digest: hex::encode(Sha256::digest(format!("apr-{attestation_id}").as_bytes())),
+            approval_digest: hex::encode(Sha256::digest(
+                format!("apr-{attestation_id}").as_bytes(),
+            )),
         }],
         policy_version: "stage7-v1".to_string(),
         issued_at_iso: (now - chrono::Duration::seconds(5)).to_rfc3339(),
@@ -188,7 +190,10 @@ fn setup_sealed_3of3(
     let keks = vec![test_kek(0x11), test_kek(0x22), test_kek(0x33)];
     for (p, k) in parties.iter().zip(keks.iter()) {
         let share_dir = dir.path().join(format!("peer-{}", p.party_index.as_u8()));
-        let path = share_dir.join(format!("{key_id}.party{}.sealed.json", p.party_index.as_u8()));
+        let path = share_dir.join(format!(
+            "{key_id}.party{}.sealed.json",
+            p.party_index.as_u8()
+        ));
         seal_party_share(key_id, p, k, &path).expect("seal succeeds");
     }
     let pk_hex = party_compressed_pk_hex(&parties[0]);
@@ -211,11 +216,23 @@ fn make_signed_headers(
     let sig_hex = hex::encode(mac.finalize().into_bytes());
 
     let mut hdrs = HeaderMap::new();
-    hdrs.insert("X-Wayones-Signer-Request-Id", HeaderValue::from_str(request_id).unwrap());
-    hdrs.insert("X-Wayones-Signer-Timestamp", HeaderValue::from_str(&ts).unwrap());
-    hdrs.insert("X-Wayones-Signer-Signature", HeaderValue::from_str(&sig_hex).unwrap());
+    hdrs.insert(
+        "X-Wayones-Signer-Request-Id",
+        HeaderValue::from_str(request_id).unwrap(),
+    );
+    hdrs.insert(
+        "X-Wayones-Signer-Timestamp",
+        HeaderValue::from_str(&ts).unwrap(),
+    );
+    hdrs.insert(
+        "X-Wayones-Signer-Signature",
+        HeaderValue::from_str(&sig_hex).unwrap(),
+    );
     if let Some(idem) = idempotency_key {
-        hdrs.insert("X-Wayones-Signer-Idempotency-Key", HeaderValue::from_str(idem).unwrap());
+        hdrs.insert(
+            "X-Wayones-Signer-Idempotency-Key",
+            HeaderValue::from_str(idem).unwrap(),
+        );
     }
     hdrs
 }
@@ -396,18 +413,24 @@ fn test_dkg_2of3_quorums_refresh_and_repair_recovery() {
 
     for pair in [&[0usize, 1][..], &[0, 2], &[1, 2]] {
         let q = [&parties[pair[0]], &parties[pair[1]]];
-        let (r, s, rid) = sign_digest_with_party_quorum(&q, msg, b"sid-q").expect("quorum sign succeeds");
+        let (r, s, rid) =
+            sign_digest_with_party_quorum(&q, msg, b"sid-q").expect("quorum sign succeeds");
         verify_low_s_and_pubkey(&msg, &r, &s, rid, &group_pk).expect("signature verifies");
     }
 
     assert!(sign_digest_with_party_quorum(&[&parties[0]], msg, b"sid-1").is_err());
 
-    let (refreshed, refreshed_pkg) = run_complete_share_refresh(&parties).expect("refresh succeeds");
+    let (refreshed, refreshed_pkg) =
+        run_complete_share_refresh(&parties).expect("refresh succeeds");
     assert_eq!(refreshed[0].pk, group_pk);
-    assert_eq!(refreshed[0].derivation_data.chain_code, parties[0].derivation_data.chain_code);
+    assert_eq!(
+        refreshed[0].derivation_data.chain_code,
+        parties[0].derivation_data.chain_code
+    );
     assert_ne!(refreshed[0].poly_point, parties[0].poly_point);
-    let (r, s, rid) = sign_digest_with_party_quorum(&[&refreshed[1], &refreshed[2]], msg, b"sid-ref")
-        .expect("refreshed quorum signs");
+    let (r, s, rid) =
+        sign_digest_with_party_quorum(&[&refreshed[1], &refreshed[2]], msg, b"sid-ref")
+            .expect("refreshed quorum signs");
     verify_low_s_and_pubkey(&msg, &r, &s, rid, &group_pk).expect("refreshed sig verifies");
 
     assert!(
@@ -422,8 +445,9 @@ fn test_dkg_2of3_quorums_refresh_and_repair_recovery() {
     assert_eq!(repaired[1].party_index.as_u8(), 2);
     assert_eq!(repaired[1].pk, group_pk);
     assert_eq!(repaired_pkg.verifying_key(), &group_pk);
-    let (r2, s2, rid2) = sign_digest_with_party_quorum(&[&repaired[0], &repaired[1]], msg, b"sid-rep")
-        .expect("repaired peer 2 signs with peer 1");
+    let (r2, s2, rid2) =
+        sign_digest_with_party_quorum(&[&repaired[0], &repaired[1]], msg, b"sid-rep")
+            .expect("repaired peer 2 signs with peer 1");
     verify_low_s_and_pubkey(&msg, &r2, &s2, rid2, &group_pk).expect("repaired sig verifies");
 }
 
@@ -463,7 +487,8 @@ async fn test_distributed_dkg_refresh_repair_and_p2p_e2e_isolation() {
             production_mode: false,
         };
         let db = Arc::new(DurableState::open(&cfg.state_db_path).unwrap());
-        let st = Arc::new(PeerDaemonState::new(&cfg, keks[(idx - 1) as usize].clone(), db).unwrap());
+        let st =
+            Arc::new(PeerDaemonState::new(&cfg, keks[(idx - 1) as usize].clone(), db).unwrap());
         peer_map.insert(idx, st);
     }
 
@@ -492,7 +517,9 @@ async fn test_distributed_dkg_refresh_repair_and_p2p_e2e_isolation() {
     assert_ne!(poly_points[1], poly_points[2]);
 
     // 2. Verify E2E SealedPeerMessage confidentiality: gateway/wrong recipient cannot open ciphertext!
-    let p1_ed = wayones_custody_signer::transport::parse_ed25519_signing_key(&ids.peer_ed_seeds[&1]).unwrap();
+    let p1_ed =
+        wayones_custody_signer::transport::parse_ed25519_signing_key(&ids.peer_ed_seeds[&1])
+            .unwrap();
     let sealed = seal_p2p_payload(
         "dkg",
         "cid-test-1",
@@ -534,7 +561,8 @@ async fn test_distributed_dkg_refresh_repair_and_p2p_e2e_isolation() {
         .expect("distributed RefreshComplete succeeds");
     assert_eq!(ref_res.pk_hex, dkg_res.pk_hex);
     assert_eq!(ref_res.chain_code_hex, dkg_res.chain_code_hex);
-    let p1_after_ref = unseal_party_share(&peer_map[&1].share_file_path(key_id), 1, key_id, &keks[0]).unwrap();
+    let p1_after_ref =
+        unseal_party_share(&peer_map[&1].share_file_path(key_id), 1, key_id, &keks[0]).unwrap();
     assert_ne!(p1_after_ref.poly_point, poly_points[0]);
 
     // 4. Simulate complete disk wipe of Peer 2, boot replacement Peer 2 (with brand-new KEK), and run Distributed Repair!
@@ -568,7 +596,8 @@ async fn test_distributed_dkg_refresh_repair_and_p2p_e2e_isolation() {
         2,
         Arc::new(PeerDaemonState::new(&p2_new_cfg, new_kek_2.clone(), p2_new_db).unwrap()),
     );
-    let repair_transport: Arc<dyn PeerTransport> = Arc::new(InProcessPeerTransport::new(recovered_map.clone()));
+    let repair_transport: Arc<dyn PeerTransport> =
+        Arc::new(InProcessPeerTransport::new(recovered_map.clone()));
 
     let rep_res = coordinate_distributed_repair(
         &repair_transport,
@@ -583,11 +612,24 @@ async fn test_distributed_dkg_refresh_repair_and_p2p_e2e_isolation() {
     assert_eq!(rep_res.pk_hex, dkg_res.pk_hex);
 
     // Recovered Peer 2 + Peer 1 can now sign cleanly!
-    let r_p1 = unseal_party_share(&recovered_map[&1].share_file_path(key_id), 1, key_id, &keks[0]).unwrap();
-    let r_p2 = unseal_party_share(&recovered_map[&2].share_file_path(key_id), 2, key_id, &new_kek_2).unwrap();
+    let r_p1 = unseal_party_share(
+        &recovered_map[&1].share_file_path(key_id),
+        1,
+        key_id,
+        &keks[0],
+    )
+    .unwrap();
+    let r_p2 = unseal_party_share(
+        &recovered_map[&2].share_file_path(key_id),
+        2,
+        key_id,
+        &new_kek_2,
+    )
+    .unwrap();
     assert_eq!(r_p2.pk, r_p1.pk);
     let digest: [u8; 32] = Sha256::digest(b"post-distributed-repair-sign").into();
-    let (r, s, rid) = sign_digest_with_party_quorum(&[&r_p1, &r_p2], digest, b"sid-dist-rep").unwrap();
+    let (r, s, rid) =
+        sign_digest_with_party_quorum(&[&r_p1, &r_p2], digest, b"sid-dist-rep").unwrap();
     verify_low_s_and_pubkey(&digest, &r, &s, rid, &r_p1.pk).unwrap();
 }
 
@@ -624,15 +666,24 @@ fn test_bip32_child_derivation_and_signing() {
     for idx in [0u32, 1, 7, 42] {
         let b_party = derive_public_bundle(&parties[0], idx).unwrap();
         let b_pkg = derive_child_from_package(&pkg, idx, &cc).unwrap();
-        assert_eq!(b_party.compressed_public_key_hex, b_pkg.compressed_public_key_hex);
+        assert_eq!(
+            b_party.compressed_public_key_hex,
+            b_pkg.compressed_public_key_hex
+        );
         assert_eq!(b_party.eth_address, b_pkg.eth_address);
         assert_eq!(b_party.tron_address, b_pkg.tron_address);
         assert_eq!(b_party.btc_address, b_pkg.btc_address);
 
-        let c1 = parties[0].derive_from_path(&format!("m/0/{idx}"), compute_eth_address).unwrap();
-        let c3 = parties[2].derive_from_path(&format!("m/0/{idx}"), compute_eth_address).unwrap();
+        let c1 = parties[0]
+            .derive_from_path(&format!("m/0/{idx}"), compute_eth_address)
+            .unwrap();
+        let c3 = parties[2]
+            .derive_from_path(&format!("m/0/{idx}"), compute_eth_address)
+            .unwrap();
         let digest: [u8; 32] = Sha256::digest(format!("child-{idx}").as_bytes()).into();
-        let (r, s, rid) = sign_digest_with_party_quorum(&[&c1, &c3], digest, format!("s-{idx}").as_bytes()).unwrap();
+        let (r, s, rid) =
+            sign_digest_with_party_quorum(&[&c1, &c3], digest, format!("s-{idx}").as_bytes())
+                .unwrap();
         verify_low_s_and_pubkey(&digest, &r, &s, rid, &c1.pk).unwrap();
         assert!(compute_tron_address(&c1.pk).starts_with('T'));
         assert!(compute_btc_address(&c1.pk).starts_with("bc1q"));
@@ -677,8 +728,12 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
     reused_peers[0].ed25519_pubkey_hex = ids.gw_ed_pub_hex.clone();
     let reused_gw = GatewayConfig {
         listen_addr: "0.0.0.0:9000".to_string(),
-        hmac_secret: SecretHexString { value: "a".repeat(40) },
-        gateway_ed25519_signing_key_hex: SecretHexString { value: ids.gw_ed_seed_hex.clone() },
+        hmac_secret: SecretHexString {
+            value: "a".repeat(40),
+        },
+        gateway_ed25519_signing_key_hex: SecretHexString {
+            value: ids.gw_ed_seed_hex.clone(),
+        },
         trusted_attestor_pubkeys: ids.trusted_attestors.clone(),
         revoked_attestation_ids: HashSet::new(),
         allowed_key_ids: vec!["k1".to_string()],
@@ -699,25 +754,46 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
         enforce_mtls: true,
         production_mode: true,
     };
-    assert_eq!(reused_gw.validate().unwrap_err(), "CUSTODY_IDENTITY_KEY_REUSE_FORBIDDEN");
+    assert_eq!(
+        reused_gw.validate().unwrap_err(),
+        "CUSTODY_IDENTITY_KEY_REUSE_FORBIDDEN"
+    );
 
     // 2. Duplicate peer indices MUST fail
     let mut dup_idx_peers = peers.clone();
     dup_idx_peers[1].party_index = 1;
-    let dup_idx_gw = GatewayConfig { peers: dup_idx_peers, ..reused_gw.clone() };
-    assert_eq!(dup_idx_gw.validate().unwrap_err(), "CUSTODY_GATEWAY_DUPLICATE_OR_ZERO_PEER_INDEX");
+    let dup_idx_gw = GatewayConfig {
+        peers: dup_idx_peers,
+        ..reused_gw.clone()
+    };
+    assert_eq!(
+        dup_idx_gw.validate().unwrap_err(),
+        "CUSTODY_GATEWAY_DUPLICATE_OR_ZERO_PEER_INDEX"
+    );
 
     // 3. Duplicate peer Ed25519 key MUST fail
     let mut dup_key_peers = peers.clone();
     dup_key_peers[1].ed25519_pubkey_hex = dup_key_peers[0].ed25519_pubkey_hex.clone();
-    let dup_key_gw = GatewayConfig { peers: dup_key_peers, ..reused_gw.clone() };
-    assert_eq!(dup_key_gw.validate().unwrap_err(), "CUSTODY_DUPLICATE_PEER_ED25519_PUBKEY");
+    let dup_key_gw = GatewayConfig {
+        peers: dup_key_peers,
+        ..reused_gw.clone()
+    };
+    assert_eq!(
+        dup_key_gw.validate().unwrap_err(),
+        "CUSTODY_DUPLICATE_PEER_ED25519_PUBKEY"
+    );
 
     // 4. Endpoint host mismatching expected_tls_san MUST fail
     let mut mismatch_peers = peers.clone();
     mismatch_peers[0].base_url = "https://wrong-host.custody.internal:9443".to_string();
-    let mismatch_gw = GatewayConfig { peers: mismatch_peers, ..reused_gw.clone() };
-    assert_eq!(mismatch_gw.validate().unwrap_err(), "CUSTODY_PEER_ENDPOINT_SAN_MISMATCH");
+    let mismatch_gw = GatewayConfig {
+        peers: mismatch_peers,
+        ..reused_gw.clone()
+    };
+    assert_eq!(
+        mismatch_gw.validate().unwrap_err(),
+        "CUSTODY_PEER_ENDPOINT_SAN_MISMATCH"
+    );
 
     // 5. Empty expected_client_sans in production MUST fail
     let empty_sans_gw = GatewayConfig {
@@ -725,7 +801,10 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
         expected_client_sans: vec![],
         ..reused_gw.clone()
     };
-    assert_eq!(empty_sans_gw.validate().unwrap_err(), "CUSTODY_PRODUCTION_REQUIRES_GATEWAY_CLIENT_SANS");
+    assert_eq!(
+        empty_sans_gw.validate().unwrap_err(),
+        "CUSTODY_PRODUCTION_REQUIRES_GATEWAY_CLIENT_SANS"
+    );
 
     // 6. Missing gateway TLS / client CA / peer CA / client identity MUST fail
     let bad_gw = GatewayConfig {
@@ -733,7 +812,10 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
         tls: None,
         ..reused_gw.clone()
     };
-    assert_eq!(bad_gw.validate().unwrap_err(), "CUSTODY_PRODUCTION_REQUIRES_GATEWAY_TLS");
+    assert_eq!(
+        bad_gw.validate().unwrap_err(),
+        "CUSTODY_PRODUCTION_REQUIRES_GATEWAY_TLS"
+    );
 
     let no_mtls_gw = GatewayConfig {
         tls: Some(TlsMaterialPaths {
@@ -743,28 +825,41 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
         }),
         ..bad_gw.clone()
     };
-    assert_eq!(no_mtls_gw.validate().unwrap_err(), "CUSTODY_PRODUCTION_REQUIRES_MTLS_CLIENT_CA");
+    assert_eq!(
+        no_mtls_gw.validate().unwrap_err(),
+        "CUSTODY_PRODUCTION_REQUIRES_MTLS_CLIENT_CA"
+    );
 
     let no_peer_ca_gw = GatewayConfig {
         peers: peers.clone(),
         peer_ca_cert_pem_path: None,
         ..reused_gw.clone()
     };
-    assert_eq!(no_peer_ca_gw.validate().unwrap_err(), "CUSTODY_PRODUCTION_REQUIRES_PEER_CA_CERT");
+    assert_eq!(
+        no_peer_ca_gw.validate().unwrap_err(),
+        "CUSTODY_PRODUCTION_REQUIRES_PEER_CA_CERT"
+    );
 
     let no_peer_id_gw = GatewayConfig {
         peers,
         peer_client_identity_pem_path: None,
         ..reused_gw
     };
-    assert_eq!(no_peer_id_gw.validate().unwrap_err(), "CUSTODY_PRODUCTION_REQUIRES_PEER_CLIENT_IDENTITY");
+    assert_eq!(
+        no_peer_id_gw.validate().unwrap_err(),
+        "CUSTODY_PRODUCTION_REQUIRES_PEER_CLIENT_IDENTITY"
+    );
 
     // 7. PeerDaemonConfig: production_mode rejects missing TLS AND rejects raw file/env KEK without HSM/KMS
     let bad_peer = PeerDaemonConfig {
         party_index: 1,
         listen_addr: "0.0.0.0:9101".to_string(),
-        peer_ed25519_signing_key_hex: SecretHexString { value: ids.peer_ed_seeds[&1].clone() },
-        peer_box_privkey_hex: SecretHexString { value: ids.peer_box_privs[&1].clone() },
+        peer_ed25519_signing_key_hex: SecretHexString {
+            value: ids.peer_ed_seeds[&1].clone(),
+        },
+        peer_box_privkey_hex: SecretHexString {
+            value: ids.peer_box_privs[&1].clone(),
+        },
         trusted_gateway_ed25519_pubkey_hex: ids.gw_ed_pub_hex.clone(),
         expected_gateway_tls_san: Some("gateway.custody.internal".to_string()),
         peer_directory: ids.peer_directory.clone(),
@@ -778,7 +873,10 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
         enforce_mtls: true,
         production_mode: true,
     };
-    assert_eq!(bad_peer.validate().unwrap_err(), "CUSTODY_PRODUCTION_REQUIRES_PEER_TLS");
+    assert_eq!(
+        bad_peer.validate().unwrap_err(),
+        "CUSTODY_PRODUCTION_REQUIRES_PEER_TLS"
+    );
 
     let file_kek_prod_peer = PeerDaemonConfig {
         tls: Some(TlsMaterialPaths {
@@ -788,13 +886,19 @@ fn test_production_config_fails_closed_without_tls_mtls_and_unique_identities() 
         }),
         ..bad_peer.clone()
     };
-    assert_eq!(file_kek_prod_peer.validate().unwrap_err(), "CUSTODY_PRODUCTION_FILE_OR_ENV_KEK_FORBIDDEN");
+    assert_eq!(
+        file_kek_prod_peer.validate().unwrap_err(),
+        "CUSTODY_PRODUCTION_FILE_OR_ENV_KEK_FORBIDDEN"
+    );
 
     let unprovisioned_hsm_peer = PeerDaemonConfig {
         key_protection_mode: ShareKeyProtectionMode::ExternalKmsOrHsmUnprovisioned,
         ..file_kek_prod_peer
     };
-    assert!(unprovisioned_hsm_peer.validate().unwrap_err().starts_with("CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED"));
+    assert!(unprovisioned_hsm_peer
+        .validate()
+        .unwrap_err()
+        .starts_with("CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED"));
 }
 
 #[test]
@@ -804,8 +908,12 @@ fn test_peer_authentication_san_role_ed25519_and_nonce_replay() {
     let cfg = PeerDaemonConfig {
         party_index: 2,
         listen_addr: "127.0.0.1:9442".to_string(),
-        peer_ed25519_signing_key_hex: SecretHexString { value: ids.peer_ed_seeds[&2].clone() },
-        peer_box_privkey_hex: SecretHexString { value: ids.peer_box_privs[&2].clone() },
+        peer_ed25519_signing_key_hex: SecretHexString {
+            value: ids.peer_ed_seeds[&2].clone(),
+        },
+        peer_box_privkey_hex: SecretHexString {
+            value: ids.peer_box_privs[&2].clone(),
+        },
         trusted_gateway_ed25519_pubkey_hex: ids.gw_ed_pub_hex.clone(),
         expected_gateway_tls_san: Some("gateway.custody.internal".to_string()),
         peer_directory: ids.peer_directory.clone(),
@@ -837,50 +945,114 @@ fn test_peer_authentication_san_role_ed25519_and_nonce_replay() {
         common_names: vec!["peer-1.custody.internal".to_string()],
     };
 
-    let gw_sk = wayones_custody_signer::transport::parse_ed25519_signing_key(&ids.gw_ed_seed_hex).unwrap();
-    let peer1_sk = wayones_custody_signer::transport::parse_ed25519_signing_key(&ids.peer_ed_seeds[&1]).unwrap();
+    let gw_sk =
+        wayones_custody_signer::transport::parse_ed25519_signing_key(&ids.gw_ed_seed_hex).unwrap();
+    let peer1_sk =
+        wayones_custody_signer::transport::parse_ed25519_signing_key(&ids.peer_ed_seeds[&1])
+            .unwrap();
     let now = chrono::Utc::now().timestamp();
     let raw_body = "{\"sessionKey\":\"sess-1\"}";
 
     let build_hdrs = |role: &str, sk: &SigningKey, nonce: &str| {
         let sig = sign_caller_rpc_ed25519(sk, role, 2, now, nonce, "sess-1", raw_body);
         let mut h = HeaderMap::new();
-        h.insert("X-Wayones-Caller-Role", HeaderValue::from_str(role).unwrap());
-        h.insert("X-Wayones-Caller-Timestamp", HeaderValue::from_str(&now.to_string()).unwrap());
-        h.insert("X-Wayones-Caller-Nonce", HeaderValue::from_str(nonce).unwrap());
+        h.insert(
+            "X-Wayones-Caller-Role",
+            HeaderValue::from_str(role).unwrap(),
+        );
+        h.insert(
+            "X-Wayones-Caller-Timestamp",
+            HeaderValue::from_str(&now.to_string()).unwrap(),
+        );
+        h.insert(
+            "X-Wayones-Caller-Nonce",
+            HeaderValue::from_str(nonce).unwrap(),
+        );
         h.insert("X-Wayones-Peer-Session", HeaderValue::from_static("sess-1"));
-        h.insert("X-Wayones-Caller-Ed25519-Sig", HeaderValue::from_str(&sig).unwrap());
+        h.insert(
+            "X-Wayones-Caller-Ed25519-Sig",
+            HeaderValue::from_str(&sig).unwrap(),
+        );
         h
     };
 
     // 1. No client cert in production_mode -> 401 CUSTODY_MTLS_CLIENT_CERT_REQUIRED
     let ok_hdrs = build_hdrs("gateway", &gw_sk, "nonce-valid-000001");
     let err = verify_gateway_caller(&peer_st, None, &ok_hdrs, "sess-1", raw_body).unwrap_err();
-    assert_eq!(err, (StatusCode::UNAUTHORIZED, "CUSTODY_MTLS_CLIENT_CERT_REQUIRED".to_string()));
+    assert_eq!(
+        err,
+        (
+            StatusCode::UNAUTHORIZED,
+            "CUSTODY_MTLS_CLIENT_CERT_REQUIRED".to_string()
+        )
+    );
 
     // 2. Compromised Peer-1 cert (valid CA cert, wrong SAN) -> 403 CUSTODY_MTLS_SAN_ROLE_MISMATCH
-    let err = verify_gateway_caller(&peer_st, Some(&peer1_cert), &ok_hdrs, "sess-1", raw_body).unwrap_err();
-    assert_eq!(err, (StatusCode::FORBIDDEN, "CUSTODY_MTLS_SAN_ROLE_MISMATCH".to_string()));
+    let err = verify_gateway_caller(&peer_st, Some(&peer1_cert), &ok_hdrs, "sess-1", raw_body)
+        .unwrap_err();
+    assert_eq!(
+        err,
+        (
+            StatusCode::FORBIDDEN,
+            "CUSTODY_MTLS_SAN_ROLE_MISMATCH".to_string()
+        )
+    );
 
     // 3. Wrong caller role header -> 403 CUSTODY_CALLER_ROLE_NOT_AUTHORIZED
     let peer_role_hdrs = build_hdrs("peer:1", &peer1_sk, "nonce-valid-000002");
-    let err = verify_gateway_caller(&peer_st, Some(&gw_cert), &peer_role_hdrs, "sess-1", raw_body).unwrap_err();
-    assert_eq!(err, (StatusCode::FORBIDDEN, "CUSTODY_CALLER_ROLE_NOT_AUTHORIZED".to_string()));
+    let err = verify_gateway_caller(
+        &peer_st,
+        Some(&gw_cert),
+        &peer_role_hdrs,
+        "sess-1",
+        raw_body,
+    )
+    .unwrap_err();
+    assert_eq!(
+        err,
+        (
+            StatusCode::FORBIDDEN,
+            "CUSTODY_CALLER_ROLE_NOT_AUTHORIZED".to_string()
+        )
+    );
 
     // 4. Spoofed gateway signed with Peer-1 Ed25519 key -> 401 CUSTODY_CALLER_ED25519_SIGNATURE_INVALID
     let forged_hdrs = build_hdrs("gateway", &peer1_sk, "nonce-valid-000003");
-    let err = verify_gateway_caller(&peer_st, Some(&gw_cert), &forged_hdrs, "sess-1", raw_body).unwrap_err();
-    assert_eq!(err, (StatusCode::UNAUTHORIZED, "CUSTODY_CALLER_ED25519_SIGNATURE_INVALID".to_string()));
+    let err = verify_gateway_caller(&peer_st, Some(&gw_cert), &forged_hdrs, "sess-1", raw_body)
+        .unwrap_err();
+    assert_eq!(
+        err,
+        (
+            StatusCode::UNAUTHORIZED,
+            "CUSTODY_CALLER_ED25519_SIGNATURE_INVALID".to_string()
+        )
+    );
 
     // 5. Short nonce (< 8 chars) rejected -> 409 PEER_CALLER_NONCE_INVALID
     let short_hdrs = build_hdrs("gateway", &gw_sk, "short-1");
-    let short_err = verify_gateway_caller(&peer_st, Some(&gw_cert), &short_hdrs, "sess-1", raw_body).unwrap_err();
-    assert_eq!(short_err, (StatusCode::CONFLICT, "PEER_CALLER_NONCE_INVALID".to_string()));
+    let short_err =
+        verify_gateway_caller(&peer_st, Some(&gw_cert), &short_hdrs, "sess-1", raw_body)
+            .unwrap_err();
+    assert_eq!(
+        short_err,
+        (
+            StatusCode::CONFLICT,
+            "PEER_CALLER_NONCE_INVALID".to_string()
+        )
+    );
 
     // 6. Valid gateway SAN + valid gateway Ed25519 signature -> passes first time, replay rejected second time!
-    verify_gateway_caller(&peer_st, Some(&gw_cert), &ok_hdrs, "sess-1", raw_body).expect("first call accepted");
-    let replay_err = verify_gateway_caller(&peer_st, Some(&gw_cert), &ok_hdrs, "sess-1", raw_body).unwrap_err();
-    assert_eq!(replay_err, (StatusCode::CONFLICT, "CUSTODY_PEER_RPC_REPLAY_DETECTED".to_string()));
+    verify_gateway_caller(&peer_st, Some(&gw_cert), &ok_hdrs, "sess-1", raw_body)
+        .expect("first call accepted");
+    let replay_err =
+        verify_gateway_caller(&peer_st, Some(&gw_cert), &ok_hdrs, "sess-1", raw_body).unwrap_err();
+    assert_eq!(
+        replay_err,
+        (
+            StatusCode::CONFLICT,
+            "CUSTODY_PEER_RPC_REPLAY_DETECTED".to_string()
+        )
+    );
 }
 
 #[tokio::test]
@@ -893,8 +1065,12 @@ async fn test_peer_router_rejects_oversized_payload() {
     let cfg = PeerDaemonConfig {
         party_index: 1,
         listen_addr: "127.0.0.1:9441".to_string(),
-        peer_ed25519_signing_key_hex: SecretHexString { value: ids.peer_ed_seeds[&1].clone() },
-        peer_box_privkey_hex: SecretHexString { value: ids.peer_box_privs[&1].clone() },
+        peer_ed25519_signing_key_hex: SecretHexString {
+            value: ids.peer_ed_seeds[&1].clone(),
+        },
+        peer_box_privkey_hex: SecretHexString {
+            value: ids.peer_box_privs[&1].clone(),
+        },
         trusted_gateway_ed25519_pubkey_hex: ids.gw_ed_pub_hex.clone(),
         expected_gateway_tls_san: None,
         peer_directory: ids.peer_directory.clone(),
@@ -909,7 +1085,9 @@ async fn test_peer_router_rejects_oversized_payload() {
         production_mode: false,
     };
     let db = Arc::new(DurableState::open(&cfg.state_db_path).unwrap());
-    let router = build_peer_router(Arc::new(PeerDaemonState::new(&cfg, test_kek(0x11), db).unwrap()));
+    let router = build_peer_router(Arc::new(
+        PeerDaemonState::new(&cfg, test_kek(0x11), db).unwrap(),
+    ));
 
     let oversized = vec![b' '; MAX_PEER_MESSAGE_BYTES + 1];
     let req = axum::http::Request::builder()
@@ -934,12 +1112,18 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     revoked.insert("att-revoked-0000000000000001".to_string());
 
     // Peers 1 and 3 online, Peer 2 offline -> proves automatic quorum failover {1,3}
-    let (gw, peer_map) = build_inprocess_gateway(&dir, &ids, key_id, &keks, &[1, 3], hmac_secret, revoked);
+    let (gw, peer_map) =
+        build_inprocess_gateway(&dir, &ids, key_id, &keks, &[1, 3], hmac_secret, revoked);
 
     let dest_eth = "0x1111111111111111111111111111111111111111";
     let intent = build_erc20_intent(&src_eth, dest_eth, key_id, "wd-adversarial-1", "25000000");
     let digest = compute_canonical_signing_intent_digest(&intent);
-    verify_signing_intent_policy(&intent, Some(&digest), chrono::Utc::now().timestamp_millis()).unwrap();
+    verify_signing_intent_policy(
+        &intent,
+        Some(&digest),
+        chrono::Utc::now().timestamp_millis(),
+    )
+    .unwrap();
     let valid_att = sign_policy_auth(&ids, key_id, &intent, &digest, "att-valid-0000000000000001");
 
     // A. Caller sends kytDecision="APPROVED" & totpVerified=true WITHOUT signed policyAuthorization -> MUST reject!
@@ -952,7 +1136,14 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
         policy_authorization: None,
     })
     .unwrap();
-    let hdrs0 = make_signed_headers(hmac_secret, "req-no-att-0", None, &digest, &missing_att_body, 0);
+    let hdrs0 = make_signed_headers(
+        hmac_secret,
+        "req-no-att-0",
+        None,
+        &digest,
+        &missing_att_body,
+        0,
+    );
     let (st, v0) = process_gateway_sign(&gw, None, &hdrs0, missing_att_body.as_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(v0["error"], "CUSTODY_GATEWAY_POLICY_ATTESTATION_REQUIRED");
@@ -969,13 +1160,29 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
         policy_authorization: Some(forged_att),
     })
     .unwrap();
-    let hdrs_f = make_signed_headers(hmac_secret, "req-forged-att", None, &digest, &forged_body, 0);
+    let hdrs_f = make_signed_headers(
+        hmac_secret,
+        "req-forged-att",
+        None,
+        &digest,
+        &forged_body,
+        0,
+    );
     let (st, vf) = process_gateway_sign(&gw, None, &hdrs_f, forged_body.as_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(vf["error"].as_str().unwrap().contains("POLICY_ATTESTATION_SIGNATURE_INVALID"));
+    assert!(vf["error"]
+        .as_str()
+        .unwrap()
+        .contains("POLICY_ATTESTATION_SIGNATURE_INVALID"));
 
     // C. Revoked attestationId -> MUST reject!
-    let rev_att = sign_policy_auth(&ids, key_id, &intent, &digest, "att-revoked-0000000000000001");
+    let rev_att = sign_policy_auth(
+        &ids,
+        key_id,
+        &intent,
+        &digest,
+        "att-revoked-0000000000000001",
+    );
     let rev_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-rev-att".to_string(),
         idempotency_key: None,
@@ -988,7 +1195,10 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     let hdrs_rev = make_signed_headers(hmac_secret, "req-rev-att", None, &digest, &rev_body, 0);
     let (st, vrev) = process_gateway_sign(&gw, None, &hdrs_rev, rev_body.as_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(vrev["error"].as_str().unwrap().contains("POLICY_ATTESTATION_REVOKED"));
+    assert!(vrev["error"]
+        .as_str()
+        .unwrap()
+        .contains("POLICY_ATTESTATION_REVOKED"));
 
     // D. Self-approval (approver_id == initiator_user_id) even with valid signature -> MUST reject!
     let mut self_payload = valid_att.payload.clone();
@@ -1007,7 +1217,10 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     let hdrs_self = make_signed_headers(hmac_secret, "req-self-att", None, &digest, &self_body, 0);
     let (st, vself) = process_gateway_sign(&gw, None, &hdrs_self, self_body.as_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(vself["error"].as_str().unwrap().contains("POLICY_ATTESTATION_SELF_APPROVAL_FORBIDDEN"));
+    assert!(vself["error"]
+        .as_str()
+        .unwrap()
+        .contains("POLICY_ATTESTATION_SELF_APPROVAL_FORBIDDEN"));
 
     // E. Low-privilege support role approver -> MUST reject!
     let mut sup_payload = valid_att.payload.clone();
@@ -1026,7 +1239,10 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     let hdrs_sup = make_signed_headers(hmac_secret, "req-sup-att", None, &digest, &sup_body, 0);
     let (st, vsup) = process_gateway_sign(&gw, None, &hdrs_sup, sup_body.as_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(vsup["error"].as_str().unwrap().contains("POLICY_ATTESTATION_APPROVER_ROLE_INSUFFICIENT"));
+    assert!(vsup["error"]
+        .as_str()
+        .unwrap()
+        .contains("POLICY_ATTESTATION_APPROVER_ROLE_INSUFFICIENT"));
 
     // F. Expired attestation -> MUST reject!
     let mut exp_payload = valid_att.payload.clone();
@@ -1042,10 +1258,14 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
         policy_authorization: Some(exp_att),
     })
     .unwrap();
-    let hdrs_expa = make_signed_headers(hmac_secret, "req-exp-att", None, &digest, &exp_att_body, 0);
+    let hdrs_expa =
+        make_signed_headers(hmac_secret, "req-exp-att", None, &digest, &exp_att_body, 0);
     let (st, vexpa) = process_gateway_sign(&gw, None, &hdrs_expa, exp_att_body.as_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(vexpa["error"].as_str().unwrap().contains("POLICY_ATTESTATION_EXPIRED"));
+    assert!(vexpa["error"]
+        .as_str()
+        .unwrap()
+        .contains("POLICY_ATTESTATION_EXPIRED"));
 
     // G. approvals_required = 0 (unapproved custody op) -> MUST reject!
     let mut zero_app_payload = valid_att.payload.clone();
@@ -1065,7 +1285,10 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     let hdrs_zero = make_signed_headers(hmac_secret, "req-zero-att", None, &digest, &zero_body, 0);
     let (st, vzero) = process_gateway_sign(&gw, None, &hdrs_zero, zero_body.as_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(vzero["error"].as_str().unwrap().contains("POLICY_ATTESTATION_APPROVALS_ZERO_FORBIDDEN"));
+    assert!(vzero["error"]
+        .as_str()
+        .unwrap()
+        .contains("POLICY_ATTESTATION_APPROVALS_ZERO_FORBIDDEN"));
 
     // H. Mismatched KYT screening ID -> MUST reject!
     let mut kyt_mis_payload = valid_att.payload.clone();
@@ -1081,10 +1304,14 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
         policy_authorization: Some(kyt_mis_att),
     })
     .unwrap();
-    let hdrs_kmis = make_signed_headers(hmac_secret, "req-kyt-mis", None, &digest, &kyt_mis_body, 0);
+    let hdrs_kmis =
+        make_signed_headers(hmac_secret, "req-kyt-mis", None, &digest, &kyt_mis_body, 0);
     let (st, vkmis) = process_gateway_sign(&gw, None, &hdrs_kmis, kyt_mis_body.as_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(vkmis["error"].as_str().unwrap().contains("POLICY_ATTESTATION_KYT_REF_MISMATCH"));
+    assert!(vkmis["error"]
+        .as_str()
+        .unwrap()
+        .contains("POLICY_ATTESTATION_KYT_REF_MISMATCH"));
 
     // Valid body prepared for remaining tests
     let req_body = serde_json::to_string(&GatewaySignRequest {
@@ -1098,18 +1325,44 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     .unwrap();
 
     // 1. Tampered HMAC -> 401
-    let mut bad_hdrs = make_signed_headers(hmac_secret, "req-ok-1", Some("idem-ok-1"), &digest, &req_body, 0);
-    bad_hdrs.insert("X-Wayones-Signer-Signature", HeaderValue::from_static("0000000000000000000000000000000000000000000000000000000000000000"));
+    let mut bad_hdrs = make_signed_headers(
+        hmac_secret,
+        "req-ok-1",
+        Some("idem-ok-1"),
+        &digest,
+        &req_body,
+        0,
+    );
+    bad_hdrs.insert(
+        "X-Wayones-Signer-Signature",
+        HeaderValue::from_static(
+            "0000000000000000000000000000000000000000000000000000000000000000",
+        ),
+    );
     let (st, _) = process_gateway_sign(&gw, None, &bad_hdrs, req_body.as_bytes()).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 
     // 2. Expired timestamp (> 60s) -> 401
-    let exp_hdrs = make_signed_headers(hmac_secret, "req-ok-1", Some("idem-ok-1"), &digest, &req_body, -120);
+    let exp_hdrs = make_signed_headers(
+        hmac_secret,
+        "req-ok-1",
+        Some("idem-ok-1"),
+        &digest,
+        &req_body,
+        -120,
+    );
     let (st, _) = process_gateway_sign(&gw, None, &exp_hdrs, req_body.as_bytes()).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 
     // 3. Valid request signs cleanly using failover quorum [1, 3]!
-    let good_hdrs = make_signed_headers(hmac_secret, "req-ok-1", Some("idem-ok-1"), &digest, &req_body, 0);
+    let good_hdrs = make_signed_headers(
+        hmac_secret,
+        "req-ok-1",
+        Some("idem-ok-1"),
+        &digest,
+        &req_body,
+        0,
+    );
     let (st, body_val) = process_gateway_sign(&gw, None, &good_hdrs, req_body.as_bytes()).await;
     assert_eq!(st, StatusCode::OK, "expected OK, got: {body_val:?}");
     assert_eq!(body_val["participatingPeers"], serde_json::json!([1, 3]));
@@ -1131,13 +1384,21 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
         policy_authorization: Some(valid_att.clone()),
     })
     .unwrap();
-    let retry_hdrs = make_signed_headers(hmac_secret, "req-retry-2", Some("idem-ok-1"), &digest, &retry_body, 0);
+    let retry_hdrs = make_signed_headers(
+        hmac_secret,
+        "req-retry-2",
+        Some("idem-ok-1"),
+        &digest,
+        &retry_body,
+        0,
+    );
     let (st, retry_val) = process_gateway_sign(&gw, None, &retry_hdrs, retry_body.as_bytes()).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(retry_val["txHash"], first_tx_hash);
 
     // 6. Attestation replay across a brand-new idempotency_key / operation -> 409!
-    let mut replay_intent = build_erc20_intent(&src_eth, dest_eth, key_id, "wd-replay-att-9", "25000000");
+    let mut replay_intent =
+        build_erc20_intent(&src_eth, dest_eth, key_id, "wd-replay-att-9", "25000000");
     replay_intent.expires_at_iso = intent.expires_at_iso.clone();
     let d_rep = compute_canonical_signing_intent_digest(&replay_intent);
     // Construct valid att digest mismatch OR reuse same valid_att with same operation
@@ -1150,13 +1411,25 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
         policy_authorization: Some(valid_att.clone()),
     })
     .unwrap();
-    let op_rep_hdrs = make_signed_headers(hmac_secret, "req-oprep-4", Some("idem-brand-new-4"), &digest, &op_rep_body, 0);
-    let (st, op_rep_v) = process_gateway_sign(&gw, None, &op_rep_hdrs, op_rep_body.as_bytes()).await;
+    let op_rep_hdrs = make_signed_headers(
+        hmac_secret,
+        "req-oprep-4",
+        Some("idem-brand-new-4"),
+        &digest,
+        &op_rep_body,
+        0,
+    );
+    let (st, op_rep_v) =
+        process_gateway_sign(&gw, None, &op_rep_hdrs, op_rep_body.as_bytes()).await;
     assert_eq!(st, StatusCode::CONFLICT);
-    assert_eq!(op_rep_v["error"], "CUSTODY_GATEWAY_ATTESTATION_REPLAY_DETECTED");
+    assert_eq!(
+        op_rep_v["error"],
+        "CUSTODY_GATEWAY_ATTESTATION_REPLAY_DETECTED"
+    );
 
     // 7. Reusing same operation with a fresh attestationId still triggers OPERATION_REPLAY -> 409
-    let fresh_att_for_same_op = sign_policy_auth(&ids, key_id, &intent, &digest, "att-fresh-sameop-000000001");
+    let fresh_att_for_same_op =
+        sign_policy_auth(&ids, key_id, &intent, &digest, "att-fresh-sameop-000000001");
     let op_rep_body2 = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-oprep-4b".to_string(),
         idempotency_key: Some("idem-brand-new-4b".to_string()),
@@ -1166,17 +1439,40 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
         policy_authorization: Some(fresh_att_for_same_op),
     })
     .unwrap();
-    let op_rep_hdrs2 = make_signed_headers(hmac_secret, "req-oprep-4b", Some("idem-brand-new-4b"), &digest, &op_rep_body2, 0);
-    let (st, op_rep_v2) = process_gateway_sign(&gw, None, &op_rep_hdrs2, op_rep_body2.as_bytes()).await;
+    let op_rep_hdrs2 = make_signed_headers(
+        hmac_secret,
+        "req-oprep-4b",
+        Some("idem-brand-new-4b"),
+        &digest,
+        &op_rep_body2,
+        0,
+    );
+    let (st, op_rep_v2) =
+        process_gateway_sign(&gw, None, &op_rep_hdrs2, op_rep_body2.as_bytes()).await;
     assert_eq!(st, StatusCode::CONFLICT);
-    assert_eq!(op_rep_v2["error"], "CUSTODY_GATEWAY_OPERATION_REPLAY_DETECTED");
+    assert_eq!(
+        op_rep_v2["error"],
+        "CUSTODY_GATEWAY_OPERATION_REPLAY_DETECTED"
+    );
     let _ = d_rep;
 
     // 8. Destination substitution -> 422
-    let mut dest_sub = build_erc20_intent(&src_eth, "0x9999999999999999999999999999999999999999", key_id, "wd-tamper-5", "1000000");
+    let mut dest_sub = build_erc20_intent(
+        &src_eth,
+        "0x9999999999999999999999999999999999999999",
+        key_id,
+        "wd-tamper-5",
+        "1000000",
+    );
     dest_sub.destination_address = dest_eth.to_string();
     let d_sub = compute_canonical_signing_intent_digest(&dest_sub);
-    let sub_att = sign_policy_auth(&ids, key_id, &dest_sub, &d_sub, "att-sub-0000000000000000001");
+    let sub_att = sign_policy_auth(
+        &ids,
+        key_id,
+        &dest_sub,
+        &d_sub,
+        "att-sub-0000000000000000001",
+    );
     let sub_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-sub-5".to_string(),
         idempotency_key: None,
@@ -1189,7 +1485,10 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     let sub_hdrs = make_signed_headers(hmac_secret, "req-sub-5", None, &d_sub, &sub_body, 0);
     let (st, sub_v) = process_gateway_sign(&gw, None, &sub_hdrs, sub_body.as_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(sub_v["error"].as_str().unwrap().contains("CALLDATA_RECIPIENT_MISMATCH"));
+    assert!(sub_v["error"]
+        .as_str()
+        .unwrap()
+        .contains("CALLDATA_RECIPIENT_MISMATCH"));
 
     // 9. Unauthorized key_id -> 403
     let unauth_body = serde_json::to_string(&GatewaySignRequest {
@@ -1211,7 +1510,13 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     ltc_intent.network_code = "LTC".to_string();
     ltc_intent.token_contract = None;
     let d_ltc = compute_canonical_signing_intent_digest(&ltc_intent);
-    let ltc_att = sign_policy_auth(&ids, key_id, &ltc_intent, &d_ltc, "att-ltc-0000000000000000001");
+    let ltc_att = sign_policy_auth(
+        &ids,
+        key_id,
+        &ltc_intent,
+        &d_ltc,
+        "att-ltc-0000000000000000001",
+    );
     let ltc_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-ltc-7".to_string(),
         idempotency_key: None,
@@ -1224,7 +1529,10 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     let ltc_hdrs = make_signed_headers(hmac_secret, "req-ltc-7", None, &d_ltc, &ltc_body, 0);
     let (st, ltc_v) = process_gateway_sign(&gw, None, &ltc_hdrs, ltc_body.as_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(ltc_v["error"].as_str().unwrap().contains("LTC_MAINNET_DISABLED"));
+    assert!(ltc_v["error"]
+        .as_str()
+        .unwrap()
+        .contains("LTC_MAINNET_DISABLED"));
 
     // 11. Peer independently verifies attestation & rejects tampered intent even if Gateway were compromised!
     let mut bypassed_intent = intent.clone();
@@ -1255,9 +1563,12 @@ fn test_peer_restart_retires_interrupted_signing_and_ceremony_sessions() {
     let now_iso = chrono::Utc::now().to_rfc3339();
     {
         let db = DurableState::open(&db_path).unwrap();
-        db.record_peer_phase("sess-inflight-1", 1, "k1", "dig-1", 0, 1, &now_iso).unwrap();
-        db.record_peer_phase("sess-completed-2", 1, "k1", "dig-2", 0, 4, &now_iso).unwrap();
-        db.record_peer_ceremony_phase("cer-inflight-1", "dkg", 1, "k1", 0, 2, &now_iso).unwrap();
+        db.record_peer_phase("sess-inflight-1", 1, "k1", "dig-1", 0, 1, &now_iso)
+            .unwrap();
+        db.record_peer_phase("sess-completed-2", 1, "k1", "dig-2", 0, 4, &now_iso)
+            .unwrap();
+        db.record_peer_ceremony_phase("cer-inflight-1", "dkg", 1, "k1", 0, 2, &now_iso)
+            .unwrap();
     }
     // Simulated restart: reopening DB calls retire_interrupted_sessions_on_startup()
     let reopened = DurableState::open(&db_path).unwrap();
@@ -1280,10 +1591,23 @@ async fn test_insufficient_quorum_single_peer_online_fails_closed() {
     let hmac_secret = "gateway-hmac-secret-at-least-32-bytes-long";
     let (_pk, src_eth, _cc, keks, _pkg) = setup_sealed_3of3(&dir, key_id);
 
-    let (gw, _) = build_inprocess_gateway(&dir, &ids, key_id, &keks, &[1], hmac_secret, HashSet::new());
-    let intent = build_erc20_intent(&src_eth, "0x1111111111111111111111111111111111111111", key_id, "wd-single-1", "1000000");
+    let (gw, _) =
+        build_inprocess_gateway(&dir, &ids, key_id, &keks, &[1], hmac_secret, HashSet::new());
+    let intent = build_erc20_intent(
+        &src_eth,
+        "0x1111111111111111111111111111111111111111",
+        key_id,
+        "wd-single-1",
+        "1000000",
+    );
     let digest = compute_canonical_signing_intent_digest(&intent);
-    let att = sign_policy_auth(&ids, key_id, &intent, &digest, "att-single-00000000000000001");
+    let att = sign_policy_auth(
+        &ids,
+        key_id,
+        &intent,
+        &digest,
+        "att-single-00000000000000001",
+    );
     let body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-single-1".to_string(),
         idempotency_key: Some("idem-single-1".to_string()),
@@ -1293,10 +1617,20 @@ async fn test_insufficient_quorum_single_peer_online_fails_closed() {
         policy_authorization: Some(att),
     })
     .unwrap();
-    let hdrs = make_signed_headers(hmac_secret, "req-single-1", Some("idem-single-1"), &digest, &body, 0);
+    let hdrs = make_signed_headers(
+        hmac_secret,
+        "req-single-1",
+        Some("idem-single-1"),
+        &digest,
+        &body,
+        0,
+    );
     let (st, v) = process_gateway_sign(&gw, None, &hdrs, body.as_bytes()).await;
     assert_eq!(st, StatusCode::BAD_GATEWAY);
-    assert!(v["error"].as_str().unwrap().contains("CUSTODY_GATEWAY_SIGNING_FAILED"));
+    assert!(v["error"]
+        .as_str()
+        .unwrap()
+        .contains("CUSTODY_GATEWAY_SIGNING_FAILED"));
 }
 
 #[tokio::test]
@@ -1309,7 +1643,10 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
     let keks = [test_kek(0x41), test_kek(0x42), test_kek(0x43)];
     for (p, k) in parties.iter().zip(keks.iter()) {
         let share_dir = dir.path().join(format!("peer-{}", p.party_index.as_u8()));
-        let path = share_dir.join(format!("{key_id}.party{}.sealed.json", p.party_index.as_u8()));
+        let path = share_dir.join(format!(
+            "{key_id}.party{}.sealed.json",
+            p.party_index.as_u8()
+        ));
         seal_party_share(key_id, p, k, &path).unwrap();
     }
 
@@ -1321,26 +1658,30 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
     let ca_pem_path = dir.path().join("ca.pem");
     std::fs::write(&ca_pem_path, ca_cert.pem()).unwrap();
 
-    let issue_leaf = |sans: Vec<String>, cert_path: &Path, key_path: &Path, bundle_path: Option<&Path>| {
-        let k = rcgen::KeyPair::generate().unwrap();
-        let mut params = rcgen::CertificateParams::new(sans).unwrap();
-        params.extended_key_usages = vec![
-            rcgen::ExtendedKeyUsagePurpose::ServerAuth,
-            rcgen::ExtendedKeyUsagePurpose::ClientAuth,
-        ];
-        let c = params.signed_by(&k, &ca_cert, &ca_key).unwrap();
-        std::fs::write(cert_path, c.pem()).unwrap();
-        std::fs::write(key_path, k.serialize_pem()).unwrap();
-        if let Some(bp) = bundle_path {
-            std::fs::write(bp, format!("{}\n{}", c.pem(), k.serialize_pem())).unwrap();
-        }
-    };
+    let issue_leaf =
+        |sans: Vec<String>, cert_path: &Path, key_path: &Path, bundle_path: Option<&Path>| {
+            let k = rcgen::KeyPair::generate().unwrap();
+            let mut params = rcgen::CertificateParams::new(sans).unwrap();
+            params.extended_key_usages = vec![
+                rcgen::ExtendedKeyUsagePurpose::ServerAuth,
+                rcgen::ExtendedKeyUsagePurpose::ClientAuth,
+            ];
+            let c = params.signed_by(&k, &ca_cert, &ca_key).unwrap();
+            std::fs::write(cert_path, c.pem()).unwrap();
+            std::fs::write(key_path, k.serialize_pem()).unwrap();
+            if let Some(bp) = bundle_path {
+                std::fs::write(bp, format!("{}\n{}", c.pem(), k.serialize_pem())).unwrap();
+            }
+        };
 
     let gw_cert_path = dir.path().join("gw.pem");
     let gw_key_path = dir.path().join("gw.key");
     let gw_bundle_path = dir.path().join("gw-identity.pem");
     issue_leaf(
-        vec!["gateway.custody.internal".to_string(), "127.0.0.1".to_string()],
+        vec![
+            "gateway.custody.internal".to_string(),
+            "127.0.0.1".to_string(),
+        ],
         &gw_cert_path,
         &gw_key_path,
         Some(&gw_bundle_path),
@@ -1349,7 +1690,10 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
     let p1_cert_path = dir.path().join("p1.pem");
     let p1_key_path = dir.path().join("p1.key");
     issue_leaf(
-        vec!["peer-1.custody.internal".to_string(), "127.0.0.1".to_string()],
+        vec![
+            "peer-1.custody.internal".to_string(),
+            "127.0.0.1".to_string(),
+        ],
         &p1_cert_path,
         &p1_key_path,
         None,
@@ -1358,7 +1702,10 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
     let p2_cert_path = dir.path().join("p2.pem");
     let p2_key_path = dir.path().join("p2.key");
     issue_leaf(
-        vec!["peer-2.custody.internal".to_string(), "127.0.0.1".to_string()],
+        vec![
+            "peer-2.custody.internal".to_string(),
+            "127.0.0.1".to_string(),
+        ],
         &p2_cert_path,
         &p2_key_path,
         None,
@@ -1385,8 +1732,12 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
         let cfg = PeerDaemonConfig {
             party_index: idx,
             listen_addr: format!("127.0.0.1:{port}"),
-            peer_ed25519_signing_key_hex: SecretHexString { value: ids.peer_ed_seeds[&idx].clone() },
-            peer_box_privkey_hex: SecretHexString { value: ids.peer_box_privs[&idx].clone() },
+            peer_ed25519_signing_key_hex: SecretHexString {
+                value: ids.peer_ed_seeds[&idx].clone(),
+            },
+            peer_box_privkey_hex: SecretHexString {
+                value: ids.peer_box_privs[&idx].clone(),
+            },
             trusted_gateway_ed25519_pubkey_hex: ids.gw_ed_pub_hex.clone(),
             expected_gateway_tls_san: Some("gateway.custody.internal".to_string()),
             peer_directory: ids.peer_directory.clone(),
@@ -1402,7 +1753,8 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
         };
         assert!(cfg.validate().is_ok());
         let db = Arc::new(DurableState::open(&cfg.state_db_path).unwrap());
-        let st = Arc::new(PeerDaemonState::new(&cfg, keks[(idx - 1) as usize].clone(), db).unwrap());
+        let st =
+            Arc::new(PeerDaemonState::new(&cfg, keks[(idx - 1) as usize].clone(), db).unwrap());
         let router = build_peer_router(st);
         let addr = cfg.listen_addr.clone();
         tokio::spawn(async move {
@@ -1430,8 +1782,13 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
     let ca_bytes = std::fs::read(&ca_pem_path).unwrap();
     let client_id_bytes = std::fs::read(&gw_bundle_path).unwrap();
     let transport: Arc<dyn PeerTransport> = Arc::new(
-        HttpPeerTransport::new(&endpoints, &ids.gw_ed_seed_hex, Some(&ca_bytes), Some(&client_id_bytes))
-            .expect("mTLS HttpPeerTransport init"),
+        HttpPeerTransport::new(
+            &endpoints,
+            &ids.gw_ed_seed_hex,
+            Some(&ca_bytes),
+            Some(&client_id_bytes),
+        )
+        .expect("mTLS HttpPeerTransport init"),
     );
 
     let gw_tls = TlsMaterialPaths {
@@ -1441,8 +1798,12 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
     };
     let gw_cfg = GatewayConfig {
         listen_addr: "127.0.0.1:0".to_string(),
-        hmac_secret: SecretHexString { value: hmac_secret.to_string() },
-        gateway_ed25519_signing_key_hex: SecretHexString { value: ids.gw_ed_seed_hex.clone() },
+        hmac_secret: SecretHexString {
+            value: hmac_secret.to_string(),
+        },
+        gateway_ed25519_signing_key_hex: SecretHexString {
+            value: ids.gw_ed_seed_hex.clone(),
+        },
         trusted_attestor_pubkeys: ids.trusted_attestors.clone(),
         revoked_attestation_ids: HashSet::new(),
         allowed_key_ids: vec![key_id.to_string()],
@@ -1464,7 +1825,10 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
     // Prove empty expected_client_sans fails closed in process_gateway_sign when enforce_mtls=true
     let mut empty_sans_cfg = gw_cfg.clone();
     empty_sans_cfg.expected_client_sans = vec![];
-    assert_eq!(empty_sans_cfg.validate().unwrap_err(), "CUSTODY_PRODUCTION_REQUIRES_GATEWAY_CLIENT_SANS");
+    assert_eq!(
+        empty_sans_cfg.validate().unwrap_err(),
+        "CUSTODY_PRODUCTION_REQUIRES_GATEWAY_CLIENT_SANS"
+    );
 
     // Prove SanPinningServerCertVerifier rejects Peer 1 presenting Peer 2's CA-signed certificate (even on matching 127.0.0.1 IP!)
     let mismatched_pin_transport = HttpPeerTransport::new(
@@ -1488,7 +1852,9 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
     .await
     .unwrap_err();
     assert!(
-        pin_err.contains("HTTP_UNAVAILABLE") || pin_err.contains("certificate") || pin_err.contains("ApplicationVerificationFailure"),
+        pin_err.contains("HTTP_UNAVAILABLE")
+            || pin_err.contains("certificate")
+            || pin_err.contains("ApplicationVerificationFailure"),
         "expected SAN pinning TLS failure, got: {pin_err}"
     );
 
@@ -1512,7 +1878,12 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
 
     // BTC P2WPKH tx over real mTLS Peer 1 <-> Peer 2!
     let src_btc = compute_btc_address(&parties[0].pk);
-    let dest_btc = compute_btc_address(&parties[1].derive_from_path("m/0/9", |_| String::new()).unwrap().pk);
+    let dest_btc = compute_btc_address(
+        &parties[1]
+            .derive_from_path("m/0/9", |_| String::new())
+            .unwrap()
+            .pk,
+    );
     let utxo_txid = "a".repeat(64);
     let now = chrono::Utc::now();
     let btc_intent = SigningIntentContract {
@@ -1559,8 +1930,16 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
                 script_pub_key_hex: None,
             }]),
             utxo_outputs: Some(vec![
-                CustodyUtxoOutputSpec { address: dest_btc, value_sat: "50000".to_string(), role: "payout".to_string() },
-                CustodyUtxoOutputSpec { address: src_btc, value_sat: "48500".to_string(), role: "change".to_string() },
+                CustodyUtxoOutputSpec {
+                    address: dest_btc,
+                    value_sat: "50000".to_string(),
+                    role: "payout".to_string(),
+                },
+                CustodyUtxoOutputSpec {
+                    address: src_btc,
+                    value_sat: "48500".to_string(),
+                    role: "change".to_string(),
+                },
             ]),
             psbt_base64: None,
             psbt_digest: None,
@@ -1573,7 +1952,13 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
         }),
     };
     let d_btc = compute_canonical_signing_intent_digest(&btc_intent);
-    let att_btc = sign_policy_auth(&ids, key_id, &btc_intent, &d_btc, "att-btc-mtls-0000000000001");
+    let att_btc = sign_policy_auth(
+        &ids,
+        key_id,
+        &btc_intent,
+        &d_btc,
+        "att-btc-mtls-0000000000001",
+    );
     let btc_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-btc-mtls-1".to_string(),
         idempotency_key: Some("idem-btc-mtls-1".to_string()),
@@ -1583,18 +1968,32 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
         policy_authorization: Some(att_btc),
     })
     .unwrap();
-    let btc_hdrs = make_signed_headers(hmac_secret, "req-btc-mtls-1", Some("idem-btc-mtls-1"), &d_btc, &btc_body, 0);
+    let btc_hdrs = make_signed_headers(
+        hmac_secret,
+        "req-btc-mtls-1",
+        Some("idem-btc-mtls-1"),
+        &d_btc,
+        &btc_body,
+        0,
+    );
 
-    let (st_rogue, _) = process_gateway_sign(&gw, Some(&rogue_cert), &btc_hdrs, btc_body.as_bytes()).await;
+    let (st_rogue, _) =
+        process_gateway_sign(&gw, Some(&rogue_cert), &btc_hdrs, btc_body.as_bytes()).await;
     assert_eq!(st_rogue, StatusCode::FORBIDDEN);
 
-    let (st, res_btc) = process_gateway_sign(&gw, Some(&app_cert), &btc_hdrs, btc_body.as_bytes()).await;
+    let (st, res_btc) =
+        process_gateway_sign(&gw, Some(&app_cert), &btc_hdrs, btc_body.as_bytes()).await;
     assert_eq!(st, StatusCode::OK, "BTC mTLS sign failed: {res_btc:?}");
     assert!(res_btc["txHash"].as_str().unwrap().len() == 64);
 
     // TRON TRC20 tx over real mTLS Peer 1 <-> Peer 2!
     let src_tron = compute_tron_address(&parties[0].pk);
-    let dest_tron = compute_tron_address(&parties[1].derive_from_path("m/0/10", |_| String::new()).unwrap().pk);
+    let dest_tron = compute_tron_address(
+        &parties[1]
+            .derive_from_path("m/0/10", |_| String::new())
+            .unwrap()
+            .pk,
+    );
     let raw_tron_bytes = hex::decode("0a021234220801020304050607084080c8afa0255a0801").unwrap();
     let tron_txid = hex::encode(Sha256::digest(&raw_tron_bytes));
     let tron_intent = SigningIntentContract {
@@ -1647,7 +2046,13 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
         }),
     };
     let d_tron = compute_canonical_signing_intent_digest(&tron_intent);
-    let att_tron = sign_policy_auth(&ids, key_id, &tron_intent, &d_tron, "att-tron-mtls-000000000001");
+    let att_tron = sign_policy_auth(
+        &ids,
+        key_id,
+        &tron_intent,
+        &d_tron,
+        "att-tron-mtls-000000000001",
+    );
     let tron_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-tron-mtls-2".to_string(),
         idempotency_key: Some("idem-tron-mtls-2".to_string()),
@@ -1657,8 +2062,16 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
         policy_authorization: Some(att_tron),
     })
     .unwrap();
-    let tron_hdrs = make_signed_headers(hmac_secret, "req-tron-mtls-2", Some("idem-tron-mtls-2"), &d_tron, &tron_body, 0);
-    let (st, res_tron) = process_gateway_sign(&gw, Some(&app_cert), &tron_hdrs, tron_body.as_bytes()).await;
+    let tron_hdrs = make_signed_headers(
+        hmac_secret,
+        "req-tron-mtls-2",
+        Some("idem-tron-mtls-2"),
+        &d_tron,
+        &tron_body,
+        0,
+    );
+    let (st, res_tron) =
+        process_gateway_sign(&gw, Some(&app_cert), &tron_hdrs, tron_body.as_bytes()).await;
     assert_eq!(st, StatusCode::OK, "TRON mTLS sign failed: {res_tron:?}");
     assert_eq!(res_tron["txHash"], tron_txid);
     assert_eq!(res_tron["rawSignedTxHex"].as_str().unwrap().len(), 130);

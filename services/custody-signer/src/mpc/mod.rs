@@ -210,15 +210,9 @@ pub fn run_dkg_ceremony(
 
         let sess = sessions.remove(&i).unwrap();
         let (party, pkg) = sess
-            .phase4(
-                &proofs,
-                &z2,
-                &z3,
-                &mr,
-                &bip_2to4,
-                &bip_3to4,
-                |pk| compute_eth_address(pk),
-            )
+            .phase4(&proofs, &z2, &z3, &mr, &bip_2to4, &bip_3to4, |pk| {
+                compute_eth_address(pk)
+            })
             .map_err(|e| format!("DKG_PHASE4_ABORT:{e:?}"))?;
         parties.push(party);
         if pkg_opt.is_none() {
@@ -232,7 +226,9 @@ pub fn run_dkg_ceremony(
 
 /// Builds the current non-secret `PublicKeyPackage` (verifying shares `s_i * G`) from parties.
 /// Must be refreshed after `RefreshComplete` so future `repair_assemble` verifies against new shares.
-pub fn build_public_key_package_from_parties(parties: &[Party]) -> Result<PublicKeyPackage, String> {
+pub fn build_public_key_package_from_parties(
+    parties: &[Party],
+) -> Result<PublicKeyPackage, String> {
     if parties.is_empty() {
         return Err("PKG_PARTIES_EMPTY".to_string());
     }
@@ -251,7 +247,9 @@ pub fn build_public_key_package_from_parties(parties: &[Party]) -> Result<Public
 
 /// Complete key share refresh across all `share_count` parties (`RefreshComplete`):
 /// rotates `poly_point` polynomials, OT states, and `zero_share` seeds without altering group `pk` or chain code!
-pub fn run_complete_share_refresh(parties: &[Party]) -> Result<(Vec<Party>, PublicKeyPackage), String> {
+pub fn run_complete_share_refresh(
+    parties: &[Party],
+) -> Result<(Vec<Party>, PublicKeyPackage), String> {
     if parties.is_empty() {
         return Err("REFRESH_PARTIES_EMPTY".to_string());
     }
@@ -347,8 +345,7 @@ pub fn run_lost_peer_repair_and_refresh(
     if surviving_helpers.len() < usize::from(package.threshold()) {
         return Err("REPAIR_INSUFFICIENT_HELPERS".to_string());
     }
-    let helper_indices: Vec<PartyIndex> =
-        surviving_helpers.iter().map(|p| p.party_index).collect();
+    let helper_indices: Vec<PartyIndex> = surviving_helpers.iter().map(|p| p.party_index).collect();
     let mut repair_id = [0u8; 32];
     rand::rng().fill(&mut repair_id);
 

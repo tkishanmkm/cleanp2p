@@ -52,8 +52,8 @@ impl DurableState {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("CUSTODY_STATE_CREATE_DIR_FAILED:{e}"))?;
         }
-        let conn = Connection::open(path)
-            .map_err(|e| format!("CUSTODY_STATE_DB_OPEN_FAILED:{e}"))?;
+        let conn =
+            Connection::open(path).map_err(|e| format!("CUSTODY_STATE_DB_OPEN_FAILED:{e}"))?;
         let state = Self::init_conn(conn)?;
         state.retire_interrupted_sessions_on_startup()?;
         Ok(state)
@@ -296,11 +296,14 @@ impl DurableState {
         // Serialize intent reservation against quarantine insertion using the
         // same SQLite transaction/connection lock. This also blocks idempotent
         // replay of a previously signed envelope after the key is quarantined.
-        let quarantined: Option<String> = tx.query_row(
-            "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
-            params![key_id.trim()],
-            |row| row.get(0),
-        ).optional().map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
+        let quarantined: Option<String> = tx
+            .query_row(
+                "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
+                params![key_id.trim()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
         if quarantined.is_some() {
             return Err("CUSTODY_GATEWAY_KEY_QUARANTINED".to_string());
         }
@@ -501,11 +504,14 @@ impl DurableState {
 
         // Never persist or return a signed envelope after quarantine has won
         // the SQLite serialization race against this completion transaction.
-        let quarantined: Option<String> = tx.query_row(
-            "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
-            params![envelope.key_id.trim()],
-            |row| row.get(0),
-        ).optional().map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
+        let quarantined: Option<String> = tx
+            .query_row(
+                "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
+                params![envelope.key_id.trim()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
         if quarantined.is_some() {
             return Err("CUSTODY_GATEWAY_KEY_QUARANTINED".to_string());
         }
@@ -733,11 +739,14 @@ impl DurableState {
         let tx = conn
             .transaction()
             .map_err(|e| format!("CUSTODY_STATE_TX_START_FAILED:{e}"))?;
-        let quarantined: Option<String> = tx.query_row(
-            "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
-            params![key_id],
-            |row| row.get(0),
-        ).optional().map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
+        let quarantined: Option<String> = tx
+            .query_row(
+                "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
+                params![key_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
         if quarantined.is_some() {
             return Err("CUSTODY_PEER_KEY_QUARANTINED".to_string());
         }
@@ -804,12 +813,18 @@ impl DurableState {
         let key_id = key_id.trim();
         let phase = phase.trim();
         let digest = incident_digest.trim().to_ascii_lowercase();
-        if incident_id.is_empty() || incident_id.len() > 128
-            || key_id.is_empty() || key_id.len() > 128
-            || phase.is_empty() || phase.len() > 64
-            || banned_party_index == 0 || reporter_party_index == 0
-            || digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit())
-            || peer_party_indices.is_empty() || peer_party_indices.iter().any(|p| *p == 0)
+        if incident_id.is_empty()
+            || incident_id.len() > 128
+            || key_id.is_empty()
+            || key_id.len() > 128
+            || phase.is_empty()
+            || phase.len() > 64
+            || banned_party_index == 0
+            || reporter_party_index == 0
+            || digest.len() != 64
+            || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+            || peer_party_indices.is_empty()
+            || peer_party_indices.iter().any(|p| *p == 0)
         {
             return Err("CUSTODY_GATEWAY_QUARANTINE_INPUT_INVALID".to_string());
         }
@@ -819,8 +834,11 @@ impl DurableState {
             .map_err(|_| "CUSTODY_GATEWAY_QUARANTINE_REQUEST_INVALID".to_string())?;
         if request_value.get("incidentId").and_then(|v| v.as_str()) != Some(incident_id)
             || request_value.get("keyId").and_then(|v| v.as_str()) != Some(key_id)
-            || request_value.get("incidentDigest").and_then(|v| v.as_str())
-                .map(|v| v.to_ascii_lowercase()) != Some(digest.clone())
+            || request_value
+                .get("incidentDigest")
+                .and_then(|v| v.as_str())
+                .map(|v| v.to_ascii_lowercase())
+                != Some(digest.clone())
         {
             return Err("CUSTODY_GATEWAY_QUARANTINE_REQUEST_BINDING_INVALID".to_string());
         }
@@ -831,9 +849,12 @@ impl DurableState {
             return Err("CUSTODY_GATEWAY_QUARANTINE_DUPLICATE_PEER".to_string());
         }
 
-        let mut conn = self.conn.lock()
+        let mut conn = self
+            .conn
+            .lock()
             .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
-        let tx = conn.transaction()
+        let tx = conn
+            .transaction()
             .map_err(|e| format!("CUSTODY_STATE_TX_START_FAILED:{e}"))?;
         tx.execute(
             "INSERT INTO peer_quarantine_incidents
@@ -848,9 +869,12 @@ impl DurableState {
             params![incident_id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
         ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_INCIDENT_QUERY_FAILED:{e}"))?;
-        if stored.0 != key_id || stored.1 != banned_party_index as i64
-            || stored.2 != reporter_party_index as i64 || stored.3 != phase
-            || stored.4 != digest || stored.5 != abort_json
+        if stored.0 != key_id
+            || stored.1 != banned_party_index as i64
+            || stored.2 != reporter_party_index as i64
+            || stored.3 != phase
+            || stored.4 != digest
+            || stored.5 != abort_json
         {
             return Err("CUSTODY_GATEWAY_QUARANTINE_INCIDENT_CONFLICT".to_string());
         }
@@ -858,33 +882,48 @@ impl DurableState {
             "INSERT INTO peer_quarantined_keys (key_id, first_incident_id, locked_at)
              VALUES (?1, ?2, ?3) ON CONFLICT(key_id) DO NOTHING",
             params![key_id, incident_id, now_iso],
-        ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_LOCK_FAILED:{e}"))?;
+        )
+        .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_LOCK_FAILED:{e}"))?;
 
-        let existing: Option<(String, String)> = tx.query_row(
-            "SELECT key_id, incident_digest FROM gateway_quarantine_fanout
+        let existing: Option<(String, String)> = tx
+            .query_row(
+                "SELECT key_id, incident_digest FROM gateway_quarantine_fanout
              WHERE incident_id = ?1 LIMIT 1",
-            params![incident_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        ).optional().map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_QUERY_FAILED:{e}"))?;
+                params![incident_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_QUERY_FAILED:{e}"))?;
         if let Some((stored_key, stored_digest)) = existing {
             if stored_key != key_id || stored_digest != digest {
                 return Err("CUSTODY_GATEWAY_QUARANTINE_FANOUT_CONFLICT".to_string());
             }
             let stored_roster = {
-                let mut stmt = tx.prepare(
-                    "SELECT party_index, payload_json FROM gateway_quarantine_fanout
-                     WHERE incident_id = ?1 ORDER BY party_index"
-                ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_PREPARE_FAILED:{e}"))?;
-                let rows = stmt.query_map(params![incident_id], |row| {
-                    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-                }).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_QUERY_FAILED:{e}"))?;
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT party_index, payload_json FROM gateway_quarantine_fanout
+                     WHERE incident_id = ?1 ORDER BY party_index",
+                    )
+                    .map_err(|e| {
+                        format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_PREPARE_FAILED:{e}")
+                    })?;
+                let rows = stmt
+                    .query_map(params![incident_id], |row| {
+                        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                    })
+                    .map_err(|e| {
+                        format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_QUERY_FAILED:{e}")
+                    })?;
                 let mut values = Vec::new();
                 for row in rows {
-                    values.push(row.map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_ROW_FAILED:{e}"))?);
+                    values.push(row.map_err(|e| {
+                        format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_ROW_FAILED:{e}")
+                    })?);
                 }
                 values
             };
-            let expected: Vec<(i64, String)> = roster.iter()
+            let expected: Vec<(i64, String)> = roster
+                .iter()
                 .map(|party| (*party as i64, request_json.to_string()))
                 .collect();
             if stored_roster != expected {
@@ -897,11 +936,20 @@ impl DurableState {
                      (incident_id, party_index, key_id, incident_digest, payload_json,
                       status, attempts, created_at, updated_at)
                      VALUES (?1, ?2, ?3, ?4, ?5, 'PENDING', 0, ?6, ?6)",
-                    params![incident_id, *party as i64, key_id, digest, request_json, now_iso],
-                ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_INSERT_FAILED:{e}"))?;
+                    params![
+                        incident_id,
+                        *party as i64,
+                        key_id,
+                        digest,
+                        request_json,
+                        now_iso
+                    ],
+                )
+                .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_INSERT_FAILED:{e}"))?;
             }
         }
-        tx.commit().map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
+        tx.commit()
+            .map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
         Ok(())
     }
 
@@ -909,34 +957,50 @@ impl DurableState {
     pub fn pending_gateway_quarantine_incidents(
         &self,
     ) -> Result<Vec<PendingGatewayQuarantine>, String> {
-        let conn = self.conn.lock()
+        let conn = self
+            .conn
+            .lock()
             .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
         let base = {
-            let mut stmt = conn.prepare(
-                "SELECT DISTINCT incident_id, payload_json FROM gateway_quarantine_fanout
-                 WHERE status = 'PENDING' ORDER BY incident_id"
-            ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_INCIDENTS_PREPARE_FAILED:{e}"))?;
-            let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            let mut stmt = conn
+                .prepare(
+                    "SELECT DISTINCT incident_id, payload_json FROM gateway_quarantine_fanout
+                 WHERE status = 'PENDING' ORDER BY incident_id",
+                )
+                .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_INCIDENTS_PREPARE_FAILED:{e}"))?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
                 .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_INCIDENTS_QUERY_FAILED:{e}"))?;
             let mut items = Vec::new();
             for row in rows {
-                items.push(row.map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_INCIDENT_ROW_FAILED:{e}"))?);
+                items.push(
+                    row.map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_INCIDENT_ROW_FAILED:{e}"))?,
+                );
             }
             items
         };
         let mut pending = Vec::with_capacity(base.len());
         for (incident_id, payload_json) in base {
-            let mut stmt = conn.prepare(
-                "SELECT party_index FROM gateway_quarantine_fanout
-                 WHERE incident_id = ?1 AND status = 'PENDING' ORDER BY party_index"
-            ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PEERS_PREPARE_FAILED:{e}"))?;
-            let rows = stmt.query_map(params![incident_id], |row| row.get::<_, i64>(0))
+            let mut stmt = conn
+                .prepare(
+                    "SELECT party_index FROM gateway_quarantine_fanout
+                 WHERE incident_id = ?1 AND status = 'PENDING' ORDER BY party_index",
+                )
+                .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PEERS_PREPARE_FAILED:{e}"))?;
+            let rows = stmt
+                .query_map(params![incident_id], |row| row.get::<_, i64>(0))
                 .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PEERS_QUERY_FAILED:{e}"))?;
             let mut peers = Vec::new();
             for row in rows {
-                let value = row.map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PEER_ROW_FAILED:{e}"))?;
-                peers.push(u8::try_from(value)
-                    .map_err(|_| "CUSTODY_GATEWAY_QUARANTINE_PARTY_INDEX_CORRUPT".to_string())?);
+                let value =
+                    row.map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PEER_ROW_FAILED:{e}"))?;
+                peers.push(
+                    u8::try_from(value).map_err(|_| {
+                        "CUSTODY_GATEWAY_QUARANTINE_PARTY_INDEX_CORRUPT".to_string()
+                    })?,
+                );
             }
             pending.push(PendingGatewayQuarantine {
                 incident_id,
@@ -961,9 +1025,12 @@ impl DurableState {
         let incident_id = incident_id.trim();
         let key_id = key_id.trim();
         let digest = incident_digest.trim().to_ascii_lowercase();
-        if incident_id.is_empty() || incident_id.len() > 128
-            || key_id.is_empty() || key_id.len() > 128
-            || digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+        if incident_id.is_empty()
+            || incident_id.len() > 128
+            || key_id.is_empty()
+            || key_id.len() > 128
+            || digest.len() != 64
+            || !digest.bytes().all(|b| b.is_ascii_hexdigit())
             || peer_party_indices.is_empty()
             || peer_party_indices.iter().any(|p| *p == 0)
         {
@@ -978,25 +1045,34 @@ impl DurableState {
             return Err("CUSTODY_GATEWAY_QUARANTINE_FANOUT_DUPLICATE_PEER".to_string());
         }
 
-        let mut conn = self.conn.lock()
+        let mut conn = self
+            .conn
+            .lock()
             .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
-        let tx = conn.transaction()
+        let tx = conn
+            .transaction()
             .map_err(|e| format!("CUSTODY_STATE_TX_START_FAILED:{e}"))?;
 
-        let existing: Option<(String, String)> = tx.query_row(
-            "SELECT key_id, incident_digest FROM gateway_quarantine_fanout
+        let existing: Option<(String, String)> = tx
+            .query_row(
+                "SELECT key_id, incident_digest FROM gateway_quarantine_fanout
              WHERE incident_id = ?1 LIMIT 1",
-            params![incident_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        ).optional().map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_QUERY_FAILED:{e}"))?;
+                params![incident_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_QUERY_FAILED:{e}"))?;
         if let Some((stored_key, stored_digest)) = existing {
             if stored_key != key_id || stored_digest != digest {
                 return Err("CUSTODY_GATEWAY_QUARANTINE_FANOUT_CONFLICT".to_string());
             }
-            let count: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM gateway_quarantine_fanout WHERE incident_id = ?1",
-                params![incident_id], |row| row.get(0),
-            ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_COUNT_FAILED:{e}"))?;
+            let count: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM gateway_quarantine_fanout WHERE incident_id = ?1",
+                    params![incident_id],
+                    |row| row.get(0),
+                )
+                .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_COUNT_FAILED:{e}"))?;
             if count != unique.len() as i64 {
                 return Err("CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_CONFLICT".to_string());
             }
@@ -1007,30 +1083,42 @@ impl DurableState {
                      (incident_id, party_index, key_id, incident_digest, payload_json,
                       status, attempts, created_at, updated_at)
                      VALUES (?1, ?2, ?3, ?4, ?5, 'PENDING', 0, ?6, ?6)",
-                    params![incident_id, *party as i64, key_id, digest, payload_json, now_iso],
-                ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_INSERT_FAILED:{e}"))?;
+                    params![
+                        incident_id,
+                        *party as i64,
+                        key_id,
+                        digest,
+                        payload_json,
+                        now_iso
+                    ],
+                )
+                .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_INSERT_FAILED:{e}"))?;
             }
         }
-        tx.commit().map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
+        tx.commit()
+            .map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
         Ok(())
     }
 
     /// Return the immutable retry set. ACKNOWLEDGED peers are never contacted again.
-    pub fn pending_gateway_quarantine_peers(
-        &self,
-        incident_id: &str,
-    ) -> Result<Vec<u8>, String> {
-        let conn = self.conn.lock()
+    pub fn pending_gateway_quarantine_peers(&self, incident_id: &str) -> Result<Vec<u8>, String> {
+        let conn = self
+            .conn
+            .lock()
             .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
-        let mut stmt = conn.prepare(
-            "SELECT party_index FROM gateway_quarantine_fanout
-             WHERE incident_id = ?1 AND status = 'PENDING' ORDER BY party_index"
-        ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PENDING_PREPARE_FAILED:{e}"))?;
-        let rows = stmt.query_map(params![incident_id.trim()], |row| row.get::<_, i64>(0))
+        let mut stmt = conn
+            .prepare(
+                "SELECT party_index FROM gateway_quarantine_fanout
+             WHERE incident_id = ?1 AND status = 'PENDING' ORDER BY party_index",
+            )
+            .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PENDING_PREPARE_FAILED:{e}"))?;
+        let rows = stmt
+            .query_map(params![incident_id.trim()], |row| row.get::<_, i64>(0))
             .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PENDING_QUERY_FAILED:{e}"))?;
         let mut peers = Vec::new();
         for row in rows {
-            let value = row.map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PENDING_ROW_FAILED:{e}"))?;
+            let value =
+                row.map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PENDING_ROW_FAILED:{e}"))?;
             let party = u8::try_from(value)
                 .map_err(|_| "CUSTODY_GATEWAY_QUARANTINE_PARTY_INDEX_CORRUPT".to_string())?;
             peers.push(party);
@@ -1046,16 +1134,25 @@ impl DurableState {
         incident_digest: &str,
         now_iso: &str,
     ) -> Result<(), String> {
-        let conn = self.conn.lock()
+        let conn = self
+            .conn
+            .lock()
             .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
-        let changed = conn.execute(
-            "UPDATE gateway_quarantine_fanout
+        let changed = conn
+            .execute(
+                "UPDATE gateway_quarantine_fanout
              SET status = 'ACKNOWLEDGED', acknowledged_at = ?5, updated_at = ?5, last_error = NULL
              WHERE incident_id = ?1 AND party_index = ?2 AND key_id = ?3
                AND incident_digest = ?4 AND status = 'PENDING'",
-            params![incident_id.trim(), party_index as i64, key_id.trim(),
-                incident_digest.trim().to_ascii_lowercase(), now_iso],
-        ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_ACK_FAILED:{e}"))?;
+                params![
+                    incident_id.trim(),
+                    party_index as i64,
+                    key_id.trim(),
+                    incident_digest.trim().to_ascii_lowercase(),
+                    now_iso
+                ],
+            )
+            .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_ACK_FAILED:{e}"))?;
         if changed == 0 {
             let already: Option<String> = conn.query_row(
                 "SELECT status FROM gateway_quarantine_fanout
@@ -1078,14 +1175,23 @@ impl DurableState {
         error: &str,
         now_iso: &str,
     ) -> Result<(), String> {
-        let conn = self.conn.lock()
+        let conn = self
+            .conn
+            .lock()
             .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
-        let changed = conn.execute(
-            "UPDATE gateway_quarantine_fanout
+        let changed = conn
+            .execute(
+                "UPDATE gateway_quarantine_fanout
              SET attempts = attempts + 1, last_error = ?3, updated_at = ?4
              WHERE incident_id = ?1 AND party_index = ?2 AND status = 'PENDING'",
-            params![incident_id.trim(), party_index as i64, error.chars().take(512).collect::<String>(), now_iso],
-        ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FAILURE_UPDATE_FAILED:{e}"))?;
+                params![
+                    incident_id.trim(),
+                    party_index as i64,
+                    error.chars().take(512).collect::<String>(),
+                    now_iso
+                ],
+            )
+            .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FAILURE_UPDATE_FAILED:{e}"))?;
         if changed == 0 {
             return Err("CUSTODY_GATEWAY_QUARANTINE_PENDING_PEER_NOT_FOUND".to_string());
         }
@@ -1110,10 +1216,14 @@ impl DurableState {
         let key_id = key_id.trim();
         let phase = phase.trim();
         let incident_digest = incident_digest.trim().to_ascii_lowercase();
-        if incident_id.is_empty() || incident_id.len() > 128
-            || key_id.is_empty() || key_id.len() > 128
-            || phase.is_empty() || phase.len() > 64
-            || banned_party_index == 0 || reporter_party_index == 0
+        if incident_id.is_empty()
+            || incident_id.len() > 128
+            || key_id.is_empty()
+            || key_id.len() > 128
+            || phase.is_empty()
+            || phase.len() > 64
+            || banned_party_index == 0
+            || reporter_party_index == 0
             || incident_digest.len() != 64
             || !incident_digest.bytes().all(|b| b.is_ascii_hexdigit())
         {
@@ -1122,9 +1232,12 @@ impl DurableState {
         serde_json::from_str::<serde_json::Value>(payload_json)
             .map_err(|_| "CUSTODY_PEER_QUARANTINE_PAYLOAD_INVALID".to_string())?;
 
-        let mut conn = self.conn.lock()
+        let mut conn = self
+            .conn
+            .lock()
             .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
-        let tx = conn.transaction()
+        let tx = conn
+            .transaction()
             .map_err(|e| format!("CUSTODY_STATE_TX_START_FAILED:{e}"))?;
 
         tx.execute(
@@ -1142,9 +1255,12 @@ impl DurableState {
             params![incident_id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
         ).map_err(|e| format!("CUSTODY_PEER_QUARANTINE_INCIDENT_QUERY_FAILED:{e}"))?;
-        if stored.0 != key_id || stored.1 != banned_party_index as i64
-            || stored.2 != reporter_party_index as i64 || stored.3 != phase
-            || stored.4 != incident_digest || stored.5 != payload_json
+        if stored.0 != key_id
+            || stored.1 != banned_party_index as i64
+            || stored.2 != reporter_party_index as i64
+            || stored.3 != phase
+            || stored.4 != incident_digest
+            || stored.5 != payload_json
         {
             return Err("CUSTODY_PEER_QUARANTINE_INCIDENT_CONFLICT".to_string());
         }
@@ -1153,22 +1269,29 @@ impl DurableState {
             "INSERT INTO peer_quarantined_keys (key_id, first_incident_id, locked_at)
              VALUES (?1, ?2, ?3) ON CONFLICT(key_id) DO NOTHING",
             params![key_id, incident_id, now_iso],
-        ).map_err(|e| format!("CUSTODY_PEER_QUARANTINE_LOCK_FAILED:{e}"))?;
+        )
+        .map_err(|e| format!("CUSTODY_PEER_QUARANTINE_LOCK_FAILED:{e}"))?;
 
-        tx.commit().map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
+        tx.commit()
+            .map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
         Ok(())
     }
 
     /// Returns true for any key with a durable quarantine lock. There is deliberately
     /// no expiry or automatic unlock path.
     pub fn is_key_quarantined(&self, key_id: &str) -> Result<bool, String> {
-        let conn = self.conn.lock()
+        let conn = self
+            .conn
+            .lock()
             .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
-        let found: Option<String> = conn.query_row(
-            "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
-            params![key_id.trim()],
-            |row| row.get(0),
-        ).optional().map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
+        let found: Option<String> = conn
+            .query_row(
+                "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
+                params![key_id.trim()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
         Ok(found.is_some())
     }
 
@@ -1189,11 +1312,14 @@ impl DurableState {
         let tx = conn
             .transaction()
             .map_err(|e| format!("CUSTODY_STATE_TX_START_FAILED:{e}"))?;
-        let quarantined: Option<String> = tx.query_row(
-            "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
-            params![key_id],
-            |row| row.get(0),
-        ).optional().map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
+        let quarantined: Option<String> = tx
+            .query_row(
+                "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
+                params![key_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
         if quarantined.is_some() {
             return Err("CUSTODY_PEER_KEY_QUARANTINED".to_string());
         }
@@ -1241,7 +1367,7 @@ impl DurableState {
         Ok(())
     }
 }
- 
+
 #[cfg(test)]
 mod quarantine_tests {
     use super::DurableState;
@@ -1250,15 +1376,31 @@ mod quarantine_tests {
     fn peer_quarantine_is_durable_and_idempotent_for_same_incident() {
         let state = DurableState::open_in_memory_test_only().unwrap();
         let payload = r#"{"kind":"BanCounterparty","bannedPartyIndex":2}"#;
-        state.record_peer_quarantine(
-            "incident-001", "key-main", 2, 1, "SIGN_PHASE2",
-            &"a".repeat(64), payload, "2026-12-26T00:00:00Z",
-        ).unwrap();
+        state
+            .record_peer_quarantine(
+                "incident-001",
+                "key-main",
+                2,
+                1,
+                "SIGN_PHASE2",
+                &"a".repeat(64),
+                payload,
+                "2026-12-26T00:00:00Z",
+            )
+            .unwrap();
         assert!(state.is_key_quarantined("key-main").unwrap());
-        state.record_peer_quarantine(
-            "incident-001", "key-main", 2, 1, "SIGN_PHASE2",
-            &"a".repeat(64), payload, "2026-12-26T00:00:01Z",
-        ).unwrap();
+        state
+            .record_peer_quarantine(
+                "incident-001",
+                "key-main",
+                2,
+                1,
+                "SIGN_PHASE2",
+                &"a".repeat(64),
+                payload,
+                "2026-12-26T00:00:01Z",
+            )
+            .unwrap();
         assert!(!state.is_key_quarantined("another-key").unwrap());
     }
 
@@ -1266,54 +1408,104 @@ mod quarantine_tests {
     fn peer_quarantine_rejects_conflicting_replay() {
         let state = DurableState::open_in_memory_test_only().unwrap();
         let digest = "b".repeat(64);
-        state.record_peer_quarantine(
-            "incident-002", "key-main", 2, 1, "SIGN_PHASE3",
-            &digest, r#"{"incident":2}"#, "2026-12-26T00:00:00Z",
-        ).unwrap();
+        state
+            .record_peer_quarantine(
+                "incident-002",
+                "key-main",
+                2,
+                1,
+                "SIGN_PHASE3",
+                &digest,
+                r#"{"incident":2}"#,
+                "2026-12-26T00:00:00Z",
+            )
+            .unwrap();
         let conflict = state.record_peer_quarantine(
-            "incident-002", "key-main", 3, 1, "SIGN_PHASE3",
-            &digest, r#"{"incident":2}"#, "2026-12-26T00:00:01Z",
+            "incident-002",
+            "key-main",
+            3,
+            1,
+            "SIGN_PHASE3",
+            &digest,
+            r#"{"incident":2}"#,
+            "2026-12-26T00:00:01Z",
         );
-        assert_eq!(conflict.unwrap_err(), "CUSTODY_PEER_QUARANTINE_INCIDENT_CONFLICT");
+        assert_eq!(
+            conflict.unwrap_err(),
+            "CUSTODY_PEER_QUARANTINE_INCIDENT_CONFLICT"
+        );
         assert!(state.is_key_quarantined("key-main").unwrap());
     }
 
     #[test]
     fn peer_quarantine_rejects_invalid_digest_and_payload() {
         let state = DurableState::open_in_memory_test_only().unwrap();
-        assert!(state.record_peer_quarantine(
-            "incident-003", "key-main", 2, 1, "SIGN_PHASE1",
-            "not-a-digest", r#"{}"#, "2026-12-26T00:00:00Z",
-        ).is_err());
-        assert!(state.record_peer_quarantine(
-            "incident-004", "key-main", 2, 1, "SIGN_PHASE1",
-            &"c".repeat(64), "not-json", "2026-12-26T00:00:00Z",
-        ).is_err());
+        assert!(state
+            .record_peer_quarantine(
+                "incident-003",
+                "key-main",
+                2,
+                1,
+                "SIGN_PHASE1",
+                "not-a-digest",
+                r#"{}"#,
+                "2026-12-26T00:00:00Z",
+            )
+            .is_err());
+        assert!(state
+            .record_peer_quarantine(
+                "incident-004",
+                "key-main",
+                2,
+                1,
+                "SIGN_PHASE1",
+                &"c".repeat(64),
+                "not-json",
+                "2026-12-26T00:00:00Z",
+            )
+            .is_err());
         assert!(!state.is_key_quarantined("key-main").unwrap());
     }
 
     #[test]
     fn quarantined_key_cannot_advance_signing_or_ceremony_state() {
         let state = DurableState::open_in_memory_test_only().unwrap();
-        state.record_peer_quarantine(
-            "incident-005", "key-main", 2, 1, "SIGN_PHASE2",
-            &"d".repeat(64), r#"{"kind":"BanCounterparty"}"#, "2026-12-26T00:00:00Z",
-        ).unwrap();
+        state
+            .record_peer_quarantine(
+                "incident-005",
+                "key-main",
+                2,
+                1,
+                "SIGN_PHASE2",
+                &"d".repeat(64),
+                r#"{"kind":"BanCounterparty"}"#,
+                "2026-12-26T00:00:00Z",
+            )
+            .unwrap();
 
         let signing = state.record_peer_phase(
-            "sign-session", 1, "key-main", &"e".repeat(64), 0, 1,
+            "sign-session",
+            1,
+            "key-main",
+            &"e".repeat(64),
+            0,
+            1,
             "2026-12-26T00:00:01Z",
         );
         assert_eq!(signing.unwrap_err(), "CUSTODY_PEER_KEY_QUARANTINED");
 
         let ceremony = state.record_peer_ceremony_phase(
-            "dkg-session", "DKG", 1, "key-main", 0, 1,
+            "dkg-session",
+            "DKG",
+            1,
+            "key-main",
+            0,
+            1,
             "2026-12-26T00:00:01Z",
         );
         assert_eq!(ceremony.unwrap_err(), "CUSTODY_PEER_KEY_QUARANTINED");
     }
 }
-
 
 #[cfg(test)]
 mod gateway_quarantine_fanout_tests {
@@ -1332,33 +1524,70 @@ mod gateway_quarantine_fanout_tests {
         let path = temp_db();
         {
             let state = DurableState::open(&path).unwrap();
-            state.begin_gateway_quarantine_fanout(
-                "incident-restart", "key-main", &"a".repeat(64),
-                r#"{"incident":"incident-restart"}"#, &[1, 2, 3],
-                "2026-12-26T00:00:00Z",
-            ).unwrap();
-            state.acknowledge_gateway_quarantine_peer(
-                "incident-restart", 1, "key-main", &"a".repeat(64),
-                "2026-12-26T00:00:01Z",
-            ).unwrap();
-            state.record_gateway_quarantine_peer_failure(
-                "incident-restart", 2, "temporary transport failure",
-                "2026-12-26T00:00:02Z",
-            ).unwrap();
-            assert_eq!(state.pending_gateway_quarantine_peers("incident-restart").unwrap(), vec![2, 3]);
+            state
+                .begin_gateway_quarantine_fanout(
+                    "incident-restart",
+                    "key-main",
+                    &"a".repeat(64),
+                    r#"{"incident":"incident-restart"}"#,
+                    &[1, 2, 3],
+                    "2026-12-26T00:00:00Z",
+                )
+                .unwrap();
+            state
+                .acknowledge_gateway_quarantine_peer(
+                    "incident-restart",
+                    1,
+                    "key-main",
+                    &"a".repeat(64),
+                    "2026-12-26T00:00:01Z",
+                )
+                .unwrap();
+            state
+                .record_gateway_quarantine_peer_failure(
+                    "incident-restart",
+                    2,
+                    "temporary transport failure",
+                    "2026-12-26T00:00:02Z",
+                )
+                .unwrap();
+            assert_eq!(
+                state
+                    .pending_gateway_quarantine_peers("incident-restart")
+                    .unwrap(),
+                vec![2, 3]
+            );
         }
         {
             let state = DurableState::open(&path).unwrap();
-            assert_eq!(state.pending_gateway_quarantine_peers("incident-restart").unwrap(), vec![2, 3]);
-            state.acknowledge_gateway_quarantine_peer(
-                "incident-restart", 2, "key-main", &"a".repeat(64),
-                "2026-12-26T00:00:03Z",
-            ).unwrap();
-            state.acknowledge_gateway_quarantine_peer(
-                "incident-restart", 3, "key-main", &"a".repeat(64),
-                "2026-12-26T00:00:04Z",
-            ).unwrap();
-            assert!(state.pending_gateway_quarantine_peers("incident-restart").unwrap().is_empty());
+            assert_eq!(
+                state
+                    .pending_gateway_quarantine_peers("incident-restart")
+                    .unwrap(),
+                vec![2, 3]
+            );
+            state
+                .acknowledge_gateway_quarantine_peer(
+                    "incident-restart",
+                    2,
+                    "key-main",
+                    &"a".repeat(64),
+                    "2026-12-26T00:00:03Z",
+                )
+                .unwrap();
+            state
+                .acknowledge_gateway_quarantine_peer(
+                    "incident-restart",
+                    3,
+                    "key-main",
+                    &"a".repeat(64),
+                    "2026-12-26T00:00:04Z",
+                )
+                .unwrap();
+            assert!(state
+                .pending_gateway_quarantine_peers("incident-restart")
+                .unwrap()
+                .is_empty());
         }
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("sqlite-wal"));
@@ -1368,42 +1597,71 @@ mod gateway_quarantine_fanout_tests {
     #[test]
     fn fanout_plan_rejects_changed_digest_or_roster() {
         let state = DurableState::open_in_memory_test_only().unwrap();
-        state.begin_gateway_quarantine_fanout(
-            "incident-conflict", "key-main", &"b".repeat(64),
-            r#"{"incident":"incident-conflict"}"#, &[1, 2, 3],
-            "2026-12-26T00:00:00Z",
-        ).unwrap();
+        state
+            .begin_gateway_quarantine_fanout(
+                "incident-conflict",
+                "key-main",
+                &"b".repeat(64),
+                r#"{"incident":"incident-conflict"}"#,
+                &[1, 2, 3],
+                "2026-12-26T00:00:00Z",
+            )
+            .unwrap();
         let digest_conflict = state.begin_gateway_quarantine_fanout(
-            "incident-conflict", "key-main", &"c".repeat(64),
-            r#"{"incident":"incident-conflict"}"#, &[1, 2, 3],
+            "incident-conflict",
+            "key-main",
+            &"c".repeat(64),
+            r#"{"incident":"incident-conflict"}"#,
+            &[1, 2, 3],
             "2026-12-26T00:00:01Z",
         );
-        assert_eq!(digest_conflict.unwrap_err(), "CUSTODY_GATEWAY_QUARANTINE_FANOUT_CONFLICT");
+        assert_eq!(
+            digest_conflict.unwrap_err(),
+            "CUSTODY_GATEWAY_QUARANTINE_FANOUT_CONFLICT"
+        );
         let roster_conflict = state.begin_gateway_quarantine_fanout(
-            "incident-conflict", "key-main", &"b".repeat(64),
-            r#"{"incident":"incident-conflict"}"#, &[1, 2],
+            "incident-conflict",
+            "key-main",
+            &"b".repeat(64),
+            r#"{"incident":"incident-conflict"}"#,
+            &[1, 2],
             "2026-12-26T00:00:02Z",
         );
-        assert_eq!(roster_conflict.unwrap_err(), "CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_CONFLICT");
+        assert_eq!(
+            roster_conflict.unwrap_err(),
+            "CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_CONFLICT"
+        );
     }
 
     #[test]
     fn fanout_plan_rejects_duplicate_or_zero_party_indices() {
         let state = DurableState::open_in_memory_test_only().unwrap();
         let duplicate = state.begin_gateway_quarantine_fanout(
-            "incident-invalid", "key-main", &"d".repeat(64), r#"{}"#,
-            &[1, 1], "2026-12-26T00:00:00Z",
+            "incident-invalid",
+            "key-main",
+            &"d".repeat(64),
+            r#"{}"#,
+            &[1, 1],
+            "2026-12-26T00:00:00Z",
         );
-        assert_eq!(duplicate.unwrap_err(), "CUSTODY_GATEWAY_QUARANTINE_FANOUT_DUPLICATE_PEER");
+        assert_eq!(
+            duplicate.unwrap_err(),
+            "CUSTODY_GATEWAY_QUARANTINE_FANOUT_DUPLICATE_PEER"
+        );
         let zero = state.begin_gateway_quarantine_fanout(
-            "incident-invalid-2", "key-main", &"d".repeat(64), r#"{}"#,
-            &[0, 1], "2026-12-26T00:00:00Z",
+            "incident-invalid-2",
+            "key-main",
+            &"d".repeat(64),
+            r#"{}"#,
+            &[0, 1],
+            "2026-12-26T00:00:00Z",
         );
-        assert_eq!(zero.unwrap_err(), "CUSTODY_GATEWAY_QUARANTINE_FANOUT_INPUT_INVALID");
+        assert_eq!(
+            zero.unwrap_err(),
+            "CUSTODY_GATEWAY_QUARANTINE_FANOUT_INPUT_INVALID"
+        );
     }
 }
-
-
 
 #[cfg(test)]
 mod gateway_quarantine_replay_fence_tests {
@@ -1433,12 +1691,22 @@ mod gateway_quarantine_replay_fence_tests {
             "sessionKey": incident,
             "incidentDigest": digest,
             "abort": {"kind":"BanCounterparty","index":1}
-        }).to_string();
-        state.record_gateway_quarantine_with_fanout(
-            incident, key, 2, 1, "SIGN_PHASE2", digest,
-            r#"{"kind":"BanCounterparty"}"#, &request, &[1, 2, 3],
-            "2026-12-26T00:00:01Z",
-        ).unwrap();
+        })
+        .to_string();
+        state
+            .record_gateway_quarantine_with_fanout(
+                incident,
+                key,
+                2,
+                1,
+                "SIGN_PHASE2",
+                digest,
+                r#"{"kind":"BanCounterparty"}"#,
+                &request,
+                &[1, 2, 3],
+                "2026-12-26T00:00:01Z",
+            )
+            .unwrap();
     }
 
     #[test]
@@ -1446,23 +1714,37 @@ mod gateway_quarantine_replay_fence_tests {
         let state = DurableState::open_in_memory_test_only().unwrap();
         let digest = "a".repeat(64);
         assert_eq!(
-            state.reserve_gateway_intent(
-                "request-original", "key-replay", Some("idem-replay"),
-                "operation-replay", &digest, Some("attestation-original"),
-                "2026-12-26T00:00:00Z",
-            ).unwrap(),
+            state
+                .reserve_gateway_intent(
+                    "request-original",
+                    "key-replay",
+                    Some("idem-replay"),
+                    "operation-replay",
+                    &digest,
+                    Some("attestation-original"),
+                    "2026-12-26T00:00:00Z",
+                )
+                .unwrap(),
             ReservationCheck::ProceedNew
         );
-        state.complete_gateway_intent(
-            Some("idem-replay"), "operation-replay", &digest,
-            &envelope("key-replay", &digest),
-        ).unwrap();
+        state
+            .complete_gateway_intent(
+                Some("idem-replay"),
+                "operation-replay",
+                &digest,
+                &envelope("key-replay", &digest),
+            )
+            .unwrap();
 
         quarantine(&state, "incident-replay", "key-replay", &"b".repeat(64));
 
         let replay = state.reserve_gateway_intent(
-            "request-replay", "key-replay", Some("idem-replay"),
-            "operation-replay", &digest, Some("attestation-replay"),
+            "request-replay",
+            "key-replay",
+            Some("idem-replay"),
+            "operation-replay",
+            &digest,
+            Some("attestation-replay"),
             "2026-12-26T00:00:02Z",
         );
         assert_eq!(
@@ -1477,18 +1759,26 @@ mod gateway_quarantine_replay_fence_tests {
         let state = DurableState::open_in_memory_test_only().unwrap();
         let digest = "c".repeat(64);
         assert_eq!(
-            state.reserve_gateway_intent(
-                "request-pending", "key-complete", Some("idem-pending"),
-                "operation-pending", &digest, Some("attestation-pending"),
-                "2026-12-26T00:00:00Z",
-            ).unwrap(),
+            state
+                .reserve_gateway_intent(
+                    "request-pending",
+                    "key-complete",
+                    Some("idem-pending"),
+                    "operation-pending",
+                    &digest,
+                    Some("attestation-pending"),
+                    "2026-12-26T00:00:00Z",
+                )
+                .unwrap(),
             ReservationCheck::ProceedNew
         );
 
         quarantine(&state, "incident-complete", "key-complete", &"d".repeat(64));
 
         let completion = state.complete_gateway_intent(
-            Some("idem-pending"), "operation-pending", &digest,
+            Some("idem-pending"),
+            "operation-pending",
+            &digest,
             &envelope("key-complete", &digest),
         );
         assert_eq!(
@@ -1497,8 +1787,12 @@ mod gateway_quarantine_replay_fence_tests {
             "a completion racing after durable quarantine must not persist a signature"
         );
         let replay = state.reserve_gateway_intent(
-            "request-after-quarantine", "key-complete", Some("idem-pending"),
-            "operation-pending", &digest, Some("attestation-after-quarantine"),
+            "request-after-quarantine",
+            "key-complete",
+            Some("idem-pending"),
+            "operation-pending",
+            &digest,
+            Some("attestation-after-quarantine"),
             "2026-12-26T00:00:03Z",
         );
         assert_eq!(replay.unwrap_err(), "CUSTODY_GATEWAY_KEY_QUARANTINED");
@@ -1525,7 +1819,8 @@ mod gateway_quarantine_atomic_recovery_tests {
             "sessionKey": incident,
             "incidentDigest": digest,
             "abort": {"kind":"BanCounterparty","index":1}
-        }).to_string()
+        })
+        .to_string()
     }
 
     #[test]
@@ -1534,12 +1829,20 @@ mod gateway_quarantine_atomic_recovery_tests {
         let digest = "e".repeat(64);
         {
             let state = DurableState::open(&path).unwrap();
-            state.record_gateway_quarantine_with_fanout(
-                "incident-atomic", "key-atomic", 2, 1, "SIGN_PHASE2",
-                &digest, r#"{"kind":"BanCounterparty"}"#,
-                &request("incident-atomic", "key-atomic", &digest),
-                &[1, 2, 3], "2026-12-26T00:00:00Z",
-            ).unwrap();
+            state
+                .record_gateway_quarantine_with_fanout(
+                    "incident-atomic",
+                    "key-atomic",
+                    2,
+                    1,
+                    "SIGN_PHASE2",
+                    &digest,
+                    r#"{"kind":"BanCounterparty"}"#,
+                    &request("incident-atomic", "key-atomic", &digest),
+                    &[1, 2, 3],
+                    "2026-12-26T00:00:00Z",
+                )
+                .unwrap();
             assert!(state.is_key_quarantined("key-atomic").unwrap());
             let pending = state.pending_gateway_quarantine_incidents().unwrap();
             assert_eq!(pending.len(), 1);
@@ -1551,10 +1854,15 @@ mod gateway_quarantine_atomic_recovery_tests {
             let pending = state.pending_gateway_quarantine_incidents().unwrap();
             assert_eq!(pending.len(), 1);
             assert_eq!(pending[0].pending_party_indices, vec![1, 2, 3]);
-            state.acknowledge_gateway_quarantine_peer(
-                "incident-atomic", 1, "key-atomic", &digest,
-                "2026-12-26T00:00:01Z",
-            ).unwrap();
+            state
+                .acknowledge_gateway_quarantine_peer(
+                    "incident-atomic",
+                    1,
+                    "key-atomic",
+                    &digest,
+                    "2026-12-26T00:00:01Z",
+                )
+                .unwrap();
             assert_eq!(
                 state.pending_gateway_quarantine_incidents().unwrap()[0].pending_party_indices,
                 vec![2, 3]
@@ -1570,13 +1878,25 @@ mod gateway_quarantine_atomic_recovery_tests {
         let state = DurableState::open_in_memory_test_only().unwrap();
         let digest = "f".repeat(64);
         let err = state.record_gateway_quarantine_with_fanout(
-            "incident-atomic", "key-atomic", 2, 1, "SIGN_PHASE2",
-            &digest, r#"{"kind":"BanCounterparty"}"#,
+            "incident-atomic",
+            "key-atomic",
+            2,
+            1,
+            "SIGN_PHASE2",
+            &digest,
+            r#"{"kind":"BanCounterparty"}"#,
             &request("different-incident", "key-atomic", &digest),
-            &[1, 2, 3], "2026-12-26T00:00:00Z",
+            &[1, 2, 3],
+            "2026-12-26T00:00:00Z",
         );
-        assert_eq!(err.unwrap_err(), "CUSTODY_GATEWAY_QUARANTINE_REQUEST_BINDING_INVALID");
+        assert_eq!(
+            err.unwrap_err(),
+            "CUSTODY_GATEWAY_QUARANTINE_REQUEST_BINDING_INVALID"
+        );
         assert!(!state.is_key_quarantined("key-atomic").unwrap());
-        assert!(state.pending_gateway_quarantine_incidents().unwrap().is_empty());
+        assert!(state
+            .pending_gateway_quarantine_incidents()
+            .unwrap()
+            .is_empty());
     }
 }

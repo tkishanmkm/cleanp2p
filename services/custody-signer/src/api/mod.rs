@@ -7,9 +7,9 @@ use tokio::sync::RwLock;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
-use axum::response::IntoResponse;
 use hmac::{Hmac, KeyInit, Mac};
 use hyper::body::Incoming;
 use hyper_util::rt::{TokioExecutor, TokioIo};
@@ -35,8 +35,7 @@ use crate::state::{DurableState, ReservationCheck, SignedTransactionEnvelope};
 use crate::transport::{
     coordinate_distributed_dkg, coordinate_distributed_refresh, coordinate_distributed_repair,
     coordinate_distributed_signature, extract_verified_cert_sans, peer_quarantine_digest,
-    DistributedCeremonyPublicResult,
-    PeerQuarantineRequest, PeerTransport, VerifiedClientCert,
+    DistributedCeremonyPublicResult, PeerQuarantineRequest, PeerTransport, VerifiedClientCert,
 };
 use dkls23_core::protocols::{Abort, AbortKind};
 
@@ -79,13 +78,7 @@ fn header_ci<'a>(headers: &'a HeaderMap, name: &str) -> &'a str {
 fn generate_quorum_candidates(peer_indices: &[u8], k: usize) -> Vec<Vec<u8>> {
     let mut results = Vec::new();
     let mut current = Vec::with_capacity(k);
-    fn backtrack(
-        pool: &[u8],
-        start: usize,
-        k: usize,
-        cur: &mut Vec<u8>,
-        out: &mut Vec<Vec<u8>>,
-    ) {
+    fn backtrack(pool: &[u8], start: usize, k: usize, cur: &mut Vec<u8>, out: &mut Vec<Vec<u8>>) {
         if cur.len() == k {
             out.push(cur.clone());
             return;
@@ -125,8 +118,12 @@ async fn propagate_dkls23_ban(
         AbortKind::BanCounterparty(counterparty) => (abort.index.as_u8(), counterparty.as_u8()),
         AbortKind::Recoverable => return Err("DKLS23_ABORT_IS_RECOVERABLE_NOT_A_BAN".to_string()),
     };
-    let configured: std::collections::HashSet<u8> =
-        state.config.peers.iter().map(|peer| peer.party_index).collect();
+    let configured: std::collections::HashSet<u8> = state
+        .config
+        .peers
+        .iter()
+        .map(|peer| peer.party_index)
+        .collect();
     if !configured.contains(&reporter_party_index)
         || !configured.contains(&banned_party_index)
         || reporter_party_index == banned_party_index
@@ -155,7 +152,12 @@ async fn propagate_dkls23_ban(
     // peer fan-out plan. There is no crash window with a lock but no outbox.
     let request_json = serde_json::to_string(&req)
         .map_err(|e| format!("DKLS23_QUARANTINE_REQUEST_SERIALIZE_FAILED:{e}"))?;
-    let roster: Vec<u8> = state.config.peers.iter().map(|peer| peer.party_index).collect();
+    let roster: Vec<u8> = state
+        .config
+        .peers
+        .iter()
+        .map(|peer| peer.party_index)
+        .collect();
     state.db.record_gateway_quarantine_with_fanout(
         &req.incident_id,
         key_id,
@@ -170,12 +172,19 @@ async fn propagate_dkls23_ban(
     )?;
 
     for peer in &state.config.peers {
-        if state.db.pending_gateway_quarantine_peers(&req.incident_id)?
-            .contains(&peer.party_index) == false
+        if state
+            .db
+            .pending_gateway_quarantine_peers(&req.incident_id)?
+            .contains(&peer.party_index)
+            == false
         {
             continue;
         }
-        let ack = match state.transport.quarantine(peer.party_index, req.clone()).await {
+        let ack = match state
+            .transport
+            .quarantine(peer.party_index, req.clone())
+            .await
+        {
             Ok(ack) => ack,
             Err(error) => {
                 state.db.record_gateway_quarantine_peer_failure(
@@ -184,7 +193,10 @@ async fn propagate_dkls23_ban(
                     &error,
                     &chrono::Utc::now().to_rfc3339(),
                 )?;
-                return Err(format!("DKLS23_QUARANTINE_PEER_{}_NOT_ACKNOWLEDGED:{error}", peer.party_index));
+                return Err(format!(
+                    "DKLS23_QUARANTINE_PEER_{}_NOT_ACKNOWLEDGED:{error}",
+                    peer.party_index
+                ));
             }
         };
         if ack.incident_id != req.incident_id
@@ -199,7 +211,10 @@ async fn propagate_dkls23_ban(
                 "ACK_BINDING_MISMATCH",
                 &chrono::Utc::now().to_rfc3339(),
             )?;
-            return Err(format!("DKLS23_QUARANTINE_PEER_{}_ACK_INVALID", peer.party_index));
+            return Err(format!(
+                "DKLS23_QUARANTINE_PEER_{}_ACK_INVALID",
+                peer.party_index
+            ));
         }
         state.db.acknowledge_gateway_quarantine_peer(
             &req.incident_id,
@@ -209,7 +224,11 @@ async fn propagate_dkls23_ban(
             &chrono::Utc::now().to_rfc3339(),
         )?;
     }
-    if !state.db.pending_gateway_quarantine_peers(&req.incident_id)?.is_empty() {
+    if !state
+        .db
+        .pending_gateway_quarantine_peers(&req.incident_id)?
+        .is_empty()
+    {
         return Err("DKLS23_QUARANTINE_FANOUT_INCOMPLETE".to_string());
     }
     Ok(req.incident_id)
@@ -274,11 +293,17 @@ pub async fn coordinate_gateway_repair(
     key_id: &str,
     public_package: &dkls23_secp256k1::PublicKeyPackage,
 ) -> Result<DistributedCeremonyPublicResult, String> {
-    let configured: std::collections::HashSet<u8> =
-        state.config.peers.iter().map(|peer| peer.party_index).collect();
+    let configured: std::collections::HashSet<u8> = state
+        .config
+        .peers
+        .iter()
+        .map(|peer| peer.party_index)
+        .collect();
     if !configured.contains(&target_party)
         || helpers.iter().any(|party| !configured.contains(party))
-        || all_party_indices.iter().any(|party| !configured.contains(party))
+        || all_party_indices
+            .iter()
+            .any(|party| !configured.contains(party))
     {
         return Err("DKLS23_REPAIR_PARTY_NOT_IN_CONFIGURED_PEER_ROSTER".to_string());
     }
@@ -291,7 +316,9 @@ pub async fn coordinate_gateway_repair(
         target_party,
         key_id,
         public_package,
-    ).await {
+    )
+    .await
+    {
         Ok(result) => Ok(result),
         Err(error) => {
             if let Some((_reporting_peer, phase, abort)) = parse_dkls23_abort_error(&error) {
@@ -314,23 +341,29 @@ pub async fn run_gateway_quarantine_reconciler(state: Arc<GatewayAppState>) {
         match state.db.pending_gateway_quarantine_incidents() {
             Ok(incidents) => {
                 for incident in incidents {
-                    let req: PeerQuarantineRequest = match serde_json::from_str(&incident.payload_json) {
-                        Ok(req) => req,
-                        Err(_) => {
-                            eprintln!("CUSTODY_QUARANTINE_RECONCILE_INVALID_STORED_REQUEST");
-                            continue;
-                        }
-                    };
+                    let req: PeerQuarantineRequest =
+                        match serde_json::from_str(&incident.payload_json) {
+                            Ok(req) => req,
+                            Err(_) => {
+                                eprintln!("CUSTODY_QUARANTINE_RECONCILE_INVALID_STORED_REQUEST");
+                                continue;
+                            }
+                        };
                     let (reporter_party, banned_party) = match &req.abort.kind {
-                        AbortKind::BanCounterparty(counterparty) =>
-                            (req.abort.index.as_u8(), counterparty.as_u8()),
+                        AbortKind::BanCounterparty(counterparty) => {
+                            (req.abort.index.as_u8(), counterparty.as_u8())
+                        }
                         AbortKind::Recoverable => {
                             eprintln!("CUSTODY_QUARANTINE_RECONCILE_NON_BAN_INCIDENT");
                             continue;
                         }
                     };
-                    let configured: std::collections::HashSet<u8> =
-                        state.config.peers.iter().map(|peer| peer.party_index).collect();
+                    let configured: std::collections::HashSet<u8> = state
+                        .config
+                        .peers
+                        .iter()
+                        .map(|peer| peer.party_index)
+                        .collect();
                     let key_locked = state.db.is_key_quarantined(&req.key_id).unwrap_or(false);
                     if req.incident_id != incident.incident_id
                         || req.key_id.trim().is_empty()
@@ -344,36 +377,47 @@ pub async fn run_gateway_quarantine_reconciler(state: Arc<GatewayAppState>) {
                         continue;
                     }
                     for party_index in incident.pending_party_indices {
-                        if !state.config.peers.iter().any(|p| p.party_index == party_index) {
+                        if !state
+                            .config
+                            .peers
+                            .iter()
+                            .any(|p| p.party_index == party_index)
+                        {
                             eprintln!("CUSTODY_QUARANTINE_RECONCILE_PEER_NOT_CONFIGURED");
                             continue;
                         }
                         let ack = state.transport.quarantine(party_index, req.clone()).await;
                         match ack {
-                            Ok(ack) if ack.incident_id == req.incident_id
-                                && ack.key_id == req.key_id
-                                && ack.incident_digest == req.incident_digest
-                                && ack.party_index == party_index
-                                && ack.locked => {
-                                    if let Err(_) = state.db.acknowledge_gateway_quarantine_peer(
-                                        &req.incident_id,
-                                        party_index,
-                                        &req.key_id,
-                                        &req.incident_digest,
-                                        &chrono::Utc::now().to_rfc3339(),
-                                    ) {
-                                        eprintln!("CUSTODY_QUARANTINE_RECONCILE_ACK_PERSIST_FAILED");
-                                    }
+                            Ok(ack)
+                                if ack.incident_id == req.incident_id
+                                    && ack.key_id == req.key_id
+                                    && ack.incident_digest == req.incident_digest
+                                    && ack.party_index == party_index
+                                    && ack.locked =>
+                            {
+                                if let Err(_) = state.db.acknowledge_gateway_quarantine_peer(
+                                    &req.incident_id,
+                                    party_index,
+                                    &req.key_id,
+                                    &req.incident_digest,
+                                    &chrono::Utc::now().to_rfc3339(),
+                                ) {
+                                    eprintln!("CUSTODY_QUARANTINE_RECONCILE_ACK_PERSIST_FAILED");
                                 }
+                            }
                             Ok(_) => {
                                 let _ = state.db.record_gateway_quarantine_peer_failure(
-                                    &req.incident_id, party_index, "ACK_BINDING_MISMATCH",
+                                    &req.incident_id,
+                                    party_index,
+                                    "ACK_BINDING_MISMATCH",
                                     &chrono::Utc::now().to_rfc3339(),
                                 );
                             }
                             Err(_) => {
                                 let _ = state.db.record_gateway_quarantine_peer_failure(
-                                    &req.incident_id, party_index, "PEER_TRANSPORT_UNAVAILABLE",
+                                    &req.incident_id,
+                                    party_index,
+                                    "PEER_TRANSPORT_UNAVAILABLE",
                                     &chrono::Utc::now().to_rfc3339(),
                                 );
                             }
@@ -550,7 +594,9 @@ pub async fn process_gateway_sign(
             );
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "error": format!("CUSTODY_GATEWAY_POLICY_REJECTED:{reason}") })),
+                Json(
+                    serde_json::json!({ "error": format!("CUSTODY_GATEWAY_POLICY_REJECTED:{reason}") }),
+                ),
             );
         }
     };
@@ -588,7 +634,9 @@ pub async fn process_gateway_sign(
         );
         return (
             StatusCode::UNPROCESSABLE_ENTITY,
-            Json(serde_json::json!({ "error": format!("CUSTODY_GATEWAY_ATTESTATION_REJECTED:{reason}") })),
+            Json(
+                serde_json::json!({ "error": format!("CUSTODY_GATEWAY_ATTESTATION_REJECTED:{reason}") }),
+            ),
         );
     }
 
@@ -612,7 +660,10 @@ pub async fn process_gateway_sign(
         }
         Ok(ReservationCheck::ProceedNew) => {}
         Err(conflict_err) => {
-            return (StatusCode::CONFLICT, Json(serde_json::json!({ "error": conflict_err })));
+            return (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({ "error": conflict_err })),
+            );
         }
     }
 
@@ -675,17 +726,22 @@ pub async fn process_gateway_sign(
                 }
                 Err(e) => {
                     last_err = e;
-                    if let Some((_reporting_peer, phase, abort)) = parse_dkls23_abort_error(&last_err) {
+                    if let Some((_reporting_peer, phase, abort)) =
+                        parse_dkls23_abort_error(&last_err)
+                    {
                         if matches!(&abort.kind, AbortKind::BanCounterparty(_)) {
                             // Never upgrade a held read permit: release it before
                             // waiting for the exclusive quarantine/drain permit.
                             drop(operation_guard.take());
                             match propagate_dkls23_ban(state, &key_id, &phase, abort).await {
                                 Ok(incident_id) => {
-                                    last_err = format!("DKLS23_BAN_QUARANTINED_INCIDENT_{incident_id}");
+                                    last_err =
+                                        format!("DKLS23_BAN_QUARANTINED_INCIDENT_{incident_id}");
                                 }
                                 Err(quarantine_error) => {
-                                    last_err = format!("DKLS23_BAN_QUARANTINE_INCOMPLETE:{quarantine_error}");
+                                    last_err = format!(
+                                        "DKLS23_BAN_QUARANTINE_INCOMPLETE:{quarantine_error}"
+                                    );
                                 }
                             }
                         } else {
@@ -738,11 +794,16 @@ pub async fn process_gateway_sign(
         );
         return (
             StatusCode::BAD_GATEWAY,
-            Json(serde_json::json!({ "error": format!("CUSTODY_GATEWAY_SIGNING_FAILED:{last_err}") })),
+            Json(
+                serde_json::json!({ "error": format!("CUSTODY_GATEWAY_SIGNING_FAILED:{last_err}") }),
+            ),
         );
     };
 
-    let task: ChainSigningTask = match reconstruct_chain_signing_task(&parsed_req.intent, &derived_pk) {
+    let task: ChainSigningTask = match reconstruct_chain_signing_task(
+        &parsed_req.intent,
+        &derived_pk,
+    ) {
         Ok(t) => t,
         Err(reason) => {
             let _ = state.db.fail_gateway_intent(
@@ -753,7 +814,9 @@ pub async fn process_gateway_sign(
             );
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "error": format!("CUSTODY_GATEWAY_RECONSTRUCT_FAILED:{reason}") })),
+                Json(
+                    serde_json::json!({ "error": format!("CUSTODY_GATEWAY_RECONSTRUCT_FAILED:{reason}") }),
+                ),
             );
         }
     };
@@ -784,7 +847,9 @@ pub async fn process_gateway_sign(
                 );
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({ "error": format!("CUSTODY_GATEWAY_ENVELOPE_REJECTED:{reason}") })),
+                    Json(
+                        serde_json::json!({ "error": format!("CUSTODY_GATEWAY_ENVELOPE_REJECTED:{reason}") }),
+                    ),
                 );
             }
         };
@@ -800,8 +865,7 @@ pub async fn process_gateway_sign(
         tron_permission_id,
         signing_session_id: Some(signing_session_id.clone()),
         participating_peers: Some(peers_used.clone()),
-        attested_at_iso: chrono::Utc::now()
-            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        attested_at_iso: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
     };
 
     if let Err(e) = state.db.complete_gateway_intent(
@@ -880,10 +944,10 @@ pub fn build_gateway_router(state: Arc<GatewayAppState>) -> Router {
 }
 
 pub fn build_rustls_server_config(tls: &TlsMaterialPaths) -> Result<ServerConfig, String> {
-    let cert_file = fs::File::open(&tls.cert_pem_path)
-        .map_err(|e| format!("TLS_CERT_OPEN_FAILED:{e}"))?;
-    let key_file = fs::File::open(&tls.key_pem_path)
-        .map_err(|e| format!("TLS_KEY_OPEN_FAILED:{e}"))?;
+    let cert_file =
+        fs::File::open(&tls.cert_pem_path).map_err(|e| format!("TLS_CERT_OPEN_FAILED:{e}"))?;
+    let key_file =
+        fs::File::open(&tls.key_pem_path).map_err(|e| format!("TLS_KEY_OPEN_FAILED:{e}"))?;
 
     let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut BufReader::new(cert_file))
         .collect::<Result<Vec<_>, _>>()
@@ -904,9 +968,10 @@ pub fn build_rustls_server_config(tls: &TlsMaterialPaths) -> Result<ServerConfig
                 .add(der)
                 .map_err(|e| format!("TLS_CLIENT_CA_ADD_FAILED:{e}"))?;
         }
-        let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(root_store), provider.clone())
-            .build()
-            .map_err(|e| format!("TLS_CLIENT_VERIFIER_BUILD_FAILED:{e}"))?;
+        let verifier =
+            WebPkiClientVerifier::builder_with_provider(Arc::new(root_store), provider.clone())
+                .build()
+                .map_err(|e| format!("TLS_CLIENT_VERIFIER_BUILD_FAILED:{e}"))?;
         ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|e| format!("TLS_PROTO_VERSIONS_FAILED:{e}"))?
