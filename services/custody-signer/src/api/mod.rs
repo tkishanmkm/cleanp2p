@@ -685,8 +685,9 @@ pub async fn process_gateway_sign(
     let mut gathered_sigs: Vec<([u8; 32], [u8; 32], u8)> = Vec::new();
     let mut last_err = String::from("QUORUM_UNAVAILABLE");
 
-    if let Some(quorum) = candidates.first() {
+    for quorum in &candidates {
         let mut quorum_failed = false;
+        let mut retryable_peer_unavailable = false;
         let mut temp_sigs = Vec::with_capacity(sig_count);
         let mut pk_ref = None;
         for task_idx in 0..sig_count {
@@ -743,6 +744,17 @@ pub async fn process_gateway_sign(
                         }
                     } else if last_err.contains("_DKLS23_ABORT:") {
                         last_err = format!("DKLS23_ABORT_UNPARSEABLE_FAIL_CLOSED:{last_err}");
+                    } else if temp_sigs.is_empty()
+                        && last_err
+                            .strip_prefix("PEER_")
+                            .and_then(|value| value.strip_suffix("_MISSING"))
+                            .and_then(|party| party.parse::<u8>().ok())
+                            .is_some()
+                    {
+                        // Only retry a quorum when a peer is unavailable before
+                        // any signature task has succeeded. Never retry after a
+                        // partial multi-input signing session or a protocol abort.
+                        retryable_peer_unavailable = true;
                     }
                     quorum_failed = true;
                     break;
@@ -753,14 +765,11 @@ pub async fn process_gateway_sign(
             chosen_peers = Some(quorum.clone());
             derived_pk_opt = pk_ref;
             gathered_sigs = temp_sigs;
+            break;
         }
-
-        // DKLs23 may return AbortKind::BanCounterparty when a peer's OT or
-        // multiplication consistency check fails. Until that typed abort is
-        // durably propagated and acknowledged by every peer, retrying another
-        // quorum could reuse the same key's correlated OT state with a peer
-        // that must be permanently excluded. Fail closed on the first failed
-        // quorum; never try an overlapping or alternate peer set here.
+        if !retryable_peer_unavailable {
+            break;
+        }
     }
 
     let (Some(peers_used), Some(derived_pk)) = (chosen_peers, derived_pk_opt) else {
