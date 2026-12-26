@@ -1144,3 +1144,92 @@ mod quarantine_tests {
         assert_eq!(ceremony.unwrap_err(), "CUSTODY_PEER_KEY_QUARANTINED");
     }
 }
+
+
+#[cfg(test)]
+mod gateway_quarantine_fanout_tests {
+    use super::DurableState;
+    use std::path::PathBuf;
+
+    fn temp_db() -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "wayones-quarantine-fanout-{}.sqlite",
+            uuid::Uuid::new_v4()
+        ))
+    }
+
+    #[test]
+    fn fanout_plan_survives_restart_and_only_retries_unacknowledged_peers() {
+        let path = temp_db();
+        {
+            let state = DurableState::open(&path).unwrap();
+            state.begin_gateway_quarantine_fanout(
+                "incident-restart", "key-main", &"a".repeat(64),
+                r#"{"incident":"incident-restart"}"#, &[1, 2, 3],
+                "2026-12-26T00:00:00Z",
+            ).unwrap();
+            state.acknowledge_gateway_quarantine_peer(
+                "incident-restart", 1, "key-main", &"a".repeat(64),
+                "2026-12-26T00:00:01Z",
+            ).unwrap();
+            state.record_gateway_quarantine_peer_failure(
+                "incident-restart", 2, "temporary transport failure",
+                "2026-12-26T00:00:02Z",
+            ).unwrap();
+            assert_eq!(state.pending_gateway_quarantine_peers("incident-restart").unwrap(), vec![2, 3]);
+        }
+        {
+            let state = DurableState::open(&path).unwrap();
+            assert_eq!(state.pending_gateway_quarantine_peers("incident-restart").unwrap(), vec![2, 3]);
+            state.acknowledge_gateway_quarantine_peer(
+                "incident-restart", 2, "key-main", &"a".repeat(64),
+                "2026-12-26T00:00:03Z",
+            ).unwrap();
+            state.acknowledge_gateway_quarantine_peer(
+                "incident-restart", 3, "key-main", &"a".repeat(64),
+                "2026-12-26T00:00:04Z",
+            ).unwrap();
+            assert!(state.pending_gateway_quarantine_peers("incident-restart").unwrap().is_empty());
+        }
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite-shm"));
+    }
+
+    #[test]
+    fn fanout_plan_rejects_changed_digest_or_roster() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        state.begin_gateway_quarantine_fanout(
+            "incident-conflict", "key-main", &"b".repeat(64),
+            r#"{"incident":"incident-conflict"}"#, &[1, 2, 3],
+            "2026-12-26T00:00:00Z",
+        ).unwrap();
+        let digest_conflict = state.begin_gateway_quarantine_fanout(
+            "incident-conflict", "key-main", &"c".repeat(64),
+            r#"{"incident":"incident-conflict"}"#, &[1, 2, 3],
+            "2026-12-26T00:00:01Z",
+        );
+        assert_eq!(digest_conflict.unwrap_err(), "CUSTODY_GATEWAY_QUARANTINE_FANOUT_CONFLICT");
+        let roster_conflict = state.begin_gateway_quarantine_fanout(
+            "incident-conflict", "key-main", &"b".repeat(64),
+            r#"{"incident":"incident-conflict"}"#, &[1, 2],
+            "2026-12-26T00:00:02Z",
+        );
+        assert_eq!(roster_conflict.unwrap_err(), "CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_CONFLICT");
+    }
+
+    #[test]
+    fn fanout_plan_rejects_duplicate_or_zero_party_indices() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        let duplicate = state.begin_gateway_quarantine_fanout(
+            "incident-invalid", "key-main", &"d".repeat(64), r#"{}"#,
+            &[1, 1], "2026-12-26T00:00:00Z",
+        );
+        assert_eq!(duplicate.unwrap_err(), "CUSTODY_GATEWAY_QUARANTINE_FANOUT_DUPLICATE_PEER");
+        let zero = state.begin_gateway_quarantine_fanout(
+            "incident-invalid-2", "key-main", &"d".repeat(64), r#"{}"#,
+            &[0, 1], "2026-12-26T00:00:00Z",
+        );
+        assert_eq!(zero.unwrap_err(), "CUSTODY_GATEWAY_QUARANTINE_FANOUT_INPUT_INVALID");
+    }
+}
