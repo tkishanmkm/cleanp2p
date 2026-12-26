@@ -1,66 +1,56 @@
 # DKLs23 Durable Quarantine Protocol Contract
 
-**Status:** design/audit artifact; not an implementation or production approval  
-**Date:** 2026-12-26  
+**Status:** implementation in progress; NOT a production approval  
+**Updated:** 2026-12-26  
 **Applies to:** pinned DKLs23 v0.6.2 at `beb6d3b066f870421e1707a22bd400b735e300d7`
-
-## Verified implementation facts
-
-1. The peer daemon has a stable numeric party identity (`PeerDaemonState.party_index`) and a trusted peer directory keyed by party index. Configuration validation requires each directory key to equal `TrustedPeerIdentity.party_index`, and validates unique Ed25519 and box public keys.
-2. The gateway peer endpoint configuration also identifies each endpoint by `party_index`; the HTTP transport stores clients keyed by that index.
-3. The peer durable SQLite schema currently has replay, attestation, signing-session, and ceremony-session tables, but no persistent quarantine/ban table.
-4. The peer handlers for signing rounds, DKG phases, refresh phases, and repair validate the key against `allowed_key_ids`; no common durable quarantine guard currently blocks those operations.
-5. `PeerTransport` currently exposes signing, DKG, refresh, and repair methods, but no authenticated quarantine/lock operation.
-6. The typed abort transport change preserves DKLs23 `Abort` data at the peer HTTP boundary. It does not yet persist or distribute a ban. The gateway's first-failed-quorum behavior is a conservative stop, not a permanent quarantine mechanism.
-7. No hosted CI run or status check was reported for the typed-abort PR at the time of this audit.
 
 ## Security invariant
 
-If any participant returns `AbortKind::BanCounterparty(p)`, the affected key must not be used by any signing, DKG, refresh, repair, recovery, or share-maintenance operation until an explicit, audited recovery ceremony completes. The counterparty index must be interpreted using the DKLs23 party-index namespace and authenticated roster; it must never be guessed from HTTP request order or array position.
+If any participant returns `AbortKind::BanCounterparty(p)`, the affected key must not be used by signing, DKG, refresh, repair, recovery, or share-maintenance operations until an explicit, audited recovery ceremony completes. Party indexes must be interpreted using the authenticated DKLs23 roster, never inferred from HTTP order.
 
-A recoverable abort is not itself a ban. A malformed, missing, unauthenticated, or unparseable abort must fail closed for the affected signing operation. It must not be silently downgraded to a recoverable error.
+A recoverable abort is not a ban. A malformed, missing, unauthenticated, or unparseable abort must fail closed for the affected operation.
 
-## Required implementation design
+## Implementation now present in the PR branch
 
-### 1. Durable local state on every peer
+The current branch source contains the following mechanisms. Their presence is not equivalent to successful compilation or runtime verification.
 
-Add a schema-versioned table keyed by `(key_id, banned_party_index)`, with immutable incident identity and fields for abort phase, local party index, reason encoding, authenticated reporter identity, session/ceremony ID, evidence digest, creation time, and propagation status. Use a transaction and uniqueness constraints so repeated reports are idempotent and conflicting incident payloads are rejected.
+1. **Peer durable lock:** SQLite tables `peer_quarantine_incidents` and `peer_quarantined_keys` persist immutable incident records and a permanent per-key lock.
+2. **Peer quarantine RPC:** a dedicated peer endpoint validates the authenticated gateway identity, request signature, timestamp, nonce replay protection, incident digest, and configured party roster before persisting the lock and acknowledging.
+3. **Peer operation fencing:** peer-wide read/write operation gating is used to drain in-flight peer operations before the quarantine endpoint commits and acknowledges. Durable key checks are present in selected signing/ceremony state transitions and operation entrypoints; full route coverage remains an acceptance requirement.
+4. **Gateway reservation fencing:** gateway intent reservation and completion transactions check the durable key lock. A gateway operation read/write gate drains in-flight signing requests when a BanCounterparty is handled.
+5. **Atomic gateway outbox:** the gateway now writes the incident, permanent key lock, and complete immutable peer fan-out plan in one SQLite transaction. The stored request is bound to incident ID, key ID, and incident digest; retry attempts with a changed roster or payload are rejected.
+6. **Restart reconciliation:** the gateway starts a background reconciler before serving requests. It scans pending outbox incidents immediately and every 30 seconds, validates the stored request binding/digest, contacts only the exact configured party indexes still marked PENDING, checks the returned incident/key/digest/party/locked fields, and persists each acknowledgement. Failures leave the key locked and pending; there is no automatic unlock.
 
-Also add an affected-key lock state. A BanCounterparty incident must atomically lock the key locally before acknowledging receipt. Startup must load this state before serving any RPC.
+## Important limits and unresolved gates
 
-### 2. Common operation guard
+- **No successful Rust verification yet:** the current head has no reported GitHub check run or commit status. Formatting, compilation, tests, and runtime behavior are unverified.
+- **CI workflow:** a narrow pull-request workflow for `cargo fmt --check` and `cargo test --locked --all-targets` has been added. It has not produced a run for the current head.
+- **Atomicity and recovery tests:** file-backed restart tests and binding-mismatch rollback tests have been added, but have not been executed. Multi-connection concurrency tests and end-to-end restart/retry tests using a fake peer transport are still required.
+- **Coordinator coverage:** typed BanCounterparty propagation is currently wired in the gateway signing path. DKG and refresh coordinator paths must be audited and wired or explicitly disabled until the same durable cluster-wide quarantine path is enforced.
+- **Acknowledgement assurance:** the current response is bound to incident/key/digest/party/locked and transported over authenticated TLS. An independent application-level signature over the acknowledgement and explicit negative tests for peer identity substitution remain to be demonstrated.
+- **Complete peer coverage:** every protocol phase and every share-unseal, repair, recovery, export, and maintenance path must be audited to prove the quarantine guard runs before secret-share access or protocol-state mutation.
+- **Operational observability:** pending incident counts and per-peer retry status need a safe, authenticated operator visibility path. Do not expose abort payloads or sensitive incident details publicly.
 
-Every peer operation that can use or modify a key share must consult the durable lock/ban state before unsealing a share or creating protocol state. This includes all signing rounds, all DKG and refresh phases, repair term/assemble, recovery, and any future export or maintenance path. Tests must prove that restart does not clear the lock.
+## Recovery policy
 
-### 3. Authenticated propagation and acknowledgement
+There is no automatic unban, timeout, TTL, or administrative boolean override. Recovery requires an operator-reviewed incident, peer credential/host investigation, revocation or replacement of the affected peer identity, a separately authorized share-repair or DKG/refresh ceremony, address/public-key invariance verification, and two-person approval. Recovery must be recorded in the tamper-evident audit chain and acknowledged by every peer.
 
-Add a dedicated gateway-to-peer quarantine RPC protected by the same production mTLS, gateway role, Ed25519 request signature, timestamp, and nonce replay protections as existing peer RPCs. Bind the signed payload to the key ID, incident ID, DKLs23 party index, abort kind/reason, reporter party, session, and evidence digest.
+## Required acceptance tests before merge
 
-The gateway must persist its own key lock first, then send the exact incident to every configured peer, verify each acknowledgement is authenticated and bound to the same incident digest, and keep the key globally unavailable unless every configured peer has durably acknowledged. A timeout or partial acknowledgement leaves the key locked and propagation pending; it must never cause a retry using a different quorum.
-
-Each peer must independently validate that the banned index belongs to its configured roster, record the incident durably, lock the affected key, and acknowledge only after the database transaction commits. Repeated identical incident delivery must be idempotent.
-
-### 4. Gateway enforcement
-
-Before reserving any signing intent, the gateway must reject a key with an active quarantine record. It must also reject in-flight operations if quarantine is raised during execution, and must never return a signature after a ban incident is observed. The quarantine check and intent reservation must be serialized to avoid a race.
-
-### 5. Recovery
-
-There is no automatic unban, timeout, TTL, or administrative boolean override. Recovery requires an operator-reviewed incident, peer credential/host investigation, revocation or replacement of the affected peer identity, a separately authorized share-repair or DKG/refresh ceremony, address/public-key invariance verification, and two-person approval. Recovery itself must be recorded in the tamper-evident audit chain and acknowledged by every peer.
-
-## Required tests before merge
-
-- Serialize/deserialize the pinned DKLs23 Abort and preserve all fields, including party indexes and reason.
-- A valid BanCounterparty incident durably locks the key on every peer and gateway.
-- Restart each peer and gateway; the lock remains active.
-- Attempt every signing, DKG, refresh, repair, recovery, and maintenance route while locked; all are rejected before share unseal or protocol state mutation.
-- A peer that does not acknowledge keeps the gateway key locked and blocks all signing.
-- Replayed identical incidents are idempotent; conflicting incidents are rejected and audited.
-- Forged, stale, replayed, wrong-roster, wrong-key, wrong-session, and wrong-digest quarantine messages are rejected.
-- A Recoverable abort does not create a permanent ban; malformed aborts stop the current operation fail-closed.
-- Concurrent signing reservation and quarantine cannot race to produce a signature after quarantine.
-- Recovery requires the complete explicit ceremony and cannot be invoked by ordinary signing credentials.
+- Serialize/deserialize the pinned DKLs23 Abort and preserve all fields, party indexes, and reason.
+- Valid BanCounterparty incident locks the key on gateway and every peer.
+- Restart gateway and every peer; locks and pending fan-out survive.
+- Reconciler retries only unacknowledged peers with the exact original request and never unlocks.
+- A peer that does not acknowledge keeps the gateway key locked and blocks signing.
+- Replayed identical incidents are idempotent; conflicting incident, digest, payload, or roster is rejected.
+- Forged, stale, replayed, wrong-roster, wrong-key, wrong-session, and wrong-digest requests are rejected.
+- A Recoverable abort does not create a permanent ban; malformed aborts stop the operation fail-closed.
+- Concurrent signing reservation/completion and quarantine cannot return a signature after quarantine wins.
+- Every peer signing, DKG, refresh, repair, recovery, and maintenance route rejects a quarantined key before share access.
+- DKG/refresh typed aborts are propagated through the same gateway quarantine path.
+- Authenticated peer identity and acknowledgement substitution tests pass.
+- Full locked Rust test suite and CI pass on the exact PR head.
 
 ## Release gate
 
-This document does not implement the protocol. The signer must remain disabled for mainnet signing, sweeps, and withdrawals until the durable quarantine protocol is implemented, adversarially tested, independently reviewed, deployed to all peers, and verified with production peer identity and key-ceremony evidence. No migration or production configuration was changed by this audit.
+Keep mainnet signing, deposits-to-sweep, sweeps, and withdrawals disabled until all acceptance tests pass, independent security review is complete, the signer is deployed consistently to all peers, and production peer identity and key-ceremony evidence are verified. No production database, credentials, key material, deployment, or customer funds are changed by this branch work.
