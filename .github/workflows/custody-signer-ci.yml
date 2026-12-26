@@ -2,6 +2,12 @@ name: Custody signer Rust verification
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - wayones/dkls23-quarantine-protocol-contract-20261226
+    paths:
+      - "services/custody-signer/**"
+      - ".github/workflows/custody-signer-ci.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -12,14 +18,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: custody-signer-${{ github.event.pull_request.number }}
+  group: custody-signer-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   rust:
-    name: Format and locked test suite
+    name: Format, check, clippy, and locked tests
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,11 +33,19 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt
+          components: rustfmt, clippy
 
       - name: Check formatting
         working-directory: services/custody-signer
         run: cargo fmt --all -- --check
+
+      - name: Check all targets
+        working-directory: services/custody-signer
+        run: cargo check --locked --all-targets
+
+      - name: Run Clippy with warnings denied
+        working-directory: services/custody-signer
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Run locked Rust tests
         working-directory: services/custody-signer
