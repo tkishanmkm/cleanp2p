@@ -26,9 +26,9 @@ The current branch source contains the following mechanisms. Their presence is n
 - **No successful Rust verification yet:** the current head has no reported GitHub check run or commit status. Formatting, compilation, tests, and runtime behavior are unverified.
 - **CI workflow:** a narrow pull-request workflow for `cargo fmt --check` and `cargo test --locked --all-targets` has been added. It has not produced a run for the current head.
 - **Atomicity and recovery tests:** file-backed restart tests and binding-mismatch rollback tests have been added, but have not been executed. Multi-connection concurrency tests and end-to-end restart/retry tests using a fake peer transport are still required.
-- **Coordinator coverage:** typed BanCounterparty propagation is currently wired in the gateway signing path. DKG and refresh coordinator paths must be audited and wired or explicitly disabled until the same durable cluster-wide quarantine path is enforced.
+- **Coordinator coverage:** gateway-facing DKG and RefreshComplete wrappers now run under the gateway operation fence and escalate parsed typed BanCounterparty errors through the same durable cluster-wide quarantine outbox. The raw lower-level coordinator functions remain available inside the crate; callers must use the gateway wrappers. Distributed repair still needs a gateway wrapper and typed-abort normalization for repair-term/assemble failures.
 - **Acknowledgement assurance:** the current response is bound to incident/key/digest/party/locked and transported over authenticated TLS. An independent application-level signature over the acknowledgement and explicit negative tests for peer identity substitution remain to be demonstrated.
-- **Complete peer coverage:** every protocol phase and every share-unseal, repair, recovery, export, and maintenance path must be audited to prove the quarantine guard runs before secret-share access or protocol-state mutation.
+- **Complete peer coverage:** peer signing rounds 2–4, DKG phases 2–4, and refresh phases 2–4 now re-check the durable key quarantine before mutating ceremony state. Phase-1 and repair entrypoints already check the lock. This needs compilation and adversarial tests, and all share-unseal, recovery, export, and maintenance paths still require a complete audit.
 - **Operational observability:** pending incident counts and per-peer retry status need a safe, authenticated operator visibility path. Do not expose abort payloads or sensitive incident details publicly.
 
 ## Recovery policy
@@ -47,7 +47,7 @@ There is no automatic unban, timeout, TTL, or administrative boolean override. R
 - A Recoverable abort does not create a permanent ban; malformed aborts stop the operation fail-closed.
 - Concurrent signing reservation/completion and quarantine cannot return a signature after quarantine wins.
 - Every peer signing, DKG, refresh, repair, recovery, and maintenance route rejects a quarantined key before share access.
-- DKG/refresh typed aborts are propagated through the same gateway quarantine path.
+- DKG/refresh typed aborts are propagated through the same gateway quarantine path; direct callers must be prevented from bypassing the gateway wrappers.
 - Authenticated peer identity and acknowledgement substitution tests pass.
 - Full locked Rust test suite and CI pass on the exact PR head.
 
