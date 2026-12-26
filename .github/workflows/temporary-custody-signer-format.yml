@@ -1,4 +1,5 @@
 name: Temporary custody signer formatter repair
+# One-shot rerun after signer API and test fixture updates.
 
 on:
   push:
