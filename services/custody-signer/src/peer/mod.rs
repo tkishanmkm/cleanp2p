@@ -144,6 +144,13 @@ impl PeerDaemonState {
             .ok_or_else(|| format!("PEER_DIRECTORY_MISSING_{party_idx}"))
     }
 
+    fn ensure_key_not_quarantined(&self, key_id: &str) -> Result<(), String> {
+        if self.db.is_key_quarantined(key_id)? {
+            return Err("CUSTODY_PEER_KEY_QUARANTINED".to_string());
+        }
+        Ok(())
+    }
+
     // ========================================================
     // Distributed Signing Rounds (Per-Peer Independent Verification)
     // ========================================================
@@ -155,6 +162,7 @@ impl PeerDaemonState {
         if !self.allowed_key_ids.iter().any(|k| k == key_id) {
             return Err("PEER_KEY_ID_UNAUTHORIZED".to_string());
         }
+        self.ensure_key_not_quarantined(key_id)?;
 
         let verified_digest =
             verify_signing_intent_policy(&req.intent, Some(&req.intent_digest), now_ms)?;
@@ -401,6 +409,7 @@ impl PeerDaemonState {
         if !self.allowed_key_ids.iter().any(|k| k == key_id) {
             return Err("PEER_DKG_KEY_ID_UNAUTHORIZED".to_string());
         }
+        self.ensure_key_not_quarantined(key_id)?;
         if self.share_file_path(key_id).exists() {
             return Err("PEER_DKG_KEY_ALREADY_EXISTS".to_string());
         }
@@ -755,6 +764,7 @@ impl PeerDaemonState {
         if !self.allowed_key_ids.iter().any(|k| k == key_id) {
             return Err("PEER_REFRESH_KEY_ID_UNAUTHORIZED".to_string());
         }
+        self.ensure_key_not_quarantined(key_id)?;
         let refresh_sid = hex::decode(req.refresh_sid_hex.trim())
             .map_err(|_| "PEER_REFRESH_SID_INVALID".to_string())?;
         if refresh_sid.len() != 32 {
@@ -1111,6 +1121,8 @@ impl PeerDaemonState {
         if !self.allowed_key_ids.iter().any(|k| k == key_id) {
             return Err("PEER_REPAIR_KEY_ID_UNAUTHORIZED".to_string());
         }
+        self.ensure_key_not_quarantined(key_id)?;
+        self.ensure_key_not_quarantined(key_id)?;
         let repair_id = hex::decode(req.repair_id_hex.trim())
             .map_err(|_| "PEER_REPAIR_ID_INVALID".to_string())?;
         let target = PartyIndex::new(req.target_party).map_err(|e| e.to_string())?;
