@@ -1,5 +1,5 @@
 name: Temporary custody signer formatter repair
-# One-shot rerun after lint remediation.
+# One-shot rerun after quorum control-flow fix.
 
 on:
   push:
