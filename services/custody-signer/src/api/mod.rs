@@ -753,7 +753,6 @@ pub async fn process_gateway_sign(
             chosen_peers = Some(quorum.clone());
             derived_pk_opt = pk_ref;
             gathered_sigs = temp_sigs;
-            break;
         }
 
         // DKLs23 may return AbortKind::BanCounterparty when a peer's OT or
