@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use aes_gcm::aead::{Aead, KeyInit as AeadKeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
+use dkls23_core::protocols::Abort;
 use dkls23_core::protocols::dkg::{
     BroadcastDerivationPhase2to4, BroadcastDerivationPhase3to4, ProofCommitment,
 };
@@ -545,7 +546,44 @@ pub struct RepairAssembleResponse {
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PeerQuarantineRequest {
+    pub incident_id: String,
+    pub key_id: String,
+    pub phase: String,
+    pub session_key: String,
+    pub incident_digest: String,
+    pub abort: Abort,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PeerQuarantineResponse {
+    pub incident_id: String,
+    pub key_id: String,
+    pub incident_digest: String,
+    pub party_index: u8,
+    pub locked: bool,
+}
+
+pub fn peer_quarantine_digest(req: &PeerQuarantineRequest) -> Result<String, String> {
+    let abort_json = serde_json::to_string(&req.abort)
+        .map_err(|e| format!("PEER_QUARANTINE_ABORT_SERIALIZE_FAILED:{e}"))?;
+    let input = format!("wayones-dkls23-quarantine-v1|{}|{}|{}|{}|{}",
+        req.incident_id.trim(), req.key_id.trim(), req.phase.trim(),
+        req.session_key.trim(), abort_json);
+    Ok(hex::encode(Sha256::digest(input.as_bytes())))
+}
+
 pub trait PeerTransport: Send + Sync {
+    fn quarantine<'a>(
+        &'a self,
+        _party_index: u8,
+        _req: PeerQuarantineRequest,
+    ) -> BoxFuture<'a, Result<PeerQuarantineResponse, String>> {
+        Box::pin(async { Err("PEER_QUARANTINE_TRANSPORT_UNSUPPORTED".to_string()) })
+    }
     fn round1<'a>(
         &'a self,
         party_index: u8,
@@ -869,6 +907,17 @@ impl HttpPeerTransport {
 }
 
 impl PeerTransport for HttpPeerTransport {
+    fn quarantine<'a>(
+        &'a self,
+        party_index: u8,
+        req: PeerQuarantineRequest,
+    ) -> BoxFuture<'a, Result<PeerQuarantineResponse, String>> {
+        Box::pin(async move {
+            let session = req.session_key.clone();
+            self.post_json(party_index, "/peer/quarantine", &session, &req).await
+        })
+    }
+
     fn round1<'a>(
         &'a self,
         party_index: u8,
