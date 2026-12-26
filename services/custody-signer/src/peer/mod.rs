@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -104,6 +104,9 @@ pub struct PeerDaemonState {
     sessions: Mutex<HashMap<String, ActivePeerSigningSession>>,
     dkg_sessions: Mutex<HashMap<String, ActivePeerDkgSession>>,
     refresh_sessions: Mutex<HashMap<String, ActivePeerRefreshSession>>,
+    // A peer-wide operation gate ensures a quarantine acknowledgement is not
+    // emitted while any signing/ceremony/repair handler is still in flight.
+    operation_gate: RwLock<()>,
 }
 
 impl PeerDaemonState {
@@ -130,6 +133,7 @@ impl PeerDaemonState {
             sessions: Mutex::new(HashMap::new()),
             dkg_sessions: Mutex::new(HashMap::new()),
             refresh_sessions: Mutex::new(HashMap::new()),
+            operation_gate: RwLock::new(()),
         })
     }
 
@@ -156,6 +160,8 @@ impl PeerDaemonState {
     // ========================================================
 
     pub fn handle_round1(&self, req: PeerRound1Request) -> Result<PeerRound1Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_ms = chrono::Utc::now().timestamp_millis();
         let now_iso = chrono::Utc::now().to_rfc3339();
         let key_id = req.key_id.trim();
@@ -275,6 +281,8 @@ impl PeerDaemonState {
     }
 
     pub fn handle_round2(&self, req: PeerRound2Request) -> Result<PeerRound2Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .sessions
@@ -317,6 +325,8 @@ impl PeerDaemonState {
     }
 
     pub fn handle_round3(&self, req: PeerRound3Request) -> Result<PeerRound3Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .sessions
@@ -359,6 +369,8 @@ impl PeerDaemonState {
     }
 
     pub fn handle_round4(&self, req: PeerRound4Request) -> Result<PeerRound4Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .sessions
@@ -403,6 +415,8 @@ impl PeerDaemonState {
     // ========================================================
 
     pub fn handle_dkg_phase1(&self, req: DkgPhase1Request) -> Result<DkgPhase1Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_ms = chrono::Utc::now().timestamp_millis();
         let now_iso = chrono::Utc::now().to_rfc3339();
         let key_id = req.key_id.trim();
@@ -482,6 +496,8 @@ impl PeerDaemonState {
     }
 
     pub fn handle_dkg_phase2(&self, req: DkgPhase2Request) -> Result<DkgPhase2Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .dkg_sessions
@@ -564,6 +580,8 @@ impl PeerDaemonState {
     }
 
     pub fn handle_dkg_phase3(&self, req: DkgPhase3Request) -> Result<DkgPhase3Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .dkg_sessions
@@ -637,6 +655,8 @@ impl PeerDaemonState {
         &self,
         req: DkgPhase4Request,
     ) -> Result<DistributedCeremonyPublicResult, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .dkg_sessions
@@ -758,6 +778,8 @@ impl PeerDaemonState {
         &self,
         req: RefreshPhase1Request,
     ) -> Result<DkgPhase1Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_ms = chrono::Utc::now().timestamp_millis();
         let now_iso = chrono::Utc::now().to_rfc3339();
         let key_id = req.key_id.trim();
@@ -836,6 +858,8 @@ impl PeerDaemonState {
         &self,
         req: RefreshPhase2Request,
     ) -> Result<RefreshPhase2Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .refresh_sessions
@@ -915,6 +939,8 @@ impl PeerDaemonState {
         &self,
         req: RefreshPhase3Request,
     ) -> Result<RefreshPhase3Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .refresh_sessions
@@ -989,6 +1015,8 @@ impl PeerDaemonState {
         &self,
         req: RefreshPhase4Request,
     ) -> Result<DistributedCeremonyPublicResult, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .refresh_sessions
@@ -1116,6 +1144,8 @@ impl PeerDaemonState {
     // ========================================================
 
     pub fn handle_repair_term(&self, req: RepairTermRequest) -> Result<RepairTermResponse, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let key_id = req.key_id.trim();
         if !self.allowed_key_ids.iter().any(|k| k == key_id) {
@@ -1169,6 +1199,8 @@ impl PeerDaemonState {
         &self,
         req: RepairAssembleRequest,
     ) -> Result<RepairAssembleResponse, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let key_id = req.key_id.trim();
         if !self.allowed_key_ids.iter().any(|k| k == key_id) {
@@ -1568,6 +1600,12 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
         if req.incident_digest.trim().to_ascii_lowercase() != expected_digest {
             return Err((StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"CUSTODY_PEER_QUARANTINE_DIGEST_MISMATCH"}))));
         }
+
+        // Wait for all already-running protocol handlers to finish before
+        // committing/acknowledging quarantine. New handlers are blocked while
+        // the writer guard is held.
+        let _quarantine_guard = st.operation_gate.write()
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"PEER_OPERATION_GATE_POISONED"}))))?;
 
         st.db.record_peer_quarantine(
             req.incident_id.trim(),
