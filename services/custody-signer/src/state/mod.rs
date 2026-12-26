@@ -936,4 +936,25 @@ mod quarantine_tests {
         ).is_err());
         assert!(!state.is_key_quarantined("key-main").unwrap());
     }
+
+    #[test]
+    fn quarantined_key_cannot_advance_signing_or_ceremony_state() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        state.record_peer_quarantine(
+            "incident-005", "key-main", 2, 1, "SIGN_PHASE2",
+            &"d".repeat(64), r#"{"kind":"BanCounterparty"}"#, "2026-12-26T00:00:00Z",
+        ).unwrap();
+
+        let signing = state.record_peer_phase(
+            "sign-session", 1, "key-main", &"e".repeat(64), 0, 1,
+            "2026-12-26T00:00:01Z",
+        );
+        assert_eq!(signing.unwrap_err(), "CUSTODY_PEER_KEY_QUARANTINED");
+
+        let ceremony = state.record_peer_ceremony_phase(
+            "dkg-session", "DKG", 1, "key-main", 0, 1,
+            "2026-12-26T00:00:01Z",
+        );
+        assert_eq!(ceremony.unwrap_err(), "CUSTODY_PEER_KEY_QUARANTINED");
+    }
 }
