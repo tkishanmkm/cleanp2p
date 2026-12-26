@@ -15,7 +15,7 @@ use dkls23_core::protocols::repair::{repair_assemble, RepairTerm};
 use dkls23_core::protocols::signing::{
     KeepPhase1to2, KeepPhase2to3, SignData, UniqueKeep1to2, UniqueKeep2to3,
 };
-use dkls23_core::protocols::{Parameters, PartyIndex};
+use dkls23_core::protocols::{Abort, Parameters, PartyIndex};
 use dkls23_secp256k1::{
     compute_btc_address, compute_eth_address, compute_tron_address, Party, PublicKeyPackage,
 };
@@ -30,6 +30,15 @@ use crate::policy::{
 };
 use crate::share_store::{party_compressed_pk_hex, seal_party_share, unseal_party_share, ShareKek};
 use crate::state::DurableState;
+
+fn encode_dkls23_abort(phase: &str, abort: Abort) -> String {
+    let payload = serde_json::json!({
+        "phase": phase,
+        "abort": abort,
+    });
+    format!("PEER_DKLS23_ABORT:{payload}")
+}
+
 use crate::transport::{
     open_p2p_payload, parse_ed25519_signing_key, parse_ed25519_verifying_key, seal_p2p_payload,
     verify_caller_rpc_ed25519, DistributedCeremonyPublicResult, DkgPhase1Request,
@@ -221,7 +230,7 @@ impl PeerDaemonState {
         };
         let (u1, k1, tx1) = effective_party
             .sign_phase1(&data)
-            .map_err(|e| format!("PEER_SIGN_PHASE1_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("SIGN_PHASE1", e))?;
         let derived_pk_hex = party_compressed_pk_hex(&effective_party);
 
         let mut map = self
@@ -289,7 +298,7 @@ impl PeerDaemonState {
         let (u2, k2, tx2) = sess
             .party
             .sign_phase2(&sess.data, u1, k1, &req.received_1to2)
-            .map_err(|e| format!("PEER_SIGN_PHASE2_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("SIGN_PHASE2", e))?;
         sess.unique_2to3 = Some(u2);
         sess.keep_2to3 = Some(k2);
 
@@ -331,7 +340,7 @@ impl PeerDaemonState {
         let (x_coord_hex, broadcast_3to4) = sess
             .party
             .sign_phase3(&sess.data, u2, k2, &req.received_2to3)
-            .map_err(|e| format!("PEER_SIGN_PHASE3_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("SIGN_PHASE3", e))?;
         sess.x_coord_hex = Some(x_coord_hex.clone());
 
         Ok(PeerRound3Response {
@@ -368,7 +377,7 @@ impl PeerDaemonState {
         let (s_hex, rec_id) = sess
             .party
             .sign_phase4(&sess.data, x_coord, &req.broadcasts, true)
-            .map_err(|e| format!("PEER_SIGN_PHASE4_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("SIGN_PHASE4", e))?;
 
         self.db
             .mark_peer_attestation_task_completed(&sess.attestation_id, sess.task_index)?;
@@ -518,7 +527,7 @@ impl PeerDaemonState {
             .ok_or_else(|| "PEER_DKG_CONSUMED".to_string())?;
         let (proof_commitment, zero_tx, bip_broadcast_2to4) = dkg
             .phase2(&ordered_frags)
-            .map_err(|e| format!("PEER_DKG_PHASE2_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("DKG_PHASE2", e))?;
 
         let mut sealed_zero_2to4 = Vec::with_capacity(zero_tx.len());
         for m in zero_tx {
@@ -571,7 +580,7 @@ impl PeerDaemonState {
             .ok_or_else(|| "PEER_DKG_CONSUMED".to_string())?;
         let (zero_tx, mul_tx, bip_broadcast_3to4) = dkg
             .phase3()
-            .map_err(|e| format!("PEER_DKG_PHASE3_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("DKG_PHASE3", e))?;
 
         let mut sealed_zero_3to4 = Vec::with_capacity(zero_tx.len());
         for m in zero_tx {
@@ -706,7 +715,7 @@ impl PeerDaemonState {
                 &bip3,
                 |pk| compute_eth_address(pk),
             )
-            .map_err(|e| format!("PEER_DKG_PHASE4_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("DKG_PHASE4", e))?;
 
         seal_party_share(&sess.key_id, &party, &self.kek, &self.share_file_path(&sess.key_id))?;
 
@@ -1059,7 +1068,7 @@ impl PeerDaemonState {
                 &mk34,
                 &mul3,
             )
-            .map_err(|e| format!("PEER_REFRESH_PHASE4_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("REFRESH_PHASE4", e))?;
 
         seal_party_share(&sess.key_id, &new_party, &self.kek, &self.share_file_path(&sess.key_id))?;
 
@@ -1515,6 +1524,14 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
     }
 
     fn json_err(code: StatusCode, msg: String) -> (StatusCode, Json<serde_json::Value>) {
+        if let Some(payload) = msg.strip_prefix("PEER_DKLS23_ABORT:") {
+            if let Ok(details) = serde_json::from_str::<serde_json::Value>(payload) {
+                return (
+                    code,
+                    Json(serde_json::json!({ "error": "DKLS23_ABORT", "details": details })),
+                );
+            }
+        }
         (code, Json(serde_json::json!({ "error": msg })))
     }
 
@@ -1572,4 +1589,38 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
         .route("/peer/repair/assemble", post(rep_asm))
         .layer(axum::extract::DefaultBodyLimit::max(MAX_PEER_MESSAGE_BYTES))
         .with_state(state)
+}
+
+
+#[cfg(test)]
+mod dkls23_abort_transport_tests {
+    use super::{encode_dkls23_abort, Abort, PartyIndex};
+    use dkls23_core::protocols::{AbortKind, AbortReason};
+
+    #[test]
+    fn ban_counterparty_abort_round_trips_without_losing_peer_index() {
+        let local = PartyIndex::new(1).expect("valid local party");
+        let counterparty = PartyIndex::new(2).expect("valid counterparty");
+        let abort = Abort::ban(
+            local,
+            counterparty,
+            AbortReason::OtConsistencyCheckFailed { counterparty },
+        );
+
+        let encoded = encode_dkls23_abort("SIGN_PHASE2", abort.clone());
+        let payload = encoded
+            .strip_prefix("PEER_DKLS23_ABORT:")
+            .expect("typed abort prefix");
+        let value: serde_json::Value =
+            serde_json::from_str(payload).expect("valid abort JSON");
+        assert_eq!(value["phase"], "SIGN_PHASE2");
+
+        let decoded: Abort = serde_json::from_value(value["abort"].clone())
+            .expect("typed abort must deserialize");
+        assert_eq!(decoded, abort);
+        assert!(matches!(
+            decoded.kind,
+            AbortKind::BanCounterparty(index) if index == counterparty
+        ));
+    }
 }

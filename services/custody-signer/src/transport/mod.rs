@@ -842,6 +842,20 @@ impl HttpPeerTransport {
             return Err("PEER_RPC_RESPONSE_TOO_LARGE".to_string());
         }
         if !status.is_success() {
+            if let Ok(error_body) = serde_json::from_slice::<serde_json::Value>(&raw_resp) {
+                if error_body.get("error").and_then(serde_json::Value::as_str)
+                    == Some("DKLS23_ABORT")
+                {
+                    if let Some(details) = error_body.get("details") {
+                        return Err(format!(
+                            "PEER_{party_index}_DKLS23_ABORT:{details}"
+                        ));
+                    }
+                    return Err(format!(
+                        "PEER_{party_index}_DKLS23_ABORT:INVALID_DETAILS"
+                    ));
+                }
+            }
             let err_txt = String::from_utf8_lossy(&raw_resp);
             return Err(format!(
                 "PEER_{party_index}_REJECTED_HTTP_{}:{}",
