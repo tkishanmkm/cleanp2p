@@ -16,6 +16,8 @@ use wayones_custody_signer::share_store::{
     load_public_key_package, save_public_key_package, ShareKek, ShareKeyProtectionMode,
 };
 use wayones_custody_signer::state::DurableState;
+type CeremonyTlsMaterial = (Option<Vec<u8>>, Option<Vec<u8>>);
+
 use wayones_custody_signer::transport::{
     coordinate_distributed_dkg, coordinate_distributed_refresh, coordinate_distributed_repair,
     HttpPeerTransport, PeerTransport,
@@ -145,7 +147,7 @@ pub fn parse_peer_endpoints(raw: &str) -> Result<Vec<PeerEndpointConfig>, String
 fn validate_ceremony_environment(
     peers: &[PeerEndpointConfig],
     gateway_ed25519_seed_hex: &str,
-) -> Result<(Option<Vec<u8>>, Option<Vec<u8>>), String> {
+) -> Result<CeremonyTlsMaterial, String> {
     let production_mode = env::var("CUSTODY_ENV").ok().as_deref() == Some("production");
     let allow_insecure =
         env::var("CUSTODY_ALLOW_INSECURE_LOOPBACK").ok().as_deref() == Some("true");
