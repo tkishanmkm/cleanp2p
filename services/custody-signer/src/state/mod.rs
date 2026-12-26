@@ -1404,6 +1404,107 @@ mod gateway_quarantine_fanout_tests {
 }
 
 
+
+#[cfg(test)]
+mod gateway_quarantine_replay_fence_tests {
+    use super::{DurableState, ReservationCheck, SignedTransactionEnvelope};
+
+    fn envelope(key_id: &str, digest: &str) -> SignedTransactionEnvelope {
+        SignedTransactionEnvelope {
+            signer_provider: "wayones_dkls23_test_gateway".to_string(),
+            key_id: key_id.to_string(),
+            intent_digest: digest.to_string(),
+            raw_signed_tx_hex: "deadbeef".to_string(),
+            tx_hash: "test-tx-hash".to_string(),
+            signed_psbt_base64: None,
+            tron_signatures_hex: None,
+            tron_permission_id: None,
+            signing_session_id: Some("session-1".to_string()),
+            participating_peers: Some(vec![1, 2]),
+            attested_at_iso: "2026-12-26T00:00:00Z".to_string(),
+        }
+    }
+
+    fn quarantine(state: &DurableState, incident: &str, key: &str, digest: &str) {
+        let request = serde_json::json!({
+            "incidentId": incident,
+            "keyId": key,
+            "phase": "SIGN_PHASE2",
+            "sessionKey": incident,
+            "incidentDigest": digest,
+            "abort": {"kind":"BanCounterparty","index":1}
+        }).to_string();
+        state.record_gateway_quarantine_with_fanout(
+            incident, key, 2, 1, "SIGN_PHASE2", digest,
+            r#"{"kind":"BanCounterparty"}"#, &request, &[1, 2, 3],
+            "2026-12-26T00:00:01Z",
+        ).unwrap();
+    }
+
+    #[test]
+    fn quarantined_key_cannot_replay_previously_signed_idempotent_envelope() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        let digest = "a".repeat(64);
+        assert_eq!(
+            state.reserve_gateway_intent(
+                "request-original", "key-replay", Some("idem-replay"),
+                "operation-replay", &digest, Some("attestation-original"),
+                "2026-12-26T00:00:00Z",
+            ).unwrap(),
+            ReservationCheck::ProceedNew
+        );
+        state.complete_gateway_intent(
+            Some("idem-replay"), "operation-replay", &digest,
+            &envelope("key-replay", &digest),
+        ).unwrap();
+
+        quarantine(&state, "incident-replay", "key-replay", &"b".repeat(64));
+
+        let replay = state.reserve_gateway_intent(
+            "request-replay", "key-replay", Some("idem-replay"),
+            "operation-replay", &digest, Some("attestation-replay"),
+            "2026-12-26T00:00:02Z",
+        );
+        assert_eq!(
+            replay.unwrap_err(),
+            "CUSTODY_GATEWAY_KEY_QUARANTINED",
+            "quarantine must be checked before returning any stored signed envelope"
+        );
+    }
+
+    #[test]
+    fn quarantine_winning_before_completion_prevents_signed_envelope_persistence() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        let digest = "c".repeat(64);
+        assert_eq!(
+            state.reserve_gateway_intent(
+                "request-pending", "key-complete", Some("idem-pending"),
+                "operation-pending", &digest, Some("attestation-pending"),
+                "2026-12-26T00:00:00Z",
+            ).unwrap(),
+            ReservationCheck::ProceedNew
+        );
+
+        quarantine(&state, "incident-complete", "key-complete", &"d".repeat(64));
+
+        let completion = state.complete_gateway_intent(
+            Some("idem-pending"), "operation-pending", &digest,
+            &envelope("key-complete", &digest),
+        );
+        assert_eq!(
+            completion.unwrap_err(),
+            "CUSTODY_GATEWAY_KEY_QUARANTINED",
+            "a completion racing after durable quarantine must not persist a signature"
+        );
+        let replay = state.reserve_gateway_intent(
+            "request-after-quarantine", "key-complete", Some("idem-pending"),
+            "operation-pending", &digest, Some("attestation-after-quarantine"),
+            "2026-12-26T00:00:03Z",
+        );
+        assert_eq!(replay.unwrap_err(), "CUSTODY_GATEWAY_KEY_QUARANTINED");
+    }
+}
+
 #[cfg(test)]
 mod gateway_quarantine_atomic_recovery_tests {
     use super::DurableState;
