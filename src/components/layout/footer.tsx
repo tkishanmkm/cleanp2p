@@ -19,7 +19,7 @@ export function Footer() {
           <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
             {<LocalizedText value={"\r\n            Secure, peer-to-peer cryptocurrency trading platform with automated escrow protection.\r\n          "} />}</p>
           <div className="pt-2">
-            <span className="block text-slate-500 dark:text-slate-500 font-medium mb-1">{t('footer.contact')}:</span>
+            <span className="block text-slate-700 dark:text-slate-400 font-medium mb-1">{t('footer.contact')}:</span>
             <a 
               href="mailto:support@wayones.com"
               className="inline-flex items-center gap-1.5 text-slate-800 dark:text-slate-200 hover:text-[#9273FC] dark:hover:text-[#9273FC] font-mono text-sm underline transition-colors"
@@ -72,7 +72,7 @@ export function Footer() {
       </div>
 
       {/* Footer Bottom Bar */}
-      <div className="max-w-7xl mx-auto pt-6 border-t border-slate-200 dark:border-[#1e2640]/50 flex flex-col md:flex-row justify-between items-center gap-4 text-[11px] text-slate-500 dark:text-slate-500">
+      <div className="max-w-7xl mx-auto pt-6 border-t border-slate-200 dark:border-[#1e2640]/50 flex flex-col md:flex-row justify-between items-center gap-4 text-[11px] text-slate-700 dark:text-slate-400">
         <p>{<LocalizedText value={"\u00a9 2026 Wayones "} />}{t('footer.copyright')}</p>
         <p className="flex items-center gap-1.5">
           <span>{<LocalizedText value={"Direct Channel:"} />}</span>

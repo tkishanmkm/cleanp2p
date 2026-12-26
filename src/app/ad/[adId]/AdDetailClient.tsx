@@ -11,6 +11,7 @@ import { createTradeOrderWithEscrow } from '@/app/ad/actions'
 import { supabase } from '@/lib/supabase/client'
 import { clearSessionIdempotencyKey, getOrCreateSessionIdempotencyKey } from '@/lib/idempotency-client'
 import { usePlatformFeeSettings } from '@/hooks/use-platform-fees'
+import { P2PSafetyBanner } from '@/components/p2p/P2PSafetyBanner'
 
 interface AdDetailClientProps {
   ad: any
@@ -321,6 +322,7 @@ export default function AdDetailClient({ ad, advertiser, stats }: AdDetailClient
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Column */}
         <div className="lg:col-span-2 space-y-6">
+          <P2PSafetyBanner />
           <div className="p-5 sm:p-6 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-sm space-y-4">
             <h2 className="text-base font-semibold text-neutral-800 dark:text-neutral-200">
               {t('adDetailPage.amountHeading')}

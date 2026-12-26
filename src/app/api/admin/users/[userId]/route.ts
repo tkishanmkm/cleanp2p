@@ -1,8 +1,12 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { enforceApiRateLimit } from "@/lib/security/api-rate-limit";
 import { fetchAllSupabaseRows } from "@/lib/supabase/fetch-all-pages";
 import { normalizePrimaryWalletAssetBalance } from "@/lib/wallet-balance-normalization";
+import { isProductionFundsMovementReleased } from "@/lib/security/production-funds-readiness";
+import { safeErrorLabel } from "@/lib/security/safe-log";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +17,13 @@ export async function GET(
   try {
     const auth = await verifyServerAdmin(req, { allowSupportReadOnly: true });
     if (!auth.authorized) return auth.response!;
+    const getRateLimited = await enforceApiRateLimit(req, {
+      scope: "admin:user_read",
+      userId: auth.adminId ?? undefined,
+      maxRequests: 90,
+      windowSeconds: 60,
+    });
+    if (getRateLimited) return getRateLimited;
     if (auth.supportAdmin === true || auth.supportReadOnly === true) {
       return NextResponse.json(
         { success: false, error: "Full administrator access is required to view complete user financial, KYC and audit records." },
@@ -254,10 +265,10 @@ export async function GET(
         auditLogs: auditLogs || [],
       },
     });
-  } catch (err: any) {
-    console.error("[API/ADMIN/USER_DETAILS] Error:", err);
+  } catch (err: unknown) {
+    console.error("[API/ADMIN/USER_DETAILS] Failed safely.", { errorCode: safeErrorLabel(err) });
     return NextResponse.json(
-      { success: false, error: err?.message || "Internal server error" },
+      { success: false, error: "Internal server error" },
       { status: 500 }
     );
   }
@@ -276,6 +287,14 @@ export async function POST(
       );
     }
 
+    const postRateLimited = await enforceApiRateLimit(req, {
+      scope: "admin:user_action",
+      userId: auth.adminId ?? undefined,
+      maxRequests: 40,
+      windowSeconds: 60,
+    });
+    if (postRateLimited) return postRateLimited;
+
     const resolvedParams = await params;
     const userId = resolvedParams.userId;
 
@@ -284,12 +303,15 @@ export async function POST(
       return NextResponse.json({ success: false, error: "A valid user UUID is required." }, { status: 400 });
     }
 
-    const body = await req.json().catch(() => ({}));
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     const { action, status, reason, banPolicy, role } = body;
     // Authoritatively resolve admin identity from verified server session
     const requestedControlReason = typeof reason === "string" ? reason.trim() : "";
     const adminId = auth.adminId;
-    const supabase = getSupabaseAdminClient();
 
     if (!adminId) {
       return NextResponse.json(
@@ -297,6 +319,23 @@ export async function POST(
         { status: 403 }
       );
     }
+
+    if (
+      action === "toggle_withdrawal" &&
+      body.locked === false &&
+      !isProductionFundsMovementReleased()
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "PRODUCTION_USER_WITHDRAWAL_UNLOCK_DISABLED",
+          error: "User withdrawals cannot be unlocked until production custody and on-chain screening are independently released.",
+        },
+        { status: 423, headers: { "Cache-Control": "no-store, max-age=0" } }
+      );
+    }
+
+    const supabase = getSupabaseAdminClient();
 
     if (action === "update_status") {
       const targetStatus = typeof status === "string" ? status.trim().toLowerCase() : "active";
@@ -487,10 +526,10 @@ export async function POST(
     }
 
     return NextResponse.json({ success: false, error: "Unsupported action" }, { status: 400 });
-  } catch (err: any) {
-    console.error("[API/ADMIN/USER_ACTION] Error:", err);
+  } catch (err: unknown) {
+    console.error("[API/ADMIN/USER_ACTION] Failed safely.", { errorCode: safeErrorLabel(err) });
     return NextResponse.json(
-      { success: false, error: err?.message || "Internal server error" },
+      { success: false, error: "Internal server error" },
       { status: 500 }
     );
   }

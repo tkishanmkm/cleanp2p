@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
-import { downloadFromB2, getB2Config, getPresignedDownloadUrl, isB2Configured } from '@/lib/b2';
+import { downloadFromB2, getB2Config, isB2Configured, detectSafeRasterImageMime } from '@/lib/b2';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,12 +57,17 @@ export async function GET(
       return returnFallbackSvg();
     }
 
+    // Profile uploads include a version token so a newly uploaded image cannot
+    // be hidden behind an old in-process cache entry for the same user id.
+    const requestedVersion = new URL(req.url).searchParams.get('v')?.slice(0, 128) || '';
+    const cacheKey = `${userId}:${requestedVersion}`;
+
     // Check in-memory fast cache
-    const cached = avatarCache.get(userId);
+    const cached = avatarCache.get(cacheKey);
     if (cached && (Date.now() - cached.timestamp < CACHE_TTL_MS)) {
       if (cached.redirectUrl) {
         return NextResponse.redirect(cached.redirectUrl, {
-          headers: { 'Cache-Control': 'public, max-age=600, stale-while-revalidate=900' },
+          headers: { 'Cache-Control': 'public, max-age=60, stale-while-revalidate=120' },
         });
       }
       if (cached.buffer && cached.contentType) {
@@ -70,7 +75,7 @@ export async function GET(
           headers: {
             'Content-Type': cached.contentType,
             'X-Content-Type-Options': 'nosniff',
-            'Cache-Control': 'public, max-age=600, stale-while-revalidate=900',
+            'Cache-Control': 'public, max-age=60, stale-while-revalidate=120',
           },
         });
       }
@@ -109,15 +114,20 @@ export async function GET(
       }
       const mimeType = match[1].toLowerCase();
       const buffer = Buffer.from(match[2], 'base64');
-      if (buffer.length === 0 || buffer.length > 2 * 1024 * 1024) {
+      const detectedMime = detectSafeRasterImageMime(buffer);
+      if (
+        buffer.length === 0 ||
+        buffer.length > 2 * 1024 * 1024 ||
+        detectedMime !== mimeType
+      ) {
         return returnFallbackSvg();
       }
-      cacheAvatar(userId, { buffer, contentType: mimeType, timestamp: Date.now() });
+      cacheAvatar(cacheKey, { buffer, contentType: mimeType, timestamp: Date.now() });
       return new NextResponse(new Uint8Array(buffer), {
         headers: {
           'Content-Type': mimeType,
           'X-Content-Type-Options': 'nosniff',
-          'Cache-Control': 'public, max-age=600, stale-while-revalidate=900',
+          'Cache-Control': 'public, max-age=60, stale-while-revalidate=120',
         },
       });
     }
@@ -125,10 +135,10 @@ export async function GET(
     // 3. If it's an external absolute URL (e.g. Google avatar https://lh3.googleusercontent.com/...)
     if (avatarUrl && /^https?:/i.test(avatarUrl)) {
       if (isAllowedExternalAvatarUrl(avatarUrl)) {
-        cacheAvatar(userId, { redirectUrl: avatarUrl, timestamp: Date.now() });
+        cacheAvatar(cacheKey, { redirectUrl: avatarUrl, timestamp: Date.now() });
         return NextResponse.redirect(avatarUrl, {
           headers: {
-            'Cache-Control': 'public, max-age=600, stale-while-revalidate=900',
+            'Cache-Control': 'public, max-age=60, stale-while-revalidate=120',
             'X-Content-Type-Options': 'nosniff',
           },
         });
@@ -161,13 +171,17 @@ export async function GET(
         try {
           const fileData = await downloadFromB2(key);
           if (fileData && fileData.buffer && fileData.buffer.length > 0) {
-            const ct = fileData.contentType || (key.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
-            cacheAvatar(userId, { buffer: fileData.buffer, contentType: ct, timestamp: Date.now() });
+            const detectedMime = detectSafeRasterImageMime(fileData.buffer);
+            const storedMime = String(fileData.contentType || '').split(';')[0].trim().toLowerCase();
+            const expectedMime = storedMime || (key.endsWith('.webp') ? 'image/webp' : key.endsWith('.png') ? 'image/png' : key.endsWith('.jpeg') || key.endsWith('.jpg') ? 'image/jpeg' : '');
+            if (!detectedMime || detectedMime !== expectedMime) continue;
+            const ct = detectedMime;
+            cacheAvatar(cacheKey, { buffer: fileData.buffer, contentType: ct, timestamp: Date.now() });
             return new NextResponse(new Uint8Array(fileData.buffer), {
               headers: {
                 'Content-Type': ct,
                 'X-Content-Type-Options': 'nosniff',
-                'Cache-Control': 'public, max-age=600, stale-while-revalidate=900',
+                'Cache-Control': 'public, max-age=60, stale-while-revalidate=120',
               },
             });
           }
@@ -176,23 +190,6 @@ export async function GET(
         }
       }
 
-      // Presigned URL
-      for (const key of candidateKeys) {
-        try {
-          const presigned = await getPresignedDownloadUrl(key, 900);
-          if (presigned) {
-            cacheAvatar(userId, { redirectUrl: presigned, timestamp: Date.now() });
-            return NextResponse.redirect(presigned, {
-              status: 307,
-              headers: {
-                'Cache-Control': 'public, max-age=600, stale-while-revalidate=900',
-              },
-            });
-          }
-        } catch {
-          // continue
-        }
-      }
     }
 
     // Fallback: return a clean default SVG avatar
@@ -208,7 +205,7 @@ function returnFallbackSvg() {
   return new NextResponse(fallbackSvg, {
     headers: {
       'Content-Type': 'image/svg+xml',
-      'Cache-Control': 'public, max-age=600',
+      'Cache-Control': 'public, max-age=60',
     },
   });
 }

@@ -1,4 +1,4 @@
-﻿name: Quality and security checks
+name: Quality and security checks
 
 # Manual only. Push, pull_request and schedule triggers are intentionally removed
 # so no GitHub Actions minutes are consumed. Run checks locally instead.
@@ -35,5 +35,48 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm run test:i18n
-      - run: npm run test:kycaml-client
+      - name: Didit configuration, initiation and decision contracts
+        run: npm run test:didit
+      - name: Didit webhook security and persistence contracts
+        run: npm run test:didit-webhook
+      - name: Didit retry and Support Admin contracts
+        run: node --test tests/kyc-provider-disabled.test.mjs tests/kyc-support-controlled-retry-limit.test.mjs tests/support-admin-kyc-retry-grant.test.mjs
+      - name: Production security, custody, KYT and worker hardening contracts
+        run: npm run test:production-hardening
+      - name: Build Next.js app and standalone worker bundle
+        run: npm run build:worker && npm run build
+      - name: Audit production runtime dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+  p2p-chat-pg17-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: wayones_chat_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wayones_chat_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PG17_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/wayones_chat_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Rehearse P2P chat sender identity and anon access
+        run: node --import tsx --test tests/rehearsal-p2p-chat-sender-identity.pg17.mjs
+      - name: Verify migration security contract
+        run: node --test tests/p2p-chat-sender-identity-migration.test.mjs

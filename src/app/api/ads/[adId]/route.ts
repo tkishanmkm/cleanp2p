@@ -9,6 +9,9 @@ import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { checkNewTradeEligibility } from '@/lib/account-action-guard';
 import { FIAT_CURRENCIES } from '@/lib/currencies';
 import { normalizeAdPaymentMethods } from '@/lib/payment-method-catalog';
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { checkUserP2PAdPublishGuard } from '@/lib/p2p-safety/p2p-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -353,6 +356,14 @@ export async function PATCH(
       );
     }
 
+    const patchRateLimited = await enforceApiRateLimit(request, {
+      scope: 'p2p:ad_mutate',
+      userId: user.id,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (patchRateLimited) return patchRateLimited;
+
     // 2. Resolve Target Advertisement
     const resolved = await findAdById(adId);
     const existingAd = resolved?.ad || null;
@@ -375,8 +386,12 @@ export async function PATCH(
       );
     }
 
-    // 4. Parse & Strictly Validate Allowlisted Fields
-    const body = await request.json();
+    // 4. Parse & Strictly Validate Allowlisted Fields under a strict byte budget.
+    const parsedBody = await readBoundedJsonObject(request, 4096);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
+    }
+    const body = parsedBody.data;
 
     // Never trust client-supplied identity fields in PATCH body
     delete body.user_id;
@@ -435,6 +450,28 @@ export async function PATCH(
       const eligibility = await checkNewTradeEligibility(user.id);
       if (!eligibility.allowed) {
         return NextResponse.json({ error: "Restricted accounts cannot activate advertisements.", code: eligibility.code }, { status: eligibility.statusCode });
+      }
+      const existingPauseReason = String(existingAd.pause_reason || '').trim().toLowerCase();
+      if (['admin_paused', 'risk_restricted'].includes(existingPauseReason)) {
+        return NextResponse.json(
+          { error: 'This advertisement was restricted by an administrator and cannot be manually reactivated.', code: 'AD_ADMIN_PAUSED' },
+          { status: 403 },
+        );
+      }
+      const reactivateGuard = await checkUserP2PAdPublishGuard(admin, user.id, {
+        direction: existingDirection || 'BUY',
+        asset: String(existingAd.asset_symbol || existingAd.crypto_currency || existingAd.coin || 'USDT'),
+        fiat: String(existingAd.fiat_symbol || existingAd.fiat_currency || 'USD'),
+        price: Number(existingAd.price ?? existingAd.fixed_rate ?? 0),
+        minLimit: Number(existingAd.min_limit ?? existingAd.min_amount ?? 0),
+        maxLimit: Number(existingAd.max_limit ?? existingAd.max_amount ?? 0),
+        excludeAdId: String(existingAd.public_ad_id || existingAd.id || adId),
+      });
+      if (!reactivateGuard.allowed) {
+        return NextResponse.json(
+          { success: false, code: reactivateGuard.code, error: reactivateGuard.message, capacity: reactivateGuard.capacity, restriction: reactivateGuard.restriction },
+          { status: reactivateGuard.statusCode || 409 },
+        );
       }
     }
 
@@ -505,6 +542,21 @@ export async function PUT(
       authError = cookieAuth.error;
     }
 
+    if (!user) {
+      return NextResponse.json(
+        { error: 'Unauthorized. Please log in to edit your advertisement.' },
+        { status: 401 }
+      );
+    }
+
+    const putRateLimited = await enforceApiRateLimit(request, {
+      scope: 'p2p:ad_mutate',
+      userId: user.id,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (putRateLimited) return putRateLimited;
+
     // 2. Resolve the Ad Record across tables (ads, p2p_ads, offers)
     const resolved = await findAdById(adId);
     const existingAd = resolved?.ad || null;
@@ -519,13 +571,6 @@ export async function PUT(
     const isAdmin = adminAuth.authorized &&
       adminAuth.supportAdmin !== true &&
       adminAuth.supportReadOnly !== true;
-
-    if (!user) {
-      return NextResponse.json(
-        { error: 'Unauthorized. Please log in to edit your advertisement.' },
-        { status: 401 }
-      );
-    }
 
     const adOwnerId = existingAd.user_id || existingAd.userId || existingAd.seller_id || existingAd.creator_id;
     if (!adOwnerId) {
@@ -543,11 +588,12 @@ export async function PUT(
       );
     }
 
-    // 4. Parse & Sanitize Edit Payload
-    const parsedBody = await request.json();
-    if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) {
-      return NextResponse.json({ error: 'A valid advertisement update object is required.' }, { status: 400 });
+    // 4. Parse & Sanitize Edit Payload under a strict byte budget.
+    const boundedBody = await readBoundedJsonObject(request, 16 * 1024);
+    if (!boundedBody.ok) {
+      return NextResponse.json({ error: boundedBody.error }, { status: boundedBody.status });
     }
+    const parsedBody = boundedBody.data;
     const body: Record<string, any> = { ...parsedBody };
 
     // Strip client-controlled identity and administrative fields to prevent spoofing

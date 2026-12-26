@@ -1,6 +1,7 @@
 import { MetadataRoute } from 'next';
+import { getSiteOrigin } from '@/lib/site-origin';
 
-const BASE_URL = 'https://wayones.onrender.com';
+const BASE_URL = getSiteOrigin();
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const currentDate = new Date().toISOString();

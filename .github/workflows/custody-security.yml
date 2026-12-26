@@ -1,0 +1,86 @@
+name: Custody Signer Security & Integration Verification
+
+on:
+  push:
+    branches:
+      - wayones/production-hardening-20261215
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: custody-security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-and-e2e-custody:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            services/custody-signer/target
+          key: ${{ runner.os }}-cargo-custody-${{ hashFiles('services/custody-signer/Cargo.lock') }}
+      - run: npm ci
+      - name: Run Rust custody unit, mTLS SAN pinning & adversarial tests
+        run: cargo test --release --manifest-path services/custody-signer/Cargo.toml
+      - name: Build Rust custody signer release binary
+        run: cargo build --release --bin wayones-custody-signer --manifest-path services/custody-signer/Cargo.toml
+      - name: Run cross-language Node <-> 3 live Rust peer daemons E2E
+        run: npx tsx --test tests/custody-mainnet-signer-rust-e2e.test.ts
+
+  ts-policy-durability-and-pg17:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install PostgreSQL 17 server binaries for disposable rehearsal
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-17
+      - run: npm ci
+      - name: Validate migration version prefixes and uniqueness
+        run: node scripts/check-migration-versions.mjs
+      - name: TypeScript typecheck & worker build
+        run: npm run typecheck && npm run build:worker
+      - name: Run TypeScript custody, policy attestation, KYT binding & boundary suites
+        run: |
+          node --conditions=react-server --import tsx --test \
+            tests/custody-policy-attestor-kyt-adversarial.test.ts \
+            tests/custody-durable-store-and-worker-failover.test.ts \
+            tests/worker-non-exportable-signer-boundary.test.ts \
+            tests/custody-stage6-adversarial.test.ts \
+            tests/custody-signer-kyt-tron-quorum.test.ts \
+            tests/custody-chain-signing-psbt-evm-tron.test.ts \
+            tests/custody-attack-and-kyt-rehearsal.test.ts
+      - name: Run Didit Litecoin KYT and database credit-gate contracts
+        run: |
+          npm run test:didit-kyt
+          node --test tests/litecoin-deposit-credit-safety-gate.test.mjs tests/kyt-deposit-credit-gate.test.mjs
+      - name: Run disposable PostgreSQL 17 custody durability, approvals & rollback rehearsal
+        run: node --test tests/rehearsal-mainnet-custody-signer.pg17.mjs
+      - name: Run disposable PostgreSQL 17 Didit KYC reservation concurrency and privilege rehearsal
+        run: node --test tests/rehearsal-kyc-didit-session-reservations.pg17.mjs
+      - name: Run disposable PostgreSQL 17 PublicAML KYT evidence and deposit-credit gate rehearsal
+        run: node --test tests/rehearsal-publicaml-kyt-credit-gate.pg17.mjs

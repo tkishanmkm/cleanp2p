@@ -12,10 +12,11 @@ import { FloatingLanguageSwitcher } from '@/components/i18n/floating-language-sw
 import { WalletProvider } from '@/context/wallet-context';
 import UserPresenceProvider from '@/components/providers/UserPresenceProvider';
 import { OnboardingModal } from '@/components/OnboardingModal';
+import { getSiteOrigin } from '@/lib/site-origin';
 
 export const dynamic = 'force-dynamic';
 
-const WAYONES_SITE_URL = 'https://wayones.onrender.com';
+const WAYONES_SITE_URL = getSiteOrigin();
 const WAYONES_DESCRIPTION =
   'Wayones is a secure peer-to-peer crypto marketplace with escrow protection for buyers and sellers.';
 

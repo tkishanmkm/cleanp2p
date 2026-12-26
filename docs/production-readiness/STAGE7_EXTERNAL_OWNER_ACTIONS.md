@@ -1,0 +1,31 @@
+# WAYONES — Stage 7 Owner & External Prerequisite Checklist
+
+**Date:** 2026-12-18
+**Confidentiality Guarantee:** Contains **configuration/variable names and procedures only** — zero secret values, API keys, private keys, or customer PII.
+**Do NOT activate customer funds, deposits, P2P trades, or withdrawals until every item below completes and verifies independently.**
+
+---
+
+## 1. Mandatory External Owner Actions (Ordered by Dependency)
+
+| Gate | Owner Action Required | Account / System | Configuration Names (Names Only) | Verification Procedure |
+|---|---|---|---|---|
+| **C, I** | **1. Upgrade Supabase Off Free Tier & Verify Hosted Backup/Restore** | Supabase (`eaiwgfxoiwxepinvcykg`) | Supabase Paid/Pro PITR Plan; `DATABASE_URL` | Confirm daily/PITR backups enabled; run `pg_dump -Fc` -> isolated PG 17/staging `pg_restore`; confirm 0 data/constraint loss. |
+| **C** | **2. Reconcile & Apply Pending Production Migrations Before Candidate Deploy** | Supabase (`eaiwgfxoiwxepinvcykg`) | Nov missing RPC pack + 16 Dec forward migrations (`20261216090000`–`20261218130000`); retire obsolete `exec-sql` Edge Function | Keep `global_kill_switch_active=true` & cron `17/18/19` `active=false`; apply ordered SQL inside transactions; confirm `onchain_kyt_screenings`, `custody_signer_operations`, `api_rate_limit_buckets`, `asset_networks`, and `assert_current_session_aal2` exist. |
+| **H, C** | **3. Enable Supabase Auth TOTP MFA (`auth_insufficient_mfa_options`)** | Supabase Auth Dashboard (`eaiwgfxoiwxepinvcykg`) | Authentication -> MFA -> TOTP enabled (**leave Leaked-Password Protection DISABLED per policy**) | Verify TOTP enrollment works cleanly via `/api/auth/mfa` against staging/prod; record `auth_leaked_password_protection` as accepted policy warning. |
+| **M** | **4. Code Review PR `#112` & Merge Strategy** | GitHub (`tkishanmkm/cleanp2p`) | PR `#112` (`wayones/production-hardening-20261215` -> `main`) | Review Stage 1–7 diffs, trigger `workflow_dispatch` CI (`quality-security.yml`) after runner check, merge only after Steps 1–2 above succeed. |
+| **F, J** | **5. Upgrade Render Web + Provision Dedicated Worker & Monitoring** | Render (`wayones` services) | Render Paid Always-On Web + Background Worker; `NODE_VERSION=24.20.0`; Health Check `/api/health`; `WORKER_HEALTH_PORT`; `RATE_LIMIT_BUCKET_PEPPER`; `TRON_SECONDARY_RPC_URL` | Confirm Node `24.20.0` in build logs, `/api/health` + `/api/ready` `200`, worker `/healthz` + `/readyz` probes, independent TRON secondary host configured, log drain & alert thresholds active. |
+| **G, K** | **6. Complete Didit (`Gogoanim` -> WAYONES) Metadata, Compliance & Sandbox Webhook** | Didit Console (`da64a26c-...`) + Counsel | `WAYONES_DISABLE_DIDIT_KYC`, `DIDIT_ENVIRONMENT=live`, `DIDIT_APPLICATION_ID=fe1fdfcb-38fb-4e8b-8798-db32206225dc`, `DIDIT_WORKFLOW_ID=5558747f-8c69-4ade-8313-79de853de022`, `DIDIT_API_KEY`, `DIDIT_WEBHOOK_SECRET`, `KYC_DOCUMENT_FINGERPRINT_SECRET` | Populate verified legal company, website, terms, privacy, redirect & compliance profile; confirm `response_attributes` minimal & price `<= $0.70` (white-label OFF); fund balance; verify sandbox webhook delivery before enabling `cf2358b5` and unsetting `WAYONES_DISABLE_DIDIT_KYC`. |
+| **A** | **7. Provision Real Non-Exportable Custody HSM/MPC Infrastructure & Key Ceremony** | Custody Vendor / 3 Cloud Accounts + Render/Enclave | `CUSTODY_SIGNER_ENDPOINT`, `CUSTODY_SIGNER_HMAC_SECRET`, `CUSTODY_SIGNER_KEY_ID`, `CUSTODY_KMS_KEK_ID`, plus `PRODUCTION_FUNDS_CAPABILITIES.nonExportableSigner` (PR toggle) | Deploy 3 independent `2-of-3` hosts (`mTLS` + hardware KMS KEKs), execute formal DKG ceremony (without legacy Vault keys), complete peer-loss/reshare/recovery drills & small testnet tx rehearsals, reconcile all legacy `wayones_deposit_hd_mnemonic` addresses before decommission. |
+| **B** | **8. Provision Commercial KYT & Non-Deprecated TX Screening** | PublicAML Commercial Plan or Chainalysis/TRM/Elliptic + Render | `KYT_PROVIDER_NAME`, `KYT_SCREENING_API_URL`, `KYT_SCREENING_API_KEY`, plus `PRODUCTION_FUNDS_CAPABILITIES.onchainScreening` (PR toggle) | Obtain commercial SLA & API key supporting non-deprecated tx-level screening across `BTC`, `ETH`, `BSC`, `TRON` (`LTC` stays disabled unless vendor supports `LTC`); verify warning-free sandbox/live synthetic TX screening persisted in `onchain_kyt_screenings`. |
+| **L, K** | **9. Independent Security Audit, Legal/Compliance Sign-Off & Staged Unlock** | External Security Auditor + Compliance/Legal Officer | External pentest report; custody audit; legal/licensing sign-off; hosted test Supabase env (`PAXONES_TEST_SUPABASE_*`) | Run `npm run test:financial-integration` on schema-matched hosted test DB; obtain written legal, compliance, and security sign-offs before ever setting `global_kill_switch_active=false`, `withdrawals_enabled=true`, `prevent_*=false`, or enabling cron `17/18/19`. |
+
+---
+
+## 2. Operational & Incident Runbook Quick Reference
+
+All irreversible custody/compliance/infrastructure incidents trigger an immediate **fail-closed freeze**:
+- **Emergency Platform Halt:** Set `platform_settings.global_kill_switch_active = true`, `withdrawals_enabled = false`, `system_settings.prevent_* = true`, and deactivate Supabase `cron.job` `17`, `18`, `19` (`active = false`) plus worker `RUN_STANDALONE_WORKER=false`.
+- **Key Compromise / Quorum Loss:** Immediately revoke `CUSTODY_SIGNER_KEY_ID` on signer gateway, preserve audit trails (`custody_signer_operations`), halt sweeper/withdrawal workers, recover from encrypted custodian shares into new clean `2-of-3` cluster, and reconcile on-chain UTXO/nonce states before any restart.
+- **Chain Reorganization / RPC Divergence:** Do not clear pending/broadcasted nonce reservations or credit flagged `SUSPECTED_REORG` deposits manually without dual independent RPC confirmation and fresh non-stale KYT screening (`>= 12` ETH, `>= 15` BSC, TRON solidity depth, `>= 2`–`6` BTC blocks).
+- **Database Restore / Ledger Discrepancy:** Capture snapshot, inspect double-entry delta via `runWalletLedgerReconciliation`, restore PITR/logical dump to isolated instance if corruption occurred, and audit before unlocking user balances.

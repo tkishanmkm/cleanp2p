@@ -1,0 +1,68 @@
+# WAYONES — Automated Test & Quality Gate Evidence (Phase 13)
+
+*All automated verification commands below were executed locally against TypeScript, ESLint, Next.js build, `esbuild`, mocked unit/API/custody/Didit/PublicAML harnesses, Chromium Playwright against a local Next.js server, and isolated local PostgreSQL `17.12` clusters.*
+
+## Verification Scope Notes (Non-Negotiable Honest Labeling)
+- **Mocked Provider / Signer Suites:** Unit, API route, Didit, PublicAML, and `worker-non-exportable-signer-boundary.test.ts` execute real production code against mocked Supabase clients, mocked blockchain explorers/JSON-RPC, and ephemeral in-memory test keys/signers. They do **not** verify live external HSM/KMS, Didit live webhooks, or paid PublicAML SLA.
+- **Local PostgreSQL `17.12` Rehearsals:** All `16` `tests/rehearsal-*.pg17.mjs` files initialize fresh disposable PG `17.12` clusters via `initdb.exe` + `postgres.exe` with local roles and schemas. They validate PostgreSQL 17 SQL, triggers, locks, and RLS semantics, **not** hosted Supabase Auth/PostgREST/Storage/pg_cron runtime.
+- **Hosted Supabase Integration Skip:** Inside `bun run test:all`, `scripts/run-financial-integration-tests.mjs` checks for `PAXONES_TEST_SUPABASE_URL`, `PAXONES_TEST_SUPABASE_SERVICE_ROLE_KEY`, and `PAXONES_TEST_DB_ALLOW_MUTATIONS`. Because no separate disposable hosted Supabase project is configured (preventing any mutation to production/staging), this script skips explicitly (`[SKIPPED]`).
+- **Playwright E2E (`npm run test:e2e`):** Executes `10` spec files in Chromium against `npm run dev` with isolated placeholder Supabase env vars (`http://127.0.0.1:54321`) and no live hosted database writes.
+
+## Observed Verification Results
+
+| Command | Exit Code | Pass / Fail / Skip | Environment / Notes |
+|---|---:|---|---|
+| `powershell -ExecutionPolicy Bypass -File .\scripts\agentic-quality-gate.ps1` | `0` | `5/5` gate checks PASS (`typecheck` PASS, `lint` PASS [0 errors, object-injection warnings], `test:e2e` `23 passed` in `7.0m`, `build` `31/31` static pages PASS, `npm audit --audit-level=high` PASS) | Local `next dev` + isolated env; full log stored under ignored `local-audit-logs/` |
+| `bun run test:all` | `0` | `340` `node --test` / `tsx --test` assertions PASS (`0` fail), `7` `bun test` assertions PASS (`0` fail), `11/11` `test:pg17` rehearsals PASS, plus standalone TS/TSX scripts exited `0`; `1` script explicitly `[SKIPPED]` (`run-financial-integration-tests.mjs`) | Mocked unit/API/custody harnesses + live local PG `17.12` (`114.2s` for `test:pg17`); duration `2m42s` |
+| `bun run test:didit` | `0` | `22` PASS, `0` fail, `0` skipped | Contract & initiation guards using mocked provider/DB |
+| `bun run test:didit-webhook` | `0` | `15` PASS, `0` fail, `0` skipped | Webhook HMAC & DB migration contract checks (mocked webhook fixtures) |
+| `bun run test:wallet-migration-candidates` | `0` | `10` PASS, `0` fail, `0` skipped | Static/migration SQL contract assertions |
+| `bun run test:deposit-confirmation-safety` | `0` | `22` PASS, `0` fail, `0` skipped | Static/contract route & worker lease checks |
+| Extra 5 `.pg17.mjs` suites (`rehearsal-internal-rls`, `rehearsal-legacy-postgres-only-secdef-search-path`, `rehearsal-private-service-table-deny-policy`, `rehearsal-trade-admin-identity-account-hold`, `rehearsal-withdrawal-admin-review-forward-hardening`) | `0` | `5` PASS, `0` fail, `0` skipped (`62.1s`) | Live disposable PG `17.12` clusters |
+| `npm run build:worker` | `0` | `dist\worker.js` (`587.1kb`) built in `51ms` | Standalone Node worker `esbuild` bundle |
+| `node scripts/check-migration-versions.mjs` | `0` | `641` scanned, `641` unique valid version prefixes (`PREFLIGHT PASSED`) | Local `supabase/migrations/` check |
+| `npm audit --omit=dev` | `0` | `found 0 vulnerabilities` | Production dependency graph (full dev audit: 0 high/critical, 1 dev `glob` moderate advisory) |
+| `git diff --check` | `0` | `0` whitespace/conflict issues | Repository hygiene check |
+
+## Controlled PG `17.12` Load & Recovery Benchmark Output (`rehearsal-load-recovery-adversarial.pg17.mjs`)
+- Hardware/pool: `hardwareCpus=8`, `poolMax=15`.
+- `concurrentDebits`: `80` ops in `159.6ms` (`p50=2.46ms`, `p95=19.46ms`).
+- `distributedRateLimit`: `200` ops in `202.6ms` (`p50=8.56ms`, `p95=52.69ms`).
+- `escrowRace`: `40` concurrent release/cancel ops (`10` trades settled once) in `14.1ms` (`p50=3.32ms`, `p95=11.91ms`).
+- `serializableOrderedRetry`: `16` concurrent bidirectional `SERIALIZABLE` transfers in `191.5ms` (`45` serialization retries, zero SQL `40P01` deadlocks).
+
+---
+
+## Stage 2 Security Hardening Addendum — Suite Additions & Runtime Compatibility
+
+- **New Suites Registered in `package.json`:**
+  - Under `test:production-hardening`: `tests/rate-limit-proxy-and-gcra-hardening.test.ts`, `tests/crypto-envelope-and-post-quantum.test.ts`, `tests/ai-assisted-attack-resistance.test.ts`.
+  - Under `test:pg17` (now `12` suites in script + `5` standalone `.pg17.mjs` = `17` total PG 17 rehearsal suites): `tests/rehearsal-gcra-rate-limit.pg17.mjs`.
+- **Runtime Compatibility Verified:**
+  - **Node `v24.20.0` (OpenSSL `3.5.7`):** Supports `crypto.encapsulate`, `crypto.decapsulate`, `ml-kem-768`, `ml-dsa-65`, and `slh-dsa-sha2-128s`. Production Next.js (`next start`) and worker (`node dist/worker.js`) run under Node.
+  - **Bun `1.4.4` (CLI script runner only):** Lacks `crypto.encapsulate` / `crypto.decapsulate` (`undefined`) and rejects `slh-dsa-sha2-128s`. `post-quantum.ts` fails closed (`PQ_RUNTIME_UNSUPPORTED`) if called under Bun, and `tsx --test` runs all PQ tests directly under Node `v24.20.0`.
+- **Stage 2 Pre-Commit Suite Checkpoint (`npm audit --omit=dev` clean, ESLint zero warnings on new files):** `test:production-hardening` + `test:pg17` (`12/12`) exited `0`. Complete post-final-commit suite re-run outputs are reported in the final commit verification summary.
+
+---
+
+## Stage 3 Verification Addendum
+
+- Added `tests/rehearsal-advisors-policy-consolidation.pg17.mjs` to `test:pg17` (`13` tests inside `test:pg17` + `5` standalone `.pg17.mjs` suites = **`18` total local PG `17.12` rehearsals**).
+- Note on Hosted Integration Gate (`scripts/run-financial-integration-tests.mjs`): Because provisioning a new Supabase branch incurs recurring paid charges (`$0.01344/hour`) without explicit billing approval and `eaiwgfxoiwxepinvcykg`/`tazvjyrdondcrdrkggqe` must not be modified, `test:financial-integration` (`PAXONES_TEST_SUPABASE_*`) remains explicitly `[SKIPPED]` (`0` hidden skips; documented transparently as an unexecuted hosted integration gate).
+
+---
+
+## Stage 5 Verification Addendum (2026-12-18)
+
+- **New Suites Registered in `package.json`:**
+  - Under `test:production-hardening`: `tests/custody-threshold-mpc-poc.test.ts` (`4` assertions) and `tests/supabase-totp-mfa-aal2.test.ts` (`3` assertions), plus expanded `tests/publicaml-kyt-adapter.test.ts` (`11` total assertions).
+  - Under `test:pg17`: `tests/rehearsal-supabase-mfa-aal2.pg17.mjs` (`14` suites inside `test:pg17` + `5` standalone `.pg17.mjs` suites = **`19` total local PostgreSQL `17.12` rehearsals**).
+- **Verified Command Results (`wayones/production-hardening-20261215`):**
+  - `bun run test:i18n`: PASS (`62` assertions across `test:i18n` — `34` + `18` + `8` + `2`, zero fail/skip).
+  - `bun run test:all`: exit `0` — `41` `node`/`tsx` test blocks (`365` PASS, `0` fail, `0` internal test skips), `7` `bun test` assertions PASS, **`14/14`** `test:pg17` suites PASS (`137.4s`), standalone TSX scripts exit `0`; `1` explicit `[SKIPPED]` (`scripts/run-financial-integration-tests.mjs` missing `PAXONES_TEST_SUPABASE_*`).
+  - Standalone `5` `.pg17.mjs` suites (`rehearsal-internal-rls`, `rehearsal-legacy-postgres-only-secdef-search-path`, `rehearsal-private-service-table-deny-policy`, `rehearsal-trade-admin-identity-account-hold`, `rehearsal-withdrawal-admin-review-forward-hardening`): **`5/5` PASS** (`51.4s`).
+  - `bun run test:didit`: `22/22` PASS; `bun run test:didit-webhook`: `15/15` PASS; `bun run test:wallet-migration-candidates`: `10/10` PASS; `bun run test:deposit-confirmation-safety`: `22/22` PASS.
+  - `npm run build:worker`: exit `0` (`dist\worker.js` `592.4kb` in `34ms`).
+  - `node scripts/check-migration-versions.mjs`: exit `0` (`644` unique valid prefixes).
+  - `npm audit --omit=dev`: exit `0` (`found 0 vulnerabilities`).
+  - `powershell -ExecutionPolicy Bypass -File .\scripts\agentic-quality-gate.ps1`: re-run as final gate on candidate SHA (logged in `STAGE5_FINAL_LOCAL_REHEARSAL.md`).

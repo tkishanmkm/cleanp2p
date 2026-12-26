@@ -10,6 +10,7 @@ import {
 } from '@/lib/user-2fa-crypto';
 import { checkUser2FARateLimit, resetUser2FAFailures } from '@/lib/user-2fa-rate-limit';
 import { readUser2FABody } from '@/lib/user-2fa-request';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export async function POST(req: Request) {
   try {
@@ -30,9 +31,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Account security state could not be verified.' }, { status: 503 });
     }
     if (
-      accountProfile.is_banned || accountProfile.is_suspended || accountProfile.is_on_hold ||
-      ['banned', 'suspended', 'on_hold', 'hold', 'deleted', 'deletion_pending'].includes(String(accountProfile.status || '').toLowerCase()) ||
-      ['banned', 'suspended', 'on_hold', 'hold', 'deleted', 'deletion_pending'].includes(String(accountProfile.account_status || '').toLowerCase())
+      accountProfile.is_banned ||
+      accountProfile.is_restricted ||
+      accountProfile.is_suspended ||
+      accountProfile.is_on_hold ||
+      accountProfile.is_emergency_frozen ||
+      accountProfile.is_minor_restricted ||
+      ['banned', 'restricted', 'suspended', 'on_hold', 'hold', 'inactive', 'frozen', 'emergency_frozen', 'minor_restricted', 'deleted', 'deletion_pending'].includes(String(accountProfile.status || '').toLowerCase()) ||
+      ['banned', 'restricted', 'suspended', 'on_hold', 'hold', 'inactive', 'frozen', 'emergency_frozen', 'minor_restricted', 'deleted', 'deletion_pending'].includes(String(accountProfile.account_status || '').toLowerCase())
     ) {
       return NextResponse.json({ error: 'Account is disabled.' }, { status: 403 });
     }
@@ -295,8 +301,8 @@ export async function POST(req: Request) {
     return NextResponse.json({
       error: 'Invalid authenticator code or recovery code. Please try again.',
     }, { status: 400 });
-  } catch (err: any) {
-    console.error('Error verifying 2FA:', err);
-    return NextResponse.json({ error: err.message || 'Failed to verify 2FA' }, { status: 500 });
+  } catch (err: unknown) {
+    console.error('2FA verification failed safely.', { errorCode: safeErrorLabel(err) });
+    return NextResponse.json({ error: 'Failed to verify 2FA' }, { status: 500 });
   }
 }

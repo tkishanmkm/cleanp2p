@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowLeft, Gavel, Scale, AlertCircle, FileCheck, CheckCircle2, ShieldCheck, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LocalizedText } from '@/components/i18n/localized-text';
+import { CoreGuideSafetyFooter } from '@/components/guides/CoreGuideSafetyFooter';
 
 export const metadata = {
   title: 'Dispute Resolution Guide | Guides',
@@ -92,6 +93,8 @@ export default function DisputeResolutionGuidePage() {
               {<LocalizedText value={"\r\n              Read Next: Building Reputation →\r\n            "} />}</Button>
           </Link>
         </div>
+
+        <CoreGuideSafetyFooter />
       </div>
     </div>
   );

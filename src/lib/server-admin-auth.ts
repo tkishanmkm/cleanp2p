@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createClient, getSupabaseAdminClient } from "@/lib/supabase/server";
 import { ADMIN_2FA_COOKIE_NAME, verifyAdmin2FASessionToken } from "@/lib/admin-2fa-session";
+import { enforceSupabaseMfaAal2 } from "@/lib/security/supabase-mfa";
 
 export interface AdminAuthResult {
   authorized: boolean;
@@ -32,12 +33,13 @@ export async function verifyServerAdmin(
     // 1. Verify exactly one credential source. An explicit Bearer token takes
     // precedence over cookies; never silently fall back to a different user.
     const authHeader = req?.headers?.get("authorization");
+    let bearerToken: string | null = null;
     let user: any = null;
     let userError: any = null;
 
     if (authHeader !== null && authHeader !== undefined) {
       const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
-      const bearerToken = bearerMatch?.[1]?.trim() || null;
+      bearerToken = bearerMatch?.[1]?.trim() || null;
       if (!bearerToken) {
         return {
           authorized: false,
@@ -288,6 +290,20 @@ export async function verifyServerAdmin(
             },
             { status: 403 }
           ),
+        };
+      }
+    }
+
+    if (options.allowUnenrolled2FA !== true) {
+      const supabaseMfaGate = await enforceSupabaseMfaAal2(supabase as any, {
+        allowWhenNoVerifiedFactors: process.env.REQUIRE_SUPABASE_MFA_AAL2 !== "true",
+        actionLabel: "access privileged administrator actions",
+        bearerToken,
+      });
+      if (!supabaseMfaGate.ok) {
+        return {
+          authorized: false,
+          response: supabaseMfaGate.response,
         };
       }
     }

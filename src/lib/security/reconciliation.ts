@@ -8,6 +8,7 @@ import {
   ERC20_ABI,
 } from '@/lib/blockchain/providers';
 import { getConfiguredTronHotWalletAddress, getTronWeb, TRON_CONFIG, isValidTronAddress } from '@/lib/blockchain/tron';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 
 export interface DiscrepancyAlert {
@@ -89,7 +90,7 @@ export async function getHotWalletOnchainBalance(
         hotWalletAddress: tronAddress,
         onchainBalance: 0,
         status: 'OFFLINE',
-        error: err.message,
+        error: safeErrorLabel(err),
       };
     }
   }
@@ -154,7 +155,7 @@ export async function getHotWalletOnchainBalance(
       hotWalletAddress: hotAddress,
       onchainBalance: 0,
       status: 'OFFLINE',
-      error: err.message,
+      error: safeErrorLabel(err),
     };
   }
 }

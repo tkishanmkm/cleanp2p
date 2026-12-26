@@ -9,14 +9,17 @@ const action = readFileSync(join(root, 'src/app/adminnarayan/disputes/actions.ts
 const helper = readFileSync(join(root, 'src/lib/admin-dispute-settlement.ts'), 'utf8');
 const migration = readFileSync(join(root, 'supabase/migrations/20261003000000_p2p_dispute_schema_and_resolution_alignment.sql'), 'utf8');
 
-test('all administrator dispute entry points authenticate and delegate to the default-off atomic helper', () => {
+test('administrator dispute entry points authenticate and delegate settlement to the default-off atomic helper', () => {
   assert.match(route, /verifyServerAdmin\(req\)/);
   assert.match(route, /auth\.supportAdmin === true/);
   assert.match(route, /resolveDisputeAtomically\(/);
-  assert.equal(/\.rpc\s*\(/.test(route), false);
+  const routeRpcs = [...route.matchAll(/adminDb\.rpc\(\s*['"]([^'"]+)['"]/g)].map((match) => match[1]);
+  assert.deepEqual(routeRpcs, ['is_active_superadmin_identity']);
   assert.match(action, /verifyServerAdmin\(\)/);
+  assert.match(action, /auth\.supportAdmin === true/);
+  assert.match(action, /adminDb\.rpc\(\s*"is_active_superadmin_identity"/);
   assert.match(action, /resolveDisputeAtomically\(/);
-  assert.equal(/\.rpc\s*\(/.test(action), false);
+  assert.doesNotMatch(action, /adminDb\.rpc\(\s*"(?:resolve_trade_dispute|admin_resolve_trade_dispute_atomic)"/);
   assert.match(helper, /PAXONES_ATOMIC_DISPUTE_SETTLEMENT_ENABLED !== 'true'/);
   assert.match(helper, /DISPUTE_ATOMIC_SETTLEMENT_UNVERIFIED/);
 });
@@ -41,4 +44,4 @@ test('canonical resolver persists the chosen winner and resolution metadata', ()
   assert.match(fn, /status\s*=\s*'resolved'/);
 });
 
-console.log('PASS: administrator dispute settlement is default-off and server-mediated.');
+console.log('PASS: administrator dispute settlement is authenticated, Superadmin-gated and default-off until atomic settlement is enabled.');

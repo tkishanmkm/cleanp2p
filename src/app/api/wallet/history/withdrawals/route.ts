@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,7 +56,11 @@ export async function GET(req: NextRequest) {
     }
 
     if (assetParam) {
-      query = query.or(`asset_symbol.ilike.${assetParam.trim()},asset_code.ilike.${assetParam.trim()}`);
+      const assetClean = assetParam.trim();
+      if (!/^[A-Za-z0-9_-]{1,24}$/.test(assetClean)) {
+        return NextResponse.json({ error: 'Invalid asset filter.' }, { status: 400 });
+      }
+      query = query.or(`asset_symbol.ilike.${assetClean},asset_code.ilike.${assetClean}`);
     }
 
     const { data, count, error } = await query
@@ -63,8 +68,8 @@ export async function GET(req: NextRequest) {
       .range(offset, offset + limit - 1);
 
     if (error) {
-      console.error('Error fetching withdrawal history:', error);
-      return NextResponse.json({ error: error.message || 'Failed to fetch withdrawal history' }, { status: 500 });
+      console.error('Withdrawal history read failed safely.', { errorCode: safeErrorLabel(error) });
+      return NextResponse.json({ error: 'Failed to fetch withdrawal history.' }, { status: 500 });
     }
 
     const totalCount = count ?? 0;
@@ -97,7 +102,7 @@ export async function GET(req: NextRequest) {
       total_pages: totalPages,
     });
   } catch (err: any) {
-    console.error('Unexpected error in withdrawal history API:', err);
-    return NextResponse.json({ error: err?.message || 'Internal server error' }, { status: 500 });
+    console.error('Withdrawal history request failed safely.', { errorCode: safeErrorLabel(err) });
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

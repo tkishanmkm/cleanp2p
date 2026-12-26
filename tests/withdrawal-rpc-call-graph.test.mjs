@@ -22,9 +22,19 @@ test('inventory identifies admin approval and review RPC arguments', () => {
   assert.ok(r.calls.some((c) => c.rpc === 'reject_withdrawal_pending_approval' && c.argumentKeys.includes('p_reason')));
 });
 
-test('inventory identifies worker refund RPC named arguments', () => {
+test('worker refunds use dispatch/confirmation lease wrappers, never the unleased refund primitive', () => {
   const r = report();
-  assert.ok(r.calls.some((c) => c.rpc === 'process_failed_withdrawal' && c.argumentKeys.includes('p_withdrawal_id') && c.argumentKeys.includes('p_error_reason')));
+  const dispatch = r.calls.find((c) => c.rpc === 'process_failed_withdrawal_with_dispatch_lease');
+  const confirmation = r.calls.find((c) => c.rpc === 'process_failed_withdrawal_with_confirmation_lease');
+  assert.ok(dispatch, 'pre-broadcast failures must call the row-dispatch-lease refund wrapper');
+  assert.ok(dispatch.argumentKeys.includes('p_withdrawal_id'));
+  assert.ok(dispatch.argumentKeys.includes('p_worker_id'));
+  assert.ok(dispatch.argumentKeys.includes('p_error_reason'));
+  assert.ok(confirmation, 'chain-revert refunds must call the confirmation-lease refund wrapper');
+  assert.ok(confirmation.argumentKeys.includes('p_withdrawal_id'));
+  assert.ok(confirmation.argumentKeys.includes('p_confirmation_worker_id'));
+  assert.ok(confirmation.argumentKeys.includes('p_tx_hash'));
+  assert.ok(r.missingCallSites.includes('process_failed_withdrawal'), 'worker must not call the raw refund primitive directly');
 });
 
 test('inventory captures worker-ID-fenced claim and durable broadcast calls', () => {

@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import {
@@ -5,6 +6,7 @@ import {
   adjustAdminWalletBalance,
 } from '@/lib/admin-balance-adjustment';
 import { parseStrictDecimalAmount } from '@/lib/financial-amount-validation';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,12 +32,24 @@ export async function POST(
       );
     }
 
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'admin:user_balance_adjust',
+      userId: auth.adminId,
+      maxRequests: 25,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
     const { userId } = await params;
     if (!UUID_PATTERN.test(userId || '')) {
       return NextResponse.json({ success: false, error: 'A valid target user ID is required.' }, { status: 400 });
     }
 
-    const body = await req.json().catch(() => null);
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ success: false, error: 'A valid JSON object is required.' }, { status: 400 });
     }
@@ -52,12 +66,17 @@ export async function POST(
       }, { status: 400 });
     }
 
+    const action = body.action;
+    if (action !== 'add' && action !== 'subtract') {
+      return NextResponse.json({ success: false, error: 'Action must be add or subtract.' }, { status: 400 });
+    }
+
     const result = await adjustAdminWalletBalance({
       adminId: auth.adminId,
       adminEmail: auth.adminEmail || auth.user?.email || null,
       targetUserId: userId,
       asset: typeof body.asset === 'string' ? body.asset : '',
-      action: body.action,
+      action,
       amount: parsedAmount.decimal,
       reason: typeof body.reason === 'string' ? body.reason : '',
       requestId: typeof body.requestId === 'string' ? body.requestId : '',

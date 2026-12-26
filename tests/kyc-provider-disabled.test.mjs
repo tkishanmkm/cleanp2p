@@ -1,47 +1,96 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
 const read = (path) => readFileSync(path, 'utf8');
 const initiate = read('src/app/api/kyc/initiate/route.ts');
 const webhook = read('src/app/api/webhooks/didit/route.ts');
 const sync = read('src/app/api/kyc/sync/route.ts');
-const providerAliases = [
-  'src/app/api/didit/verify/route.ts',
-  'src/app/api/didit/webhook/route.ts',
-  'src/app/[webhookPathToken]/webhook/didit/route.ts',
-  'src/app/api/kyc/webhook/route.ts',
-].map(read);
-const callback = read('src/app/dashboard/kyc/callback/page.tsx');
+const readiness = read('src/app/api/kyc/provider-readiness/route.ts');
+const supportGrant = read('src/app/api/admin/support-admins/grant-kyc-retries/route.ts');
 const button = read('src/components/KYCVerifyButton.tsx');
+const callback = read('src/app/dashboard/kyc/callback/page.tsx');
 const identity = read('src/app/(full-page)/settings/identity/page.tsx');
 
-test('KYC initiation is permanently disabled and contains no provider client', () => {
+test('the emergency Didit kill switch fails initiation closed without contacting the provider', () => {
+  assert.match(initiate, /WAYONES_DISABLE_DIDIT_KYC/);
   assert.match(initiate, /KYC_PROVIDER_DISABLED/);
-  assert.match(initiate, /status:\s*503/);
-  assert.doesNotMatch(initiate, /DIDIT_API_KEY|DIDIT_WORKFLOW_ID|verification\.didit\.me|getDiditServerConfig|fetch\(/i);
+  assert.match(initiate, /status: 503/);
+  assert.match(initiate, /Cache-Control/);
+  assert.ok(initiate.indexOf('WAYONES_DISABLE_DIDIT_KYC') < initiate.indexOf('fetch(targetUrl'));
 });
 
-test('all historic provider webhook endpoints are inert tombstones', () => {
-  assert.match(webhook, /KYC_PROVIDER_RETIRED/);
-  assert.match(webhook, /status:\s*410/);
-  assert.doesNotMatch(webhook, /crypto|createClient|readRequestBody|finishEventClaim|fetch\(/);
-  for (const route of providerAliases) {
-    assert.match(route, /KYC_PROVIDER_RETIRED/);
-    assert.match(route, /status:\s*410/);
-    assert.doesNotMatch(route, /handleDiditWebhook|diditWebhookPost|initiateKyc/);
-  }
+test('Didit initiation requires complete server config and hosted document capture', () => {
+  assert.match(initiate, /getDiditConfigurationReadiness/);
+  assert.match(initiate, /getDiditServerConfig/);
+  assert.match(initiate, /DIDIT_CONFIGURATION_NOT_READY/);
+  assert.match(initiate, /workflow_id: workflowId/);
+  assert.match(initiate, /vendor_data: userId/);
+  assert.match(initiate, /callback_method: 'initiator'/);
+  assert.doesNotMatch(initiate, /saveKycAddressToB2|kyc_documents_b2_key/);
+  assert.match(initiate, /allowedBodyKeys = new Set\(\['userId'\]\)/);
 });
 
-test('KYC sync is a local read-only profile lookup and never polls a provider', () => {
-  assert.match(sync, /state_source:\s*'stored_profile_only'/);
-  assert.match(sync, /provider_check:\s*'disabled'/);
-  assert.doesNotMatch(sync, /DIDIT_API_KEY|DIDIT_API_URL|verification\.didit\.me|fetch\(/i);
+test('Didit webhook requires freshness, HMAC, session ownership, app/workflow/environment and feature-level approval', () => {
+  assert.match(webhook, /DIDIT_WEBHOOK_SECRET/);
+  assert.match(webhook, /x-signature-v2/);
+  assert.match(webhook, /crypto\.timingSafeEqual/);
+  assert.match(webhook, /Math\.abs\(Date\.now\(\) \/ 1000 - ts\) > 300/);
+  assert.match(webhook, /claim_didit_webhook_event/);
+  assert.match(webhook, /apply_didit_webhook_state/);
+  assert.match(webhook, /DIDIT_APPLICATION_ID/);
+  assert.match(webhook, /DIDIT_WORKFLOW_ID/);
+  assert.match(webhook, /parsed\.environment !== expectedEnvironment/);
+  assert.match(webhook, /const payloadUserId = parsed\.vendor_data/);
+  assert.match(webhook, /assessDiditApproval/);
+  assert.match(webhook, /automatic_approval_blocked/);
+  assert.match(webhook, /missing_features/);
 });
 
-test('the applicant UI does not advertise a provider, fresh biometrics, or an external session', () => {
-  assert.doesNotMatch(button, /@didit-protocol\/sdk-web|DiditSdk|window\.location\.href|verify\.didit\.me/);
-  assert.doesNotMatch(identity, /verify\.didit\.me|DiditSdk|@didit-protocol/);
-  assert.doesNotMatch(callback, /Your identity documents and biometric liveness checks have been verified/);
-  assert.match(callback, /existing approved verification record/i);
+test('Didit status polling uses the validated server config and never mutates KYC state', () => {
+  assert.match(sync, /getDiditServerConfig/);
+  assert.match(sync, /diditConfig\.apiBaseUrl/);
+  assert.match(sync, /redirect: 'error'/);
+  assert.match(sync, /AbortSignal\.timeout/);
+  assert.doesNotMatch(sync, /process\.env\.DIDIT_API_URL|process\.env\.DIDIT_API_KEY/);
+  assert.doesNotMatch(sync, /\.update\(|\.rpc\(/);
+});
+
+test('readiness endpoint reports only local Didit configuration, not a self-hosted KYCAML provider', () => {
+  assert.match(readiness, /getDiditConfigurationReadiness/);
+  assert.match(readiness, /environment_configuration_only/);
+  assert.match(readiness, /provider: 'didit'/);
+  assert.doesNotMatch(readiness, /KYCAML|kycaml/i);
+});
+
+test('Support Admin retry grants require signed emergency 2FA and Didit config', () => {
+  assert.match(supportGrant, /requireSupport2FA: true/);
+  assert.match(supportGrant, /auth\.emergencySessionId/);
+  assert.match(supportGrant, /getDiditConfigurationReadiness/);
+  assert.match(supportGrant, /DIDIT_CONFIGURATION_NOT_READY/);
+  assert.ok(supportGrant.indexOf('getDiditConfigurationReadiness') < supportGrant.indexOf('grant_support_admin_kyc_retries'));
+});
+
+test('customer UI starts hosted Didit session and callback requires both verified flags', () => {
+  assert.match(button, /\/api\/kyc\/initiate/);
+  assert.match(button, /isAllowedDiditVerificationUrl/);
+  assert.match(button, /window\.location\.assign/);
+  assert.match(button, /attempts >= 3/);
+  assert.match(callback, /profile\?\.is_verified === true && profile\?\.id_verified === true/);
+  assert.match(identity, /Didit identity verification/);
+  assert.match(identity, /Didit.s hosted flow/);
+});
+
+test('active source tree no longer contains a self-hosted KYCAML adapter', () => {
+  const files = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = dir + '/' + entry.name;
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx)$/.test(entry.name)) files.push(full);
+    }
+  };
+  walk('src');
+  const matches = files.filter((file) => /KYCAML|Kycaml|kycaml/.test(read(file)));
+  assert.deepEqual(matches, []);
 });

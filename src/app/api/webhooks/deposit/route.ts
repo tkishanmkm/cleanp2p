@@ -9,6 +9,7 @@ import { getEvmProvider } from '@/lib/blockchain/providers';
 import { resolveUniqueEvmTransferEvidence } from '@/lib/blockchain/resolve-evm-transfer-log-index';
 import { timingSafeEqualString } from '@/lib/security/worker-auth';
 import { parseDepositRpcResult } from '@/lib/deposit-rpc-result';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 import {
   isSuppliedTokenContractValid,
   isValidDestinationForNetwork,
@@ -160,6 +161,13 @@ export async function POST(req: Request) {
           { status: 401 }
         );
       }
+    }
+
+    if (!resolveWorkerFeatureFlags(process.env).depositIngestion) {
+      return NextResponse.json(
+        { success: false, code: 'DEPOSIT_INGESTION_DISABLED', error: 'Deposit candidate registration is disabled until the ingestion worker is explicitly enabled.' },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
     }
 
     let payload: any = {};
@@ -378,14 +386,13 @@ export async function POST(req: Request) {
             txHash,
             logIndex: outputIndex,
             status: 'registration_error',
-            error: parsedResult.code || parsedResult.message || 'Pending deposit registration was rejected',
+            error: 'Pending deposit registration was rejected',
           });
         } else {
           processedResults.push({
             txHash,
             logIndex: outputIndex,
-            status: parsedResult.status || (parsedResult.alreadyCredited ? 'already_processed' : 'PENDING'),
-            result: parsedResult.raw,
+            status: parsedResult.alreadyCredited ? 'already_processed' : 'pending',
           });
         }
       }

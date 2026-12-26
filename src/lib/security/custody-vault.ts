@@ -29,18 +29,43 @@ export type CustodyVaultSecretName = (typeof CUSTODY_VAULT_SECRET_NAMES)[number]
 
 const ALLOWED_CUSTODY_SECRET_NAMES = new Set<string>(CUSTODY_VAULT_SECRET_NAMES);
 
-const CANONICAL_DEV_ENV_BY_SECRET: Readonly<Record<CustodyVaultSecretName, string>> = Object.freeze({
-  wayones_deposit_hd_mnemonic: 'DEPOSIT_HD_MNEMONIC',
-  wayones_evm_hot_wallet_private_key: 'EVM_HOT_WALLET_PRIVATE_KEY',
-  wayones_tron_hot_wallet_private_key: 'TRON_HOT_WALLET_PRIVATE_KEY',
-  wayones_btc_hot_wallet_private_key: 'BTC_HOT_WALLET_PRIVATE_KEY',
-  wayones_ltc_hot_wallet_private_key: 'LTC_HOT_WALLET_PRIVATE_KEY',
-  wayones_evm_hot_wallet_address: 'EVM_HOT_WALLET_ADDRESS',
-  wayones_tron_hot_wallet_address: 'TRON_HOT_WALLET_ADDRESS',
-  wayones_btc_hot_wallet_address: 'BTC_HOT_WALLET_ADDRESS',
-  wayones_ltc_hot_wallet_address: 'LTC_HOT_WALLET_ADDRESS',
-  wayones_tron_api_key: 'TRON_GRID_API_KEY',
-});
+// Supabase Vault encrypts secrets at rest, but this application currently has
+// to receive decrypted signing material in process memory. Until a remote
+// non-exportable signer is integrated, production must never release these
+// seeds/private keys to a Node.js or worker process.
+const EXPORTABLE_SIGNER_SECRET_NAMES = new Set<CustodyVaultSecretName>([
+  'wayones_deposit_hd_mnemonic',
+  'wayones_evm_hot_wallet_private_key',
+  'wayones_tron_hot_wallet_private_key',
+  'wayones_btc_hot_wallet_private_key',
+  'wayones_ltc_hot_wallet_private_key',
+]);
+
+function assertProductionRemoteSignerRequired(secretName: CustodyVaultSecretName): void {
+  // Never allow decrypted mnemonic/private-key material into a production process.
+  // This remains true even after the remote signer capability is released: the
+  // legacy Vault secrets are not a supported production fallback.
+  if (process.env.NODE_ENV === 'production' && EXPORTABLE_SIGNER_SECRET_NAMES.has(secretName)) {
+    throw new Error(
+      'CUSTODY_REMOTE_SIGNER_REQUIRED:' + secretName + ':NON_EXPORTABLE_SIGNER_NOT_CONFIGURED'
+    );
+  }
+}
+
+const CANONICAL_DEV_ENV_BY_SECRET: Readonly<Record<CustodyVaultSecretName, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<CustodyVaultSecretName, string>, {
+    wayones_deposit_hd_mnemonic: 'DEPOSIT_HD_MNEMONIC',
+    wayones_evm_hot_wallet_private_key: 'EVM_HOT_WALLET_PRIVATE_KEY',
+    wayones_tron_hot_wallet_private_key: 'TRON_HOT_WALLET_PRIVATE_KEY',
+    wayones_btc_hot_wallet_private_key: 'BTC_HOT_WALLET_PRIVATE_KEY',
+    wayones_ltc_hot_wallet_private_key: 'LTC_HOT_WALLET_PRIVATE_KEY',
+    wayones_evm_hot_wallet_address: 'EVM_HOT_WALLET_ADDRESS',
+    wayones_tron_hot_wallet_address: 'TRON_HOT_WALLET_ADDRESS',
+    wayones_btc_hot_wallet_address: 'BTC_HOT_WALLET_ADDRESS',
+    wayones_ltc_hot_wallet_address: 'LTC_HOT_WALLET_ADDRESS',
+    wayones_tron_api_key: 'TRON_GRID_API_KEY',
+  }),
+);
 
 export const LITECOIN_MAINNET_NETWORK: bitcoin.Network = {
   messagePrefix: '\x19Litecoin Signed Message:\n',
@@ -87,6 +112,7 @@ async function readSecretFromVaultOrTestEnv(
 ): Promise<string | null> {
   assertServerOnlyRuntime();
   assertAllowlistedCustodySecretName(secretName);
+  assertProductionRemoteSignerRequired(secretName);
 
   const injectedClient = options?.client;
   const useSupabaseVault = Boolean(injectedClient) || hasSupabaseServiceConfig();
@@ -136,7 +162,10 @@ async function readSecretFromVaultOrTestEnv(
 
   // Non-production offline tests without Supabase service credentials may bind
   // strictly canonical environment variables; legacy/conflicting aliases are never read.
-  const envName = CANONICAL_DEV_ENV_BY_SECRET[secretName];
+  const envName = Object.hasOwn(CANONICAL_DEV_ENV_BY_SECRET, secretName)
+    ? CANONICAL_DEV_ENV_BY_SECRET[secretName]
+    : undefined;
+  if (!envName) return null;
   const raw = process.env[envName];
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();

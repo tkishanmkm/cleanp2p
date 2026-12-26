@@ -1,4 +1,5 @@
 import { ethers } from 'ethers';
+import { parsePlainDecimalParts } from '@/lib/security/bounded-amount';
 
 const TRANSFER_TOPIC = ethers.id('Transfer(address,address,uint256)').toLowerCase();
 
@@ -36,8 +37,8 @@ export function resolveEvmTransferEvidence(input: TransferLogIndexInput): Verifi
       !Number.isSafeInteger(decimals) || decimals < 0 || decimals > 36) return null;
 
   const amountText = String(amount).trim();
-  if (!/^\d+(?:\.\d+)?$/.test(amountText) ||
-      (amountText.split('.')[1] ?? '').length > decimals) return null;
+  const amountParts = parsePlainDecimalParts(amountText, { maxLength: 128, maxDecimals: decimals });
+  if (!amountParts) return null;
 
   let expectedUnits: bigint;
   try {

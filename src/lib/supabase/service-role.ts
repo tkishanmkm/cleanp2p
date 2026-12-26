@@ -1,4 +1,5 @@
 import 'server-only';
+import { isLocalDevelopmentHttpUrl } from '@/lib/security/url-validation';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 // Server/worker-only service-role client. Keep this module out of Client Components.
@@ -17,9 +18,7 @@ export function hasSupabaseServiceConfig(): boolean {
     process.env.SUPABASE_ANON_KEY ||
     ''
   ).trim();
-  const localDevelopmentUrl =
-    process.env.NODE_ENV !== 'production' &&
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(url);
+  const localDevelopmentUrl = isLocalDevelopmentHttpUrl(url, process.env.NODE_ENV);
 
   return Boolean(
     url &&
@@ -49,9 +48,7 @@ export function getSupabaseServiceClient(): SupabaseClient {
     ''
   ).trim();
 
-  const localDevelopmentUrl =
-    process.env.NODE_ENV !== 'production' &&
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(url);
+  const localDevelopmentUrl = isLocalDevelopmentHttpUrl(url, process.env.NODE_ENV);
 
   if (!url || (!url.startsWith('https://') && !localDevelopmentUrl) || url.includes('placeholder')) {
     throw new Error('A valid Supabase HTTPS URL is required for privileged operations.');
@@ -88,7 +85,7 @@ export function getSupabaseServiceClient(): SupabaseClient {
 export const supabaseService: SupabaseClient = new Proxy({} as SupabaseClient, {
   get(_target, property) {
     const client = getSupabaseServiceClient();
-    const value = (client as any)[property];
+    const value = Reflect.get(client, property, client);
     return typeof value === 'function' ? value.bind(client) : value;
   },
 });

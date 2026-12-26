@@ -14,6 +14,7 @@ import { addReceiptToTrade, claimFundsForTrade } from '@/lib/wallet';
 import { compressImage } from '@/lib/media-compression';
 import { cn, toDate } from '@/lib/utils';
 import { insertPaxonesSystemMessage, checkOffPlatformMessage, extractUrls, formatCryptoAmount } from '@/lib/trade-system-messages';
+import { analyzeP2PMessageFraudSignals } from '@/lib/p2p-safety/chat-fraud-signals';
 import {
   formatLocalizedTradeSystemMessage,
   getTradeSystemMessageBadge,
@@ -42,6 +43,7 @@ import { MerchantBadge } from '@/components/merchant/merchant-badge';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import {
   Clock,
+  BellRing,
   Send,
   Info as InfoIcon,
   Loader2,
@@ -551,6 +553,9 @@ export function TradeChat({
   const [messages, setMessages] = useState<any[]>([]);
   const [areMessagesLoading, setAreMessagesLoading] = useState(true);
   const [newMessage, setNewMessage] = useState('');
+  const [isSendingSellerReminder, setIsSendingSellerReminder] = useState(false);
+  const [hasRemindedSeller, setHasRemindedSeller] = useState(false);
+  const [clockNowMs, setClockNowMs] = useState(() => Date.now());
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [currentProfileUsername, setCurrentProfileUsername] = useState<string>('Trader');
@@ -669,13 +674,32 @@ export function TradeChat({
 
   const getMediaDisplayUrl = (url?: string) => {
     if (!url) return '';
-    if (url.startsWith('/api/') || url.startsWith('data:') || url.startsWith('blob:')) {
-      return url;
+    const trimmed = url.trim();
+    if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return '';
+    if (trimmed.startsWith('/api/')) {
+      return trimmed;
     }
-    if (url.includes('backblazeb2.com') || url.startsWith('trades/')) {
-      return `/api/trade/media?url=${encodeURIComponent(url)}`;
+    if (trimmed.startsWith('blob:')) {
+      return trimmed;
     }
-    return url;
+    if (/^data:image\/(?:png|jpeg|jpg|gif|webp);base64,/i.test(trimmed)) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('trades/')) {
+      return `/api/trade/media?url=${encodeURIComponent(trimmed)}`;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' && (parsed.hostname.endsWith('.backblazeb2.com') || parsed.hostname === 'backblazeb2.com')) {
+        return `/api/trade/media?url=${encodeURIComponent(trimmed)}`;
+      }
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return trimmed;
+      }
+    } catch {
+      return '';
+    }
+    return '';
   };
 
   const { timezone } = useUserTimezone();
@@ -727,6 +751,57 @@ export function TradeChat({
   const tradeId = trade?.id;
   const isBuyer = currentUserId === (trade?.buyerId || trade?.buyer_id);
   const userRoleLabel = isBuyer ? t('tradeChat.roleBuyer') : t('tradeChat.roleSeller');
+  const paidAtValue = trade?.paid_at || trade?.marked_paid_at || trade?.paidAt;
+  const paidAtMs = paidAtValue ? new Date(paidAtValue).getTime() : 0;
+  const paidAgeMs = Number.isFinite(paidAtMs) && paidAtMs > 0 ? clockNowMs - paidAtMs : 0;
+  const sellerReminderWaitMs = Math.max(0, 10 * 60 * 1000 - paidAgeMs);
+  const canRemindSeller = isBuyer &&
+    tradeStatus === 'paid' &&
+    !isTradeStopped &&
+    !isDisputed &&
+    paidAgeMs >= 10 * 60 * 1000;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    setHasRemindedSeller(false);
+    setIsSendingSellerReminder(false);
+  }, [tradeId]);
+
+  const handleRemindSeller = async () => {
+    if (!tradeId || !canRemindSeller || isSendingSellerReminder || hasRemindedSeller) return;
+    setIsSendingSellerReminder(true);
+    try {
+      const response = await fetch(`/api/trades/${encodeURIComponent(String(tradeId))}/actions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ action: 'REMIND_SELLER' }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.success !== true) {
+        throw new Error(typeof result?.error === 'string' ? result.error : 'Unable to remind the seller.');
+      }
+      setHasRemindedSeller(true);
+      toast({
+        title: result.notificationCreated ? 'Seller reminded' : 'Reminder already sent',
+        description: result.emailSent
+          ? 'The seller received a Wayones notification and an email.'
+          : 'The seller was notified in Wayones. Email delivery is not confirmed yet.',
+      });
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Reminder not sent',
+        description: error instanceof Error ? error.message : 'Please retry in a moment.',
+      });
+    } finally {
+      setIsSendingSellerReminder(false);
+    }
+  };
 
   // The canonical database status trigger records duration_seconds atomically
   // when escrow enters a completed/released state. Do not write trade rows from
@@ -1071,15 +1146,25 @@ export function TradeChat({
       return;
     }
 
-    // Security Check: Off-platform communication detection
+    // Security Check: Off-platform communication & P2P scam signal detection
     const offPlatformCheck = checkOffPlatformMessage(newMessage);
-    if (offPlatformCheck.isBlocked) {
+    const scamSignals = analyzeP2PMessageFraudSignals(newMessage);
+    if (offPlatformCheck.isBlocked || scamSignals.length > 0) {
+      const scamWarning = scamSignals.includes('UPI_PIN_OR_QR_TRAP')
+        ? t('p2pSafety.goldenRuleUpiPin')
+        : scamSignals.includes('REMOTE_ACCESS_SCAM')
+          ? t('p2pSafety.goldenRuleUpiPin')
+          : scamSignals.includes('SUPPORT_OR_ESCROW_IMPERSONATION')
+            ? t('p2pSafety.goldenRuleSupportAuth')
+            : scamSignals.includes('CANCEL_AFTER_PAYMENT_PRESSURE')
+              ? t('p2pSafety.goldenRuleNoCancelPaid')
+              : offPlatformCheck.matchedTerm
+                ? t('tradeChat.blockedContactTerm').replace('{term}', String(offPlatformCheck.matchedTerm))
+                : t('tradeChat.offPlatformProhibited');
       toast({
         variant: 'destructive',
         title: t('tradeChat.messageBlockedTitle'),
-        description: offPlatformCheck.matchedTerm
-          ? t('tradeChat.blockedContactTerm').replace('{term}', String(offPlatformCheck.matchedTerm))
-          : t('tradeChat.offPlatformProhibited')
+        description: scamWarning,
       });
 
       // Insert official Wayones System Message warning to chat
@@ -1518,6 +1603,28 @@ export function TradeChat({
       </CardContent>
 
       <CardFooter className="border-t border-border/60 p-3 flex flex-col gap-2">
+        {hasRemindedSeller ? (
+          <div className="flex w-full items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300" role="status" aria-live="polite">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>Seller reminder sent for this trade.</span>
+          </div>
+        ) : canRemindSeller ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={handleRemindSeller}
+            disabled={isSendingSellerReminder}
+            className="w-full justify-center gap-2 border-primary/30 text-primary hover:bg-primary/5"
+          >
+            {isSendingSellerReminder ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}
+            {isSendingSellerReminder ? 'Sending reminder…' : 'Remind seller'}
+          </Button>
+        ) : isBuyer && tradeStatus === 'paid' && paidAgeMs > 0 && !isDisputed && !isTradeStopped && sellerReminderWaitMs > 0 ? (
+          <p className="w-full px-1 text-center text-[11px] text-muted-foreground" role="status">
+            Remind seller will be available in {Math.ceil(sellerReminderWaitMs / 60_000)} minute(s).
+          </p>
+        ) : null}
         <form onSubmit={handleSendMessage} className="w-full space-y-2">
           <input
             type="file"

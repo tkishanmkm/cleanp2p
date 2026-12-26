@@ -11,6 +11,20 @@ function getPrivateB2EncryptionKey(): Buffer {
   return Buffer.from(encoded, 'hex');
 }
 
+function getPrivateB2EncryptionKeys(): Buffer[] {
+  const keys = [getPrivateB2EncryptionKey()];
+  const prevRaw = process.env.B2_PRIVATE_DATA_ENCRYPTION_KEY_PREVIOUS?.trim() || '';
+  if (prevRaw) {
+    for (const entry of prevRaw.split(',').map((s) => s.trim()).filter(Boolean)) {
+      if (!/^[a-fA-F0-9]{64}$/.test(entry)) {
+        throw new Error('B2_PRIVATE_DATA_ENCRYPTION_KEY_PREVIOUS entries must be 64 hexadecimal characters.');
+      }
+      keys.push(Buffer.from(entry, 'hex'));
+    }
+  }
+  return keys;
+}
+
 export function isEncryptedPrivateB2Data(value: Buffer): boolean {
   return Buffer.isBuffer(value) &&
     value.length >= PRIVATE_B2_ENCRYPTION_PREFIX.length + 12 + 16 &&
@@ -61,12 +75,20 @@ export function decryptPrivateB2Data(value: Buffer): Buffer {
     throw new Error('Legacy plaintext private B2 objects are disabled pending secure migration.');
   }
 
-  const key = getPrivateB2EncryptionKey();
   const offset = PRIVATE_B2_ENCRYPTION_PREFIX.length;
   const iv = value.subarray(offset, offset + 12);
   const authTag = value.subarray(offset + 12, offset + 28);
   const ciphertext = value.subarray(offset + 28);
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAuthTag(authTag);
-  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+
+  let lastErr: unknown = null;
+  for (const key of getPrivateB2EncryptionKeys()) {
+    try {
+      const decipher = createDecipheriv('aes-256-gcm', key, iv);
+      decipher.setAuthTag(authTag);
+      return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Private B2 object authentication failed.');
 }

@@ -3,6 +3,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { extractClientTelemetry, logSecurityEvent } from '@/lib/telemetry';
 import { assertPlatformControlAllowed } from '@/lib/platform-guard';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,6 +41,13 @@ async function readBoundedBody(req: Request): Promise<string | null> {
 
 export async function POST(req: NextRequest) {
   try {
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'auth:validate_registration',
+      maxRequests: 20,
+      windowSeconds: 900,
+    });
+    if (rateLimited) return rateLimited;
+
     try {
       await assertPlatformControlAllowed('signup');
     } catch (guardErr: any) {
@@ -219,8 +228,8 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ valid: true, registrationProof, message: 'Identity validated successfully.' }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
-  } catch (err: any) {
-    console.error('[REGISTRATION_CHECK] Server exception:', err);
+  } catch (err: unknown) {
+    console.error('[REGISTRATION_CHECK] Server exception safely classified.', { errorCode: safeErrorLabel(err) });
     return NextResponse.json({ error: 'Registration verification is temporarily unavailable.' }, { status: 503 });
   }
 }

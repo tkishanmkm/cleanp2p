@@ -445,6 +445,7 @@ export function AdminShell({
       badgeVariant: "default" as const,
     },
     { href: "/adminnarayan/ads", label: "P2P Ads", icon: FileText },
+    { href: "/adminnarayan/p2p-risk", label: "P2P Fraud & Risk", icon: ShieldAlert },
     {
       href: "/adminnarayan/support",
       label: "Support Tickets",

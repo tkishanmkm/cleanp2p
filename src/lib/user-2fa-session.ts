@@ -23,9 +23,10 @@ function getUserSessionKey(): Buffer {
     keyBuffer = Buffer.from(cleanKey, 'hex');
   } else if (cleanKey.length === 32) {
     keyBuffer = Buffer.from(cleanKey, 'utf8');
-  } else if (/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(cleanKey)) {
+  } else if (cleanKey.length === 44) {
+    // A canonical Base64 encoding of 32 bytes is exactly 44 characters.
     keyBuffer = Buffer.from(cleanKey, 'base64');
-    if (keyBuffer.toString('base64') !== cleanKey) {
+    if (keyBuffer.length !== 32 || keyBuffer.toString('base64') !== cleanKey) {
       throw new Error('USER_2FA_ENCRYPTION_KEY must be canonical Base64.');
     }
   } else {

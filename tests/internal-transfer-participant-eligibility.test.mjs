@@ -47,7 +47,9 @@ test('route loads both private block lists and rejects a block in either directi
   assert.match(route, /senderBlocksRecipient/);
   assert.match(route, /recipientBlocksSender/);
   assert.match(route, /USER_BLOCKED_TRANSFER/);
-  assert.match(route, /code: transferData\?\.code \|\| 'TRANSFER_REJECTED'/);
+  assert.match(route, /Object\.prototype\.hasOwnProperty\.call\(SAFE_TRANSFER_REJECTION_MESSAGES, candidateCode\)/);
+  assert.match(route, /code: safeCode/);
+  assert.doesNotMatch(route, /error:\s*transferData\?\.error/);
   assert.match(route, /is_on_hold/);
   assert.match(accountGuard, /profile\.is_on_hold/);
   assert.match(accountGuard, /'ON_HOLD'[\s\S]*'HOLD'/);

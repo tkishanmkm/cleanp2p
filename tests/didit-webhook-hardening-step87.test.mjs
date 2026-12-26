@@ -45,20 +45,22 @@ test('Didit data.updated events never re-run status transitions or clear an exis
 });
 
 test('Didit status processing uses an exhaustive exact-case provider status map', () => {
-  assert.match(route, /'Approved': 'approved'/);
-  assert.match(route, /'Declined': 'declined'/);
-  assert.match(route, /'In Review': 'in_review'/);
-  assert.match(route, /'Resubmitted': 'resubmitted'/);
-  assert.match(route, /'Kyc Expired': 'kyc_expired'/);
-  assert.match(route, /'Abandoned': 'abandoned'/);
-  assert.match(route, /'Expired': 'expired'/);
-  assert.match(route, /'In Progress': 'in_progress'/);
-  assert.match(route, /'Not Started': 'not_started'/);
-  assert.match(route, /'Awaiting User': 'awaiting_user'/);
-  assert.match(route, /const overallStatus = DIDIT_STATUS_MAP\[rawStatus\] \|\| 'unknown'/);
+  assert.ok(route.includes('new Map<string, string>(['));
+  for (const pair of [
+    "['Approved', 'approved']",
+    "['Declined', 'declined']",
+    "['In Review', 'in_review']",
+    "['Resubmitted', 'resubmitted']",
+    "['Kyc Expired', 'kyc_expired']",
+    "['Abandoned', 'abandoned']",
+    "['Expired', 'expired']",
+    "['In Progress', 'in_progress']",
+    "['Not Started', 'not_started']",
+    "['Awaiting User', 'awaiting_user']",
+  ]) assert.ok(route.includes(pair), pair);
+  assert.ok(route.includes("DIDIT_STATUS_MAP.get(rawStatus) || 'unknown'"));
   assert.doesNotMatch(route, /eventName\.includes\('(approved|declined|rejected|review|submitted)'\)/);
 });
-
 test('Didit persists only bounded, redacted decision warning metadata and resubmission node identifiers', () => {
   assert.match(route, /parsed\.decision\.warnings\.slice\(0, 50\)/);
   assert.match(route, /feature: safeProviderText\(warning\?\.feature, 64\)/);
@@ -75,5 +77,5 @@ test('the existing opaque Didit destination path is routed through the canonical
   assert.match(pathAlias, /return handleDiditWebhook\(req\)/);
   assert.match(pathAlias, /routing compatibility only, not authentication/);
   assert.match(route, /registeredOwners\.size !== 1/);
-  assert.match(route, /String\(payloadUserId\) !== userId/);
+  assert.match(route, /typeof payloadUserId !== 'string' || payloadUserId !== userId/);
 });

@@ -2,6 +2,7 @@ import { safeErrorLabel } from '@/lib/security/safe-log';
 import "server-only";
 
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
+import { isProductionFundsMovementReleased } from "@/lib/security/production-funds-readiness";
 
 export type PlatformControlKey =
   | "emergency_mode"
@@ -148,8 +149,8 @@ export async function getPlatformSettings(forceFresh = false): Promise<PlatformS
   } catch (err) {
     // Never turn a control-plane outage into permissive defaults.
     invalidatePlatformSettingsCache();
-    console.error("[PlatformSettings] Failed to fetch required controls:", err);
-    throw err instanceof Error ? err : new Error("Platform controls unavailable");
+    console.error("[PlatformSettings] Failed to fetch required controls.", { errorCode: safeErrorLabel(err) });
+    throw new Error("Platform controls unavailable");
   }
 }
 
@@ -209,6 +210,16 @@ export async function setPlatformControls(
       return { success: false, error: "Only allowlisted platform controls with boolean values may be changed." };
     }
     normalized[key as PlatformControlKey] = value;
+  }
+
+  if (
+    !isProductionFundsMovementReleased() &&
+    (normalized.prevent_withdrawals === false || normalized.prevent_transfers === false)
+  ) {
+    return {
+      success: false,
+      error: "Withdrawal and transfer protections cannot be cleared until production custody and on-chain screening are independently released.",
+    };
   }
 
   try {
@@ -313,7 +324,7 @@ export async function isFeaturePrevented(
 
     return { prevented: false };
   } catch (err: unknown) {
-    console.error(`[isFeaturePrevented] Fail-closed check for ${feature}:`, err);
+    console.error(`[isFeaturePrevented] Fail-closed check for ${feature}.`, { errorCode: safeErrorLabel(err) });
     return {
       prevented: true,
       error: "Operation temporarily unavailable because platform controls could not be verified. Please retry.",
@@ -367,7 +378,7 @@ export async function checkUserActiveTrades(userId: string): Promise<{
       activeTradeIds: activeTrades.map((t: any) => String(t.id)),
     };
   } catch (err) {
-    console.error("[checkUserActiveTrades] Error checking user trades:", err);
+    console.error("[checkUserActiveTrades] Error checking user trades.", { errorCode: safeErrorLabel(err) });
     return { hasActiveTrades: false, activeTradeCount: 0, activeTradeIds: [] };
   }
 }

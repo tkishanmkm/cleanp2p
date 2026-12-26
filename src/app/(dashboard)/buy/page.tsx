@@ -45,6 +45,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ActiveTradesList } from "@/components/p2p/active-trades-list";
+import { P2PSafetyBanner } from "@/components/p2p/P2PSafetyBanner";
 import { LocalizedText } from '@/components/i18n/localized-text';
 
 const SUPPORTED_P2P_COINS = ['BTC', 'USDT', 'ETH', 'LTC'] as const;
@@ -61,7 +62,7 @@ function normalizeCoinOption(value: unknown): ExtendedCoinOption | null {
 }
 
 const COIN_CONFIG: Record<ExtendedCoinOption, { label: string; fullName: string; badgeClass: string; textClass: string }> = {
-  ALL: { label: 'All Coins', fullName: 'All Coins', badgeClass: 'bg-white/20 text-white border-white/30', textClass: 'text-white' },
+  ALL: { label: 'All Coins', fullName: 'All Coins', badgeClass: 'bg-[#452cc4] text-white border-white/40', textClass: 'text-white' },
   BTC: { label: 'Bitcoin (BTC)', fullName: 'Bitcoin', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-400/30', textClass: 'text-amber-300' },
   USDT: { label: 'TETHER (USDT)', fullName: 'Tether', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30', textClass: 'text-emerald-300' },
   ETH: { label: 'Ethereum (ETH)', fullName: 'Ethereum', badgeClass: 'bg-purple-300/20 text-purple-200 border-purple-300/30', textClass: 'text-purple-200' },
@@ -655,7 +656,7 @@ function P2PMarketplaceContent() {
                         {selectedCoin}
                       </span>
                     </div>
-                    <p className="text-sm text-purple-100/90 mt-1 flex items-center gap-2">
+                    <p className="text-sm text-white mt-1 flex items-center gap-2">
                       <CryptoLogo crypto={selectedCoin} className="h-4 w-4" />
                       {marketPriceText}
                     </p>
@@ -694,14 +695,14 @@ function P2PMarketplaceContent() {
                         <Button 
                           size="sm" 
                           onClick={() => handleToggle('buy')} 
-                          className={cn('inline-flex min-w-0 flex-1 flex-nowrap items-center justify-center gap-1 whitespace-nowrap text-[11px] font-semibold px-2 sm:px-4 sm:text-xs transition-all', isBuyPage ? 'bg-emerald-500 hover:bg-emerald-400 text-white shadow-md' : 'bg-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white')}
+                          className={cn('inline-flex min-w-0 flex-1 flex-nowrap items-center justify-center gap-1 whitespace-nowrap text-[11px] font-semibold px-2 sm:px-4 sm:text-xs transition-all', isBuyPage ? 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-md' : 'bg-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white')}
                         >
                             <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> <span className="whitespace-nowrap">{t('marketplacePage.buy')}</span>
                         </Button>
                         <Button 
                           size="sm" 
                           onClick={() => handleToggle('sell')} 
-                          className={cn('flex min-w-0 items-center justify-center whitespace-nowrap text-xs font-semibold px-3 sm:px-4 transition-all', !isBuyPage ? 'bg-rose-500 hover:bg-rose-400 text-white shadow-md' : 'bg-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white')}
+                          className={cn('flex min-w-0 items-center justify-center whitespace-nowrap text-xs font-semibold px-3 sm:px-4 transition-all', !isBuyPage ? 'bg-rose-700 hover:bg-rose-800 text-white shadow-md' : 'bg-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white')}
                         >
                             <ArrowUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> <span className="whitespace-nowrap">{t('marketplacePage.sell')}</span>
                         </Button>
@@ -713,7 +714,7 @@ function P2PMarketplaceContent() {
                       className={cn("w-full sm:w-48 transition-all duration-300", tourStep === 1 && "ring-4 ring-amber-400 scale-105 shadow-2xl z-50 rounded-md")}
                     >
                       <Select value={selectedCoin} onValueChange={(v) => setSelectedCoin(v as ExtendedCoinOption)}>
-                          <SelectTrigger className="h-10 bg-slate-50 dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100">
+                          <SelectTrigger aria-label={t('marketplacePage.allCoins') || 'Select cryptocurrency'} className="h-10 bg-slate-50 dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100">
                               <SelectValue>
                                   <div className="flex items-center gap-2">
                                       <CryptoLogo crypto={selectedCoin} className="h-5 w-5 text-slate-700 dark:text-white" />
@@ -799,21 +800,22 @@ function P2PMarketplaceContent() {
                           id="tour-post-btn"
                           variant="default" 
                           asChild 
-                          className={cn("bg-emerald-500 hover:bg-emerald-400 text-white border-0 shadow-md font-semibold transition-all duration-300", tourStep === 4 && "ring-4 ring-amber-400 scale-105 shadow-2xl z-50")}
+                          className={cn("bg-emerald-700 hover:bg-emerald-800 text-white border-0 shadow-md font-semibold transition-all duration-300", tourStep === 4 && "ring-4 ring-amber-400 scale-105 shadow-2xl z-50")}
                         >
-                            <Link href="/ads/create"><PlusCircle className="mr-2 h-4 w-4" /> {t('marketplacePage.postOffer')}</Link>
+                            <Link href="/ads/create"><PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> {t('marketplacePage.postOffer')}</Link>
                         </Button>
                         <Button 
                           id="tour-filter-btn"
                           variant="outline" 
                           size="icon" 
+                          aria-label={t('marketplacePage.filterOffers')}
                           onClick={() => setIsFiltersDialogOpen(true)} 
                           className={cn("bg-slate-50 dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition-all duration-300", tourStep === 3 && "ring-4 ring-amber-400 scale-105 shadow-2xl z-50")}
                         >
-                            <SlidersHorizontal className="h-4 w-4" />
+                            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
                         </Button>
-                        <Button variant="outline" size="icon" onClick={() => fetchAds()} className="bg-slate-50 dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-700">
-                            <RefreshCw className="h-4 w-4" />
+                        <Button variant="outline" size="icon" aria-label={t('uiText.refresh')} onClick={() => fetchAds()} className="bg-slate-50 dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-700">
+                            <RefreshCw className="h-4 w-4" aria-hidden="true" />
                         </Button>
                     </div>
                 </div>
@@ -823,7 +825,8 @@ function P2PMarketplaceContent() {
       </div>
       
       {/* Active Trades & Feed */}
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8 mt-6">
+      <div className="container mx-auto px-4 sm:px-6 lg:px-8 mt-6 space-y-4">
+        <P2PSafetyBanner />
         <ActiveTradesList />
 
         {/* Offers Feed */}
@@ -854,7 +857,7 @@ function P2PMarketplaceContent() {
               <div className="flex items-center gap-2">
                   <span className="text-xs text-muted-foreground hidden sm:inline">{t('marketplacePage.sort')}</span>
                   <Select value={sortBy} onValueChange={setSortBy}>
-                    <SelectTrigger className="w-[130px] h-8 text-xs bg-background border-input">
+                    <SelectTrigger aria-label={t('marketplacePage.sort') || 'Sort offers'} className="w-[130px] h-8 text-xs bg-background border-input">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
