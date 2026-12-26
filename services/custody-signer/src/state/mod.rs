@@ -163,6 +163,23 @@ impl DurableState {
                 first_incident_id TEXT NOT NULL,
                 locked_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS gateway_quarantine_fanout (
+                incident_id TEXT NOT NULL,
+                party_index INTEGER NOT NULL,
+                key_id TEXT NOT NULL,
+                incident_digest TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('PENDING', 'ACKNOWLEDGED')),
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                acknowledged_at TEXT,
+                PRIMARY KEY (incident_id, party_index)
+            );
+            CREATE INDEX IF NOT EXISTS idx_gateway_quarantine_fanout_pending
+                ON gateway_quarantine_fanout(status, incident_id);
             ",
         )
         .map_err(|e| format!("CUSTODY_STATE_SCHEMA_INIT_FAILED:{e}"))?;
@@ -758,6 +775,151 @@ impl DurableState {
         }
         tx.commit()
             .map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
+        Ok(())
+    }
+
+    /// Persist the complete peer fan-out plan before the first network request.
+    /// Rows are monotonic: only PENDING -> ACKNOWLEDGED is permitted.
+    pub fn begin_gateway_quarantine_fanout(
+        &self,
+        incident_id: &str,
+        key_id: &str,
+        incident_digest: &str,
+        payload_json: &str,
+        peer_party_indices: &[u8],
+        now_iso: &str,
+    ) -> Result<(), String> {
+        let incident_id = incident_id.trim();
+        let key_id = key_id.trim();
+        let digest = incident_digest.trim().to_ascii_lowercase();
+        if incident_id.is_empty() || incident_id.len() > 128
+            || key_id.is_empty() || key_id.len() > 128
+            || digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+            || peer_party_indices.is_empty()
+            || peer_party_indices.iter().any(|p| *p == 0)
+        {
+            return Err("CUSTODY_GATEWAY_QUARANTINE_FANOUT_INPUT_INVALID".to_string());
+        }
+        serde_json::from_str::<serde_json::Value>(payload_json)
+            .map_err(|_| "CUSTODY_GATEWAY_QUARANTINE_FANOUT_PAYLOAD_INVALID".to_string())?;
+        let mut unique = peer_party_indices.to_vec();
+        unique.sort_unstable();
+        unique.dedup();
+        if unique.len() != peer_party_indices.len() {
+            return Err("CUSTODY_GATEWAY_QUARANTINE_FANOUT_DUPLICATE_PEER".to_string());
+        }
+
+        let mut conn = self.conn.lock()
+            .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
+        let tx = conn.transaction()
+            .map_err(|e| format!("CUSTODY_STATE_TX_START_FAILED:{e}"))?;
+
+        let existing: Option<(String, String)> = tx.query_row(
+            "SELECT key_id, incident_digest FROM gateway_quarantine_fanout
+             WHERE incident_id = ?1 LIMIT 1",
+            params![incident_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional().map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_QUERY_FAILED:{e}"))?;
+        if let Some((stored_key, stored_digest)) = existing {
+            if stored_key != key_id || stored_digest != digest {
+                return Err("CUSTODY_GATEWAY_QUARANTINE_FANOUT_CONFLICT".to_string());
+            }
+            let count: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM gateway_quarantine_fanout WHERE incident_id = ?1",
+                params![incident_id], |row| row.get(0),
+            ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_COUNT_FAILED:{e}"))?;
+            if count != unique.len() as i64 {
+                return Err("CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_CONFLICT".to_string());
+            }
+        } else {
+            for party in &unique {
+                tx.execute(
+                    "INSERT INTO gateway_quarantine_fanout
+                     (incident_id, party_index, key_id, incident_digest, payload_json,
+                      status, attempts, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, 'PENDING', 0, ?6, ?6)",
+                    params![incident_id, *party as i64, key_id, digest, payload_json, now_iso],
+                ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FANOUT_INSERT_FAILED:{e}"))?;
+            }
+        }
+        tx.commit().map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
+        Ok(())
+    }
+
+    /// Return the immutable retry set. ACKNOWLEDGED peers are never contacted again.
+    pub fn pending_gateway_quarantine_peers(
+        &self,
+        incident_id: &str,
+    ) -> Result<Vec<u8>, String> {
+        let conn = self.conn.lock()
+            .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
+        let mut stmt = conn.prepare(
+            "SELECT party_index FROM gateway_quarantine_fanout
+             WHERE incident_id = ?1 AND status = 'PENDING' ORDER BY party_index"
+        ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PENDING_PREPARE_FAILED:{e}"))?;
+        let rows = stmt.query_map(params![incident_id.trim()], |row| row.get::<_, i64>(0))
+            .map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PENDING_QUERY_FAILED:{e}"))?;
+        let mut peers = Vec::new();
+        for row in rows {
+            let value = row.map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_PENDING_ROW_FAILED:{e}"))?;
+            let party = u8::try_from(value)
+                .map_err(|_| "CUSTODY_GATEWAY_QUARANTINE_PARTY_INDEX_CORRUPT".to_string())?;
+            peers.push(party);
+        }
+        Ok(peers)
+    }
+
+    pub fn acknowledge_gateway_quarantine_peer(
+        &self,
+        incident_id: &str,
+        party_index: u8,
+        key_id: &str,
+        incident_digest: &str,
+        now_iso: &str,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock()
+            .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
+        let changed = conn.execute(
+            "UPDATE gateway_quarantine_fanout
+             SET status = 'ACKNOWLEDGED', acknowledged_at = ?5, updated_at = ?5, last_error = NULL
+             WHERE incident_id = ?1 AND party_index = ?2 AND key_id = ?3
+               AND incident_digest = ?4 AND status = 'PENDING'",
+            params![incident_id.trim(), party_index as i64, key_id.trim(),
+                incident_digest.trim().to_ascii_lowercase(), now_iso],
+        ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_ACK_FAILED:{e}"))?;
+        if changed == 0 {
+            let already: Option<String> = conn.query_row(
+                "SELECT status FROM gateway_quarantine_fanout
+                 WHERE incident_id = ?1 AND party_index = ?2 AND key_id = ?3 AND incident_digest = ?4",
+                params![incident_id.trim(), party_index as i64, key_id.trim(),
+                    incident_digest.trim().to_ascii_lowercase()],
+                |row| row.get(0),
+            ).optional().map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_ACK_QUERY_FAILED:{e}"))?;
+            if already.as_deref() != Some("ACKNOWLEDGED") {
+                return Err("CUSTODY_GATEWAY_QUARANTINE_ACK_NOT_IN_PLAN".to_string());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn record_gateway_quarantine_peer_failure(
+        &self,
+        incident_id: &str,
+        party_index: u8,
+        error: &str,
+        now_iso: &str,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock()
+            .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
+        let changed = conn.execute(
+            "UPDATE gateway_quarantine_fanout
+             SET attempts = attempts + 1, last_error = ?3, updated_at = ?4
+             WHERE incident_id = ?1 AND party_index = ?2 AND status = 'PENDING'",
+            params![incident_id.trim(), party_index as i64, error.chars().take(512).collect::<String>(), now_iso],
+        ).map_err(|e| format!("CUSTODY_GATEWAY_QUARANTINE_FAILURE_UPDATE_FAILED:{e}"))?;
+        if changed == 0 {
+            return Err("CUSTODY_GATEWAY_QUARANTINE_PENDING_PEER_NOT_FOUND".to_string());
+        }
         Ok(())
     }
 
