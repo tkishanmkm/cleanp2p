@@ -30,8 +30,10 @@ use crate::policy::{
 };
 use crate::state::{DurableState, ReservationCheck, SignedTransactionEnvelope};
 use crate::transport::{
-    coordinate_distributed_signature, extract_verified_cert_sans, PeerTransport, VerifiedClientCert,
+    coordinate_distributed_signature, extract_verified_cert_sans, peer_quarantine_digest,
+    PeerQuarantineRequest, PeerTransport, VerifiedClientCert,
 };
+use dkls23_core::protocols::{Abort, AbortKind};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -89,6 +91,77 @@ fn generate_quorum_candidates(peer_indices: &[u8], k: usize) -> Vec<Vec<u8>> {
     }
     backtrack(peer_indices, 0, k, &mut current, &mut results);
     results
+}
+
+fn parse_dkls23_abort_error(error: &str) -> Option<(String, Abort)> {
+    let marker = "_DKLS23_ABORT:";
+    let offset = error.find(marker)?;
+    let payload = error.get(offset + marker.len()..)?;
+    let details: serde_json::Value = serde_json::from_str(payload).ok()?;
+    let phase = details.get("phase")?.as_str()?.to_string();
+    let abort: Abort = serde_json::from_value(details.get("abort")?.clone()).ok()?;
+    Some((phase, abort))
+}
+
+async fn propagate_dkls23_ban(
+    state: &GatewayAppState,
+    key_id: &str,
+    phase: &str,
+    abort: Abort,
+) -> Result<String, String> {
+    let (reporter_party_index, banned_party_index) = match &abort.kind {
+        AbortKind::BanCounterparty(counterparty) => (abort.index.as_u8(), counterparty.as_u8()),
+        AbortKind::Recoverable => return Err("DKLS23_ABORT_IS_RECOVERABLE_NOT_A_BAN".to_string()),
+    };
+    let configured: std::collections::HashSet<u8> =
+        state.config.peers.iter().map(|peer| peer.party_index).collect();
+    if !configured.contains(&reporter_party_index)
+        || !configured.contains(&banned_party_index)
+        || reporter_party_index == banned_party_index
+    {
+        return Err("DKLS23_ABORT_PARTY_NOT_IN_CONFIGURED_PEER_ROSTER".to_string());
+    }
+
+    let incident_id = Uuid::new_v4().to_string();
+    let req = PeerQuarantineRequest {
+        incident_id: incident_id.clone(),
+        key_id: key_id.to_string(),
+        phase: phase.to_string(),
+        session_key: incident_id.clone(),
+        incident_digest: String::new(),
+        abort,
+    };
+    let mut req = req;
+    req.incident_digest = peer_quarantine_digest(&req)?;
+
+    let abort_json = serde_json::to_string(&req.abort)
+        .map_err(|e| format!("DKLS23_ABORT_SERIALIZE_FAILED:{e}"))?;
+    // Lock the gateway before contacting peers. A partial propagation must leave
+    // this lock in place; there is intentionally no automatic rollback.
+    state.db.record_peer_quarantine(
+        &req.incident_id,
+        key_id,
+        banned_party_index,
+        reporter_party_index,
+        phase,
+        &req.incident_digest,
+        &abort_json,
+        &chrono::Utc::now().to_rfc3339(),
+    )?;
+
+    for peer in &state.config.peers {
+        let ack = state.transport.quarantine(peer.party_index, req.clone()).await
+            .map_err(|e| format!("DKLS23_QUARANTINE_PEER_{}_NOT_ACKNOWLEDGED:{e}", peer.party_index))?;
+        if ack.incident_id != req.incident_id
+            || ack.key_id != key_id
+            || ack.incident_digest != req.incident_digest
+            || ack.party_index != peer.party_index
+            || !ack.locked
+        {
+            return Err(format!("DKLS23_QUARANTINE_PEER_{}_ACK_INVALID", peer.party_index));
+        }
+    }
+    Ok(req.incident_id)
 }
 
 pub async fn process_gateway_sign(
@@ -377,6 +450,25 @@ pub async fn process_gateway_sign(
                 }
                 Err(e) => {
                     last_err = e;
+                    if let Some((phase, abort)) = parse_dkls23_abort_error(&last_err) {
+                        match abort.kind {
+                            AbortKind::BanCounterparty(_) => {
+                                match propagate_dkls23_ban(state, &key_id, &phase, abort).await {
+                                    Ok(incident_id) => {
+                                        last_err = format!("DKLS23_BAN_QUARANTINED_INCIDENT_{incident_id}");
+                                    }
+                                    Err(quarantine_error) => {
+                                        last_err = format!("DKLS23_BAN_QUARANTINE_INCOMPLETE:{quarantine_error}");
+                                    }
+                                }
+                            }
+                            AbortKind::Recoverable => {
+                                last_err = format!("DKLS23_RECOVERABLE_ABORT:{last_err}");
+                            }
+                        }
+                    } else if last_err.contains("_DKLS23_ABORT:") {
+                        last_err = format!("DKLS23_ABORT_UNPARSEABLE_FAIL_CLOSED:{last_err}");
+                    }
                     quorum_failed = true;
                     break;
                 }
