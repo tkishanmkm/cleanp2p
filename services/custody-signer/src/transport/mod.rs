@@ -147,6 +147,7 @@ pub fn sign_caller_rpc_ed25519(
     hex::encode(sig.to_bytes())
 }
 
+#[allow(clippy::too_many_arguments)] // These independently signed fields form the peer-RPC authentication domain.
 pub fn verify_caller_rpc_ed25519(
     trusted_pubkey: &VerifyingKey,
     caller_role: &str,
@@ -760,6 +761,7 @@ pub struct HttpPeerTransport {
 }
 
 impl HttpPeerTransport {
+    #[allow(deprecated)] // The crate enables rustls-ring only; no alternative provider is configured.
     pub fn new(
         peer_configs: &[PeerEndpointConfig],
         gateway_ed25519_seed_hex: &str,
