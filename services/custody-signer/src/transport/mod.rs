@@ -34,15 +34,27 @@ pub const MAX_PEER_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 pub struct VerifiedClientCert {
     pub dns_sans: Vec<String>,
     pub ip_sans: Vec<String>,
-    pub common_names: Vec<String>,
+}
+
+fn normalize_dns_identity(value: &str) -> String {
+    value.trim().trim_end_matches('.').to_ascii_lowercase()
 }
 
 impl VerifiedClientCert {
+    /// Match only DNS/IP Subject Alternative Names. Common Name is never an identity source.
     pub fn matches_san(&self, expected: &str) -> bool {
-        let target = expected.trim().to_lowercase();
-        self.dns_sans.iter().any(|d| d.to_lowercase() == target)
-            || self.ip_sans.iter().any(|ip| ip.to_lowercase() == target)
-            || self.common_names.iter().any(|cn| cn.to_lowercase() == target)
+        let expected = expected.trim();
+        if expected.is_empty() {
+            return false;
+        }
+        if let Ok(expected_ip) = expected.parse::<std::net::IpAddr>() {
+            return self.ip_sans.iter().any(|candidate| {
+                candidate.parse::<std::net::IpAddr>().ok() == Some(expected_ip)
+            });
+        }
+        let target = normalize_dns_identity(expected);
+        !target.is_empty()
+            && self.dns_sans.iter().any(|dns| normalize_dns_identity(dns) == target)
     }
 }
 
@@ -51,30 +63,35 @@ pub fn extract_verified_cert_sans(der_bytes: &[u8]) -> Result<VerifiedClientCert
         .map_err(|_| "MTLS_LEAF_CERT_PARSE_FAILED".to_string())?;
     let mut dns_sans = Vec::new();
     let mut ip_sans = Vec::new();
-    let mut common_names = Vec::new();
 
-    for cn in cert.subject().iter_common_name() {
-        if let Ok(s) = cn.as_str() {
-            common_names.push(s.to_string());
-        }
-    }
-    if let Ok(Some(san_ext)) = cert.subject_alternative_name() {
-        for name in &san_ext.value.general_names {
-            match name {
-                GeneralName::DNSName(d) => dns_sans.push((*d).to_string()),
-                GeneralName::IPAddress(ip) if ip.len() == 4 => {
-                    ip_sans.push(format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]));
-                }
-                _ => {}
+    let san_ext = cert.subject_alternative_name()
+        .map_err(|_| "MTLS_SAN_EXTENSION_MALFORMED".to_string())?
+        .ok_or_else(|| "MTLS_SAN_EXTENSION_MISSING".to_string())?;
+
+    for name in &san_ext.value.general_names {
+        match name {
+            GeneralName::DNSName(d) => dns_sans.push((*d).to_string()),
+            GeneralName::IPAddress(ip) => {
+                let parsed = match ip.len() {
+                    4 => std::net::IpAddr::V4(std::net::Ipv4Addr::new(ip[0], ip[1], ip[2], ip[3])),
+                    16 => {
+                        let mut octets = [0u8; 16];
+                        octets.copy_from_slice(ip);
+                        std::net::IpAddr::V6(std::net::Ipv6Addr::from(octets))
+                    }
+                    _ => return Err("MTLS_SAN_IP_ADDRESS_INVALID".to_string()),
+                };
+                ip_sans.push(parsed.to_string());
             }
+            _ => {}
         }
     }
 
-    Ok(VerifiedClientCert {
-        dns_sans,
-        ip_sans,
-        common_names,
-    })
+    if dns_sans.is_empty() && ip_sans.is_empty() {
+        return Err("MTLS_SAN_IDENTITY_MISSING".to_string());
+    }
+
+    Ok(VerifiedClientCert { dns_sans, ip_sans })
 }
 
 pub fn parse_ed25519_signing_key(seed_hex: &str) -> Result<SigningKey, String> {
@@ -1490,4 +1507,53 @@ pub async fn coordinate_distributed_repair(
     }
 
     coordinate_distributed_refresh(transport, all_party_indices, key_id).await
+}
+
+
+#[cfg(test)]
+mod strict_mtls_identity_tests {
+    use super::VerifiedClientCert;
+
+    #[test]
+    fn matching_dns_san_is_case_insensitive_and_normalizes_trailing_dot() {
+        let cert = VerifiedClientCert {
+            dns_sans: vec!["Gateway.Example.COM.".to_string()],
+            ip_sans: vec![],
+        };
+        assert!(cert.matches_san("gateway.example.com"));
+    }
+
+    #[test]
+    fn matching_ipv4_and_ipv6_sans_uses_ip_normalization() {
+        let cert = VerifiedClientCert {
+            dns_sans: vec![],
+            ip_sans: vec!["192.0.2.10".to_string(), "2001:db8::1".to_string()],
+        };
+        assert!(cert.matches_san("192.0.2.10"));
+        assert!(cert.matches_san("2001:0db8:0:0:0:0:0:1"));
+    }
+
+    #[test]
+    fn common_name_only_identity_is_rejected() {
+        let cert = VerifiedClientCert { dns_sans: vec![], ip_sans: vec![] };
+        assert!(!cert.matches_san("gateway.example.com"));
+    }
+
+    #[test]
+    fn mismatched_san_cannot_be_overridden_by_common_name() {
+        let cert = VerifiedClientCert {
+            dns_sans: vec!["other.example.com".to_string()],
+            ip_sans: vec![],
+        };
+        assert!(!cert.matches_san("gateway.example.com"));
+    }
+
+    #[test]
+    fn empty_expected_identity_is_rejected() {
+        let cert = VerifiedClientCert {
+            dns_sans: vec!["gateway.example.com".to_string()],
+            ip_sans: vec![],
+        };
+        assert!(!cert.matches_san("  "));
+    }
 }
