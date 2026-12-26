@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -15,7 +15,7 @@ use dkls23_core::protocols::repair::{repair_assemble, RepairTerm};
 use dkls23_core::protocols::signing::{
     KeepPhase1to2, KeepPhase2to3, SignData, UniqueKeep1to2, UniqueKeep2to3,
 };
-use dkls23_core::protocols::{Parameters, PartyIndex};
+use dkls23_core::protocols::{Abort, AbortKind, Parameters, PartyIndex};
 use dkls23_secp256k1::{
     compute_btc_address, compute_eth_address, compute_tron_address, Party, PublicKeyPackage,
 };
@@ -30,15 +30,24 @@ use crate::policy::{
 };
 use crate::share_store::{party_compressed_pk_hex, seal_party_share, unseal_party_share, ShareKek};
 use crate::state::DurableState;
+
+fn encode_dkls23_abort(phase: &str, abort: Abort) -> String {
+    let payload = serde_json::json!({
+        "phase": phase,
+        "abort": abort,
+    });
+    format!("PEER_DKLS23_ABORT:{payload}")
+}
+
 use crate::transport::{
     open_p2p_payload, parse_ed25519_signing_key, parse_ed25519_verifying_key, seal_p2p_payload,
-    verify_caller_rpc_ed25519, DistributedCeremonyPublicResult, DkgPhase1Request,
+    verify_caller_rpc_ed25519, peer_quarantine_digest, DistributedCeremonyPublicResult, DkgPhase1Request,
     DkgPhase1Response, DkgPhase2Request, DkgPhase2Response, DkgPhase3Request, DkgPhase3Response,
     DkgPhase4Request, PeerRound1Request, PeerRound1Response, PeerRound2Request,
     PeerRound2Response, PeerRound3Request, PeerRound3Response, PeerRound4Request,
     PeerRound4Response, PeerTransport, RefreshPhase1Request, RefreshPhase2Request,
     RefreshPhase2Response, RefreshPhase3Request, RefreshPhase3Response, RefreshPhase4Request,
-    RepairAssembleRequest, RepairAssembleResponse, RepairTermRequest, RepairTermResponse,
+    PeerQuarantineRequest, PeerQuarantineResponse, RepairAssembleRequest, RepairAssembleResponse, RepairTermRequest, RepairTermResponse,
     VerifiedClientCert, MAX_PEER_MESSAGE_BYTES,
 };
 
@@ -95,6 +104,9 @@ pub struct PeerDaemonState {
     sessions: Mutex<HashMap<String, ActivePeerSigningSession>>,
     dkg_sessions: Mutex<HashMap<String, ActivePeerDkgSession>>,
     refresh_sessions: Mutex<HashMap<String, ActivePeerRefreshSession>>,
+    // A peer-wide operation gate ensures a quarantine acknowledgement is not
+    // emitted while any signing/ceremony/repair handler is still in flight.
+    operation_gate: RwLock<()>,
 }
 
 impl PeerDaemonState {
@@ -121,6 +133,7 @@ impl PeerDaemonState {
             sessions: Mutex::new(HashMap::new()),
             dkg_sessions: Mutex::new(HashMap::new()),
             refresh_sessions: Mutex::new(HashMap::new()),
+            operation_gate: RwLock::new(()),
         })
     }
 
@@ -135,17 +148,27 @@ impl PeerDaemonState {
             .ok_or_else(|| format!("PEER_DIRECTORY_MISSING_{party_idx}"))
     }
 
+    fn ensure_key_not_quarantined(&self, key_id: &str) -> Result<(), String> {
+        if self.db.is_key_quarantined(key_id)? {
+            return Err("CUSTODY_PEER_KEY_QUARANTINED".to_string());
+        }
+        Ok(())
+    }
+
     // ========================================================
     // Distributed Signing Rounds (Per-Peer Independent Verification)
     // ========================================================
 
     pub fn handle_round1(&self, req: PeerRound1Request) -> Result<PeerRound1Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_ms = chrono::Utc::now().timestamp_millis();
         let now_iso = chrono::Utc::now().to_rfc3339();
         let key_id = req.key_id.trim();
         if !self.allowed_key_ids.iter().any(|k| k == key_id) {
             return Err("PEER_KEY_ID_UNAUTHORIZED".to_string());
         }
+        self.ensure_key_not_quarantined(key_id)?;
 
         let verified_digest =
             verify_signing_intent_policy(&req.intent, Some(&req.intent_digest), now_ms)?;
@@ -221,7 +244,7 @@ impl PeerDaemonState {
         };
         let (u1, k1, tx1) = effective_party
             .sign_phase1(&data)
-            .map_err(|e| format!("PEER_SIGN_PHASE1_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("SIGN_PHASE1", e))?;
         let derived_pk_hex = party_compressed_pk_hex(&effective_party);
 
         let mut map = self
@@ -258,6 +281,8 @@ impl PeerDaemonState {
     }
 
     pub fn handle_round2(&self, req: PeerRound2Request) -> Result<PeerRound2Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .sessions
@@ -289,7 +314,7 @@ impl PeerDaemonState {
         let (u2, k2, tx2) = sess
             .party
             .sign_phase2(&sess.data, u1, k1, &req.received_1to2)
-            .map_err(|e| format!("PEER_SIGN_PHASE2_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("SIGN_PHASE2", e))?;
         sess.unique_2to3 = Some(u2);
         sess.keep_2to3 = Some(k2);
 
@@ -300,6 +325,8 @@ impl PeerDaemonState {
     }
 
     pub fn handle_round3(&self, req: PeerRound3Request) -> Result<PeerRound3Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .sessions
@@ -331,7 +358,7 @@ impl PeerDaemonState {
         let (x_coord_hex, broadcast_3to4) = sess
             .party
             .sign_phase3(&sess.data, u2, k2, &req.received_2to3)
-            .map_err(|e| format!("PEER_SIGN_PHASE3_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("SIGN_PHASE3", e))?;
         sess.x_coord_hex = Some(x_coord_hex.clone());
 
         Ok(PeerRound3Response {
@@ -342,6 +369,8 @@ impl PeerDaemonState {
     }
 
     pub fn handle_round4(&self, req: PeerRound4Request) -> Result<PeerRound4Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .sessions
@@ -368,7 +397,7 @@ impl PeerDaemonState {
         let (s_hex, rec_id) = sess
             .party
             .sign_phase4(&sess.data, x_coord, &req.broadcasts, true)
-            .map_err(|e| format!("PEER_SIGN_PHASE4_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("SIGN_PHASE4", e))?;
 
         self.db
             .mark_peer_attestation_task_completed(&sess.attestation_id, sess.task_index)?;
@@ -386,12 +415,15 @@ impl PeerDaemonState {
     // ========================================================
 
     pub fn handle_dkg_phase1(&self, req: DkgPhase1Request) -> Result<DkgPhase1Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_ms = chrono::Utc::now().timestamp_millis();
         let now_iso = chrono::Utc::now().to_rfc3339();
         let key_id = req.key_id.trim();
         if !self.allowed_key_ids.iter().any(|k| k == key_id) {
             return Err("PEER_DKG_KEY_ID_UNAUTHORIZED".to_string());
         }
+        self.ensure_key_not_quarantined(key_id)?;
         if self.share_file_path(key_id).exists() {
             return Err("PEER_DKG_KEY_ALREADY_EXISTS".to_string());
         }
@@ -464,6 +496,8 @@ impl PeerDaemonState {
     }
 
     pub fn handle_dkg_phase2(&self, req: DkgPhase2Request) -> Result<DkgPhase2Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .dkg_sessions
@@ -518,7 +552,7 @@ impl PeerDaemonState {
             .ok_or_else(|| "PEER_DKG_CONSUMED".to_string())?;
         let (proof_commitment, zero_tx, bip_broadcast_2to4) = dkg
             .phase2(&ordered_frags)
-            .map_err(|e| format!("PEER_DKG_PHASE2_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("DKG_PHASE2", e))?;
 
         let mut sealed_zero_2to4 = Vec::with_capacity(zero_tx.len());
         for m in zero_tx {
@@ -546,6 +580,8 @@ impl PeerDaemonState {
     }
 
     pub fn handle_dkg_phase3(&self, req: DkgPhase3Request) -> Result<DkgPhase3Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .dkg_sessions
@@ -571,7 +607,7 @@ impl PeerDaemonState {
             .ok_or_else(|| "PEER_DKG_CONSUMED".to_string())?;
         let (zero_tx, mul_tx, bip_broadcast_3to4) = dkg
             .phase3()
-            .map_err(|e| format!("PEER_DKG_PHASE3_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("DKG_PHASE3", e))?;
 
         let mut sealed_zero_3to4 = Vec::with_capacity(zero_tx.len());
         for m in zero_tx {
@@ -619,6 +655,8 @@ impl PeerDaemonState {
         &self,
         req: DkgPhase4Request,
     ) -> Result<DistributedCeremonyPublicResult, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .dkg_sessions
@@ -706,7 +744,7 @@ impl PeerDaemonState {
                 &bip3,
                 |pk| compute_eth_address(pk),
             )
-            .map_err(|e| format!("PEER_DKG_PHASE4_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("DKG_PHASE4", e))?;
 
         seal_party_share(&sess.key_id, &party, &self.kek, &self.share_file_path(&sess.key_id))?;
 
@@ -740,12 +778,15 @@ impl PeerDaemonState {
         &self,
         req: RefreshPhase1Request,
     ) -> Result<DkgPhase1Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_ms = chrono::Utc::now().timestamp_millis();
         let now_iso = chrono::Utc::now().to_rfc3339();
         let key_id = req.key_id.trim();
         if !self.allowed_key_ids.iter().any(|k| k == key_id) {
             return Err("PEER_REFRESH_KEY_ID_UNAUTHORIZED".to_string());
         }
+        self.ensure_key_not_quarantined(key_id)?;
         let refresh_sid = hex::decode(req.refresh_sid_hex.trim())
             .map_err(|_| "PEER_REFRESH_SID_INVALID".to_string())?;
         if refresh_sid.len() != 32 {
@@ -817,6 +858,8 @@ impl PeerDaemonState {
         &self,
         req: RefreshPhase2Request,
     ) -> Result<RefreshPhase2Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .refresh_sessions
@@ -896,6 +939,8 @@ impl PeerDaemonState {
         &self,
         req: RefreshPhase3Request,
     ) -> Result<RefreshPhase3Response, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .refresh_sessions
@@ -970,6 +1015,8 @@ impl PeerDaemonState {
         &self,
         req: RefreshPhase4Request,
     ) -> Result<DistributedCeremonyPublicResult, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut map = self
             .refresh_sessions
@@ -1059,7 +1106,7 @@ impl PeerDaemonState {
                 &mk34,
                 &mul3,
             )
-            .map_err(|e| format!("PEER_REFRESH_PHASE4_ABORT:{e:?}"))?;
+            .map_err(|e| encode_dkls23_abort("REFRESH_PHASE4", e))?;
 
         seal_party_share(&sess.key_id, &new_party, &self.kek, &self.share_file_path(&sess.key_id))?;
 
@@ -1097,11 +1144,14 @@ impl PeerDaemonState {
     // ========================================================
 
     pub fn handle_repair_term(&self, req: RepairTermRequest) -> Result<RepairTermResponse, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let key_id = req.key_id.trim();
         if !self.allowed_key_ids.iter().any(|k| k == key_id) {
             return Err("PEER_REPAIR_KEY_ID_UNAUTHORIZED".to_string());
         }
+        self.ensure_key_not_quarantined(key_id)?;
         let repair_id = hex::decode(req.repair_id_hex.trim())
             .map_err(|_| "PEER_REPAIR_ID_INVALID".to_string())?;
         let target = PartyIndex::new(req.target_party).map_err(|e| e.to_string())?;
@@ -1149,11 +1199,14 @@ impl PeerDaemonState {
         &self,
         req: RepairAssembleRequest,
     ) -> Result<RepairAssembleResponse, String> {
+        let _operation_guard = self.operation_gate.read()
+            .map_err(|_| "PEER_OPERATION_GATE_POISONED".to_string())?;
         let now_iso = chrono::Utc::now().to_rfc3339();
         let key_id = req.key_id.trim();
         if !self.allowed_key_ids.iter().any(|k| k == key_id) {
             return Err("PEER_REPAIR_KEY_ID_UNAUTHORIZED".to_string());
         }
+        self.ensure_key_not_quarantined(key_id)?;
         let target = PartyIndex::new(self.party_index).map_err(|e| e.to_string())?;
 
         self.db.record_peer_ceremony_phase(
@@ -1498,7 +1551,82 @@ pub fn verify_gateway_caller(
     Ok(())
 }
 
+fn peer_roster_contains(state: &PeerDaemonState, party_index: u8) -> bool {
+    party_index == state.party_index || state.peer_directory.contains_key(&party_index)
+}
+
 pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
+    async fn quarantine(
+        State(st): State<Arc<PeerDaemonState>>,
+        cert_ext: Option<Extension<VerifiedClientCert>>,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Result<Json<PeerQuarantineResponse>, (StatusCode, Json<serde_json::Value>)> {
+        let raw = parse_bounded_utf8(&body)?;
+        let req: PeerQuarantineRequest = serde_json::from_str(raw)
+            .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": format!("BAD_QUARANTINE_JSON:{e}")}))))?;
+        let cert_ref = cert_ext.as_ref().map(|e| &e.0);
+        verify_gateway_caller(&st, cert_ref, &headers, &req.session_key, raw)
+            .map_err(|(code, message)| (code, Json(serde_json::json!({"error": message}))))?;
+
+        let key_id = req.key_id.trim();
+        if !st.allowed_key_ids.iter().any(|allowed| allowed == key_id) {
+            return Err((StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"PEER_KEY_ID_UNAUTHORIZED"}))));
+        }
+        if req.incident_id.trim().is_empty() || req.incident_id.len() > 128
+            || req.phase.trim().is_empty() || req.phase.len() > 64
+            || req.session_key.trim().is_empty() || req.session_key.len() > 256
+        {
+            return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"CUSTODY_PEER_QUARANTINE_INPUT_INVALID"}))));
+        }
+
+        let (reporter_party_index, banned_party_index) = match &req.abort.kind {
+            AbortKind::BanCounterparty(counterparty) => (req.abort.index.as_u8(), counterparty.as_u8()),
+            AbortKind::Recoverable => {
+                return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"CUSTODY_PEER_QUARANTINE_REQUIRES_BAN_ABORT"}))));
+            }
+        };
+        if reporter_party_index == banned_party_index
+            || !peer_roster_contains(&st, reporter_party_index)
+            || !peer_roster_contains(&st, banned_party_index)
+        {
+            return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"CUSTODY_PEER_QUARANTINE_PARTY_OUTSIDE_ROSTER"}))));
+        }
+
+        let abort_json = serde_json::to_string(&req.abort)
+            .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": format!("CUSTODY_PEER_QUARANTINE_ABORT_SERIALIZE_FAILED:{e}")}))))?;
+        let expected_digest = peer_quarantine_digest(&req)
+            .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": e}))))?;
+        if req.incident_digest.trim().to_ascii_lowercase() != expected_digest {
+            return Err((StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"CUSTODY_PEER_QUARANTINE_DIGEST_MISMATCH"}))));
+        }
+
+        // Wait for all already-running protocol handlers to finish before
+        // committing/acknowledging quarantine. New handlers are blocked while
+        // the writer guard is held.
+        let _quarantine_guard = st.operation_gate.write()
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"PEER_OPERATION_GATE_POISONED"}))))?;
+
+        st.db.record_peer_quarantine(
+            req.incident_id.trim(),
+            key_id,
+            banned_party_index,
+            reporter_party_index,
+            req.phase.trim(),
+            &expected_digest,
+            &abort_json,
+            &chrono::Utc::now().to_rfc3339(),
+        ).map_err(|e| (StatusCode::CONFLICT, Json(serde_json::json!({"error":e}))))?;
+
+        Ok(Json(PeerQuarantineResponse {
+            incident_id: req.incident_id.trim().to_string(),
+            key_id: key_id.to_string(),
+            incident_digest: expected_digest,
+            party_index: st.party_index,
+            locked: true,
+        }))
+    }
+
     async fn health(State(st): State<Arc<PeerDaemonState>>) -> Json<serde_json::Value> {
         Json(serde_json::json!({
             "status": "ok",
@@ -1515,6 +1643,14 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
     }
 
     fn json_err(code: StatusCode, msg: String) -> (StatusCode, Json<serde_json::Value>) {
+        if let Some(payload) = msg.strip_prefix("PEER_DKLS23_ABORT:") {
+            if let Ok(details) = serde_json::from_str::<serde_json::Value>(payload) {
+                return (
+                    code,
+                    Json(serde_json::json!({ "error": "DKLS23_ABORT", "details": details })),
+                );
+            }
+        }
         (code, Json(serde_json::json!({ "error": msg })))
     }
 
@@ -1556,6 +1692,7 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
 
     Router::new()
         .route("/healthz", get(health))
+        .route("/peer/quarantine", post(quarantine))
         .route("/peer/sign/round1", post(round1))
         .route("/peer/sign/round2", post(round2))
         .route("/peer/sign/round3", post(round3))
@@ -1572,4 +1709,38 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
         .route("/peer/repair/assemble", post(rep_asm))
         .layer(axum::extract::DefaultBodyLimit::max(MAX_PEER_MESSAGE_BYTES))
         .with_state(state)
+}
+
+
+#[cfg(test)]
+mod dkls23_abort_transport_tests {
+    use super::{encode_dkls23_abort, Abort, PartyIndex};
+    use dkls23_core::protocols::{AbortKind, AbortReason};
+
+    #[test]
+    fn ban_counterparty_abort_round_trips_without_losing_peer_index() {
+        let local = PartyIndex::new(1).expect("valid local party");
+        let counterparty = PartyIndex::new(2).expect("valid counterparty");
+        let abort = Abort::ban(
+            local,
+            counterparty,
+            AbortReason::OtConsistencyCheckFailed { counterparty },
+        );
+
+        let encoded = encode_dkls23_abort("SIGN_PHASE2", abort.clone());
+        let payload = encoded
+            .strip_prefix("PEER_DKLS23_ABORT:")
+            .expect("typed abort prefix");
+        let value: serde_json::Value =
+            serde_json::from_str(payload).expect("valid abort JSON");
+        assert_eq!(value["phase"], "SIGN_PHASE2");
+
+        let decoded: Abort = serde_json::from_value(value["abort"].clone())
+            .expect("typed abort must deserialize");
+        assert_eq!(decoded, abort);
+        assert!(matches!(
+            decoded.kind,
+            AbortKind::BanCounterparty(index) if index == counterparty
+        ));
+    }
 }

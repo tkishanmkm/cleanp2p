@@ -1,0 +1,37 @@
+name: Custody signer Rust verification
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "services/custody-signer/**"
+      - ".github/workflows/custody-signer-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: custody-signer-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Format and locked test suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Check formatting
+        working-directory: services/custody-signer
+        run: cargo fmt --all -- --check
+
+      - name: Run locked Rust tests
+        working-directory: services/custody-signer
+        run: cargo test --locked --all-targets

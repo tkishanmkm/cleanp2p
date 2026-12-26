@@ -3,7 +3,7 @@ use std::env;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use wayones_custody_signer::api::{build_gateway_router, serve_router, GatewayAppState};
+use wayones_custody_signer::api::{build_gateway_router, run_gateway_quarantine_reconciler, serve_router, GatewayAppState};
 use wayones_custody_signer::config::{
     ed25519_pubkey_hex_from_seed_hex, validate_peer_endpoint_set, GatewayConfig,
     PeerDaemonConfig, PeerEndpointConfig, SecretHexString, TlsMaterialPaths, TrustedPeerIdentity,
@@ -389,6 +389,14 @@ async fn real_main() -> Result<(), String> {
                 config: cfg,
                 db,
                 transport,
+                operation_gate: Arc::new(tokio::sync::RwLock::new(())),
+            });
+            // Start durable quarantine recovery before accepting gateway traffic.
+            // The reconciler retries only peers without a persisted ACK and never
+            // clears a key quarantine lock.
+            let reconcile_state = gw_state.clone();
+            tokio::spawn(async move {
+                run_gateway_quarantine_reconciler(reconcile_state).await;
             });
             let router = build_gateway_router(gw_state);
             serve_router(&listen_addr, router, tls.as_ref()).await

@@ -2,11 +2,14 @@ use std::fs;
 use std::io::BufReader;
 use std::sync::Arc;
 
+use tokio::sync::RwLock;
+
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
+use axum::response::IntoResponse;
 use hmac::{Hmac, KeyInit, Mac};
 use hyper::body::Incoming;
 use hyper_util::rt::{TokioExecutor, TokioIo};
@@ -30,8 +33,10 @@ use crate::policy::{
 };
 use crate::state::{DurableState, ReservationCheck, SignedTransactionEnvelope};
 use crate::transport::{
-    coordinate_distributed_signature, extract_verified_cert_sans, PeerTransport, VerifiedClientCert,
+    coordinate_distributed_signature, extract_verified_cert_sans, peer_quarantine_digest,
+    PeerQuarantineRequest, PeerTransport, VerifiedClientCert,
 };
+use dkls23_core::protocols::{Abort, AbortKind};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -39,6 +44,8 @@ pub struct GatewayAppState {
     pub config: GatewayConfig,
     pub db: Arc<DurableState>,
     pub transport: Arc<dyn PeerTransport>,
+    /// Serializes complete gateway signing operations against key quarantine.
+    pub operation_gate: Arc<RwLock<()>>,
 }
 
 fn verify_gateway_hmac(
@@ -91,11 +98,193 @@ fn generate_quorum_candidates(peer_indices: &[u8], k: usize) -> Vec<Vec<u8>> {
     results
 }
 
+fn parse_dkls23_abort_error(error: &str) -> Option<(u8, String, Abort)> {
+    let marker = "_DKLS23_ABORT:";
+    let offset = error.find(marker)?;
+    let peer_prefix = error.get(..offset)?;
+    let peer_index = peer_prefix.rsplit('_').next()?.parse::<u8>().ok()?;
+    let payload = error.get(offset + marker.len()..)?;
+    let details: serde_json::Value = serde_json::from_str(payload).ok()?;
+    let phase = details.get("phase")?.as_str()?.to_string();
+    let abort: Abort = serde_json::from_value(details.get("abort")?.clone()).ok()?;
+    if abort.index.as_u8() != peer_index {
+        return None;
+    }
+    Some((peer_index, phase, abort))
+}
+
+async fn propagate_dkls23_ban(
+    state: &GatewayAppState,
+    key_id: &str,
+    phase: &str,
+    abort: Abort,
+) -> Result<String, String> {
+    let (reporter_party_index, banned_party_index) = match &abort.kind {
+        AbortKind::BanCounterparty(counterparty) => (abort.index.as_u8(), counterparty.as_u8()),
+        AbortKind::Recoverable => return Err("DKLS23_ABORT_IS_RECOVERABLE_NOT_A_BAN".to_string()),
+    };
+    let configured: std::collections::HashSet<u8> =
+        state.config.peers.iter().map(|peer| peer.party_index).collect();
+    if !configured.contains(&reporter_party_index)
+        || !configured.contains(&banned_party_index)
+        || reporter_party_index == banned_party_index
+    {
+        return Err("DKLS23_ABORT_PARTY_NOT_IN_CONFIGURED_PEER_ROSTER".to_string());
+    }
+
+    // Exclude new gateway signing operations and drain all in-flight requests
+    // before the durable quarantine lock is recorded and fanned out.
+    let _quarantine_guard = state.operation_gate.clone().write_owned().await;
+    let incident_id = Uuid::new_v4().to_string();
+    let req = PeerQuarantineRequest {
+        incident_id: incident_id.clone(),
+        key_id: key_id.to_string(),
+        phase: phase.to_string(),
+        session_key: incident_id.clone(),
+        incident_digest: String::new(),
+        abort,
+    };
+    let mut req = req;
+    req.incident_digest = peer_quarantine_digest(&req)?;
+
+    let abort_json = serde_json::to_string(&req.abort)
+        .map_err(|e| format!("DKLS23_ABORT_SERIALIZE_FAILED:{e}"))?;
+    // Atomically lock the gateway key and persist the complete immutable
+    // peer fan-out plan. There is no crash window with a lock but no outbox.
+    let request_json = serde_json::to_string(&req)
+        .map_err(|e| format!("DKLS23_QUARANTINE_REQUEST_SERIALIZE_FAILED:{e}"))?;
+    let roster: Vec<u8> = state.config.peers.iter().map(|peer| peer.party_index).collect();
+    state.db.record_gateway_quarantine_with_fanout(
+        &req.incident_id,
+        key_id,
+        banned_party_index,
+        reporter_party_index,
+        phase,
+        &req.incident_digest,
+        &abort_json,
+        &request_json,
+        &roster,
+        &chrono::Utc::now().to_rfc3339(),
+    )?;
+
+    for peer in &state.config.peers {
+        if state.db.pending_gateway_quarantine_peers(&req.incident_id)?
+            .contains(&peer.party_index) == false
+        {
+            continue;
+        }
+        let ack = match state.transport.quarantine(peer.party_index, req.clone()).await {
+            Ok(ack) => ack,
+            Err(error) => {
+                state.db.record_gateway_quarantine_peer_failure(
+                    &req.incident_id,
+                    peer.party_index,
+                    &error,
+                    &chrono::Utc::now().to_rfc3339(),
+                )?;
+                return Err(format!("DKLS23_QUARANTINE_PEER_{}_NOT_ACKNOWLEDGED:{error}", peer.party_index));
+            }
+        };
+        if ack.incident_id != req.incident_id
+            || ack.key_id != key_id
+            || ack.incident_digest != req.incident_digest
+            || ack.party_index != peer.party_index
+            || !ack.locked
+        {
+            state.db.record_gateway_quarantine_peer_failure(
+                &req.incident_id,
+                peer.party_index,
+                "ACK_BINDING_MISMATCH",
+                &chrono::Utc::now().to_rfc3339(),
+            )?;
+            return Err(format!("DKLS23_QUARANTINE_PEER_{}_ACK_INVALID", peer.party_index));
+        }
+        state.db.acknowledge_gateway_quarantine_peer(
+            &req.incident_id,
+            peer.party_index,
+            key_id,
+            &req.incident_digest,
+            &chrono::Utc::now().to_rfc3339(),
+        )?;
+    }
+    if !state.db.pending_gateway_quarantine_peers(&req.incident_id)?.is_empty() {
+        return Err("DKLS23_QUARANTINE_FANOUT_INCOMPLETE".to_string());
+    }
+    Ok(req.incident_id)
+}
+
+/// Retry durable quarantine fan-outs after startup and periodically thereafter.
+/// The persisted request is the source of truth; current config is only used to
+/// resolve the exact party index to its authenticated transport endpoint.
+pub async fn run_gateway_quarantine_reconciler(state: Arc<GatewayAppState>) {
+    loop {
+        match state.db.pending_gateway_quarantine_incidents() {
+            Ok(incidents) => {
+                for incident in incidents {
+                    let req: PeerQuarantineRequest = match serde_json::from_str(&incident.payload_json) {
+                        Ok(req) => req,
+                        Err(_) => {
+                            eprintln!("CUSTODY_QUARANTINE_RECONCILE_INVALID_STORED_REQUEST");
+                            continue;
+                        }
+                    };
+                    if req.incident_id != incident.incident_id
+                        || req.key_id.trim().is_empty()
+                        || req.incident_digest != peer_quarantine_digest(&req).unwrap_or_default()
+                    {
+                        eprintln!("CUSTODY_QUARANTINE_RECONCILE_STORED_REQUEST_BINDING_INVALID");
+                        continue;
+                    }
+                    for party_index in incident.pending_party_indices {
+                        if !state.config.peers.iter().any(|p| p.party_index == party_index) {
+                            eprintln!("CUSTODY_QUARANTINE_RECONCILE_PEER_NOT_CONFIGURED");
+                            continue;
+                        }
+                        let ack = state.transport.quarantine(party_index, req.clone()).await;
+                        match ack {
+                            Ok(ack) if ack.incident_id == req.incident_id
+                                && ack.key_id == req.key_id
+                                && ack.incident_digest == req.incident_digest
+                                && ack.party_index == party_index
+                                && ack.locked => {
+                                    if let Err(_) = state.db.acknowledge_gateway_quarantine_peer(
+                                        &req.incident_id,
+                                        party_index,
+                                        &req.key_id,
+                                        &req.incident_digest,
+                                        &chrono::Utc::now().to_rfc3339(),
+                                    ) {
+                                        eprintln!("CUSTODY_QUARANTINE_RECONCILE_ACK_PERSIST_FAILED");
+                                    }
+                                }
+                            Ok(_) => {
+                                let _ = state.db.record_gateway_quarantine_peer_failure(
+                                    &req.incident_id, party_index, "ACK_BINDING_MISMATCH",
+                                    &chrono::Utc::now().to_rfc3339(),
+                                );
+                            }
+                            Err(_) => {
+                                let _ = state.db.record_gateway_quarantine_peer_failure(
+                                    &req.incident_id, party_index, "PEER_TRANSPORT_UNAVAILABLE",
+                                    &chrono::Utc::now().to_rfc3339(),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            Err(_) => eprintln!("CUSTODY_QUARANTINE_RECONCILE_STATE_QUERY_FAILED"),
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    }
+}
+
 pub async fn process_gateway_sign(
     state: &GatewayAppState,
     client_cert: Option<&VerifiedClientCert>,
     headers: &HeaderMap,
     raw_bytes: &[u8],
+    operation_guard: &mut Option<tokio::sync::OwnedRwLockReadGuard<()>>,
 ) -> (StatusCode, Json<serde_json::Value>) {
     if state.config.production_mode || state.config.enforce_mtls {
         if state.config.expected_client_sans.is_empty() {
@@ -297,6 +486,7 @@ pub async fn process_gateway_sign(
 
     match state.db.reserve_gateway_intent(
         request_id,
+        &key_id,
         idempotency_key.as_deref(),
         &parsed_req.intent.operation_id,
         &verified_digest,
@@ -377,6 +567,25 @@ pub async fn process_gateway_sign(
                 }
                 Err(e) => {
                     last_err = e;
+                    if let Some((_reporting_peer, phase, abort)) = parse_dkls23_abort_error(&last_err) {
+                        if matches!(&abort.kind, AbortKind::BanCounterparty(_)) {
+                            // Never upgrade a held read permit: release it before
+                            // waiting for the exclusive quarantine/drain permit.
+                            drop(operation_guard.take());
+                            match propagate_dkls23_ban(state, &key_id, &phase, abort).await {
+                                Ok(incident_id) => {
+                                    last_err = format!("DKLS23_BAN_QUARANTINED_INCIDENT_{incident_id}");
+                                }
+                                Err(quarantine_error) => {
+                                    last_err = format!("DKLS23_BAN_QUARANTINE_INCOMPLETE:{quarantine_error}");
+                                }
+                            }
+                        } else {
+                            last_err = format!("DKLS23_RECOVERABLE_ABORT:{last_err}");
+                        }
+                    } else if last_err.contains("_DKLS23_ABORT:") {
+                        last_err = format!("DKLS23_ABORT_UNPARSEABLE_FAIL_CLOSED:{last_err}");
+                    }
                     quorum_failed = true;
                     break;
                 }
@@ -388,6 +597,14 @@ pub async fn process_gateway_sign(
             gathered_sigs = temp_sigs;
             break;
         }
+
+        // DKLs23 may return AbortKind::BanCounterparty when a peer's OT or
+        // multiplication consistency check fails. Until that typed abort is
+        // durably propagated and acknowledged by every peer, retrying another
+        // quorum could reuse the same key's correlated OT state with a peer
+        // that must be permanently excluded. Fail closed on the first failed
+        // quorum; never try an overlapping or alternate peer set here.
+        break;
     }
 
     let (Some(peers_used), Some(derived_pk)) = (chosen_peers, derived_pk_opt) else {
@@ -531,8 +748,20 @@ pub fn build_gateway_router(state: Arc<GatewayAppState>) -> Router {
         cert_ext: Option<Extension<VerifiedClientCert>>,
         headers: HeaderMap,
         body: Bytes,
-    ) -> (StatusCode, Json<serde_json::Value>) {
-        process_gateway_sign(&st, cert_ext.as_ref().map(|e| &e.0), &headers, &body).await
+    ) -> axum::response::Response {
+        // Keep the read permit through Axum's Json -> HTTP response conversion.
+        let mut operation_guard = Some(st.operation_gate.clone().read_owned().await);
+        let (status, json) = process_gateway_sign(
+            &st,
+            cert_ext.as_ref().map(|e| &e.0),
+            &headers,
+            &body,
+            &mut operation_guard,
+        )
+        .await;
+        let response = (status, json).into_response();
+        drop(operation_guard);
+        response
     }
 
     Router::new()
