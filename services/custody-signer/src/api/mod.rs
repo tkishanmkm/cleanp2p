@@ -162,17 +162,62 @@ async fn propagate_dkls23_ban(
         &chrono::Utc::now().to_rfc3339(),
     )?;
 
+    // Persist the exact request and complete immutable roster before the first
+    // network call. A process crash can therefore resume only this incident.
+    let request_json = serde_json::to_string(&req)
+        .map_err(|e| format!("DKLS23_QUARANTINE_REQUEST_SERIALIZE_FAILED:{e}"))?;
+    let roster: Vec<u8> = state.config.peers.iter().map(|peer| peer.party_index).collect();
+    state.db.begin_gateway_quarantine_fanout(
+        &req.incident_id,
+        key_id,
+        &req.incident_digest,
+        &request_json,
+        &roster,
+        &chrono::Utc::now().to_rfc3339(),
+    )?;
+
     for peer in &state.config.peers {
-        let ack = state.transport.quarantine(peer.party_index, req.clone()).await
-            .map_err(|e| format!("DKLS23_QUARANTINE_PEER_{}_NOT_ACKNOWLEDGED:{e}", peer.party_index))?;
+        if state.db.pending_gateway_quarantine_peers(&req.incident_id)?
+            .contains(&peer.party_index) == false
+        {
+            continue;
+        }
+        let ack = match state.transport.quarantine(peer.party_index, req.clone()).await {
+            Ok(ack) => ack,
+            Err(error) => {
+                state.db.record_gateway_quarantine_peer_failure(
+                    &req.incident_id,
+                    peer.party_index,
+                    &error,
+                    &chrono::Utc::now().to_rfc3339(),
+                )?;
+                return Err(format!("DKLS23_QUARANTINE_PEER_{}_NOT_ACKNOWLEDGED:{error}", peer.party_index));
+            }
+        };
         if ack.incident_id != req.incident_id
             || ack.key_id != key_id
             || ack.incident_digest != req.incident_digest
             || ack.party_index != peer.party_index
             || !ack.locked
         {
+            state.db.record_gateway_quarantine_peer_failure(
+                &req.incident_id,
+                peer.party_index,
+                "ACK_BINDING_MISMATCH",
+                &chrono::Utc::now().to_rfc3339(),
+            )?;
             return Err(format!("DKLS23_QUARANTINE_PEER_{}_ACK_INVALID", peer.party_index));
         }
+        state.db.acknowledge_gateway_quarantine_peer(
+            &req.incident_id,
+            peer.party_index,
+            key_id,
+            &req.incident_digest,
+            &chrono::Utc::now().to_rfc3339(),
+        )?;
+    }
+    if !state.db.pending_gateway_quarantine_peers(&req.incident_id)?.is_empty() {
+        return Err("DKLS23_QUARANTINE_FANOUT_INCOMPLETE".to_string());
     }
     Ok(req.incident_id)
 }
