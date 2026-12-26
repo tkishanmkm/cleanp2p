@@ -42,13 +42,13 @@ fn encode_dkls23_abort(phase: &str, abort: Abort) -> String {
 
 use crate::transport::{
     open_p2p_payload, parse_ed25519_signing_key, parse_ed25519_verifying_key, seal_p2p_payload,
-    verify_caller_rpc_ed25519, DistributedCeremonyPublicResult, DkgPhase1Request,
+    verify_caller_rpc_ed25519, peer_quarantine_digest, DistributedCeremonyPublicResult, DkgPhase1Request,
     DkgPhase1Response, DkgPhase2Request, DkgPhase2Response, DkgPhase3Request, DkgPhase3Response,
     DkgPhase4Request, PeerRound1Request, PeerRound1Response, PeerRound2Request,
     PeerRound2Response, PeerRound3Request, PeerRound3Response, PeerRound4Request,
     PeerRound4Response, PeerTransport, RefreshPhase1Request, RefreshPhase2Request,
     RefreshPhase2Response, RefreshPhase3Request, RefreshPhase3Response, RefreshPhase4Request,
-    RepairAssembleRequest, RepairAssembleResponse, RepairTermRequest, RepairTermResponse,
+    PeerQuarantineRequest, PeerQuarantineResponse, RepairAssembleRequest, RepairAssembleResponse, RepairTermRequest, RepairTermResponse,
     VerifiedClientCert, MAX_PEER_MESSAGE_BYTES,
 };
 
@@ -1520,27 +1520,6 @@ pub fn verify_gateway_caller(
     Ok(())
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct PeerQuarantineRequest {
-    incident_id: String,
-    key_id: String,
-    phase: String,
-    session_key: String,
-    incident_digest: String,
-    abort: Abort,
-}
-
-#[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PeerQuarantineResponse {
-    incident_id: String,
-    key_id: String,
-    incident_digest: String,
-    party_index: u8,
-    locked: bool,
-}
-
 fn peer_roster_contains(state: &PeerDaemonState, party_index: u8) -> bool {
     party_index == state.party_index || state.peer_directory.contains_key(&party_index)
 }
@@ -1570,7 +1549,7 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
             return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"CUSTODY_PEER_QUARANTINE_INPUT_INVALID"}))));
         }
 
-        let (reporter_party_index, banned_party_index) = match req.abort.kind {
+        let (reporter_party_index, banned_party_index) = match &req.abort.kind {
             AbortKind::BanCounterparty(counterparty) => (req.abort.index.as_u8(), counterparty.as_u8()),
             AbortKind::Recoverable => {
                 return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"CUSTODY_PEER_QUARANTINE_REQUIRES_BAN_ABORT"}))));
@@ -1585,9 +1564,8 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
 
         let abort_json = serde_json::to_string(&req.abort)
             .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": format!("CUSTODY_PEER_QUARANTINE_ABORT_SERIALIZE_FAILED:{e}")}))))?;
-        let digest_input = format!("wayones-dkls23-quarantine-v1|{}|{}|{}|{}|{}",
-            req.incident_id.trim(), key_id, req.phase.trim(), req.session_key.trim(), abort_json);
-        let expected_digest = hex::encode(Sha256::digest(digest_input.as_bytes()));
+        let expected_digest = peer_quarantine_digest(&req)
+            .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": e}))))?;
         if req.incident_digest.trim().to_ascii_lowercase() != expected_digest {
             return Err((StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"CUSTODY_PEER_QUARANTINE_DIGEST_MISMATCH"}))));
         }
