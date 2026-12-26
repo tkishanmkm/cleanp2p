@@ -254,6 +254,7 @@ impl DurableState {
     pub fn reserve_gateway_intent(
         &self,
         request_id: &str,
+        key_id: &str,
         idempotency_key: Option<&str>,
         operation_id: &str,
         intent_digest: &str,
@@ -267,6 +268,18 @@ impl DurableState {
         let tx = conn
             .transaction()
             .map_err(|e| format!("CUSTODY_STATE_TX_START_FAILED:{e}"))?;
+
+        // Serialize intent reservation against quarantine insertion using the
+        // same SQLite transaction/connection lock. This also blocks idempotent
+        // replay of a previously signed envelope after the key is quarantined.
+        let quarantined: Option<String> = tx.query_row(
+            "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
+            params![key_id.trim()],
+            |row| row.get(0),
+        ).optional().map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
+        if quarantined.is_some() {
+            return Err("CUSTODY_GATEWAY_KEY_QUARANTINED".to_string());
+        }
 
         // Request IDs are one-use authenticated transport nonces. A retry may
         // reuse an idempotency key/digest only with a fresh request ID.
