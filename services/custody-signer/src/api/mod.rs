@@ -308,8 +308,12 @@ pub async fn coordinate_gateway_repair(
         return Err("DKLS23_REPAIR_PARTY_NOT_IN_CONFIGURED_PEER_ROSTER".to_string());
     }
 
-    let operation_guard = state.operation_gate.clone().read_owned().await;
-    match coordinate_distributed_repair(
+    // DKLs23 repair APIs return RepairError, not protocols::Abort; a repair
+    // failure therefore cannot legitimately trigger BanCounterparty quarantine.
+    // Keep the read gate for the entire distributed repair to serialize it against
+    // a real quarantine operation, and return repair failures unchanged.
+    let _operation_guard = state.operation_gate.clone().read_owned().await;
+    coordinate_distributed_repair(
         &state.transport,
         all_party_indices,
         helpers,
@@ -318,19 +322,6 @@ pub async fn coordinate_gateway_repair(
         public_package,
     )
     .await
-    {
-        Ok(result) => Ok(result),
-        Err(error) => {
-            if let Some((_reporting_peer, phase, abort)) = parse_dkls23_abort_error(&error) {
-                if matches!(&abort.kind, AbortKind::BanCounterparty(_)) {
-                    drop(operation_guard);
-                    propagate_dkls23_ban(state, key_id, &phase, abort).await?;
-                    return Err("DKLS23_REPAIR_ABORT_QUARANTINED".to_string());
-                }
-            }
-            Err(error)
-        }
-    }
 }
 
 /// Retry durable quarantine fan-outs after startup and periodically thereafter.
