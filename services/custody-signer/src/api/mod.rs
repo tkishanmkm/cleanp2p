@@ -33,8 +33,9 @@ use crate::policy::{
 };
 use crate::state::{DurableState, ReservationCheck, SignedTransactionEnvelope};
 use crate::transport::{
-    coordinate_distributed_dkg, coordinate_distributed_refresh, coordinate_distributed_signature,
-    extract_verified_cert_sans, peer_quarantine_digest, DistributedCeremonyPublicResult,
+    coordinate_distributed_dkg, coordinate_distributed_refresh, coordinate_distributed_repair,
+    coordinate_distributed_signature, extract_verified_cert_sans, peer_quarantine_digest,
+    DistributedCeremonyPublicResult,
     PeerQuarantineRequest, PeerTransport, VerifiedClientCert,
 };
 use dkls23_core::protocols::{Abort, AbortKind};
@@ -255,6 +256,49 @@ pub async fn coordinate_gateway_refresh(
                     drop(operation_guard);
                     propagate_dkls23_ban(state, key_id, &phase, abort).await?;
                     return Err("DKLS23_REFRESH_ABORT_QUARANTINED".to_string());
+                }
+            }
+            Err(error)
+        }
+    }
+}
+
+/// Run distributed lost-peer repair under the gateway operation fence.
+/// Typed BanCounterparty aborts from repair or its follow-up refresh are escalated
+/// to the same durable cluster-wide quarantine path before the caller receives failure.
+pub async fn coordinate_gateway_repair(
+    state: &GatewayAppState,
+    all_party_indices: &[u8],
+    helpers: &[u8],
+    target_party: u8,
+    key_id: &str,
+    public_package: &dkls23_secp256k1::PublicKeyPackage,
+) -> Result<DistributedCeremonyPublicResult, String> {
+    let configured: std::collections::HashSet<u8> =
+        state.config.peers.iter().map(|peer| peer.party_index).collect();
+    if !configured.contains(&target_party)
+        || helpers.iter().any(|party| !configured.contains(party))
+        || all_party_indices.iter().any(|party| !configured.contains(party))
+    {
+        return Err("DKLS23_REPAIR_PARTY_NOT_IN_CONFIGURED_PEER_ROSTER".to_string());
+    }
+
+    let operation_guard = state.operation_gate.clone().read_owned().await;
+    match coordinate_distributed_repair(
+        &state.transport,
+        all_party_indices,
+        helpers,
+        target_party,
+        key_id,
+        public_package,
+    ).await {
+        Ok(result) => Ok(result),
+        Err(error) => {
+            if let Some((_reporting_peer, phase, abort)) = parse_dkls23_abort_error(&error) {
+                if matches!(&abort.kind, AbortKind::BanCounterparty(_)) {
+                    drop(operation_guard);
+                    propagate_dkls23_ban(state, key_id, &phase, abort).await?;
+                    return Err("DKLS23_REPAIR_ABORT_QUARANTINED".to_string());
                 }
             }
             Err(error)
