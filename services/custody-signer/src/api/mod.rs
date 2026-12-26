@@ -93,6 +93,17 @@ fn generate_quorum_candidates(peer_indices: &[u8], k: usize) -> Vec<Vec<u8>> {
     results
 }
 
+/// Only an explicit in-process missing-peer result is safe for quorum failover.
+/// HTTP/network errors are ambiguous: the remote peer may have received and
+/// processed the request even when the coordinator did not receive its reply.
+fn is_retryable_missing_peer(error: &str) -> bool {
+    error
+        .strip_prefix("PEER_")
+        .and_then(|value| value.strip_suffix("_MISSING"))
+        .and_then(|party| party.parse::<u8>().ok())
+        .is_some_and(|party| party > 0)
+}
+
 fn parse_dkls23_abort_error(error: &str) -> Option<(u8, String, Abort)> {
     let marker = "_DKLS23_ABORT:";
     let offset = error.find(marker)?;
@@ -744,13 +755,7 @@ pub async fn process_gateway_sign(
                         }
                     } else if last_err.contains("_DKLS23_ABORT:") {
                         last_err = format!("DKLS23_ABORT_UNPARSEABLE_FAIL_CLOSED:{last_err}");
-                    } else if temp_sigs.is_empty()
-                        && last_err
-                            .strip_prefix("PEER_")
-                            .and_then(|value| value.strip_suffix("_MISSING"))
-                            .and_then(|party| party.parse::<u8>().ok())
-                            .is_some()
-                    {
+                    } else if temp_sigs.is_empty() && is_retryable_missing_peer(&last_err) {
                         // Only retry a quorum when a peer is unavailable before
                         // any signature task has succeeded. Never retry after a
                         // partial multi-input signing session or a protocol abort.
@@ -1036,5 +1041,22 @@ pub async fn serve_router(
         axum::serve(listener, router)
             .await
             .map_err(|e| format!("AXUM_SERVE_FAILED:{e}"))
+    }
+}
+
+#[cfg(test)]
+mod failover_error_tests {
+    use super::is_retryable_missing_peer;
+
+    #[test]
+    fn retries_only_explicit_missing_peer_errors() {
+        assert!(is_retryable_missing_peer("PEER_2_MISSING"));
+        assert!(is_retryable_missing_peer("PEER_255_MISSING"));
+        assert!(!is_retryable_missing_peer("PEER_0_MISSING"));
+        assert!(!is_retryable_missing_peer("PEER_2_HTTP_UNAVAILABLE:timeout"));
+        assert!(!is_retryable_missing_peer("PEER_2_BODY_READ_FAILED:closed"));
+        assert!(!is_retryable_missing_peer("PEER_2_DKLS23_ABORT:{}"));
+        assert!(!is_retryable_missing_peer("PEER_2_NOT_CONFIGURED"));
+        assert!(!is_retryable_missing_peer("PEER_X_MISSING"));
     }
 }
