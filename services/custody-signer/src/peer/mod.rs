@@ -291,6 +291,9 @@ impl PeerDaemonState {
         let sess = map
             .get_mut(&req.session_key)
             .ok_or_else(|| "PEER_SESSION_NOT_FOUND".to_string())?;
+        if self.db.is_key_quarantined(&sess.key_id)? {
+            return Err("CUSTODY_PEER_KEY_QUARANTINED".to_string());
+        }
 
         self.db.record_peer_phase(
             &req.session_key,
@@ -379,6 +382,9 @@ impl PeerDaemonState {
         let sess = map
             .remove(&req.session_key)
             .ok_or_else(|| "PEER_SESSION_NOT_FOUND".to_string())?;
+        if self.db.is_key_quarantined(&sess.key_id)? {
+            return Err("CUSTODY_PEER_KEY_QUARANTINED".to_string());
+        }
 
         self.db.record_peer_phase(
             &req.session_key,
@@ -506,6 +512,9 @@ impl PeerDaemonState {
         let sess = map
             .get_mut(&req.ceremony_id)
             .ok_or_else(|| "PEER_DKG_SESSION_NOT_FOUND".to_string())?;
+        if self.db.is_key_quarantined(&sess.key_id)? {
+            return Err("CUSTODY_PEER_KEY_QUARANTINED".to_string());
+        }
 
         self.db.record_peer_ceremony_phase(
             &req.ceremony_id,
@@ -665,6 +674,9 @@ impl PeerDaemonState {
         let mut sess = map
             .remove(&req.ceremony_id)
             .ok_or_else(|| "PEER_DKG_SESSION_NOT_FOUND".to_string())?;
+        if self.db.is_key_quarantined(&sess.key_id)? {
+            return Err("CUSTODY_PEER_KEY_QUARANTINED".to_string());
+        }
 
         self.db.record_peer_ceremony_phase(
             &req.ceremony_id,
@@ -868,6 +880,9 @@ impl PeerDaemonState {
         let sess = map
             .get_mut(&req.ceremony_id)
             .ok_or_else(|| "PEER_REFRESH_SESSION_NOT_FOUND".to_string())?;
+        if self.db.is_key_quarantined(&sess.key_id)? {
+            return Err("CUSTODY_PEER_KEY_QUARANTINED".to_string());
+        }
 
         self.db.record_peer_ceremony_phase(
             &req.ceremony_id,
@@ -1025,6 +1040,9 @@ impl PeerDaemonState {
         let mut sess = map
             .remove(&req.ceremony_id)
             .ok_or_else(|| "PEER_REFRESH_SESSION_NOT_FOUND".to_string())?;
+        if self.db.is_key_quarantined(&sess.key_id)? {
+            return Err("CUSTODY_PEER_KEY_QUARANTINED".to_string());
+        }
 
         self.db.record_peer_ceremony_phase(
             &req.ceremony_id,
