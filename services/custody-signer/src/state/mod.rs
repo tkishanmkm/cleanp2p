@@ -275,6 +275,8 @@ impl DurableState {
         Ok(())
     }
 
+    // Explicit fields mirror the independently validated gateway intent columns.
+    #[allow(clippy::too_many_arguments)]
     pub fn reserve_gateway_intent(
         &self,
         request_id: &str,
@@ -722,6 +724,8 @@ impl DurableState {
         Ok(count)
     }
 
+    // Explicit fields preserve the audit trail's phase-transition contract.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_peer_phase(
         &self,
         session_key: &str,
@@ -796,6 +800,8 @@ impl DurableState {
 
     /// Atomically persist the incident lock and the complete peer fan-out outbox.
     /// This closes the crash window between locking the gateway key and creating retries.
+    // Each parameter is a distinct immutable incident/outbox field in one transaction.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_gateway_quarantine_with_fanout(
         &self,
         incident_id: &str,
@@ -824,7 +830,7 @@ impl DurableState {
             || digest.len() != 64
             || !digest.bytes().all(|b| b.is_ascii_hexdigit())
             || peer_party_indices.is_empty()
-            || peer_party_indices.iter().any(|p| *p == 0)
+            || peer_party_indices.contains(&0)
         {
             return Err("CUSTODY_GATEWAY_QUARANTINE_INPUT_INVALID".to_string());
         }
@@ -1201,6 +1207,8 @@ impl DurableState {
     /// Permanently lock a key after an authenticated DKLs23 BanCounterparty incident.
     /// Authentication, roster validation, and signature verification must happen before
     /// calling this method. The lock and immutable incident are committed atomically.
+    // Each parameter is a separately validated immutable quarantine evidence field.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_peer_quarantine(
         &self,
         incident_id: &str,
@@ -1295,6 +1303,8 @@ impl DurableState {
         Ok(found.is_some())
     }
 
+    // Explicit fields bind the durable phase transition to one ceremony and key.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_peer_ceremony_phase(
         &self,
         session_key: &str,
