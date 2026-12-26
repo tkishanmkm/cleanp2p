@@ -375,6 +375,7 @@ pub async fn process_gateway_sign(
 
     match state.db.reserve_gateway_intent(
         request_id,
+        &key_id,
         idempotency_key.as_deref(),
         &parsed_req.intent.operation_id,
         &verified_digest,
