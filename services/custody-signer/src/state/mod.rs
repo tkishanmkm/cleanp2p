@@ -475,6 +475,17 @@ impl DurableState {
             .transaction()
             .map_err(|e| format!("CUSTODY_STATE_TX_START_FAILED:{e}"))?;
 
+        // Never persist or return a signed envelope after quarantine has won
+        // the SQLite serialization race against this completion transaction.
+        let quarantined: Option<String> = tx.query_row(
+            "SELECT key_id FROM peer_quarantined_keys WHERE key_id = ?1",
+            params![envelope.key_id.trim()],
+            |row| row.get(0),
+        ).optional().map_err(|e| format!("CUSTODY_PEER_QUARANTINE_QUERY_FAILED:{e}"))?;
+        if quarantined.is_some() {
+            return Err("CUSTODY_GATEWAY_KEY_QUARANTINED".to_string());
+        }
+
         if let Some(idem) = idempotency_key {
             tx.execute(
                 "UPDATE gateway_idempotency SET status = 'SIGNED', envelope_json = ?2 WHERE idempotency_key = ?1",
