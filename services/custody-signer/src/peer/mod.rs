@@ -20,7 +20,6 @@ use dkls23_secp256k1::{
     compute_btc_address, compute_eth_address, compute_tron_address, Party, PublicKeyPackage,
 };
 use ed25519_dalek::{SigningKey, VerifyingKey};
-use sha2::{Digest, Sha256};
 use k256::{AffinePoint, ProjectivePoint, Secp256k1};
 
 use crate::config::{PeerDaemonConfig, TrustedPeerIdentity};
@@ -1123,7 +1122,6 @@ impl PeerDaemonState {
             return Err("PEER_REPAIR_KEY_ID_UNAUTHORIZED".to_string());
         }
         self.ensure_key_not_quarantined(key_id)?;
-        self.ensure_key_not_quarantined(key_id)?;
         let repair_id = hex::decode(req.repair_id_hex.trim())
             .map_err(|_| "PEER_REPAIR_ID_INVALID".to_string())?;
         let target = PartyIndex::new(req.target_party).map_err(|e| e.to_string())?;
@@ -1176,6 +1174,7 @@ impl PeerDaemonState {
         if !self.allowed_key_ids.iter().any(|k| k == key_id) {
             return Err("PEER_REPAIR_KEY_ID_UNAUTHORIZED".to_string());
         }
+        self.ensure_key_not_quarantined(key_id)?;
         let target = PartyIndex::new(self.party_index).map_err(|e| e.to_string())?;
 
         self.db.record_peer_ceremony_phase(
