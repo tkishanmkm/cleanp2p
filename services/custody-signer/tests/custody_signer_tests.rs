@@ -1143,7 +1143,8 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
         &missing_att_body,
         0,
     );
-    let (st, v0) = process_gateway_sign(&gw, None, &hdrs0, missing_att_body.as_bytes(), &mut None).await;
+    let (st, v0) =
+        process_gateway_sign(&gw, None, &hdrs0, missing_att_body.as_bytes(), &mut None).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(v0["error"], "CUSTODY_GATEWAY_POLICY_ATTESTATION_REQUIRED");
 
@@ -1167,7 +1168,8 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
         &forged_body,
         0,
     );
-    let (st, vf) = process_gateway_sign(&gw, None, &hdrs_f, forged_body.as_bytes(), &mut None).await;
+    let (st, vf) =
+        process_gateway_sign(&gw, None, &hdrs_f, forged_body.as_bytes(), &mut None).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(vf["error"]
         .as_str()
@@ -1192,7 +1194,8 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     })
     .unwrap();
     let hdrs_rev = make_signed_headers(hmac_secret, "req-rev-att", None, &digest, &rev_body, 0);
-    let (st, vrev) = process_gateway_sign(&gw, None, &hdrs_rev, rev_body.as_bytes(), &mut None).await;
+    let (st, vrev) =
+        process_gateway_sign(&gw, None, &hdrs_rev, rev_body.as_bytes(), &mut None).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(vrev["error"]
         .as_str()
@@ -1214,7 +1217,8 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     })
     .unwrap();
     let hdrs_self = make_signed_headers(hmac_secret, "req-self-att", None, &digest, &self_body, 0);
-    let (st, vself) = process_gateway_sign(&gw, None, &hdrs_self, self_body.as_bytes(), &mut None).await;
+    let (st, vself) =
+        process_gateway_sign(&gw, None, &hdrs_self, self_body.as_bytes(), &mut None).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(vself["error"]
         .as_str()
@@ -1236,7 +1240,8 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     })
     .unwrap();
     let hdrs_sup = make_signed_headers(hmac_secret, "req-sup-att", None, &digest, &sup_body, 0);
-    let (st, vsup) = process_gateway_sign(&gw, None, &hdrs_sup, sup_body.as_bytes(), &mut None).await;
+    let (st, vsup) =
+        process_gateway_sign(&gw, None, &hdrs_sup, sup_body.as_bytes(), &mut None).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(vsup["error"]
         .as_str()
@@ -1259,7 +1264,8 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     .unwrap();
     let hdrs_expa =
         make_signed_headers(hmac_secret, "req-exp-att", None, &digest, &exp_att_body, 0);
-    let (st, vexpa) = process_gateway_sign(&gw, None, &hdrs_expa, exp_att_body.as_bytes(), &mut None).await;
+    let (st, vexpa) =
+        process_gateway_sign(&gw, None, &hdrs_expa, exp_att_body.as_bytes(), &mut None).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(vexpa["error"]
         .as_str()
@@ -1282,7 +1288,8 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     })
     .unwrap();
     let hdrs_zero = make_signed_headers(hmac_secret, "req-zero-att", None, &digest, &zero_body, 0);
-    let (st, vzero) = process_gateway_sign(&gw, None, &hdrs_zero, zero_body.as_bytes(), &mut None).await;
+    let (st, vzero) =
+        process_gateway_sign(&gw, None, &hdrs_zero, zero_body.as_bytes(), &mut None).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(vzero["error"]
         .as_str()
@@ -1305,7 +1312,8 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     .unwrap();
     let hdrs_kmis =
         make_signed_headers(hmac_secret, "req-kyt-mis", None, &digest, &kyt_mis_body, 0);
-    let (st, vkmis) = process_gateway_sign(&gw, None, &hdrs_kmis, kyt_mis_body.as_bytes(), &mut None).await;
+    let (st, vkmis) =
+        process_gateway_sign(&gw, None, &hdrs_kmis, kyt_mis_body.as_bytes(), &mut None).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(vkmis["error"]
         .as_str()
@@ -1362,14 +1370,16 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
         &req_body,
         0,
     );
-    let (st, body_val) = process_gateway_sign(&gw, None, &good_hdrs, req_body.as_bytes(), &mut None).await;
+    let (st, body_val) =
+        process_gateway_sign(&gw, None, &good_hdrs, req_body.as_bytes(), &mut None).await;
     assert_eq!(st, StatusCode::OK, "expected OK, got: {body_val:?}");
     assert_eq!(body_val["participatingPeers"], serde_json::json!([1, 3]));
     let first_tx_hash = body_val["txHash"].as_str().unwrap().to_string();
     assert!(first_tx_hash.starts_with("0x") && first_tx_hash.len() == 66);
 
     // 4. Request replay -> 409
-    let (st, err_v) = process_gateway_sign(&gw, None, &good_hdrs, req_body.as_bytes(), &mut None).await;
+    let (st, err_v) =
+        process_gateway_sign(&gw, None, &good_hdrs, req_body.as_bytes(), &mut None).await;
     assert_eq!(st, StatusCode::CONFLICT);
     assert_eq!(err_v["error"], "CUSTODY_GATEWAY_REQUEST_REPLAY_DETECTED");
 
@@ -1391,7 +1401,8 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
         &retry_body,
         0,
     );
-    let (st, retry_val) = process_gateway_sign(&gw, None, &retry_hdrs, retry_body.as_bytes(), &mut None).await;
+    let (st, retry_val) =
+        process_gateway_sign(&gw, None, &retry_hdrs, retry_body.as_bytes(), &mut None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(retry_val["txHash"], first_tx_hash);
 
@@ -1482,7 +1493,8 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     })
     .unwrap();
     let sub_hdrs = make_signed_headers(hmac_secret, "req-sub-5", None, &d_sub, &sub_body, 0);
-    let (st, sub_v) = process_gateway_sign(&gw, None, &sub_hdrs, sub_body.as_bytes(), &mut None).await;
+    let (st, sub_v) =
+        process_gateway_sign(&gw, None, &sub_hdrs, sub_body.as_bytes(), &mut None).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(sub_v["error"]
         .as_str()
@@ -1500,7 +1512,8 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     })
     .unwrap();
     let unauth_hdrs = make_signed_headers(hmac_secret, "req-key-6", None, &digest, &unauth_body, 0);
-    let (st, _) = process_gateway_sign(&gw, None, &unauth_hdrs, unauth_body.as_bytes(), &mut None).await;
+    let (st, _) =
+        process_gateway_sign(&gw, None, &unauth_hdrs, unauth_body.as_bytes(), &mut None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 
     // 10. LTC fail-closed block -> 422
@@ -1526,7 +1539,8 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     })
     .unwrap();
     let ltc_hdrs = make_signed_headers(hmac_secret, "req-ltc-7", None, &d_ltc, &ltc_body, 0);
-    let (st, ltc_v) = process_gateway_sign(&gw, None, &ltc_hdrs, ltc_body.as_bytes(), &mut None).await;
+    let (st, ltc_v) =
+        process_gateway_sign(&gw, None, &ltc_hdrs, ltc_body.as_bytes(), &mut None).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(ltc_v["error"]
         .as_str()
@@ -1975,12 +1989,24 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
         0,
     );
 
-    let (st_rogue, _) =
-        process_gateway_sign(&gw, Some(&rogue_cert), &btc_hdrs, btc_body.as_bytes(), &mut None).await;
+    let (st_rogue, _) = process_gateway_sign(
+        &gw,
+        Some(&rogue_cert),
+        &btc_hdrs,
+        btc_body.as_bytes(),
+        &mut None,
+    )
+    .await;
     assert_eq!(st_rogue, StatusCode::FORBIDDEN);
 
-    let (st, res_btc) =
-        process_gateway_sign(&gw, Some(&app_cert), &btc_hdrs, btc_body.as_bytes(), &mut None).await;
+    let (st, res_btc) = process_gateway_sign(
+        &gw,
+        Some(&app_cert),
+        &btc_hdrs,
+        btc_body.as_bytes(),
+        &mut None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "BTC mTLS sign failed: {res_btc:?}");
     assert!(res_btc["txHash"].as_str().unwrap().len() == 64);
 
@@ -2068,8 +2094,14 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
         &tron_body,
         0,
     );
-    let (st, res_tron) =
-        process_gateway_sign(&gw, Some(&app_cert), &tron_hdrs, tron_body.as_bytes(), &mut None).await;
+    let (st, res_tron) = process_gateway_sign(
+        &gw,
+        Some(&app_cert),
+        &tron_hdrs,
+        tron_body.as_bytes(),
+        &mut None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "TRON mTLS sign failed: {res_tron:?}");
     assert_eq!(res_tron["txHash"], tron_txid);
     assert_eq!(res_tron["rawSignedTxHex"].as_str().unwrap().len(), 130);

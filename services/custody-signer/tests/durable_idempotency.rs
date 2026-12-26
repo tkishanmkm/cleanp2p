@@ -44,7 +44,7 @@ fn signed_idempotency_replay_requires_fresh_request_id_and_returns_cached_envelo
 
     let same_request_replay = state.reserve_gateway_intent(
         original_request_id,
-                "wayones-test-key-v1",
+        "wayones-test-key-v1",
         Some(idempotency_key),
         operation_id,
         &digest,
@@ -59,7 +59,7 @@ fn signed_idempotency_replay_requires_fresh_request_id_and_returns_cached_envelo
     let replay = state
         .reserve_gateway_intent(
             replay_request_id,
-                "wayones-test-key-v1",
+            "wayones-test-key-v1",
             Some(idempotency_key),
             operation_id,
             &digest,
@@ -81,7 +81,7 @@ fn signed_idempotency_replay_requires_fresh_request_id_and_returns_cached_envelo
     let changed_digest = "cd".repeat(32);
     let conflict = state.reserve_gateway_intent(
         "11111111-2222-4333-8444-777777777777",
-                "wayones-test-key-v1",
+        "wayones-test-key-v1",
         Some(idempotency_key),
         operation_id,
         &changed_digest,
