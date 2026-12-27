@@ -22,6 +22,8 @@ use dkls23_secp256k1::{
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use k256::{AffinePoint, ProjectivePoint, Secp256k1};
 
+use zeroize::Zeroize;
+
 use crate::config::{PeerDaemonConfig, TrustedPeerIdentity};
 use crate::mpc::{derive_party_for_intent, export_account_extended_pubkey};
 use crate::policy::{
@@ -52,17 +54,78 @@ use crate::transport::{
     RepairTermResponse, VerifiedClientCert, MAX_PEER_MESSAGE_BYTES,
 };
 
-fn remove_key_bound_sessions<T, F>(
+fn remove_key_bound_sessions<T, F, Z>(
     sessions: &mut HashMap<String, T>,
     key_id: &str,
     session_key_id: F,
+    mut zeroize_before_drop: Z,
 ) -> usize
 where
     F: for<'a> Fn(&'a T) -> &'a str,
+    Z: FnMut(&mut T),
 {
     let before = sessions.len();
-    sessions.retain(|_, session| session_key_id(session) != key_id);
+    sessions.retain(|_, session| {
+        let remove = session_key_id(session) == key_id;
+        if remove {
+            zeroize_before_drop(session);
+        }
+        !remove
+    });
     before - sessions.len()
+}
+
+impl ActivePeerDkgSession {
+    fn zeroize_secrets(&mut self) {
+        if let Some(fragment) = self.own_fragment.as_mut() {
+            fragment.zeroize();
+        }
+        self.own_fragment = None;
+        // DkgSession implements Drop and explicitly zeroizes all internal
+        // polynomial, zero-share, derivation and multiplication state.
+        self.dkg.take();
+    }
+}
+
+impl ActivePeerRefreshSession {
+    fn zeroize_secrets(&mut self) {
+        self.refresh_sid.zeroize();
+        if let Some(fragment) = self.own_fragment.as_mut() {
+            fragment.zeroize();
+        }
+        self.own_fragment = None;
+        if let Some(value) = self.correction_value.as_mut() {
+            value.zeroize();
+        }
+        self.correction_value = None;
+        if let Some(kept) = self.zero_kept_2to3.as_mut() {
+            for value in kept.values_mut() {
+                value.seed.zeroize();
+                value.salt.zeroize();
+            }
+            kept.clear();
+        }
+        self.zero_kept_2to3 = None;
+        if let Some(kept) = self.zero_kept_3to4.as_mut() {
+            for value in kept.values_mut() {
+                value.seed.zeroize();
+            }
+            kept.clear();
+        }
+        self.zero_kept_3to4 = None;
+        if let Some(kept) = self.mul_kept_3to4.as_mut() {
+            for value in kept.values_mut() {
+                value.ot_sender.s.zeroize();
+                value.ot_receiver.seed.zeroize();
+                value.nonce.zeroize();
+                value.vec_r.zeroize();
+                value.correlation.zeroize();
+            }
+            kept.clear();
+        }
+        self.mul_kept_3to4 = None;
+        // Party implements Drop and zeroizes its share and OT state.
+    }
 }
 
 struct ActivePeerSigningSession {
@@ -1782,9 +1845,24 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
 
         // Dropping these protocol objects retires their in-memory cryptographic
         // state. Keep sessions for unrelated keys intact.
-        remove_key_bound_sessions(&mut signing_sessions, key_id, |session| &session.key_id);
-        remove_key_bound_sessions(&mut dkg_sessions, key_id, |session| &session.key_id);
-        remove_key_bound_sessions(&mut refresh_sessions, key_id, |session| &session.key_id);
+        remove_key_bound_sessions(
+            &mut signing_sessions,
+            key_id,
+            |session| &session.key_id,
+            |_| {}, // DKLs23 Party, SignData and all kept signing states zeroize on drop.
+        );
+        remove_key_bound_sessions(
+            &mut dkg_sessions,
+            key_id,
+            |session| &session.key_id,
+            ActivePeerDkgSession::zeroize_secrets,
+        );
+        remove_key_bound_sessions(
+            &mut refresh_sessions,
+            key_id,
+            |session| &session.key_id,
+            ActivePeerRefreshSession::zeroize_secrets,
+        );
 
         Ok(Json(PeerQuarantineResponse {
             incident_id: req.incident_id.trim().to_string(),
@@ -2007,6 +2085,7 @@ mod dkls23_abort_transport_tests {
 mod quarantine_session_cleanup_tests {
     use super::remove_key_bound_sessions;
     use std::collections::HashMap;
+    use zeroize::Zeroize;
 
     struct FakeSession {
         key_id: String,
@@ -2039,7 +2118,12 @@ mod quarantine_session_cleanup_tests {
             ),
         ]);
 
-        let removed = remove_key_bound_sessions(&mut sessions, "key-a", |session| &session.key_id);
+        let removed = remove_key_bound_sessions(
+            &mut sessions,
+            "key-a",
+            |session| &session.key_id,
+            |session| session.secret_marker.zeroize(),
+        );
 
         assert_eq!(removed, 2);
         assert_eq!(sessions.len(), 1);

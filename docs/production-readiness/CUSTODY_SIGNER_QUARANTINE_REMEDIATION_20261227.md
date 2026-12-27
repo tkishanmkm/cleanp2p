@@ -1,4 +1,4 @@
-# Custody Signer Quarantine Remediation — 2026-12-27
+# Custody Signer Quarantine Remediation - 2026-12-27
 
 ## Scope
 
@@ -10,17 +10,18 @@ This remediation closes the peer-side quarantine cleanup gap in the PR #119 cust
 - The peer quarantine handler obtains the exclusive operation gate, then acquires all three in-memory session-map mutexes before committing durable quarantine. A poisoned map mutex therefore causes a fail-closed response before the database is changed or an acknowledgement is emitted.
 - After the durable transaction succeeds, the handler removes matching signing, DKG, and refresh sessions by each session's `key_id`; unrelated keys remain resident. The peer returns `locked: true` only after these removals.
 - Session cleanup is factored through `remove_key_bound_sessions` and covered by a regression test.
+- Before map removal, DKG own-fragment scalars are explicitly zeroized and the pinned DKLs23 `DkgSession` is dropped through its `Zeroize`/`Drop` implementation. Refresh own-fragment/correction scalars, refresh session ID, zero-share seeds/salts and multiplication OT seed/nonce/vector/correlation state are explicitly zeroized. Signing `Party`, `SignData` and kept signing state use the pinned DKLs23 zeroize-on-drop implementations.
 
 ## Verification on Windows workstation
 
-- `cargo test --locked`: 34 passed, 0 failed after final helper extraction (22 unit, 11 integration, 1 durable-idempotency test; full run 237.60s).
+- `cargo test --locked`: 34 passed, 0 failed after final helper extraction (22 unit, 11 integration, 1 durable-idempotency test; full run 249.25s).
 - `cargo test --locked quarantine_cleanup_removes_only_sessions_for_the_locked_key -- --nocapture`: 1 passed after helper extraction.
 - `cargo test --locked peer_quarantine_atomically_retires_started_sessions_for_only_the_locked_key -- --nocapture`: 1 passed.
 - `cargo clippy --locked --all-targets -- -D warnings`: passed after final helper extraction.
 - `cargo fmt --check`: passed.
 - `git diff --check`: passed.
 
-## Production status — NOT APPROVED
+## Production status - NOT APPROVED
 
 The peer daemon deliberately refuses production startup with `CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED`. `ShareKeyProtectionMode::ExternalKmsOrHsmUnprovisioned` is a fail-closed placeholder; there is no implemented hardware HSM or managed KMS provider that can unwrap peer share KEKs. Do not remove this guard or substitute file/environment KEKs.
 
@@ -33,4 +34,4 @@ Still required before mainnet custody:
 5. Complete Supabase migration/source reconciliation, legacy wallet/address/UTXO balance reconciliation, external cryptographic/penetration audit, and KYT approval.
 6. Verify backups, key rotation, incident response, monitoring, restore and failover procedures.
 
-No production secrets were read, generated, or changed. The verified remediation was committed as `b07c43aedd7d73f5a6c6f103e221e998aa5176c4` and pushed to the PR #119 branch. No deployment or funds movement was performed.
+No production secrets were read, generated, or changed. The durable quarantine remediation was committed and pushed to PR #119 before this final explicit-zeroization refinement. The final refinement is staged locally pending its commit and push. No deployment or funds movement was performed.
