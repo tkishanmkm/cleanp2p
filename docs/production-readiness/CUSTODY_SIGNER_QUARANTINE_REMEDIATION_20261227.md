@@ -34,4 +34,4 @@ Still required before mainnet custody:
 5. Complete Supabase migration/source reconciliation, legacy wallet/address/UTXO balance reconciliation, external cryptographic/penetration audit, and KYT approval.
 6. Verify backups, key rotation, incident response, monitoring, restore and failover procedures.
 
-No production secrets were read, generated, or changed. The durable quarantine remediation was committed and pushed to PR #119 before this final explicit-zeroization refinement. The final refinement is staged locally pending its commit and push. No deployment or funds movement was performed.
+No production secrets were read, generated, or changed. The quarantine retirement commit and explicit secret-zeroization refinement are committed and pushed to PR #119; latest commit: `5babe9738f34c7c7e3254a4bbb759723df5ef76a`. No deployment or funds movement was performed.
