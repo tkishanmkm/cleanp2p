@@ -1280,6 +1280,22 @@ impl DurableState {
         )
         .map_err(|e| format!("CUSTODY_PEER_QUARANTINE_LOCK_FAILED:{e}"))?;
 
+        // A quarantined key must never resume an interrupted signing or
+        // ceremony session. Retire every started session for this key in the
+        // same transaction as the permanent lock and incident record.
+        tx.execute(
+            "UPDATE peer_seen_sessions SET phase_completed = -1
+             WHERE key_id = ?1 AND phase_completed >= 1",
+            params![key_id],
+        )
+        .map_err(|e| format!("CUSTODY_PEER_QUARANTINE_RETIRE_SIGNING_FAILED:{e}"))?;
+        tx.execute(
+            "UPDATE peer_ceremony_sessions SET phase_completed = -1
+             WHERE key_id = ?1 AND phase_completed >= 1",
+            params![key_id],
+        )
+        .map_err(|e| format!("CUSTODY_PEER_QUARANTINE_RETIRE_CEREMONIES_FAILED:{e}"))?;
+
         tx.commit()
             .map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
         Ok(())
@@ -1445,6 +1461,80 @@ mod quarantine_tests {
             "CUSTODY_PEER_QUARANTINE_INCIDENT_CONFLICT"
         );
         assert!(state.is_key_quarantined("key-main").unwrap());
+    }
+
+    #[test]
+    fn peer_quarantine_atomically_retires_started_sessions_for_only_the_locked_key() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        state
+            .record_peer_phase(
+                "signing-main",
+                1,
+                "key-main",
+                &"a".repeat(64),
+                0,
+                1,
+                "2026-12-27T00:00:00Z",
+            )
+            .unwrap();
+        state
+            .record_peer_ceremony_phase(
+                "dkg-main",
+                "DKG",
+                1,
+                "key-main",
+                0,
+                2,
+                "2026-12-27T00:00:00Z",
+            )
+            .unwrap();
+        state
+            .record_peer_phase(
+                "signing-other",
+                1,
+                "key-other",
+                &"b".repeat(64),
+                0,
+                1,
+                "2026-12-27T00:00:00Z",
+            )
+            .unwrap();
+
+        state
+            .record_peer_quarantine(
+                "incident-retire",
+                "key-main",
+                2,
+                1,
+                "SIGN_PHASE2",
+                &"c".repeat(64),
+                r#"{"kind":"BanCounterparty"}"#,
+                "2026-12-27T00:00:01Z",
+            )
+            .unwrap();
+
+        let conn = state.conn.lock().unwrap();
+        let signing_main: i64 = conn
+            .query_row(
+                "SELECT phase_completed FROM peer_seen_sessions WHERE session_key = 'signing-main'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let ceremony_main: i64 = conn
+            .query_row(
+                "SELECT phase_completed FROM peer_ceremony_sessions WHERE session_key = 'dkg-main'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let signing_other: i64 = conn.query_row(
+            "SELECT phase_completed FROM peer_seen_sessions WHERE session_key = 'signing-other'",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(signing_main, -1);
+        assert_eq!(ceremony_main, -1);
+        assert_eq!(signing_other, 1);
     }
 
     #[test]

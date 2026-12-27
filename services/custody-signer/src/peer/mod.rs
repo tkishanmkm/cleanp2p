@@ -52,6 +52,19 @@ use crate::transport::{
     RepairTermResponse, VerifiedClientCert, MAX_PEER_MESSAGE_BYTES,
 };
 
+fn remove_key_bound_sessions<T, F>(
+    sessions: &mut HashMap<String, T>,
+    key_id: &str,
+    session_key_id: F,
+) -> usize
+where
+    F: for<'a> Fn(&'a T) -> &'a str,
+{
+    let before = sessions.len();
+    sessions.retain(|_, session| session_key_id(session) != key_id);
+    before - sessions.len()
+}
+
 struct ActivePeerSigningSession {
     party: Party,
     data: SignData,
@@ -1731,6 +1744,29 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
             )
         })?;
 
+        // Acquire every session map before committing the durable quarantine.
+        // If any mutex is poisoned, fail without acknowledging or changing DB
+        // state. The writer gate prevents protocol handlers from racing these
+        // removals.
+        let mut signing_sessions = st.sessions.lock().map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error":"PEER_SIGNING_SESSION_MAP_POISONED"})),
+            )
+        })?;
+        let mut dkg_sessions = st.dkg_sessions.lock().map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error":"PEER_DKG_SESSION_MAP_POISONED"})),
+            )
+        })?;
+        let mut refresh_sessions = st.refresh_sessions.lock().map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error":"PEER_REFRESH_SESSION_MAP_POISONED"})),
+            )
+        })?;
+
         st.db
             .record_peer_quarantine(
                 req.incident_id.trim(),
@@ -1743,6 +1779,12 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
                 &chrono::Utc::now().to_rfc3339(),
             )
             .map_err(|e| (StatusCode::CONFLICT, Json(serde_json::json!({"error":e}))))?;
+
+        // Dropping these protocol objects retires their in-memory cryptographic
+        // state. Keep sessions for unrelated keys intact.
+        remove_key_bound_sessions(&mut signing_sessions, key_id, |session| &session.key_id);
+        remove_key_bound_sessions(&mut dkg_sessions, key_id, |session| &session.key_id);
+        remove_key_bound_sessions(&mut refresh_sessions, key_id, |session| &session.key_id);
 
         Ok(Json(PeerQuarantineResponse {
             incident_id: req.incident_id.trim().to_string(),
@@ -1958,5 +2000,50 @@ mod dkls23_abort_transport_tests {
             decoded.kind,
             AbortKind::BanCounterparty(index) if index == counterparty
         ));
+    }
+}
+
+#[cfg(test)]
+mod quarantine_session_cleanup_tests {
+    use super::remove_key_bound_sessions;
+    use std::collections::HashMap;
+
+    struct FakeSession {
+        key_id: String,
+        secret_marker: Vec<u8>,
+    }
+
+    #[test]
+    fn quarantine_cleanup_removes_only_sessions_for_the_locked_key() {
+        let mut sessions = HashMap::from([
+            (
+                "sign-1".to_string(),
+                FakeSession {
+                    key_id: "key-a".to_string(),
+                    secret_marker: vec![1],
+                },
+            ),
+            (
+                "dkg-1".to_string(),
+                FakeSession {
+                    key_id: "key-a".to_string(),
+                    secret_marker: vec![2],
+                },
+            ),
+            (
+                "refresh-1".to_string(),
+                FakeSession {
+                    key_id: "key-b".to_string(),
+                    secret_marker: vec![3],
+                },
+            ),
+        ]);
+
+        let removed = remove_key_bound_sessions(&mut sessions, "key-a", |session| &session.key_id);
+
+        assert_eq!(removed, 2);
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions.get("refresh-1").unwrap().key_id, "key-b");
+        assert_eq!(sessions.get("refresh-1").unwrap().secret_marker, vec![3]);
     }
 }
