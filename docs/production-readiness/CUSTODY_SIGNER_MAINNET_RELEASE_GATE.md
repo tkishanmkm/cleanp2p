@@ -1,6 +1,6 @@
-# WAYONES Production Custody Signer â€” Mainnet Release Gate Register
+# WAYONES Production Custody Signer — Mainnet Release Gate Register
 
-**Overall Status:** **SOFTWARE IMPLEMENTATION COMPLETE â€” MAINNET CUSTODY NOT YET APPROVED. OWNER-SIDE PEER PROVISIONING AND KEY CEREMONY REMAIN REQUIRED.**
+**Overall Status:** **SOFTWARE IMPLEMENTATION COMPLETE — MAINNET CUSTODY NOT YET APPROVED. OWNER-SIDE PEER PROVISIONING AND KEY CEREMONY REMAIN REQUIRED.**
 
 | Gate | Requirement | Status | Evidence / Remaining Action |
 |---|---|---|---|
@@ -17,4 +17,4 @@
 | **Gate K** | Legacy Vault private-key / mnemonic migration & balance inventory before deletion | **OWNER ACTION REQUIRED** | Legacy keys must remain intact until reconciliation + threshold sweep completes. |
 | **Gate L** | Independent third-party security review of `wayones-custody-signer` + pinned `DKLs23 v0.6.2` | **EXTERNAL AUDIT PENDING** | No external cryptography audit exists yet on `0xCarbon/DKLs23 v0.6.2`. |
 
-| **Gate M** | Peer quarantine must atomically retire durable signing/ceremony records and remove matching in-memory signing/DKG/refresh sessions before acknowledgement | **CODE COMPLETE (LOCAL VERIFIED)** | CUSTODY_SIGNER_QUARANTINE_REMEDIATION_20261227.md; full suite 34/34 passed after final helper extraction; Clippy, formatting and diff checks passed. |
+| **Gate M** | Peer quarantine atomically retires durable signing/ceremony records and removes matching in-memory signing/DKG/refresh sessions before acknowledgement | **CODE COMPLETE (LOCAL VERIFIED)** | See CUSTODY_SIGNER_QUARANTINE_REMEDIATION_20261227.md; 34/34 Rust tests, Clippy, formatting, and release build passed. |

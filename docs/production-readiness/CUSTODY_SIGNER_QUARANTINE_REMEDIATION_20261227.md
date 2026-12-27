@@ -33,4 +33,4 @@ Still required before mainnet custody:
 5. Complete Supabase migration/source reconciliation, legacy wallet/address/UTXO balance reconciliation, external cryptographic/penetration audit, and KYT approval.
 6. Verify backups, key rotation, incident response, monitoring, restore and failover procedures.
 
-No production secrets were read, generated, or changed. No deployment, commit, push, or funds movement was performed.
+No production secrets were read, generated, or changed. The verified remediation was committed as `b07c43aedd7d73f5a6c6f103e221e998aa5176c4` and pushed to the PR #119 branch. No deployment or funds movement was performed.
