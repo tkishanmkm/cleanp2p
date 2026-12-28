@@ -50,3 +50,36 @@ jobs:
       - name: Run locked Rust tests
         working-directory: services/custody-signer
         run: cargo test --locked --all-targets
+
+  linux-release:
+    name: Build Linux release binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build all release binaries
+        working-directory: services/custody-signer
+        run: cargo build --locked --release --bins
+
+      - name: Stage and fingerprint release binaries
+        shell: bash
+        working-directory: services/custody-signer
+        run: |
+          set -euo pipefail
+          mkdir -p release-artifacts
+          find target/release -maxdepth 1 -type f -executable -exec cp {} release-artifacts/ \;
+          test -n "$(find release-artifacts -maxdepth 1 -type f -print -quit)"
+          sha256sum release-artifacts/* | tee release-artifacts/SHA256SUMS
+
+      - name: Upload Linux release binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: wayones-custody-signer-linux-x86_64
+          path: services/custody-signer/release-artifacts/*
+          if-no-files-found: error
+          retention-days: 7
