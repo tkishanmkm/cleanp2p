@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::VerifyingKey;
 use subtle::ConstantTimeEq;
@@ -15,6 +16,8 @@ use subtle::ConstantTimeEq;
 use super::{
     AuthenticatedShareKekResponse, ShareKek, ShareKekPurpose, ShareKekRequest, ShareKekResponse,
 };
+
+const MAX_BROKER_CLOCK_SKEW_SECS: u64 = 60;
 
 pub type BrokerFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
 
@@ -151,6 +154,13 @@ pub async fn issue_authenticated_share_kek(
     if max_nonce_lifetime_secs == 0 || max_nonce_lifetime_secs > 900 {
         return Err("CUSTODY_BROKER_NONCE_LIFETIME_INVALID".to_string());
     }
+    let now_unix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| "CUSTODY_BROKER_CLOCK_INVALID".to_string())?
+        .as_secs();
+    if issued_at_unix.abs_diff(now_unix) > MAX_BROKER_CLOCK_SKEW_SECS {
+        return Err("CUSTODY_BROKER_ISSUED_AT_OUT_OF_RANGE".to_string());
+    }
     let expires_at = issued_at_unix
         .checked_add(max_nonce_lifetime_secs)
         .ok_or_else(|| "CUSTODY_BROKER_NONCE_EXPIRY_OVERFLOW".to_string())?;
@@ -256,6 +266,13 @@ mod issue_tests {
     use std::collections::HashSet;
     use std::sync::Mutex;
 
+    fn now_unix() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    }
+
     struct TestBackend;
     impl NonExportableShareKekBackend for TestBackend {
         fn unwrap_share_kek<'a>(&'a self, _request: ShareKekRequest) -> BrokerFuture<'a, ShareKek> {
@@ -308,6 +325,7 @@ mod issue_tests {
         };
         let request = ShareKekRequest::new(2, "wallet-key-2").unwrap();
         let nonce = [7u8; 32];
+        let issued_at = now_unix();
         let signing_key = SigningKey::from_bytes(&[4u8; 32]);
         let verifying_key = signing_key.verifying_key();
         let signer = TestSigner(signing_key);
@@ -325,13 +343,13 @@ mod issue_tests {
             &nonce_store,
             request.clone(),
             nonce,
-            1_800_000_000,
+            issued_at,
             60,
         )
         .await
         .unwrap();
         let dek = response
-            .verify_for(&request, &nonce, 1_800_000_010, 60, &verifying_key)
+            .verify_for(&request, &nonce, issued_at + 10, 60, &verifying_key)
             .unwrap();
         assert_eq!(dek.raw, [9u8; 32]);
 
@@ -344,7 +362,7 @@ mod issue_tests {
             &nonce_store,
             request,
             nonce,
-            1_800_000_001,
+            issued_at + 1,
             60,
         )
         .await;
@@ -352,6 +370,43 @@ mod issue_tests {
             replay.err().as_deref(),
             Some("CUSTODY_BROKER_REPLAY_REJECTED")
         );
+    }
+
+    #[tokio::test]
+    async fn rejects_stale_and_future_issue_times_before_nonce_claim() {
+        let roster = PeerCertificateRoster::new(BTreeMap::from([
+            (1, [1u8; 32]),
+            (2, [2u8; 32]),
+            (3, [3u8; 32]),
+        ]))
+        .unwrap();
+        let signer = TestSigner(SigningKey::from_bytes(&[4u8; 32]));
+        let pin =
+            PinnedProviderSignerIdentity::new("test-provider-key-v1", signer.verifying_key_bytes())
+                .unwrap();
+        for issued_at in [now_unix().saturating_sub(61), now_unix() + 61] {
+            let nonce_store = TestNonceStore::default();
+            let result = issue_authenticated_share_kek(
+                &roster,
+                &VerifiedPeerCertificate {
+                    sha256_fingerprint: [2u8; 32],
+                },
+                &TestBackend,
+                &signer,
+                &pin,
+                &nonce_store,
+                ShareKekRequest::new(2, "wallet-key-2").unwrap(),
+                [0xA5u8; 32],
+                issued_at,
+                60,
+            )
+            .await;
+            assert_eq!(
+                result.err().as_deref(),
+                Some("CUSTODY_BROKER_ISSUED_AT_OUT_OF_RANGE")
+            );
+            assert!(nonce_store.0.lock().unwrap().is_empty());
+        }
     }
 
     #[tokio::test]

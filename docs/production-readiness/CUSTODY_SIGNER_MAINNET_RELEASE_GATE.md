@@ -152,3 +152,6 @@ Official references reviewed 2026-12-29:
 - https://developers.cloudflare.com/workers/platform/limits/
 - https://supabase.com/docs/guides/platform/free-project-pausing
 - https://supabase.com/pricing
+## Broker request freshness enforcement
+
+The share-DEK broker now checks its own system clock before claiming a request nonce or invoking the KMS/HSM unwrap backend. The broker rejects `issued_at_unix` values more than 60 seconds in the past or future (`CUSTODY_BROKER_ISSUED_AT_OUT_OF_RANGE`). This prevents a caller-controlled timestamp from extending nonce retention or creating an accepted response with an arbitrary issue time. The clock must be synchronized on every broker host; the freshness check is defense-in-depth, not a substitute for NTP/clock monitoring.
