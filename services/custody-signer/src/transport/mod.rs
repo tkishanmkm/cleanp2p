@@ -875,6 +875,7 @@ impl rustls::client::danger::ServerCertVerifier for SanPinningServerCertVerifier
 
 pub struct HttpPeerTransport {
     clients: BTreeMap<u8, (reqwest::Client, String)>,
+    peer_verify_keys: BTreeMap<u8, VerifyingKey>,
     gateway_signing_key: SigningKey,
 }
 
@@ -891,7 +892,12 @@ impl HttpPeerTransport {
         let gateway_signing_key = parse_ed25519_signing_key(gateway_ed25519_seed_hex)?;
 
         let mut clients = BTreeMap::new();
+        let mut peer_verify_keys = BTreeMap::new();
         for p in peer_configs {
+            let peer_verify_key = parse_ed25519_verifying_key(&p.ed25519_pubkey_hex)?;
+            if peer_verify_keys.insert(p.party_index, peer_verify_key).is_some() {
+                return Err("PEER_TRANSPORT_DUPLICATE_PARTY_INDEX".to_string());
+            }
             let norm_url = p.base_url.trim().trim_end_matches('/').to_string();
             let is_https = norm_url.to_lowercase().starts_with("https://");
             let expected_san = p
@@ -972,6 +978,7 @@ impl HttpPeerTransport {
 
         Ok(Self {
             clients,
+            peer_verify_keys,
             gateway_signing_key,
         })
     }
@@ -983,6 +990,18 @@ impl HttpPeerTransport {
         session_key: &str,
         req: &Req,
     ) -> Result<Resp, String> {
+        self.post_json_with_nonce(party_index, path, session_key, req)
+            .await
+            .map(|(response, _nonce)| response)
+    }
+
+    async fn post_json_with_nonce<Req: Serialize, Resp: for<'de> Deserialize<'de>>(
+        &self,
+        party_index: u8,
+        path: &str,
+        session_key: &str,
+        req: &Req,
+    ) -> Result<(Resp, String), String> {
         let (client, base) = self
             .clients
             .get(&party_index)
@@ -1044,8 +1063,9 @@ impl HttpPeerTransport {
                 err_txt.chars().take(160).collect::<String>()
             ));
         }
-        serde_json::from_slice(&raw_resp)
-            .map_err(|e| format!("PEER_{party_index}_RESPONSE_INVALID:{e}"))
+        let parsed = serde_json::from_slice(&raw_resp)
+            .map_err(|e| format!("PEER_{party_index}_RESPONSE_INVALID:{e}"))?;
+        Ok((parsed, nonce))
     }
 }
 
@@ -1057,8 +1077,34 @@ impl PeerTransport for HttpPeerTransport {
     ) -> BoxFuture<'a, Result<PeerQuarantineResponse, String>> {
         Box::pin(async move {
             let session = req.session_key.clone();
-            self.post_json(party_index, "/peer/quarantine", &session, &req)
-                .await
+            let (ack, request_nonce): (PeerQuarantineResponse, String) = self
+                .post_json_with_nonce(party_index, "/peer/quarantine", &session, &req)
+                .await?;
+            let trusted_key = self
+                .peer_verify_keys
+                .get(&party_index)
+                .ok_or_else(|| format!("PEER_{party_index}_VERIFY_KEY_NOT_CONFIGURED"))?;
+            let expected = PeerQuarantineAckPayload {
+                protocol: "wayones-peer-quarantine-ack-v1".to_string(),
+                incident_id: req.incident_id.clone(),
+                key_id: req.key_id.clone(),
+                incident_digest: req.incident_digest.clone(),
+                party_index,
+                locked: true,
+                request_nonce,
+                session_key: req.session_key.clone(),
+                issued_at: 0,
+            };
+            if !verify_peer_quarantine_ack_bound(
+                trusted_key,
+                &ack,
+                &expected,
+                chrono::Utc::now().timestamp(),
+                30,
+            ) {
+                return Err(format!("PEER_{party_index}_QUARANTINE_ACK_BINDING_INVALID"));
+            }
+            Ok(ack)
         })
     }
 
