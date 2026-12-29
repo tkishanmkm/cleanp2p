@@ -5,7 +5,7 @@ import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export const dynamic = 'force-dynamic';
-export const REGULATORY_DECLARATION_VERSION = 'wayones-kyc-regulatory-2026-12-v1';
+const REGULATORY_DECLARATION_VERSION = 'wayones-kyc-regulatory-2026-12-v1';
 
 async function getAuthenticatedUser() {
   const supabase = await createClient();

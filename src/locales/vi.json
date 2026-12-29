@@ -2301,7 +2301,18 @@
     "releaseEscrowAuthenticatorPrompt": "Nhập mã xác thực gồm 6 chữ số để giải ngân ký quỹ.",
     "adminWithdrawalRejectionReasonPrompt": "Nhập lý do từ chối:",
     "freezing": "Đang đóng băng...",
-    "confirmEmergencyFreeze": "Xác nhận đóng băng khẩn cấp"
+    "confirmEmergencyFreeze": "Xác nhận đóng băng khẩn cấp",
+    "kycRegulatoryDeclarationsTitle": "Tuyên bố theo quy định",
+    "kycRegulatoryDeclarationsIntro": "Vui lòng xác nhận trung thực cả hai nội dung trước khi bắt đầu xác minh danh tính. Các tuyên bố này được lưu kèm phiên bản và dấu thời gian.",
+    "kycRegulatoryDeclarationsShortIntro": "Vui lòng xác nhận trung thực cả hai nội dung trước khi bắt đầu xác minh danh tính.",
+    "kycRegulatoryNonUsResident": "Tôi xác nhận mình không phải là cư dân Hoa Kỳ.",
+    "kycRegulatoryNotPep": "Tôi xác nhận mình không phải là người có ảnh hưởng chính trị (PEP).",
+    "kycRegulatoryWarning": "Không đưa ra tuyên bố không chính xác. Hãy liên hệ bộ phận hỗ trợ nếu bạn chưa rõ các nội dung này áp dụng với mình như thế nào.",
+    "kycRegulatoryRecorded": "Đã ghi nhận các tuyên bố theo quy định.",
+    "sellerReminderSent": "Đã gửi lời nhắc cho người bán về giao dịch này.",
+    "sellerReminderSending": "Đang gửi lời nhắc...",
+    "sellerReminderButton": "Nhắc người bán",
+    "sellerReminderAvailableIn": "Bạn có thể nhắc người bán sau {minutes} phút."
   },
   "depositConfirmation": {
     "txIdInvalid": "Vui lòng nhập mã băm giao dịch hợp lệ.",
@@ -3124,6 +3135,10 @@
     "g_evid_title": "Thu thập chứng cứ an toàn & khiếu nại",
     "g_evid_desc": "How to submit unedited screen recordings, official bank PDFs, UTR hashes, and penalty-free responsibility appeals.",
     "g_rules_title": "Giới hạn 3 lệnh đang mở, tạm khóa & mức sàn 80%",
-    "g_rules_desc": "Exact rules for the 3-trade account limit, offline auto-pause vs verified 3-strike non-response cooldowns, and buyer cancel limits."
+    "g_rules_desc": "Exact rules for the 3-trade account limit, offline auto-pause vs verified 3-strike non-response cooldowns, and buyer cancel limits.",
+    "g_security_title": "Bảo mật tài khoản, đăng nhập và khôi phục",
+    "g_security_desc": "Bảo vệ tài khoản, phương thức xác thực và tùy chọn khôi phục khỏi hành vi giả mạo, lừa đảo và truy cập trái phép.",
+    "g_release_title": "Danh sách kiểm tra thanh toán an toàn và giải ngân ký quỹ",
+    "g_release_desc": "Danh sách thực tế dành cho người mua và người bán để xác nhận khoản thanh toán đã hoàn tất, kiểm tra thông tin người trả tiền và xử lý sai lệch trước khi giải ngân."
   }
 }

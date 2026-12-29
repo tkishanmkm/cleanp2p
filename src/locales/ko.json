@@ -2301,7 +2301,18 @@
     "releaseEscrowAuthenticatorPrompt": "에스크로를 해제하려면 6자리 인증 코드를 입력하세요.",
     "adminWithdrawalRejectionReasonPrompt": "거부 사유를 입력하세요:",
     "freezing": "동결 중...",
-    "confirmEmergencyFreeze": "긴급 동결 확인"
+    "confirmEmergencyFreeze": "긴급 동결 확인",
+    "kycRegulatoryDeclarationsTitle": "규제 관련 확인 사항",
+    "kycRegulatoryDeclarationsIntro": "신원 확인을 시작하기 전에 두 항목이 모두 사실인지 확인해 주세요. 이 확인 내용은 버전 및 타임스탬프와 함께 저장됩니다.",
+    "kycRegulatoryDeclarationsShortIntro": "신원 확인을 시작하기 전에 두 항목이 모두 사실인지 확인해 주세요.",
+    "kycRegulatoryNonUsResident": "저는 미국 거주자가 아님을 확인합니다.",
+    "kycRegulatoryNotPep": "저는 정치적 주요 인물(PEP)이 아님을 확인합니다.",
+    "kycRegulatoryWarning": "사실과 다른 내용을 확인하지 마세요. 해당 문구가 본인에게 어떻게 적용되는지 확실하지 않으면 고객 지원에 문의하세요.",
+    "kycRegulatoryRecorded": "규제 관련 확인 사항이 기록되었습니다.",
+    "sellerReminderSent": "이 거래의 판매자에게 알림을 보냈습니다.",
+    "sellerReminderSending": "알림을 보내는 중...",
+    "sellerReminderButton": "판매자에게 알림",
+    "sellerReminderAvailableIn": "{minutes}분 후 판매자에게 알림을 보낼 수 있습니다."
   },
   "depositConfirmation": {
     "txIdInvalid": "유효한 거래 해시를 입력하세요.",
@@ -3124,6 +3135,10 @@
     "g_evid_title": "증거 수집 및 공식 이의신청 안내",
     "g_evid_desc": "How to submit unedited screen recordings, official bank PDFs, UTR hashes, and penalty-free responsibility appeals.",
     "g_rules_title": "동시 거래 3건 제한 · 무응답 쿨다운 · 80% 완료율",
-    "g_rules_desc": "Exact rules for the 3-trade account limit, offline auto-pause vs verified 3-strike non-response cooldowns, and buyer cancel limits."
+    "g_rules_desc": "Exact rules for the 3-trade account limit, offline auto-pause vs verified 3-strike non-response cooldowns, and buyer cancel limits.",
+    "g_security_title": "계정 보안, 로그인 안전 및 복구",
+    "g_security_desc": "명의 도용, 피싱 및 무단 접근으로부터 계정, 인증 수단과 복구 옵션을 보호하세요.",
+    "g_release_title": "안전한 결제 확인 및 에스크로 해제 체크리스트",
+    "g_release_desc": "결제 완료 확인, 결제자 정보 확인, 해제 전 불일치 해결을 위한 구매자와 판매자용 실용 체크리스트입니다."
   }
 }

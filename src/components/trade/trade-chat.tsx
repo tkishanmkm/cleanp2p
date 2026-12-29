@@ -1606,7 +1606,7 @@ export function TradeChat({
         {hasRemindedSeller ? (
           <div className="flex w-full items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300" role="status" aria-live="polite">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>Seller reminder sent for this trade.</span>
+            <span><LocalizedText value="Seller reminder sent for this trade." /></span>
           </div>
         ) : canRemindSeller ? (
           <Button
@@ -1618,11 +1618,11 @@ export function TradeChat({
             className="w-full justify-center gap-2 border-primary/30 text-primary hover:bg-primary/5"
           >
             {isSendingSellerReminder ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}
-            {isSendingSellerReminder ? 'Sending reminder…' : 'Remind seller'}
+            {isSendingSellerReminder ? <LocalizedText value="Sending reminder..." /> : <LocalizedText value="Remind seller" />}
           </Button>
         ) : isBuyer && tradeStatus === 'paid' && paidAgeMs > 0 && !isDisputed && !isTradeStopped && sellerReminderWaitMs > 0 ? (
           <p className="w-full px-1 text-center text-[11px] text-muted-foreground" role="status">
-            Remind seller will be available in {Math.ceil(sellerReminderWaitMs / 60_000)} minute(s).
+            {t('uiText.sellerReminderAvailableIn', { minutes: Math.ceil(sellerReminderWaitMs / 60_000) })}
           </p>
         ) : null}
         <form onSubmit={handleSendMessage} className="w-full space-y-2">

@@ -350,10 +350,11 @@ test(
         });
         if (!response.ok) {
           const payload = await response.clone().json().catch(() => null) as { error?: unknown } | null;
-          const errorCode = typeof payload?.error === 'string' && /^[A-Z0-9_:-]{1,160}$/.test(payload.error)
-            ? payload.error
+          const errorCode = typeof payload?.error === 'string'
+            ? (/^[A-Z0-9_:-]{1,160}/.exec(payload.error)?.[0] ?? 'UNCLASSIFIED_GATEWAY_REJECTION')
             : 'UNCLASSIFIED_GATEWAY_REJECTION';
           console.error(`[Custody Rust E2E] Gateway rejected request: HTTP ${response.status} ${errorCode}`);
+          console.error("[Custody Rust E2E] Peer process states", JSON.stringify(peerProcs.map((peer, index) => ({ index: index + 1, exitCode: peer.exitCode }))), "gateway", gwProc.exitCode);
         }
         return response;
       };

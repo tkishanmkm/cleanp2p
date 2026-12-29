@@ -482,3 +482,15 @@ mod issue_tests {
         );
     }
 }
+
+/// Durable SQLite-backed replay protection for the share-key broker.
+impl DurableProviderNonceStore for crate::state::DurableState {
+    fn claim(
+        &self,
+        peer_index: u8,
+        nonce: &[u8; 32],
+        expires_at_unix: u64,
+    ) -> Result<bool, String> {
+        self.claim_provider_broker_nonce(peer_index, nonce, expires_at_unix)
+    }
+}

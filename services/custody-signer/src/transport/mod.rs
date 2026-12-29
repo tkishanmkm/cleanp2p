@@ -1043,7 +1043,18 @@ impl HttpPeerTransport {
             .body(body)
             .send()
             .await
-            .map_err(|e| format!("PEER_{party_index}_HTTP_UNAVAILABLE:{e}"))?;
+            .map_err(|e| {
+                let kind = if e.is_timeout() {
+                    "TIMEOUT"
+                } else if e.is_connect() {
+                    "CONNECT"
+                } else if e.is_request() {
+                    "REQUEST"
+                } else {
+                    "TRANSPORT"
+                };
+                format!("PEER_{party_index}_HTTP_UNAVAILABLE:{kind}")
+            })?;
 
         let status = resp.status();
         let raw_resp = resp

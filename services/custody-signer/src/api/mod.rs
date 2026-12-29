@@ -124,15 +124,20 @@ fn generate_quorum_candidates(peer_indices: &[u8], k: usize) -> Vec<Vec<u8>> {
     results
 }
 
-/// Only an explicit in-process missing-peer result is safe for quorum failover.
-/// HTTP/network errors are ambiguous: the remote peer may have received and
-/// processed the request even when the coordinator did not receive its reply.
-fn is_retryable_missing_peer(error: &str) -> bool {
-    error
-        .strip_prefix("PEER_")
-        .and_then(|value| value.strip_suffix("_MISSING"))
-        .and_then(|party| party.parse::<u8>().ok())
-        .is_some_and(|party| party > 0)
+/// Retry only when a peer is known to be absent before an HTTP connection is
+/// established. Timeouts, request/body failures, and protocol aborts are
+/// ambiguous because the peer may already have processed part of the session.
+fn is_retryable_peer_unavailable(error: &str) -> bool {
+    let Some(value) = error.strip_prefix("PEER_") else {
+        return false;
+    };
+    if let Some(party) = value.strip_suffix("_MISSING") {
+        return party.parse::<u8>().is_ok_and(|index| index > 0);
+    }
+    let Some((party, reason)) = value.split_once("_HTTP_UNAVAILABLE:") else {
+        return false;
+    };
+    party.parse::<u8>().is_ok_and(|index| index > 0) && reason == "CONNECT"
 }
 
 fn parse_dkls23_abort_error(error: &str) -> Option<(u8, String, Abort)> {
@@ -859,7 +864,7 @@ pub async fn process_gateway_sign(
                         }
                     } else if last_err.contains("_DKLS23_ABORT:") {
                         last_err = format!("DKLS23_ABORT_UNPARSEABLE_FAIL_CLOSED:{last_err}");
-                    } else if temp_sigs.is_empty() && is_retryable_missing_peer(&last_err) {
+                    } else if temp_sigs.is_empty() && is_retryable_peer_unavailable(&last_err) {
                         // Only retry a quorum when a peer is unavailable before
                         // any signature task has succeeded. Never retry after a
                         // partial multi-input signing session or a protocol abort.
@@ -1150,20 +1155,31 @@ pub async fn serve_router(
 
 #[cfg(test)]
 mod failover_error_tests {
-    use super::is_retryable_missing_peer;
+    use super::is_retryable_peer_unavailable;
 
     #[test]
-    fn retries_only_explicit_missing_peer_errors() {
-        assert!(is_retryable_missing_peer("PEER_2_MISSING"));
-        assert!(is_retryable_missing_peer("PEER_255_MISSING"));
-        assert!(!is_retryable_missing_peer("PEER_0_MISSING"));
-        assert!(!is_retryable_missing_peer(
-            "PEER_2_HTTP_UNAVAILABLE:timeout"
+    fn retries_only_explicit_missing_or_connection_refused_peer_errors() {
+        assert!(is_retryable_peer_unavailable("PEER_2_MISSING"));
+        assert!(is_retryable_peer_unavailable("PEER_255_MISSING"));
+        assert!(!is_retryable_peer_unavailable("PEER_0_MISSING"));
+        assert!(is_retryable_peer_unavailable(
+            "PEER_2_HTTP_UNAVAILABLE:CONNECT"
         ));
-        assert!(!is_retryable_missing_peer("PEER_2_BODY_READ_FAILED:closed"));
-        assert!(!is_retryable_missing_peer("PEER_2_DKLS23_ABORT:{}"));
-        assert!(!is_retryable_missing_peer("PEER_2_NOT_CONFIGURED"));
-        assert!(!is_retryable_missing_peer("PEER_X_MISSING"));
+        assert!(!is_retryable_peer_unavailable(
+            "PEER_2_HTTP_UNAVAILABLE:TIMEOUT"
+        ));
+        assert!(!is_retryable_peer_unavailable(
+            "PEER_2_HTTP_UNAVAILABLE:REQUEST"
+        ));
+        assert!(!is_retryable_peer_unavailable(
+            "PEER_2_HTTP_UNAVAILABLE:TRANSPORT"
+        ));
+        assert!(!is_retryable_peer_unavailable(
+            "PEER_2_BODY_READ_FAILED:closed"
+        ));
+        assert!(!is_retryable_peer_unavailable("PEER_2_DKLS23_ABORT:{}"));
+        assert!(!is_retryable_peer_unavailable("PEER_2_NOT_CONFIGURED"));
+        assert!(!is_retryable_peer_unavailable("PEER_X_MISSING"));
     }
 }
 

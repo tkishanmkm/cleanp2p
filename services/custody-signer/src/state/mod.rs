@@ -124,6 +124,15 @@ impl DurableState {
                 ts_sec INTEGER NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS provider_broker_nonces (
+                peer_index INTEGER NOT NULL CHECK (peer_index BETWEEN 1 AND 3),
+                nonce_hex TEXT NOT NULL,
+                expires_at_unix INTEGER NOT NULL,
+                PRIMARY KEY (peer_index, nonce_hex)
+            );
+            CREATE INDEX IF NOT EXISTS idx_provider_broker_nonce_expiry
+                ON provider_broker_nonces(expires_at_unix);
+
             CREATE TABLE IF NOT EXISTS peer_seen_attestations (
                 attestation_id TEXT PRIMARY KEY,
                 intent_digest TEXT NOT NULL,
@@ -273,6 +282,41 @@ impl DurableState {
         tx.commit()
             .map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
         Ok(())
+    }
+
+    /// Atomically claims a broker nonce and prunes expired claims in the same transaction.
+    pub fn claim_provider_broker_nonce(
+        &self,
+        peer_index: u8,
+        nonce: &[u8; 32],
+        expires_at_unix: u64,
+    ) -> Result<bool, String> {
+        if !(1..=3).contains(&peer_index) || nonce.iter().all(|byte| *byte == 0) {
+            return Err("CUSTODY_BROKER_NONCE_CLAIM_INVALID".to_string());
+        }
+        let expires = i64::try_from(expires_at_unix)
+            .map_err(|_| "CUSTODY_BROKER_NONCE_EXPIRY_INVALID".to_string())?;
+        let now = chrono::Utc::now().timestamp();
+        if expires <= now {
+            return Err("CUSTODY_BROKER_NONCE_EXPIRY_INVALID".to_string());
+        }
+        let nonce_hex = hex::encode(nonce);
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| "CUSTODY_STATE_MUTEX_POISONED".to_string())?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("CUSTODY_STATE_TX_START_FAILED:{e}"))?;
+        tx.execute(
+            "DELETE FROM provider_broker_nonces WHERE expires_at_unix <= unixepoch()",
+            [],
+        )
+        .map_err(|e| format!("CUSTODY_BROKER_NONCE_PRUNE_FAILED:{e}"))?;
+        let inserted = tx.execute("INSERT OR IGNORE INTO provider_broker_nonces (peer_index, nonce_hex, expires_at_unix) VALUES (?1, ?2, ?3)", params![i64::from(peer_index), nonce_hex, expires]).map_err(|e| format!("CUSTODY_BROKER_NONCE_INSERT_FAILED:{e}"))?;
+        tx.commit()
+            .map_err(|e| format!("CUSTODY_STATE_COMMIT_FAILED:{e}"))?;
+        Ok(inserted == 1)
     }
 
     // Explicit fields mirror the independently validated gateway intent columns.
@@ -2253,5 +2297,90 @@ mod gateway_quarantine_sqlite_concurrency_tests {
         assert_eq!(pending[0].incident_id, "incident-sqlite-race");
         assert_eq!(pending[0].pending_party_indices, vec![1, 2, 3]);
         assert!(state_b.is_key_quarantined("key-sqlite-race").unwrap());
+    }
+}
+
+#[cfg(test)]
+mod provider_broker_nonce_durability_tests {
+    use super::DurableState;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn future_expiry() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 120
+    }
+
+    #[test]
+    fn provider_broker_nonce_is_peer_scoped_and_survives_state_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("provider-broker-nonces.sqlite");
+        let nonce = [0x5a; 32];
+        let expiry = future_expiry();
+
+        {
+            let state = DurableState::open(&path).unwrap();
+            assert!(state
+                .claim_provider_broker_nonce(1, &nonce, expiry)
+                .unwrap());
+            assert!(!state
+                .claim_provider_broker_nonce(1, &nonce, expiry)
+                .unwrap());
+            assert!(state
+                .claim_provider_broker_nonce(2, &nonce, expiry)
+                .unwrap());
+        }
+
+        let reopened = DurableState::open(&path).unwrap();
+        assert!(!reopened
+            .claim_provider_broker_nonce(1, &nonce, expiry)
+            .unwrap());
+        assert!(!reopened
+            .claim_provider_broker_nonce(2, &nonce, expiry)
+            .unwrap());
+        assert!(reopened
+            .claim_provider_broker_nonce(3, &nonce, expiry)
+            .unwrap());
+    }
+
+    #[test]
+    fn expired_provider_broker_nonce_can_be_claimed_again() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        let nonce = [0x44; 32];
+        assert!(state
+            .claim_provider_broker_nonce(1, &nonce, future_expiry())
+            .unwrap());
+        {
+            let conn = state.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE provider_broker_nonces SET expires_at_unix = 0 WHERE peer_index = 1",
+                [],
+            )
+            .unwrap();
+        }
+        assert!(state
+            .claim_provider_broker_nonce(1, &nonce, future_expiry())
+            .unwrap());
+    }
+
+    #[test]
+    fn provider_broker_nonce_rejects_invalid_peer_nonce_and_expiry() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        let nonce = [0x33; 32];
+        assert!(state
+            .claim_provider_broker_nonce(0, &nonce, future_expiry())
+            .is_err());
+        assert!(state
+            .claim_provider_broker_nonce(4, &nonce, future_expiry())
+            .is_err());
+        assert!(state
+            .claim_provider_broker_nonce(1, &[0; 32], future_expiry())
+            .is_err());
+        assert!(state.claim_provider_broker_nonce(1, &nonce, 1).is_err());
+        assert!(state
+            .claim_provider_broker_nonce(1, &nonce, u64::MAX)
+            .is_err());
     }
 }
