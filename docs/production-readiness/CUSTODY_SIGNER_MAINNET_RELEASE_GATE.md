@@ -155,3 +155,15 @@ Official references reviewed 2026-12-29:
 ## Broker request freshness enforcement
 
 The share-DEK broker now checks its own system clock before claiming a request nonce or invoking the KMS/HSM unwrap backend. The broker rejects `issued_at_unix` values more than 60 seconds in the past or future (`CUSTODY_BROKER_ISSUED_AT_OUT_OF_RANGE`). This prevents a caller-controlled timestamp from extending nonce retention or creating an accepted response with an arbitrary issue time. The clock must be synchronized on every broker host; the freshness check is defense-in-depth, not a substitute for NTP/clock monitoring.
+
+## Production broker implementation inventory (verified 2026-12-29)
+
+The broker code currently provides policy interfaces and supporting transport/replay primitives, not a deployable production KMS service:
+
+- `NonExportableShareKekBackend` and `ProtectedProviderResponseSigner` are interfaces. Repository search finds test-only implementations; no production KMS/HSM adapter is wired.
+- `issue_authenticated_share_kek` is broker orchestration logic but has no production HTTP handler or service bootstrap calling it.
+- `SqliteProviderNonceStore` is a durable replay store. It does not protect or unwrap share KEKs and must not be confused with a KMS.
+- `HttpsShareKekProvider` is a signer-side mTLS client, not the broker-side KMS implementation.
+- `PeerDaemonConfig::validate` explicitly rejects production startup with `CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED` after checking the other required production settings. The custody signer integration test asserts this fail-closed behavior.
+
+**Release consequence:** the broker server is not deployable for production custody yet. The next implementation boundary is a real managed-HSM/KMS adapter plus protected response-signing adapter, followed by an authenticated service handler, independent peer provisioning, and a production key ceremony. Until then, keep production startup and funds movement disabled. Do not replace this gate with software KEKs or environment-stored private keys.
