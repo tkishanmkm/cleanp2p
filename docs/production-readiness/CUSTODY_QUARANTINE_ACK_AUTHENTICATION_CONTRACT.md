@@ -25,9 +25,9 @@ Required payload fields:
 Envelope fields:
 
 - `payload`: the typed payload above
-- `signature`: lowercase hex Ed25519 signature over the UTF-8 bytes of the canonical payload representation
+- `signature`: lowercase hex Ed25519 signature over the protocol's canonical binary payload bytes
 
-Canonicalization must be deterministic and versioned. Implementations must not sign arbitrary map serialization. Use a fixed field order and explicit length-prefixed or otherwise unambiguous encoding; publish cross-language test vectors before rollout.
+Canonicalization must be deterministic and versioned. Implementations must not sign arbitrary map serialization. The current Rust primitive defines the bytes as the ASCII domain separator `WAYONES-PEER-QUARANTINE-ACK-V1`, followed by the nine payload fields in the exact struct order, each prefixed by a four-byte unsigned big-endian byte length. The fields are protocol, incident ID, key ID, lowercase incident digest, one-byte party index, one-byte boolean (`1` only), request nonce, session key, and signed 64-bit big-endian issued-at seconds. Each field is limited to 4096 bytes. This is a binary protocol ABI, not UTF-8 JSON. Cross-language implementations must reproduce these exact bytes and publish test vectors before rollout.
 
 ## Gateway verification requirements
 
@@ -54,6 +54,7 @@ Existing rows created before this field existed have no trustworthy historical r
 ## Required regression tests
 
 - Valid ACK signature from the configured peer key is accepted.
+- Cross-language canonical-byte test vectors match the Rust implementation byte-for-byte.
 - Wrong peer key, malformed signature, missing signature, and unsupported version are rejected.
 - Incident ID, key ID, digest, party index, session key, or request nonce mismatch is rejected.
 - Expired/future timestamp and replayed request nonce are rejected.
