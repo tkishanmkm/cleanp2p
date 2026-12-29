@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -415,6 +416,145 @@ pub async fn load_validated_share_kek(
         max_age_secs,
         provider_key,
     )
+}
+
+/// Loads every configured custody-key DEK before peer startup. Duplicate or
+/// invalid key IDs fail closed; no partially populated map is returned.
+/// Requests are intentionally sequential to bound provider concurrency and
+/// make startup failure deterministic.
+pub async fn load_validated_share_keks(
+    provider: &dyn ShareKekProvider,
+    peer_index: u8,
+    key_ids: &[String],
+    now_unix: u64,
+    max_age_secs: u64,
+    provider_key: &ed25519_dalek::VerifyingKey,
+) -> Result<BTreeMap<String, ShareKek>, String> {
+    if key_ids.is_empty() {
+        return Err("CUSTODY_SHARE_PROVIDER_KEY_SCOPE_EMPTY".to_string());
+    }
+
+    let mut seen = BTreeSet::new();
+    let mut loaded = BTreeMap::new();
+    for key_id in key_ids {
+        let request = ShareKekRequest::new(peer_index, key_id)?;
+        if !seen.insert(request.key_id.clone()) {
+            return Err("CUSTODY_SHARE_PROVIDER_DUPLICATE_KEY_SCOPE".to_string());
+        }
+        let share_kek = load_validated_share_kek(
+            provider,
+            request.clone(),
+            now_unix,
+            max_age_secs,
+            provider_key,
+        )
+        .await?;
+        loaded.insert(request.key_id, share_kek);
+    }
+    Ok(loaded)
+}
+
+#[cfg(test)]
+mod multi_key_provider_loader_tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    struct TestProvider {
+        signing_key: SigningKey,
+    }
+
+    impl ShareKekProvider for TestProvider {
+        fn load_share_kek<'a>(
+            &'a self,
+            request: ShareKekRequest,
+            request_nonce: [u8; 32],
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = Result<AuthenticatedShareKekResponse, String>>
+                    + Send
+                    + 'a,
+            >,
+        > {
+            Box::pin(async move {
+                let response = ShareKekResponse {
+                    peer_index: request.peer_index,
+                    key_id: request.key_id,
+                    envelope_version: request.envelope_version,
+                    purpose: request.purpose,
+                    share_kek: ShareKek::from_bytes([request.peer_index; 32])?,
+                };
+                let mut authenticated = AuthenticatedShareKekResponse {
+                    response,
+                    issued_at_unix: 10_000,
+                    request_nonce,
+                    signature: [0u8; 64],
+                };
+                authenticated.signature = self
+                    .signing_key
+                    .sign(&authenticated.signing_payload()?)
+                    .to_bytes();
+                Ok(authenticated)
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn loads_exact_peer_scoped_deks_for_every_unique_key() {
+        let provider = TestProvider {
+            signing_key: SigningKey::from_bytes(&[0x42; 32]),
+        };
+        let keys = vec!["wallet-a".to_string(), "wallet-b".to_string()];
+        let loaded = load_validated_share_keks(
+            &provider,
+            2,
+            &keys,
+            10_010,
+            30,
+            &provider.signing_key.verifying_key(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(loaded.len(), 2);
+        assert!(loaded.contains_key("wallet-a"));
+        assert!(loaded.contains_key("wallet-b"));
+    }
+
+    #[tokio::test]
+    async fn rejects_empty_and_duplicate_key_scopes_before_returning_map() {
+        let provider = TestProvider {
+            signing_key: SigningKey::from_bytes(&[0x42; 32]),
+        };
+        let empty: Vec<String> = Vec::new();
+        assert_eq!(
+            load_validated_share_keks(
+                &provider,
+                2,
+                &empty,
+                10_010,
+                30,
+                &provider.signing_key.verifying_key(),
+            )
+            .await
+            .unwrap_err(),
+            "CUSTODY_SHARE_PROVIDER_KEY_SCOPE_EMPTY"
+        );
+
+        let duplicate = vec!["wallet-a".to_string(), "wallet-a".to_string()];
+        assert_eq!(
+            load_validated_share_keks(
+                &provider,
+                2,
+                &duplicate,
+                10_010,
+                30,
+                &provider.signing_key.verifying_key(),
+            )
+            .await
+            .unwrap_err(),
+            "CUSTODY_SHARE_PROVIDER_DUPLICATE_KEY_SCOPE"
+        );
+    }
 }
 
 #[cfg(test)]
