@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 use ed25519_dalek::SigningKey;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::share_store::ShareKeyProtectionMode;
@@ -66,6 +68,71 @@ pub struct PeerEndpointConfig {
     pub ed25519_pubkey_hex: String,
     pub box_pubkey_hex: String,
     pub expected_tls_san: Option<String>,
+}
+
+
+/// Public, non-secret recipient identity pinned into a durable quarantine outbox.
+/// Fingerprints are SHA-256 over decoded public-key bytes, never secret material.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuarantinePeerIdentitySnapshot {
+    pub version: u8,
+    pub party_index: u8,
+    pub normalized_base_url: String,
+    pub ed25519_public_key_sha256: String,
+    pub box_public_key_sha256: String,
+    pub expected_tls_san: Option<String>,
+}
+
+impl QuarantinePeerIdentitySnapshot {
+    pub fn from_endpoint(peer: &PeerEndpointConfig) -> Result<Self, String> {
+        if peer.party_index == 0 {
+            return Err("CUSTODY_QUARANTINE_IDENTITY_PARTY_INDEX_INVALID".to_string());
+        }
+        let parsed = reqwest::Url::parse(peer.base_url.trim())
+            .map_err(|_| "CUSTODY_QUARANTINE_IDENTITY_URL_INVALID".to_string())?;
+        if parsed.query().is_some() || parsed.fragment().is_some()
+            || !parsed.username().is_empty() || parsed.password().is_some()
+        {
+            return Err("CUSTODY_QUARANTINE_IDENTITY_URL_COMPONENT_FORBIDDEN".to_string());
+        }
+        let mut normalized_base_url = parsed.to_string();
+        while normalized_base_url.ends_with('/') {
+            normalized_base_url.pop();
+        }
+        let ed = decode_public_key(&peer.ed25519_pubkey_hex, 32,
+            "CUSTODY_QUARANTINE_IDENTITY_ED25519_INVALID")?;
+        let bx = decode_public_key(&peer.box_pubkey_hex, 33,
+            "CUSTODY_QUARANTINE_IDENTITY_BOX_KEY_INVALID")?;
+        let expected_tls_san = peer.expected_tls_san.as_deref()
+            .map(str::trim).filter(|s| !s.is_empty()).map(str::to_ascii_lowercase);
+        Ok(Self {
+            version: 1,
+            party_index: peer.party_index,
+            normalized_base_url,
+            ed25519_public_key_sha256: hex::encode(Sha256::digest(ed)),
+            box_public_key_sha256: hex::encode(Sha256::digest(bx)),
+            expected_tls_san,
+        })
+    }
+
+    pub fn canonical_json(&self) -> Result<String, String> {
+        serde_json::to_string(self)
+            .map_err(|_| "CUSTODY_QUARANTINE_IDENTITY_SERIALIZE_FAILED".to_string())
+    }
+
+    pub fn digest_hex(&self) -> Result<String, String> {
+        Ok(hex::encode(Sha256::digest(self.canonical_json()?.as_bytes())))
+    }
+}
+
+fn decode_public_key(raw: &str, expected_len: usize, error: &str) -> Result<Vec<u8>, String> {
+    let clean = raw.trim().trim_start_matches("0x").trim_start_matches("0X");
+    let decoded = hex::decode(clean).map_err(|_| error.to_string())?;
+    if decoded.len() != expected_len {
+        return Err(error.to_string());
+    }
+    Ok(decoded)
 }
 
 #[derive(Clone, Debug)]
@@ -405,5 +472,58 @@ impl PeerDaemonConfig {
             );
         }
         Ok(())
+    }
+}
+
+
+#[cfg(test)]
+mod quarantine_identity_snapshot_tests {
+    use super::*;
+
+    fn peer() -> PeerEndpointConfig {
+        PeerEndpointConfig {
+            party_index: 2,
+            base_url: "HTTPS://Peer-Two.Example:443/".to_string(),
+            ed25519_pubkey_hex: "11".repeat(32),
+            box_pubkey_hex: "02".to_string() + &"22".repeat(32),
+            expected_tls_san: Some(" Peer-Two.Example ".to_string()),
+        }
+    }
+
+    #[test]
+    fn snapshot_normalizes_public_identity_and_is_deterministic() {
+        let p = peer();
+        let a = QuarantinePeerIdentitySnapshot::from_endpoint(&p).unwrap();
+        let b = QuarantinePeerIdentitySnapshot::from_endpoint(&p).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.normalized_base_url, "https://peer-two.example");
+        assert_eq!(a.expected_tls_san.as_deref(), Some("peer-two.example"));
+        assert_eq!(a.canonical_json().unwrap(), b.canonical_json().unwrap());
+        assert_eq!(a.digest_hex().unwrap(), b.digest_hex().unwrap());
+    }
+
+    #[test]
+    fn every_recipient_identity_dimension_changes_the_digest() {
+        let original = QuarantinePeerIdentitySnapshot::from_endpoint(&peer()).unwrap();
+        let mut variants = Vec::new();
+        let mut p = peer(); p.base_url = "https://other.example".to_string(); variants.push(p);
+        let mut p = peer(); p.ed25519_pubkey_hex = "12".repeat(32); variants.push(p);
+        let mut p = peer(); p.box_pubkey_hex = "03".to_string() + &"22".repeat(32); variants.push(p);
+        let mut p = peer(); p.expected_tls_san = Some("other.example".to_string()); variants.push(p);
+        let mut p = peer(); p.party_index = 3; variants.push(p);
+        for changed in variants {
+            let snapshot = QuarantinePeerIdentitySnapshot::from_endpoint(&changed).unwrap();
+            assert_ne!(original.digest_hex().unwrap(), snapshot.digest_hex().unwrap());
+        }
+    }
+
+    #[test]
+    fn rejects_ambiguous_or_malformed_recipient_identity() {
+        let mut p = peer(); p.base_url = "https://user:pass@peer-two.example".to_string();
+        assert_eq!(QuarantinePeerIdentitySnapshot::from_endpoint(&p).unwrap_err(),
+            "CUSTODY_QUARANTINE_IDENTITY_URL_COMPONENT_FORBIDDEN");
+        let mut p = peer(); p.ed25519_pubkey_hex = "not-hex".to_string();
+        assert_eq!(QuarantinePeerIdentitySnapshot::from_endpoint(&p).unwrap_err(),
+            "CUSTODY_QUARANTINE_IDENTITY_ED25519_INVALID");
     }
 }
