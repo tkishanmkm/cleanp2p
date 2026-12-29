@@ -16,8 +16,8 @@ mod provider_broker;
 mod provider_nonce_sqlite;
 pub use provider_broker::{
     issue_authenticated_share_kek, BrokerFuture, DurableProviderNonceStore,
-    NonExportableShareKekBackend, PeerCertificateRoster, ProtectedProviderResponseSigner,
-    VerifiedPeerCertificate,
+    NonExportableShareKekBackend, PeerCertificateRoster, PinnedProviderSignerIdentity,
+    ProtectedProviderResponseSigner, VerifiedPeerCertificate,
 };
 pub use provider_nonce_sqlite::SqliteProviderNonceStore;
 

@@ -128,3 +128,10 @@ Implemented `SqliteProviderNonceStore` as a concrete `DurableProviderNonceStore`
 - Local tests verify duplicate rejection across two independent SQLite connections, peer isolation, and invalid/expired claim rejection.
 
 The broker policy layer now has a concrete durable replay-store implementation, but still has no production KMS/HSM unwrap backend, protected response-signing adapter, live mTLS HTTP endpoint, or deployed broker. Do not mistake the SQLite nonce store for key protection.
+
+
+### Protected broker signer identity pin (2026-12-29)
+
+The broker policy now requires an explicit PinnedProviderSignerIdentity containing both a stable signing-key version ID and the corresponding Ed25519 public verification key. Construction rejects malformed IDs and invalid Ed25519 public keys. Before nonce consumption or any DEK unwrap, the broker compares the configured key ID and public-key bytes (constant-time for the key bytes) against the protected signer adapter's reported identity. This prevents a replacement signer from presenting the expected key ID while using a different signing key.
+
+RDC verification on the authorized workstation: all 65 Rust library tests passed; all-target Clippy with warnings denied passed; formatting check and git diff --check passed. The broker signer remains an abstract protected-key interface: no production KMS/HSM signing implementation or live broker deployment exists, so Gate G remains blocked and mainnet signing/sweeps/withdrawals remain disabled.

@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 
+use ed25519_dalek::VerifyingKey;
 use subtle::ConstantTimeEq;
 
 use super::{
@@ -77,8 +78,42 @@ pub trait ProtectedProviderResponseSigner: Send + Sync {
     /// Production callers must pin this identifier alongside the public key used
     /// by peers. It must not be derived from caller-controlled request data.
     fn key_id(&self) -> &str;
+    /// Public Ed25519 verification key corresponding to the protected signing key.
+    fn verifying_key_bytes(&self) -> [u8; 32];
     /// Signs through a non-exportable KMS/HSM handle; never returns private key bytes.
     fn sign_response(&self, payload: &[u8]) -> Result<[u8; 64], String>;
+}
+
+/// Stable broker signing identity pinned by signer peers. Both the key version
+/// and its Ed25519 public key are checked before a nonce is consumed or a DEK
+/// unwrap is attempted.
+pub struct PinnedProviderSignerIdentity {
+    key_id: String,
+    verifying_key: [u8; 32],
+}
+
+impl PinnedProviderSignerIdentity {
+    pub fn new(key_id: impl Into<String>, verifying_key: [u8; 32]) -> Result<Self, String> {
+        let key_id = key_id.into();
+        if key_id.is_empty() || key_id.len() > 128 || key_id.chars().any(char::is_control) {
+            return Err("CUSTODY_BROKER_RESPONSE_SIGNER_PIN_INVALID".to_string());
+        }
+        VerifyingKey::from_bytes(&verifying_key)
+            .map_err(|_| "CUSTODY_BROKER_RESPONSE_SIGNER_PUBLIC_KEY_INVALID".to_string())?;
+        Ok(Self {
+            key_id,
+            verifying_key,
+        })
+    }
+
+    fn authorize(&self, signer: &dyn ProtectedProviderResponseSigner) -> Result<(), String> {
+        if signer.key_id() != self.key_id
+            || !bool::from(self.verifying_key.ct_eq(&signer.verifying_key_bytes()))
+        {
+            return Err("CUSTODY_BROKER_RESPONSE_SIGNER_IDENTITY_MISMATCH".to_string());
+        }
+        Ok(())
+    }
 }
 
 /// Atomic, durable replay store. claim must return true exactly once for a
@@ -97,7 +132,7 @@ pub async fn issue_authenticated_share_kek(
     certificate: &VerifiedPeerCertificate,
     backend: &dyn NonExportableShareKekBackend,
     response_signer: &dyn ProtectedProviderResponseSigner,
-    expected_signer_key_id: &str,
+    signer_pin: &PinnedProviderSignerIdentity,
     nonce_store: &dyn DurableProviderNonceStore,
     request: ShareKekRequest,
     request_nonce: [u8; 32],
@@ -105,13 +140,7 @@ pub async fn issue_authenticated_share_kek(
     max_nonce_lifetime_secs: u64,
 ) -> Result<AuthenticatedShareKekResponse, String> {
     roster.authorize(request.peer_index, certificate)?;
-    if expected_signer_key_id.is_empty()
-        || expected_signer_key_id.len() > 128
-        || expected_signer_key_id.chars().any(char::is_control)
-        || response_signer.key_id() != expected_signer_key_id
-    {
-        return Err("CUSTODY_BROKER_RESPONSE_SIGNER_ID_MISMATCH".to_string());
-    }
+    signer_pin.authorize(response_signer)?;
     let validated_request = ShareKekRequest::new(request.peer_index, &request.key_id)?;
     if validated_request.key_id != request.key_id || request.envelope_version != 1 {
         return Err("CUSTODY_BROKER_REQUEST_SCOPE_INVALID".to_string());
@@ -240,6 +269,10 @@ mod issue_tests {
             "test-provider-key-v1"
         }
 
+        fn verifying_key_bytes(&self) -> [u8; 32] {
+            self.0.verifying_key().to_bytes()
+        }
+
         fn sign_response(&self, payload: &[u8]) -> Result<[u8; 64], String> {
             Ok(self.0.sign(payload).to_bytes())
         }
@@ -278,6 +311,9 @@ mod issue_tests {
         let signing_key = SigningKey::from_bytes(&[4u8; 32]);
         let verifying_key = signing_key.verifying_key();
         let signer = TestSigner(signing_key);
+        let signer_pin =
+            PinnedProviderSignerIdentity::new("test-provider-key-v1", verifying_key.to_bytes())
+                .unwrap();
         let nonce_store = TestNonceStore::default();
 
         let response = issue_authenticated_share_kek(
@@ -285,7 +321,7 @@ mod issue_tests {
             &cert,
             &TestBackend,
             &signer,
-            "test-provider-key-v1",
+            &signer_pin,
             &nonce_store,
             request.clone(),
             nonce,
@@ -304,7 +340,7 @@ mod issue_tests {
             &cert,
             &TestBackend,
             &signer,
-            "test-provider-key-v1",
+            &signer_pin,
             &nonce_store,
             request,
             nonce,
@@ -334,7 +370,13 @@ mod issue_tests {
             },
             &TestBackend,
             &TestSigner(SigningKey::from_bytes(&[5u8; 32])),
-            "unexpected-key-version",
+            &PinnedProviderSignerIdentity::new(
+                "test-provider-key-v1",
+                SigningKey::from_bytes(&[6u8; 32])
+                    .verifying_key()
+                    .to_bytes(),
+            )
+            .unwrap(),
             &nonce_store,
             ShareKekRequest::new(2, "wallet-key-2").unwrap(),
             [6u8; 32],
@@ -344,7 +386,7 @@ mod issue_tests {
         .await;
         assert_eq!(
             result.err().as_deref(),
-            Some("CUSTODY_BROKER_RESPONSE_SIGNER_ID_MISMATCH")
+            Some("CUSTODY_BROKER_RESPONSE_SIGNER_IDENTITY_MISMATCH")
         );
         assert!(nonce_store.0.lock().unwrap().is_empty());
     }
@@ -365,7 +407,13 @@ mod issue_tests {
             &cert,
             &TestBackend,
             &TestSigner(SigningKey::from_bytes(&[5u8; 32])),
-            "test-provider-key-v1",
+            &PinnedProviderSignerIdentity::new(
+                "test-provider-key-v1",
+                SigningKey::from_bytes(&[5u8; 32])
+                    .verifying_key()
+                    .to_bytes(),
+            )
+            .unwrap(),
             &TestNonceStore::default(),
             ShareKekRequest::new(2, "wallet-key-2").unwrap(),
             [6u8; 32],
