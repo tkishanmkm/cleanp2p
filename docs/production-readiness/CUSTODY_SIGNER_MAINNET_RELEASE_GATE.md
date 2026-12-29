@@ -81,3 +81,10 @@ The signer now has a stricter provider interface contract, but **no production p
 - Focused local tests cover valid signatures, wrong provider keys, replayed nonces, stale/future timestamps, tampered DEKs, and random nonce generation.
 
 This is protocol hardening only. No provider adapter, provider-key provisioning, envelope unwrap integration, or startup wiring exists yet. Do not mark Gate G complete. The production HSM/KMS gate remains fail-closed and mainnet signing/sweeps/withdrawals remain disabled until a real, independently administered provider is integrated and verified.
+
+
+## Per-custody-key DEK runtime boundary (2026-12-29)
+
+`PeerDaemonState` now stores a key-scoped map of unwrapped share DEKs rather than one global DEK reused across every custody key. Signing, DKG, refresh, repair, and share-unsealing paths select the DEK by the exact key ID. The new `new_with_share_keks` constructor rejects an empty, missing, or extra key scope. The legacy `new` constructor remains explicitly for local test/development and fans its test DEK across configured keys to preserve existing test harnesses.
+
+This is a runtime boundary/refactor only. The peer startup path does not yet call `ShareKekProvider`, no HTTP/KMS/HSM adapter exists, and no provider identities or wrapped DEKs have been provisioned. Production `PeerDaemonConfig::validate()` still returns `CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED`; this fail-closed behavior was not changed. Local RDC verification after this refactor: the 15-test custody signer integration suite passed; `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `git diff --check` passed. The production provider gate remains blocked.

@@ -176,7 +176,9 @@ pub struct PeerDaemonState {
     pub revoked_attestation_ids: HashSet<String>,
     pub enforce_mtls: bool,
     pub production_mode: bool,
-    pub kek: ShareKek,
+    // A distinct unwrapped DEK is held per custody key. Production providers
+    // must supply this map only after authenticated KMS/HSM unwrap at startup.
+    share_keks: BTreeMap<String, ShareKek>,
     pub db: Arc<DurableState>,
     sessions: Mutex<HashMap<String, ActivePeerSigningSession>>,
     dkg_sessions: Mutex<HashMap<String, ActivePeerDkgSession>>,
@@ -187,11 +189,36 @@ pub struct PeerDaemonState {
 }
 
 impl PeerDaemonState {
+    /// Test/development constructor. It deliberately reuses one local test DEK
+    /// for configured keys; production must use new_with_share_keks with
+    /// independently provisioned, peer/key-scoped DEKs from a real KMS/HSM.
     pub fn new(
         config: &PeerDaemonConfig,
         kek: ShareKek,
         db: Arc<DurableState>,
     ) -> Result<Self, String> {
+        let share_keks = config
+            .allowed_key_ids
+            .iter()
+            .map(|key_id| (key_id.clone(), kek.clone()))
+            .collect();
+        Self::new_with_share_keks(config, share_keks, db)
+    }
+
+    /// Constructs peer state with one validated unwrapped DEK per allowed key.
+    /// Missing, extra, or empty key scopes fail closed.
+    pub fn new_with_share_keks(
+        config: &PeerDaemonConfig,
+        share_keks: BTreeMap<String, ShareKek>,
+        db: Arc<DurableState>,
+    ) -> Result<Self, String> {
+        let allowed: std::collections::BTreeSet<&str> =
+            config.allowed_key_ids.iter().map(String::as_str).collect();
+        let supplied: std::collections::BTreeSet<&str> =
+            share_keks.keys().map(String::as_str).collect();
+        if allowed.is_empty() || allowed != supplied {
+            return Err("CUSTODY_PEER_SHARE_KEK_SCOPE_MISMATCH".to_string());
+        }
         let peer_ed25519_signing_key =
             parse_ed25519_signing_key(&config.peer_ed25519_signing_key_hex.value)?;
         let trusted_gateway_ed25519_vk =
@@ -209,13 +236,19 @@ impl PeerDaemonState {
             revoked_attestation_ids: config.revoked_attestation_ids.clone(),
             enforce_mtls: config.enforce_mtls,
             production_mode: config.production_mode,
-            kek,
+            share_keks,
             db,
             sessions: Mutex::new(HashMap::new()),
             dkg_sessions: Mutex::new(HashMap::new()),
             refresh_sessions: Mutex::new(HashMap::new()),
             operation_gate: RwLock::new(()),
         })
+    }
+
+    fn share_kek_for(&self, key_id: &str) -> Result<&ShareKek, String> {
+        self.share_keks
+            .get(key_id)
+            .ok_or_else(|| "CUSTODY_PEER_SHARE_KEK_KEY_SCOPE_MISSING".to_string())
     }
 
     pub fn share_file_path(&self, key_id: &str) -> PathBuf {
@@ -284,7 +317,12 @@ impl PeerDaemonState {
         )?;
 
         let share_path = self.share_file_path(key_id);
-        let root_party = unseal_party_share(&share_path, self.party_index, key_id, &self.kek)?;
+        let root_party = unseal_party_share(
+            &share_path,
+            self.party_index,
+            key_id,
+            self.share_kek_for(key_id)?,
+        )?;
         let effective_party = derive_party_for_intent(&root_party, &req.intent)?;
 
         let task = reconstruct_chain_signing_task(&req.intent, &effective_party.pk)?;
@@ -872,7 +910,7 @@ impl PeerDaemonState {
         seal_party_share(
             &sess.key_id,
             &party,
-            &self.kek,
+            self.share_kek_for(&sess.key_id)?,
             &self.share_file_path(&sess.key_id),
         )?;
 
@@ -927,7 +965,7 @@ impl PeerDaemonState {
             &self.share_file_path(key_id),
             self.party_index,
             key_id,
-            &self.kek,
+            self.share_kek_for(key_id)?,
         )?;
         let share_count = party.parameters.share_count;
 
@@ -1262,7 +1300,7 @@ impl PeerDaemonState {
         seal_party_share(
             &sess.key_id,
             &new_party,
-            &self.kek,
+            self.share_kek_for(&sess.key_id)?,
             &self.share_file_path(&sess.key_id),
         )?;
 
@@ -1333,7 +1371,7 @@ impl PeerDaemonState {
             &self.share_file_path(key_id),
             self.party_index,
             key_id,
-            &self.kek,
+            self.share_kek_for(key_id)?,
         )?;
         let term = party
             .repair_term(&helpers, target, &repair_id)
@@ -1404,7 +1442,12 @@ impl PeerDaemonState {
         })
         .map_err(|e| format!("PEER_DKLS23_REPAIR_ERROR:REPAIR_ASSEMBLE:{e}"))?;
 
-        seal_party_share(key_id, &hollow, &self.kek, &self.share_file_path(key_id))?;
+        seal_party_share(
+            key_id,
+            &hollow,
+            self.share_kek_for(key_id)?,
+            &self.share_file_path(key_id),
+        )?;
 
         Ok(RepairAssembleResponse {
             party_index: self.party_index,
