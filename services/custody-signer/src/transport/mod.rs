@@ -706,13 +706,7 @@ pub fn verify_peer_quarantine_ack_bound(
         && verify_peer_quarantine_ack(trusted_pubkey, envelope)
 }
 
-pub struct PeerQuarantineResponse {
-    pub incident_id: String,
-    pub key_id: String,
-    pub incident_digest: String,
-    pub party_index: u8,
-    pub locked: bool,
-}
+pub type PeerQuarantineResponse = PeerQuarantineAckEnvelope;
 
 pub fn peer_quarantine_digest(req: &PeerQuarantineRequest) -> Result<String, String> {
     let abort_json = serde_json::to_string(&req.abort)
