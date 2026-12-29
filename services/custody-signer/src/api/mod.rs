@@ -209,11 +209,11 @@ async fn propagate_dkls23_ban(
                 ));
             }
         };
-        if ack.incident_id != req.incident_id
-            || ack.key_id != key_id
-            || ack.incident_digest != req.incident_digest
-            || ack.party_index != peer.party_index
-            || !ack.locked
+        if ack.payload.incident_id != req.incident_id
+            || ack.payload.key_id != key_id
+            || ack.payload.incident_digest != req.incident_digest
+            || ack.payload.party_index != peer.party_index
+            || !ack.payload.locked
         {
             state.db.record_gateway_quarantine_peer_failure(
                 &req.incident_id,
