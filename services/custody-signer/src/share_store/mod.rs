@@ -354,7 +354,48 @@ pub trait ShareKekProvider: Send + Sync {
     fn load_share_kek<'a>(
         &'a self,
         request: ShareKekRequest,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<ShareKek, String>> + Send + 'a>>;
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<ShareKekResponse, String>> + Send + 'a>,
+    >;
+}
+
+/// Provider response metadata is checked locally before the DEK is accepted.
+/// A real adapter must authenticate this metadata (e.g. signed response or
+/// mutually-authenticated channel); echoing caller input alone is not proof.
+pub struct ShareKekResponse {
+    pub peer_index: u8,
+    pub key_id: String,
+    pub envelope_version: u32,
+    pub purpose: ShareKekPurpose,
+    pub share_kek: ShareKek,
+}
+
+impl ShareKekResponse {
+    pub fn validate_for(self, request: &ShareKekRequest) -> Result<ShareKek, String> {
+        if self.peer_index != request.peer_index {
+            return Err("CUSTODY_SHARE_PROVIDER_PEER_MISMATCH".to_string());
+        }
+        if self.key_id != request.key_id {
+            return Err("CUSTODY_SHARE_PROVIDER_KEY_ID_MISMATCH".to_string());
+        }
+        if self.envelope_version != request.envelope_version {
+            return Err("CUSTODY_SHARE_PROVIDER_ENVELOPE_VERSION_MISMATCH".to_string());
+        }
+        if self.purpose != request.purpose {
+            return Err("CUSTODY_SHARE_PROVIDER_PURPOSE_MISMATCH".to_string());
+        }
+        Ok(self.share_kek)
+    }
+}
+
+/// Fetches a peer DEK and enforces response/request binding in one call.
+/// Callers should use this helper rather than validating provider responses ad hoc.
+pub async fn load_validated_share_kek(
+    provider: &dyn ShareKekProvider,
+    request: ShareKekRequest,
+) -> Result<ShareKek, String> {
+    let response = provider.load_share_kek(request.clone()).await?;
+    response.validate_for(&request)
 }
 
 #[cfg(test)]
