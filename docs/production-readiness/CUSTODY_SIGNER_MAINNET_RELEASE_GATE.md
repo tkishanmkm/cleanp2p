@@ -167,3 +167,25 @@ The broker code currently provides policy interfaces and supporting transport/re
 - `PeerDaemonConfig::validate` explicitly rejects production startup with `CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED` after checking the other required production settings. The custody signer integration test asserts this fail-closed behavior.
 
 **Release consequence:** the broker server is not deployable for production custody yet. The next implementation boundary is a real managed-HSM/KMS adapter plus protected response-signing adapter, followed by an authenticated service handler, independent peer provisioning, and a production key ceremony. Until then, keep production startup and funds movement disabled. Do not replace this gate with software KEKs or environment-stored private keys.
+
+
+## Managed HSM free-tier feasibility check (2026-12-29)
+
+A provider review found one technically promising Always Free HSM offer, but it is not usable under the project's explicit no-payment-method constraint:
+
+- **Oracle Cloud Infrastructure Vault:** Oracle documents 20 Always Free HSM-protected key versions per tenancy. OCI Vault supports AES encrypt/decrypt and RSA/ECDSA signing operations, so its API surface is a plausible candidate for a future KEK unwrap and protected response-signing adapter. However, Oracle's India Free Tier FAQ and signup instructions require credit/debit card information for identity/payment verification. Therefore OCI is **not an eligible $0/no-card deployment option** for this project. Do not create duplicate accounts to work around the one-account rule.
+- **AWS KMS:** customer-managed keys cost USD $1 per key per month. The free request allowance does not make customer-managed key storage free, and asymmetric cryptographic operations are excluded from the free request tier. This does not meet the zero-budget requirement.
+- **Google Cloud KMS:** Google requires an active Cloud Billing account to use Cloud KMS. The published Always Free operation allowance is limited to qualifying usage (including Autokey-created key versions); it is not evidence that an HSM-backed custody deployment can be operated without billing setup or any risk of charges. Do not treat it as a verified no-card solution.
+- **Cloudflare Worker Secrets:** Cloudflare documents secrets as values passed to the Worker as environment bindings. They are suitable for application credentials, but are not an API for non-exportable HSM key operations and do not satisfy the broker's KEK unwrap or protected signing requirements.
+
+**Decision:** no reviewed provider is verified to satisfy all three constraints simultaneously: (1) non-exportable managed HSM/KMS operations required by the broker, (2) no payment method or billing commitment, and (3) zero ongoing cost. OCI is the closest technical candidate, but its mandatory card verification excludes it for this deployment. Keep the production KMS/HSM gate closed; do not downgrade to Worker secrets, software-held keys, or a single shared server key.
+
+Official references reviewed 2026-12-29:
+- https://www.oracle.com/in/cloud/free/faq/
+- https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
+- https://docs.oracle.com/en-us/iaas/Content/KeyManagement/Tasks/usingkeys_topic-To_decrypt_data_by_using_your_Vault_master_encryption_key.htm
+- https://docs.oracle.com/en-us/iaas/Content/KeyManagement/Tasks/usingkeys_topic-To_sign_data_by_using_your_Vault_master_encryption_key.htm
+- https://aws.amazon.com/kms/pricing/
+- https://cloud.google.com/kms/pricing
+- https://cloud.google.com/docs/free
+- https://developers.cloudflare.com/workers/configuration/secrets/
