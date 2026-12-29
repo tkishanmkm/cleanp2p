@@ -43,7 +43,8 @@ fn encode_dkls23_abort(phase: &str, abort: Abort) -> String {
 
 use crate::transport::{
     open_p2p_payload, parse_ed25519_signing_key, parse_ed25519_verifying_key,
-    peer_quarantine_digest, seal_p2p_payload, verify_caller_rpc_ed25519,
+    peer_quarantine_digest, seal_p2p_payload, sign_peer_quarantine_ack,
+    verify_caller_rpc_ed25519, PeerQuarantineAckPayload,
     DistributedCeremonyPublicResult, DkgPhase1Request, DkgPhase1Response, DkgPhase2Request,
     DkgPhase2Response, DkgPhase3Request, DkgPhase3Response, DkgPhase4Request,
     PeerQuarantineRequest, PeerQuarantineResponse, PeerRound1Request, PeerRound1Response,
@@ -1729,7 +1730,7 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
         cert_ext: Option<Extension<VerifiedClientCert>>,
         headers: HeaderMap,
         body: Bytes,
-    ) -> Result<Json<PeerQuarantineResponse>, (StatusCode, Json<serde_json::Value>)> {
+    ) -> Result<Json<crate::transport::PeerQuarantineAckEnvelope>, (StatusCode, Json<serde_json::Value>)> {
         let raw = parse_bounded_utf8(&body)?;
         let req: PeerQuarantineRequest = serde_json::from_str(raw).map_err(|e| {
             (
@@ -1740,6 +1741,16 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
         let cert_ref = cert_ext.as_ref().map(|e| &e.0);
         verify_gateway_caller(&st, cert_ref, &headers, &req.session_key, raw)
             .map_err(|(code, message)| (code, Json(serde_json::json!({"error": message}))))?;
+        let request_nonce = headers
+            .get("X-Wayones-Caller-Nonce")
+            .and_then(|value| value.to_str().ok())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({"error":"PEER_QUARANTINE_REQUEST_NONCE_MISSING"})),
+            ))?
+            .to_string();
 
         let key_id = req.key_id.trim();
         if !st.allowed_key_ids.iter().any(|allowed| allowed == key_id) {
@@ -1864,13 +1875,23 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
             ActivePeerRefreshSession::zeroize_secrets,
         );
 
-        Ok(Json(PeerQuarantineResponse {
+        let ack_payload = PeerQuarantineAckPayload {
+            protocol: "wayones-peer-quarantine-ack-v1".to_string(),
             incident_id: req.incident_id.trim().to_string(),
             key_id: key_id.to_string(),
             incident_digest: expected_digest,
             party_index: st.party_index,
             locked: true,
-        }))
+            request_nonce,
+            session_key: req.session_key.clone(),
+            issued_at: chrono::Utc::now().timestamp(),
+        };
+        let envelope = sign_peer_quarantine_ack(&st.peer_ed25519_signing_key, ack_payload)
+            .map_err(|error| (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error":format!("PEER_QUARANTINE_ACK_SIGN_FAILED:{error}")})),
+            ))?;
+        Ok(Json(envelope))
     }
 
     async fn health(State(st): State<Arc<PeerDaemonState>>) -> Json<serde_json::Value> {
