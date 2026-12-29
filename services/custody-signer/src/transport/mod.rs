@@ -677,6 +677,37 @@ pub fn verify_peer_quarantine_ack(
     trusted_pubkey.verify_strict(&bytes, &signature).is_ok()
 }
 
+/// Verify the ACK signature, request bindings and bounded timestamp freshness.
+/// The expected payload is the gateway's per-attempt request binding; issuedAt
+/// is supplied by the peer and checked against now_sec.
+pub fn verify_peer_quarantine_ack_bound(
+    trusted_pubkey: &VerifyingKey,
+    envelope: &PeerQuarantineAckEnvelope,
+    expected: &PeerQuarantineAckPayload,
+    now_sec: i64,
+    max_drift_secs: i64,
+) -> bool {
+    if max_drift_secs < 0 {
+        return false;
+    }
+    let actual = &envelope.payload;
+    let fresh = now_sec
+        .checked_sub(actual.issued_at)
+        .and_then(i64::checked_abs)
+        .is_some_and(|drift| drift <= max_drift_secs);
+    fresh
+        && actual.protocol == expected.protocol
+        && actual.incident_id == expected.incident_id
+        && actual.key_id == expected.key_id
+        && actual.incident_digest.eq_ignore_ascii_case(&expected.incident_digest)
+        && actual.party_index == expected.party_index
+        && actual.locked
+        && expected.locked
+        && actual.request_nonce == expected.request_nonce
+        && actual.session_key == expected.session_key
+        && verify_peer_quarantine_ack(trusted_pubkey, envelope)
+}
+
 pub struct PeerQuarantineResponse {
     pub incident_id: String,
     pub key_id: String,
