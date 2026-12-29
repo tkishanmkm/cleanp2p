@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
@@ -46,6 +47,15 @@ use wayones_custody_signer::transport::{
 };
 
 type HmacSha256 = Hmac<Sha256>;
+
+async fn count_quarantine_http_request(
+    axum::extract::State(counter): axum::extract::State<Arc<AtomicUsize>>,
+    request: axum::http::Request<axum::body::Body>,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    counter.fetch_add(1, Ordering::SeqCst);
+    next.run(request).await
+}
 
 fn test_seed_hex(label: &str) -> String {
     hex::encode(Sha256::digest(label.as_bytes()))
@@ -1277,6 +1287,7 @@ async fn test_gateway_quarantine_restart_retries_http_peers_and_persists_acks_on
     assert_eq!(pending[0].pending_party_indices, vec![1, 2]);
 
     let mut peer_dbs = BTreeMap::new();
+    let mut request_counts = BTreeMap::new();
     for (index, listener) in listeners.into_iter().enumerate() {
         let party_index = (index + 1) as u8;
         let config = PeerDaemonConfig {
@@ -1305,7 +1316,12 @@ async fn test_gateway_quarantine_restart_retries_http_peers_and_persists_acks_on
         let peer_state = Arc::new(
             PeerDaemonState::new(&config, test_kek(0x51 + index as u8), peer_db.clone()).unwrap(),
         );
-        let router = build_peer_router(peer_state);
+        let request_count = Arc::new(AtomicUsize::new(0));
+        let router = build_peer_router(peer_state).layer(axum::middleware::from_fn_with_state(
+            request_count.clone(),
+            count_quarantine_http_request,
+        ));
+        request_counts.insert(party_index, request_count);
         tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
         });
@@ -1346,6 +1362,14 @@ async fn test_gateway_quarantine_restart_retries_http_peers_and_persists_acks_on
         assert!(peer_db.is_key_quarantined(key_id).unwrap());
     }
 
+    for count in request_counts.values() {
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            1,
+            "each peer must receive exactly one quarantine request"
+        );
+    }
+
     // A second pass sees no pending rows and cannot resend already acknowledged
     // quarantine requests after restart/reconciliation.
     reconcile_gateway_quarantine_once(&restarted_gateway).await;
@@ -1354,6 +1378,13 @@ async fn test_gateway_quarantine_restart_retries_http_peers_and_persists_acks_on
         .pending_gateway_quarantine_incidents()
         .unwrap()
         .is_empty());
+    for count in request_counts.values() {
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            1,
+            "acknowledged peers must not be contacted again"
+        );
+    }
 }
 
 #[tokio::test]
