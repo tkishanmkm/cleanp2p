@@ -1677,3 +1677,63 @@ mod strict_mtls_identity_tests {
         assert!(!cert.matches_san("  "));
     }
 }
+
+#[cfg(test)]
+mod quarantine_ack_signature_tests {
+    use super::{
+        peer_quarantine_ack_signing_bytes, sign_peer_quarantine_ack,
+        verify_peer_quarantine_ack, PeerQuarantineAckPayload,
+    };
+    use ed25519_dalek::SigningKey;
+
+    fn payload() -> PeerQuarantineAckPayload {
+        PeerQuarantineAckPayload {
+            protocol: "wayones-peer-quarantine-ack-v1".to_string(),
+            incident_id: "incident-123".to_string(),
+            key_id: "custody-key-1".to_string(),
+            incident_digest: "ab".repeat(32),
+            party_index: 2,
+            locked: true,
+            request_nonce: "nonce-from-request".to_string(),
+            session_key: "incident-123".to_string(),
+            issued_at: 1_798_500_000,
+        }
+    }
+
+    #[test]
+    fn signed_ack_round_trips_and_rejects_tampering() {
+        let signer = SigningKey::from_bytes(&[7u8; 32]);
+        let envelope = sign_peer_quarantine_ack(&signer, payload()).unwrap();
+        assert!(verify_peer_quarantine_ack(&signer.verifying_key(), &envelope));
+
+        let mut tampered = envelope;
+        tampered.payload.party_index = 3;
+        assert!(!verify_peer_quarantine_ack(&signer.verifying_key(), &tampered));
+    }
+
+    #[test]
+    fn signing_bytes_are_deterministic_and_bind_nonce_and_timestamp() {
+        let original = payload();
+        let bytes = peer_quarantine_ack_signing_bytes(&original).unwrap();
+        assert_eq!(bytes, peer_quarantine_ack_signing_bytes(&original).unwrap());
+
+        let mut changed_nonce = original.clone();
+        changed_nonce.request_nonce.push('x');
+        assert_ne!(bytes, peer_quarantine_ack_signing_bytes(&changed_nonce).unwrap());
+
+        let mut changed_time = original;
+        changed_time.issued_at += 1;
+        assert_ne!(bytes, peer_quarantine_ack_signing_bytes(&changed_time).unwrap());
+    }
+
+    #[test]
+    fn unlocked_or_unknown_protocol_ack_is_rejected() {
+        let mut invalid = payload();
+        invalid.locked = false;
+        assert!(peer_quarantine_ack_signing_bytes(&invalid).is_err());
+
+        let mut invalid = payload();
+        invalid.protocol = "wayones-peer-quarantine-ack-v2".to_string();
+        assert!(peer_quarantine_ack_signing_bytes(&invalid).is_err());
+    }
+}
