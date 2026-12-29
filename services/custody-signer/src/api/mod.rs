@@ -401,139 +401,141 @@ pub async fn coordinate_gateway_repair(
     .await
 }
 
-/// Retry durable quarantine fan-outs after startup and periodically thereafter.
+/// Execute one durable quarantine reconciliation pass. Exposed for deterministic
+/// restart/recovery tests; the periodic runner below delegates to this same path.
 /// The persisted request and recipient identity snapshots are the source of truth.
 /// Current configuration must match every saved identity dimension before retrying;
 /// legacy or drifted outboxes are rejected rather than redirected to new peers.
-pub async fn run_gateway_quarantine_reconciler(state: Arc<GatewayAppState>) {
-    loop {
-        match state.db.pending_gateway_quarantine_incidents() {
-            Ok(incidents) => {
-                for incident in incidents {
-                    let outbox: GatewayQuarantineOutboxPayload =
-                        match serde_json::from_str(&incident.payload_json) {
-                            Ok(outbox) => outbox,
-                            Err(_) => {
-                                eprintln!("CUSTODY_QUARANTINE_RECONCILE_INVALID_OR_LEGACY_OUTBOX");
-                                continue;
-                            }
-                        };
-                    let req = outbox.request;
-                    let (reporter_party, banned_party) = match &req.abort.kind {
-                        AbortKind::BanCounterparty(counterparty) => {
-                            (req.abort.index.as_u8(), counterparty.as_u8())
-                        }
-                        AbortKind::Recoverable => {
-                            eprintln!("CUSTODY_QUARANTINE_RECONCILE_NON_BAN_INCIDENT");
+pub async fn reconcile_gateway_quarantine_once(state: &GatewayAppState) {
+    match state.db.pending_gateway_quarantine_incidents() {
+        Ok(incidents) => {
+            for incident in incidents {
+                let outbox: GatewayQuarantineOutboxPayload =
+                    match serde_json::from_str(&incident.payload_json) {
+                        Ok(outbox) => outbox,
+                        Err(_) => {
+                            eprintln!("CUSTODY_QUARANTINE_RECONCILE_INVALID_OR_LEGACY_OUTBOX");
                             continue;
                         }
                     };
-                    let configured: std::collections::HashSet<u8> = state
+                let req = outbox.request;
+                let (reporter_party, banned_party) = match &req.abort.kind {
+                    AbortKind::BanCounterparty(counterparty) => {
+                        (req.abort.index.as_u8(), counterparty.as_u8())
+                    }
+                    AbortKind::Recoverable => {
+                        eprintln!("CUSTODY_QUARANTINE_RECONCILE_NON_BAN_INCIDENT");
+                        continue;
+                    }
+                };
+                let configured: std::collections::HashSet<u8> = state
+                    .config
+                    .peers
+                    .iter()
+                    .map(|peer| peer.party_index)
+                    .collect();
+                let identity_snapshot_matches = quarantine_identity_snapshots_match(
+                    &state.config.peers,
+                    &outbox.peer_identity_snapshots,
+                );
+                let key_locked = state.db.is_key_quarantined(&req.key_id).unwrap_or(false);
+                if req.incident_id != incident.incident_id
+                    || req.key_id.trim().is_empty()
+                    || req.incident_digest != peer_quarantine_digest(&req).unwrap_or_default()
+                    || reporter_party == banned_party
+                    || !configured.contains(&reporter_party)
+                    || !configured.contains(&banned_party)
+                    || !identity_snapshot_matches
+                    || !key_locked
+                {
+                    eprintln!("CUSTODY_QUARANTINE_RECONCILE_OUTBOX_OR_IDENTITY_BINDING_INVALID");
+                    continue;
+                }
+                for party_index in incident.pending_party_indices {
+                    if !state
                         .config
                         .peers
                         .iter()
-                        .map(|peer| peer.party_index)
-                        .collect();
-                    let identity_snapshot_matches = quarantine_identity_snapshots_match(
-                        &state.config.peers,
-                        &outbox.peer_identity_snapshots,
-                    );
-                    let key_locked = state.db.is_key_quarantined(&req.key_id).unwrap_or(false);
-                    if req.incident_id != incident.incident_id
-                        || req.key_id.trim().is_empty()
-                        || req.incident_digest != peer_quarantine_digest(&req).unwrap_or_default()
-                        || reporter_party == banned_party
-                        || !configured.contains(&reporter_party)
-                        || !configured.contains(&banned_party)
-                        || !identity_snapshot_matches
-                        || !key_locked
+                        .any(|p| p.party_index == party_index)
                     {
-                        eprintln!(
-                            "CUSTODY_QUARANTINE_RECONCILE_OUTBOX_OR_IDENTITY_BINDING_INVALID"
-                        );
+                        eprintln!("CUSTODY_QUARANTINE_RECONCILE_PEER_NOT_CONFIGURED");
                         continue;
                     }
-                    for party_index in incident.pending_party_indices {
-                        if !state
-                            .config
-                            .peers
-                            .iter()
-                            .any(|p| p.party_index == party_index)
-                        {
-                            eprintln!("CUSTODY_QUARANTINE_RECONCILE_PEER_NOT_CONFIGURED");
-                            continue;
-                        }
-                        let ack = state.transport.quarantine(party_index, req.clone()).await;
-                        match ack {
-                            Ok(ack) => {
-                                let peer_key = state
-                                    .config
-                                    .peers
-                                    .iter()
-                                    .find(|peer| peer.party_index == party_index)
-                                    .and_then(|peer| {
-                                        parse_ed25519_verifying_key(&peer.ed25519_pubkey_hex).ok()
-                                    });
-                                let now_sec = chrono::Utc::now().timestamp();
-                                let ack_drift = now_sec
-                                    .checked_sub(ack.payload.issued_at)
-                                    .and_then(i64::checked_abs)
-                                    .is_some_and(|drift| {
-                                        drift <= state.config.max_timestamp_drift_secs
-                                    });
-                                let ack_valid = peer_key
-                                    .as_ref()
-                                    .is_some_and(|key| verify_peer_quarantine_ack(key, &ack))
-                                    && ack_drift
-                                    && ack.payload.incident_id == req.incident_id
-                                    && ack.payload.key_id == req.key_id
-                                    && ack
-                                        .payload
-                                        .incident_digest
-                                        .eq_ignore_ascii_case(&req.incident_digest)
-                                    && ack.payload.party_index == party_index
-                                    && ack.payload.session_key == req.session_key
-                                    && !ack.payload.request_nonce.trim().is_empty()
-                                    && ack.payload.locked;
-                                if ack_valid {
-                                    if state
-                                        .db
-                                        .acknowledge_gateway_quarantine_peer(
-                                            &req.incident_id,
-                                            party_index,
-                                            &req.key_id,
-                                            &req.incident_digest,
-                                            &chrono::Utc::now().to_rfc3339(),
-                                        )
-                                        .is_err()
-                                    {
-                                        eprintln!(
-                                            "CUSTODY_QUARANTINE_RECONCILE_ACK_PERSIST_FAILED"
-                                        );
-                                    }
-                                } else {
-                                    let _ = state.db.record_gateway_quarantine_peer_failure(
+                    let ack = state.transport.quarantine(party_index, req.clone()).await;
+                    match ack {
+                        Ok(ack) => {
+                            let peer_key = state
+                                .config
+                                .peers
+                                .iter()
+                                .find(|peer| peer.party_index == party_index)
+                                .and_then(|peer| {
+                                    parse_ed25519_verifying_key(&peer.ed25519_pubkey_hex).ok()
+                                });
+                            let now_sec = chrono::Utc::now().timestamp();
+                            let ack_drift = now_sec
+                                .checked_sub(ack.payload.issued_at)
+                                .and_then(i64::checked_abs)
+                                .is_some_and(|drift| {
+                                    drift <= state.config.max_timestamp_drift_secs
+                                });
+                            let ack_valid = peer_key
+                                .as_ref()
+                                .is_some_and(|key| verify_peer_quarantine_ack(key, &ack))
+                                && ack_drift
+                                && ack.payload.incident_id == req.incident_id
+                                && ack.payload.key_id == req.key_id
+                                && ack
+                                    .payload
+                                    .incident_digest
+                                    .eq_ignore_ascii_case(&req.incident_digest)
+                                && ack.payload.party_index == party_index
+                                && ack.payload.session_key == req.session_key
+                                && !ack.payload.request_nonce.trim().is_empty()
+                                && ack.payload.locked;
+                            if ack_valid {
+                                if state
+                                    .db
+                                    .acknowledge_gateway_quarantine_peer(
                                         &req.incident_id,
                                         party_index,
-                                        "ACK_SIGNATURE_OR_BINDING_INVALID",
+                                        &req.key_id,
+                                        &req.incident_digest,
                                         &chrono::Utc::now().to_rfc3339(),
-                                    );
+                                    )
+                                    .is_err()
+                                {
+                                    eprintln!("CUSTODY_QUARANTINE_RECONCILE_ACK_PERSIST_FAILED");
                                 }
-                            }
-                            Err(_) => {
+                            } else {
                                 let _ = state.db.record_gateway_quarantine_peer_failure(
                                     &req.incident_id,
                                     party_index,
-                                    "PEER_TRANSPORT_UNAVAILABLE",
+                                    "ACK_SIGNATURE_OR_BINDING_INVALID",
                                     &chrono::Utc::now().to_rfc3339(),
                                 );
                             }
                         }
+                        Err(_) => {
+                            let _ = state.db.record_gateway_quarantine_peer_failure(
+                                &req.incident_id,
+                                party_index,
+                                "PEER_TRANSPORT_UNAVAILABLE",
+                                &chrono::Utc::now().to_rfc3339(),
+                            );
+                        }
                     }
                 }
             }
-            Err(_) => eprintln!("CUSTODY_QUARANTINE_RECONCILE_STATE_QUERY_FAILED"),
         }
+        Err(_) => eprintln!("CUSTODY_QUARANTINE_RECONCILE_STATE_QUERY_FAILED"),
+    }
+}
+
+/// Retry durable quarantine fan-outs after startup and periodically thereafter.
+pub async fn run_gateway_quarantine_reconciler(state: Arc<GatewayAppState>) {
+    loop {
+        reconcile_gateway_quarantine_once(&state).await;
         tokio::time::sleep(std::time::Duration::from_secs(30)).await;
     }
 }

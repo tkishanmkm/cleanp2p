@@ -9,9 +9,11 @@ use hmac::{Hmac, KeyInit, Mac};
 use k256::ecdsa::VerifyingKey;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
+use tower::ServiceExt;
 
 use wayones_custody_signer::api::{
-    build_gateway_router, process_gateway_sign, serve_router, GatewayAppState,
+    build_gateway_router, process_gateway_sign, reconcile_gateway_quarantine_once, serve_router,
+    GatewayAppState,
 };
 use wayones_custody_signer::config::{
     ed25519_pubkey_hex_from_seed_hex, secp256k1_pubkey_hex_from_priv_hex, GatewayConfig,
@@ -38,8 +40,9 @@ use wayones_custody_signer::share_store::{
 use wayones_custody_signer::state::DurableState;
 use wayones_custody_signer::transport::{
     coordinate_distributed_dkg, coordinate_distributed_refresh, coordinate_distributed_repair,
-    open_p2p_payload, seal_p2p_payload, sign_caller_rpc_ed25519, HttpPeerTransport,
-    PeerRound1Request, PeerTransport, VerifiedClientCert,
+    open_p2p_payload, peer_quarantine_digest, seal_p2p_payload, sign_caller_rpc_ed25519,
+    verify_peer_quarantine_ack, HttpPeerTransport, PeerQuarantineRequest, PeerRound1Request,
+    PeerTransport, VerifiedClientCert,
 };
 
 type HmacSha256 = Hmac<Sha256>;
@@ -1097,6 +1100,133 @@ async fn test_peer_router_rejects_oversized_payload() {
         .unwrap();
     let resp = router.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn test_peer_http_quarantine_returns_bound_signed_ack_and_rejects_nonce_replay() {
+    use dkls23_core::protocols::{Abort, AbortReason, PartyIndex};
+    use wayones_custody_signer::transport::{
+        parse_ed25519_verifying_key, PeerQuarantineAckEnvelope,
+    };
+
+    let dir = TempDir::new().unwrap();
+    let ids = build_test_identities();
+    let cfg = PeerDaemonConfig {
+        party_index: 1,
+        listen_addr: "127.0.0.1:0".to_string(),
+        peer_ed25519_signing_key_hex: SecretHexString {
+            value: ids.peer_ed_seeds[&1].clone(),
+        },
+        peer_box_privkey_hex: SecretHexString {
+            value: ids.peer_box_privs[&1].clone(),
+        },
+        trusted_gateway_ed25519_pubkey_hex: ids.gw_ed_pub_hex.clone(),
+        expected_gateway_tls_san: None,
+        peer_directory: ids.peer_directory.clone(),
+        trusted_attestor_pubkeys: ids.trusted_attestors.clone(),
+        revoked_attestation_ids: HashSet::new(),
+        share_dir: dir.path().to_path_buf(),
+        allowed_key_ids: vec!["key-http-quarantine".to_string()],
+        state_db_path: dir.path().join("peer-http-quarantine.db"),
+        tls: None,
+        key_protection_mode: ShareKeyProtectionMode::LocalTestFileOrEnv,
+        enforce_mtls: false,
+        production_mode: false,
+    };
+    let db = Arc::new(DurableState::open(&cfg.state_db_path).unwrap());
+    let peer_state = Arc::new(PeerDaemonState::new(&cfg, test_kek(0x31), db.clone()).unwrap());
+    let router = build_peer_router(peer_state);
+
+    let local = PartyIndex::new(1).unwrap();
+    let counterparty = PartyIndex::new(2).unwrap();
+    let abort = Abort::ban(
+        local,
+        counterparty,
+        AbortReason::OtConsistencyCheckFailed { counterparty },
+    );
+    let mut request = PeerQuarantineRequest {
+        incident_id: "incident-http-quarantine-001".to_string(),
+        key_id: "key-http-quarantine".to_string(),
+        phase: "SIGN_PHASE2".to_string(),
+        session_key: "session-http-quarantine-001".to_string(),
+        incident_digest: String::new(),
+        abort,
+    };
+    request.incident_digest = peer_quarantine_digest(&request).unwrap();
+    let raw_body = serde_json::to_string(&request).unwrap();
+    let ts = chrono::Utc::now().timestamp();
+    let nonce = "http-quarantine-nonce-001";
+    let gateway_seed = hex::decode(&ids.gw_ed_seed_hex).unwrap();
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(&gateway_seed);
+    let gateway_signer = SigningKey::from_bytes(&seed);
+    let signature = sign_caller_rpc_ed25519(
+        &gateway_signer,
+        "gateway",
+        1,
+        ts,
+        nonce,
+        &request.session_key,
+        &raw_body,
+    );
+    let make_request = || {
+        axum::http::Request::builder()
+            .method("POST")
+            .uri("/peer/quarantine")
+            .header("content-type", "application/json")
+            .header("X-Wayones-Caller-Role", "gateway")
+            .header("X-Wayones-Caller-Timestamp", ts.to_string())
+            .header("X-Wayones-Caller-Nonce", nonce)
+            .header("X-Wayones-Peer-Session", &request.session_key)
+            .header("X-Wayones-Caller-Ed25519-Sig", &signature)
+            .body(axum::body::Body::from(raw_body.clone()))
+            .unwrap()
+    };
+
+    let response = router.clone().oneshot(make_request()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 16_384)
+        .await
+        .unwrap();
+    let ack: PeerQuarantineAckEnvelope = serde_json::from_slice(&body).unwrap();
+    let peer_key = parse_ed25519_verifying_key(&ids.peer_directory[&1].ed25519_pubkey_hex).unwrap();
+    assert!(verify_peer_quarantine_ack(&peer_key, &ack));
+    assert_eq!(ack.payload.incident_id, request.incident_id);
+    assert_eq!(ack.payload.key_id, request.key_id);
+    assert_eq!(ack.payload.incident_digest, request.incident_digest);
+    assert_eq!(ack.payload.party_index, 1);
+    assert_eq!(ack.payload.request_nonce, nonce);
+    assert_eq!(ack.payload.session_key, request.session_key);
+    assert!(ack.payload.locked);
+    assert!(db.is_key_quarantined(&request.key_id).unwrap());
+
+    let replay = router.oneshot(make_request()).await.unwrap();
+    assert_eq!(replay.status(), StatusCode::CONFLICT);
+    assert!(db.is_key_quarantined(&request.key_id).unwrap());
+}
+#[tokio::test]
+async fn test_gateway_quarantine_single_reconciliation_pass_is_callable_without_periodic_wait() {
+    let dir = TempDir::new().unwrap();
+    let ids = build_test_identities();
+    let key_id = "key-quarantine-reconcile-empty";
+    let (gateway, _) = build_inprocess_gateway(
+        &dir,
+        &ids,
+        key_id,
+        &[test_kek(0x41), test_kek(0x42), test_kek(0x43)],
+        &[],
+        "gateway-reconcile-test-secret-at-least-32-bytes",
+        HashSet::new(),
+    );
+
+    // A single pass is deterministic and returns immediately when there is no
+    // durable work; production still uses the same pass inside its 30s loop.
+    reconcile_gateway_quarantine_once(&gateway).await;
+    assert!(gateway
+        .db
+        .pending_gateway_quarantine_incidents()
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test]
