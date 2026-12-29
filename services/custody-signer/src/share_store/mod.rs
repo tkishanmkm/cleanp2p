@@ -308,3 +308,89 @@ pub fn load_public_key_package(
     }
     Ok(wrapped.package)
 }
+
+/// Immutable identity and purpose binding supplied to an external share-key provider.
+/// A production provider MUST bind all fields into its KMS encryption context / policy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShareKekRequest {
+    pub peer_index: u8,
+    pub key_id: String,
+    pub envelope_version: u32,
+    pub purpose: ShareKekPurpose,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShareKekPurpose {
+    /// Wraps/unlocks this peer's local DKLs23 share envelope only.
+    Dkls23ShareEnvelope,
+}
+
+impl ShareKekRequest {
+    pub fn new(peer_index: u8, key_id: &str) -> Result<Self, String> {
+        let key_id = key_id.trim();
+        if !(1..=3).contains(&peer_index) {
+            return Err("CUSTODY_SHARE_PROVIDER_PEER_INDEX_INVALID".to_string());
+        }
+        if key_id.is_empty() || key_id.len() > 128 || key_id.chars().any(char::is_control) {
+            return Err("CUSTODY_SHARE_PROVIDER_KEY_ID_INVALID".to_string());
+        }
+        Ok(Self {
+            peer_index,
+            key_id: key_id.to_string(),
+            envelope_version: 1,
+            purpose: ShareKekPurpose::Dkls23ShareEnvelope,
+        })
+    }
+}
+
+/// Async boundary for retrieving a peer-scoped data-encryption key (DEK).
+///
+/// Implementations must fail closed on provider outage, authorization mismatch,
+/// stale/replayed response, wrong peer/key/purpose, or malformed key material.
+/// The returned `ShareKek` is the unwrapped DEK and therefore exists in signer
+/// process memory; the provider's KEK must never be returned or exported.
+/// This interface alone is NOT a production KMS implementation or attestation.
+pub trait ShareKekProvider: Send + Sync {
+    fn load_share_kek<'a>(
+        &'a self,
+        request: ShareKekRequest,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<ShareKek, String>> + Send + 'a>>;
+}
+
+#[cfg(test)]
+mod provider_contract_tests {
+    use super::*;
+
+    #[test]
+    fn provider_request_binds_peer_key_version_and_purpose() {
+        let request = ShareKekRequest::new(2, " treasury-key-01 ").unwrap();
+        assert_eq!(request.peer_index, 2);
+        assert_eq!(request.key_id, "treasury-key-01");
+        assert_eq!(request.envelope_version, 1);
+        assert_eq!(request.purpose, ShareKekPurpose::Dkls23ShareEnvelope);
+    }
+
+    #[test]
+    fn provider_request_rejects_invalid_peer_and_key_identifiers() {
+        assert_eq!(
+            ShareKekRequest::new(0, "key").unwrap_err(),
+            "CUSTODY_SHARE_PROVIDER_PEER_INDEX_INVALID"
+        );
+        assert_eq!(
+            ShareKekRequest::new(4, "key").unwrap_err(),
+            "CUSTODY_SHARE_PROVIDER_PEER_INDEX_INVALID"
+        );
+        assert_eq!(
+            ShareKekRequest::new(1, "  ").unwrap_err(),
+            "CUSTODY_SHARE_PROVIDER_KEY_ID_INVALID"
+        );
+        assert_eq!(
+            ShareKekRequest::new(1, &"k".repeat(129)).unwrap_err(),
+            "CUSTODY_SHARE_PROVIDER_KEY_ID_INVALID"
+        );
+        assert_eq!(
+            ShareKekRequest::new(1, &format!("bad{}key", char::from(10))).unwrap_err(),
+            "CUSTODY_SHARE_PROVIDER_KEY_ID_INVALID"
+        );
+    }
+}
