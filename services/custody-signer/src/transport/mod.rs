@@ -614,7 +614,10 @@ pub fn peer_quarantine_ack_signing_bytes(
         || payload.incident_id.trim().is_empty()
         || payload.key_id.trim().is_empty()
         || payload.incident_digest.len() != 64
-        || !payload.incident_digest.bytes().all(|b| b.is_ascii_hexdigit())
+        || !payload
+            .incident_digest
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit())
     {
         return Err("PEER_QUARANTINE_ACK_PAYLOAD_INVALID".to_string());
     }
@@ -697,7 +700,9 @@ pub fn verify_peer_quarantine_ack_bound(
         && actual.protocol == expected.protocol
         && actual.incident_id == expected.incident_id
         && actual.key_id == expected.key_id
-        && actual.incident_digest.eq_ignore_ascii_case(&expected.incident_digest)
+        && actual
+            .incident_digest
+            .eq_ignore_ascii_case(&expected.incident_digest)
         && actual.party_index == expected.party_index
         && actual.locked
         && expected.locked
@@ -895,7 +900,10 @@ impl HttpPeerTransport {
         let mut peer_verify_keys = BTreeMap::new();
         for p in peer_configs {
             let peer_verify_key = parse_ed25519_verifying_key(&p.ed25519_pubkey_hex)?;
-            if peer_verify_keys.insert(p.party_index, peer_verify_key).is_some() {
+            if peer_verify_keys
+                .insert(p.party_index, peer_verify_key)
+                .is_some()
+            {
                 return Err("PEER_TRANSPORT_DUPLICATE_PARTY_INDEX".to_string());
             }
             let norm_url = p.base_url.trim().trim_end_matches('/').to_string();
@@ -1750,8 +1758,8 @@ mod strict_mtls_identity_tests {
 #[cfg(test)]
 mod quarantine_ack_signature_tests {
     use super::{
-        peer_quarantine_ack_signing_bytes, sign_peer_quarantine_ack,
-        verify_peer_quarantine_ack, verify_peer_quarantine_ack_bound, PeerQuarantineAckPayload,
+        peer_quarantine_ack_signing_bytes, sign_peer_quarantine_ack, verify_peer_quarantine_ack,
+        verify_peer_quarantine_ack_bound, PeerQuarantineAckPayload,
     };
     use ed25519_dalek::SigningKey;
 
@@ -1773,11 +1781,17 @@ mod quarantine_ack_signature_tests {
     fn signed_ack_round_trips_and_rejects_tampering() {
         let signer = SigningKey::from_bytes(&[7u8; 32]);
         let envelope = sign_peer_quarantine_ack(&signer, payload()).unwrap();
-        assert!(verify_peer_quarantine_ack(&signer.verifying_key(), &envelope));
+        assert!(verify_peer_quarantine_ack(
+            &signer.verifying_key(),
+            &envelope
+        ));
 
         let mut tampered = envelope;
         tampered.payload.party_index = 3;
-        assert!(!verify_peer_quarantine_ack(&signer.verifying_key(), &tampered));
+        assert!(!verify_peer_quarantine_ack(
+            &signer.verifying_key(),
+            &tampered
+        ));
     }
 
     #[test]
@@ -1788,11 +1802,17 @@ mod quarantine_ack_signature_tests {
 
         let mut changed_nonce = original.clone();
         changed_nonce.request_nonce.push('x');
-        assert_ne!(bytes, peer_quarantine_ack_signing_bytes(&changed_nonce).unwrap());
+        assert_ne!(
+            bytes,
+            peer_quarantine_ack_signing_bytes(&changed_nonce).unwrap()
+        );
 
         let mut changed_time = original;
         changed_time.issued_at += 1;
-        assert_ne!(bytes, peer_quarantine_ack_signing_bytes(&changed_time).unwrap());
+        assert_ne!(
+            bytes,
+            peer_quarantine_ack_signing_bytes(&changed_time).unwrap()
+        );
     }
 
     #[test]
@@ -1801,16 +1821,28 @@ mod quarantine_ack_signature_tests {
         let expected = payload();
         let envelope = sign_peer_quarantine_ack(&signer, expected.clone()).unwrap();
         assert!(verify_peer_quarantine_ack_bound(
-            &signer.verifying_key(), &envelope, &expected, 1_798_500_010, 30
+            &signer.verifying_key(),
+            &envelope,
+            &expected,
+            1_798_500_010,
+            30
         ));
         assert!(!verify_peer_quarantine_ack_bound(
-            &signer.verifying_key(), &envelope, &expected, 1_798_500_031, 30
+            &signer.verifying_key(),
+            &envelope,
+            &expected,
+            1_798_500_031,
+            30
         ));
 
         let mut wrong_attempt = expected;
         wrong_attempt.request_nonce = "different-nonce".to_string();
         assert!(!verify_peer_quarantine_ack_bound(
-            &signer.verifying_key(), &envelope, &wrong_attempt, 1_798_500_010, 30
+            &signer.verifying_key(),
+            &envelope,
+            &wrong_attempt,
+            1_798_500_010,
+            30
         ));
     }
 
