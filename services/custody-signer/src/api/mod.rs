@@ -1234,3 +1234,45 @@ mod quarantine_outbox_identity_binding_tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod gateway_operation_gate_tests {
+    use std::sync::Arc;
+    use tokio::sync::RwLock;
+
+    #[tokio::test]
+    async fn quarantine_writer_excludes_new_signing_readers_until_lock_released() {
+        let gate = Arc::new(RwLock::new(()));
+        let in_flight_signing = gate.clone().read_owned().await;
+
+        let quarantine_gate = gate.clone();
+        let (quarantine_started_tx, quarantine_started_rx) = tokio::sync::oneshot::channel();
+        let quarantine = tokio::spawn(async move {
+            let _ = quarantine_started_tx.send(());
+            let _quarantine_guard = quarantine_gate.write_owned().await;
+        });
+
+        quarantine_started_rx.await.unwrap();
+        tokio::task::yield_now().await;
+        assert!(
+            !quarantine.is_finished(),
+            "quarantine must wait for the in-flight signing operation to release its read permit"
+        );
+
+        drop(in_flight_signing);
+        quarantine.await.unwrap();
+
+        let _quarantine_guard = gate.clone().write_owned().await;
+        let signing_gate = gate.clone();
+        let signing = tokio::spawn(async move {
+            let _signing_guard = signing_gate.read_owned().await;
+        });
+        tokio::task::yield_now().await;
+        assert!(
+            !signing.is_finished(),
+            "new signing operations must remain blocked while quarantine holds the exclusive permit"
+        );
+        drop(_quarantine_guard);
+        signing.await.unwrap();
+    }
+}

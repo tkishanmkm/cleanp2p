@@ -2166,3 +2166,92 @@ mod gateway_quarantine_identity_snapshot_tests {
         assert!(pending[0].payload_json.contains(&"a".repeat(64)));
     }
 }
+
+#[cfg(test)]
+mod gateway_quarantine_sqlite_concurrency_tests {
+    use super::DurableState;
+    use std::sync::{Arc, Barrier};
+
+    fn snapshot(party: u8, byte: u8) -> serde_json::Value {
+        serde_json::json!({
+            "version": 1,
+            "partyIndex": party,
+            "normalizedBaseUrl": format!("https://peer-{party}.example"),
+            "ed25519PublicKeySha256": format!("{:064x}", u64::from(byte)),
+            "boxPublicKeySha256": format!("{:064x}", u64::from(byte) + 100),
+            "expectedTlsSan": format!("peer-{party}.example")
+        })
+    }
+
+    fn payload() -> serde_json::Value {
+        serde_json::json!({
+            "request": {
+                "incidentId": "incident-sqlite-race",
+                "keyId": "key-sqlite-race",
+                "phase": "SIGN_PHASE2",
+                "sessionKey": "incident-sqlite-race",
+                "incidentDigest": "a".repeat(64),
+                "abort": {"kind":"BanCounterparty","index":1}
+            },
+            "peerIdentitySnapshots": {
+                "1": snapshot(1, 11),
+                "2": snapshot(2, 12),
+                "3": snapshot(3, 13)
+            }
+        })
+    }
+
+    fn record(state: &DurableState, payload: &serde_json::Value) -> Result<(), String> {
+        state.record_gateway_quarantine_with_fanout(
+            "incident-sqlite-race",
+            "key-sqlite-race",
+            2,
+            1,
+            "SIGN_PHASE2",
+            &"a".repeat(64),
+            r#"{"kind":"BanCounterparty","index":1}"#,
+            &payload.to_string(),
+            &[1, 2, 3],
+            "2026-12-29T00:00:00Z",
+        )
+    }
+
+    #[test]
+    fn independent_sqlite_connections_concurrently_replay_same_quarantine_atomically() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("quarantine-race.sqlite");
+        let state_a = Arc::new(DurableState::open(&path).unwrap());
+        let state_b = Arc::new(DurableState::open(&path).unwrap());
+        let payload = Arc::new(payload());
+        let barrier = Arc::new(Barrier::new(3));
+
+        let a = {
+            let state = state_a.clone();
+            let payload = payload.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                record(&state, &payload)
+            })
+        };
+        let b = {
+            let state = state_b.clone();
+            let payload = payload.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                record(&state, &payload)
+            })
+        };
+
+        barrier.wait();
+        a.join().unwrap().unwrap();
+        b.join().unwrap().unwrap();
+
+        let pending = state_a.pending_gateway_quarantine_incidents().unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].incident_id, "incident-sqlite-race");
+        assert_eq!(pending[0].pending_party_indices, vec![1, 2, 3]);
+        assert!(state_b.is_key_quarantined("key-sqlite-race").unwrap());
+    }
+}
