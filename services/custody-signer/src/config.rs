@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 use ed25519_dalek::SigningKey;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -72,8 +72,8 @@ pub struct PeerEndpointConfig {
 
 /// Public, non-secret recipient identity pinned into a durable quarantine outbox.
 /// Fingerprints are SHA-256 over decoded public-key bytes, never secret material.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QuarantinePeerIdentitySnapshot {
     pub version: u8,
     pub party_index: u8,
@@ -512,6 +512,14 @@ mod quarantine_identity_snapshot_tests {
         assert_eq!(a.expected_tls_san.as_deref(), Some("peer-two.example"));
         assert_eq!(a.canonical_json().unwrap(), b.canonical_json().unwrap());
         assert_eq!(a.digest_hex().unwrap(), b.digest_hex().unwrap());
+        let decoded: QuarantinePeerIdentitySnapshot =
+            serde_json::from_str(&a.canonical_json().unwrap()).unwrap();
+        assert_eq!(decoded, a);
+        let roster = BTreeMap::from([(a.party_index, a.clone())]);
+        let encoded_roster = serde_json::to_string(&roster).unwrap();
+        let decoded_roster: BTreeMap<u8, QuarantinePeerIdentitySnapshot> =
+            serde_json::from_str(&encoded_roster).unwrap();
+        assert_eq!(decoded_roster, roster);
     }
 
     #[test]

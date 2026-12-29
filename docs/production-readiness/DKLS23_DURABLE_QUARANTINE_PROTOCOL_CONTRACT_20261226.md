@@ -1,7 +1,7 @@
 # DKLs23 Durable Quarantine Protocol Contract
 
-**Status:** implementation in progress; NOT a production approval  
-**Updated:** 2026-12-26  
+**Status:** implementation and local verification advanced; NOT a production approval
+**Updated:** 2026-12-29
 **Applies to:** pinned DKLs23 v0.6.2 at `beb6d3b066f870421e1707a22bd400b735e300d7`
 
 ## Security invariant
@@ -18,16 +18,15 @@ The current branch source contains the following mechanisms. Their presence is n
 2. **Peer quarantine RPC:** a dedicated peer endpoint validates the authenticated gateway identity, request signature, timestamp, nonce replay protection, incident digest, and configured party roster before persisting the lock and acknowledging.
 3. **Peer operation fencing:** peer-wide read/write operation gating is used to drain in-flight peer operations before the quarantine endpoint commits and acknowledges. Durable key checks are present in selected signing/ceremony state transitions and operation entrypoints; full route coverage remains an acceptance requirement.
 4. **Gateway reservation fencing:** gateway intent reservation and completion transactions check the durable key lock. A gateway operation read/write gate drains in-flight signing requests when a BanCounterparty is handled.
-5. **Atomic gateway outbox:** the gateway now writes the incident, permanent key lock, and complete immutable peer fan-out plan in one SQLite transaction. The stored request is bound to incident ID, key ID, and incident digest; retry attempts with a changed roster or payload are rejected.
-6. **Restart reconciliation:** the gateway starts a background reconciler before serving requests. It scans pending outbox incidents immediately and every 30 seconds, validates the stored request binding/digest, contacts only the exact configured party indexes still marked PENDING, checks the returned incident/key/digest/party/locked fields, and persists each acknowledgement. Failures leave the key locked and pending; there is no automatic unlock.
+5. **Atomic gateway outbox and identity pinning:** the gateway writes the incident, permanent key lock, complete peer fan-out plan, and a strict `GatewayQuarantineOutboxPayload` in one SQLite transaction. The payload contains the original request plus a `QuarantinePeerIdentitySnapshot` for every peer: version, party index, normalized endpoint, Ed25519 public-key fingerprint, box-key fingerprint, and expected TLS SAN. Every fan-out row stores the same immutable envelope. A changed payload or snapshot is rejected.
+6. **Restart reconciliation:** the gateway starts a background reconciler before serving requests. It scans pending outbox incidents immediately and every 30 seconds, rejects legacy bare-request rows, validates the stored request binding/digest, recomputes the complete configured peer identity roster, and requires exact snapshot equality before contacting any pending peer. It then verifies the signed ACK and timestamp/bindings before persisting each acknowledgement. Failures or identity drift leave the key locked and pending; there is no automatic unlock.
 
 ## Important limits and unresolved gates
 
-- **No successful Rust verification yet:** the current head has no reported GitHub check run or commit status. Formatting, compilation, tests, and runtime behavior are unverified.
-- **CI workflow:** a narrow pull-request workflow for `cargo fmt --check` and `cargo test --locked --all-targets` has been added. It has not produced a run for the current head.
-- **Atomicity and recovery tests:** file-backed restart tests and binding-mismatch rollback tests have been added, but have not been executed. Multi-connection concurrency tests and end-to-end restart/retry tests using a fake peer transport are still required.
+- **Local Rust verification (2026-12-29):** `cargo test --locked` passed on the Windows workstation (39 unit tests, 11 custody-signer integration tests, and 1 durable-idempotency test). `cargo clippy --locked --all-targets -- -D warnings`, `cargo fmt --check`, and `git diff --check` passed. GitHub CI for the final pushed commit still needs confirmation.
+- **Atomicity and recovery tests:** file-backed restart tests, binding-mismatch rollback tests, legacy-row rejection, malformed/missing snapshot rejection, and immutable-snapshot replay tests have passed. An end-to-end test of signed ACK fan-out plus restart/config-drift retry against live peer handlers remains required.
 - **Coordinator coverage:** gateway-facing DKG and RefreshComplete wrappers now run under the gateway operation fence and escalate parsed typed BanCounterparty errors through the same durable cluster-wide quarantine outbox. The raw lower-level coordinator functions remain available inside the crate; callers must use the gateway wrappers. Distributed repair still needs a gateway wrapper and typed-abort normalization for repair-term/assemble failures.
-- **Acknowledgement assurance:** the current response is bound to incident/key/digest/party/locked and transported over authenticated TLS. An independent application-level signature over the acknowledgement and explicit negative tests for peer identity substitution remain to be demonstrated.
+- **Acknowledgement assurance:** the peer now signs a versioned, domain-separated, length-prefixed binary ACK with its Ed25519 key. The gateway verifies the signature, exact party/incident/key/digest/session/nonce bindings, and timestamp freshness. Negative tests cover unpinned keys and cross-incident binding mismatches. Cross-language canonical-byte test vectors and a complete real-peer restart/config-drift acceptance test remain outstanding.
 - **Complete peer coverage:** peer signing rounds 2–4, DKG phases 2–4, and refresh phases 2–4 now re-check the durable key quarantine before mutating ceremony state. Phase-1 and repair entrypoints already check the lock. This needs compilation and adversarial tests, and all share-unseal, recovery, export, and maintenance paths still require a complete audit.
 - **Operational observability:** pending incident counts and per-peer retry status need a safe, authenticated operator visibility path. Do not expose abort payloads or sensitive incident details publicly.
 
@@ -50,6 +49,18 @@ There is no automatic unban, timeout, TTL, or administrative boolean override. R
 - DKG/refresh typed aborts are propagated through the same gateway quarantine path; direct callers must be prevented from bypassing the gateway wrappers.
 - Authenticated peer identity and acknowledgement substitution tests pass.
 - Full locked Rust test suite and CI pass on the exact PR head.
+
+
+## Verification update - 2026-12-29
+
+The latest candidate includes signed peer quarantine acknowledgements and immutable per-recipient identity snapshots in the durable gateway outbox. The local Windows verification completed successfully:
+
+- `cargo test --locked`: 39 unit tests, 11 integration tests, and 1 durable-idempotency test passed.
+- `cargo clippy --locked --all-targets -- -D warnings`: passed.
+- `cargo fmt --check`: passed.
+- `git diff --check`: passed.
+
+Focused tests additionally prove that a legacy bare request, missing/malformed snapshot, wrong roster, or changed snapshot is rejected; endpoint, Ed25519 key, box key, and TLS SAN drift are detected. These results do not constitute production approval. The PR branch still requires CI confirmation, cross-language ACK test vectors, full real-peer restart/retry testing, independent host provisioning, and the separate HSM/KMS release gates below.
 
 ## Release gate
 

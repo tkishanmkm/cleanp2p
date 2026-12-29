@@ -836,8 +836,11 @@ impl DurableState {
         }
         serde_json::from_str::<serde_json::Value>(abort_json)
             .map_err(|_| "CUSTODY_GATEWAY_QUARANTINE_ABORT_INVALID".to_string())?;
-        let request_value: serde_json::Value = serde_json::from_str(request_json)
+        let outbox_value: serde_json::Value = serde_json::from_str(request_json)
             .map_err(|_| "CUSTODY_GATEWAY_QUARANTINE_REQUEST_INVALID".to_string())?;
+        let request_value = outbox_value
+            .get("request")
+            .ok_or_else(|| "CUSTODY_GATEWAY_QUARANTINE_REQUEST_BINDING_INVALID".to_string())?;
         if request_value.get("incidentId").and_then(|v| v.as_str()) != Some(incident_id)
             || request_value.get("keyId").and_then(|v| v.as_str()) != Some(key_id)
             || request_value
@@ -853,6 +856,41 @@ impl DurableState {
         roster.dedup();
         if roster.len() != peer_party_indices.len() {
             return Err("CUSTODY_GATEWAY_QUARANTINE_DUPLICATE_PEER".to_string());
+        }
+        let snapshots = outbox_value
+            .get("peerIdentitySnapshots")
+            .and_then(|value| value.as_object())
+            .ok_or_else(|| "CUSTODY_GATEWAY_QUARANTINE_IDENTITY_SNAPSHOT_INVALID".to_string())?;
+        if snapshots.len() != roster.len() {
+            return Err("CUSTODY_GATEWAY_QUARANTINE_IDENTITY_SNAPSHOT_ROSTER_MISMATCH".to_string());
+        }
+        for party in &roster {
+            let snapshot = snapshots
+                .get(&party.to_string())
+                .and_then(|value| value.as_object())
+                .ok_or_else(|| {
+                    "CUSTODY_GATEWAY_QUARANTINE_IDENTITY_SNAPSHOT_MISSING".to_string()
+                })?;
+            let valid_fingerprint = |name: &str| {
+                snapshot
+                    .get(name)
+                    .and_then(|value| value.as_str())
+                    .is_some_and(|value| {
+                        value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    })
+            };
+            if snapshot.get("version").and_then(|value| value.as_u64()) != Some(1)
+                || snapshot.get("partyIndex").and_then(|value| value.as_u64())
+                    != Some(u64::from(*party))
+                || snapshot
+                    .get("normalizedBaseUrl")
+                    .and_then(|value| value.as_str())
+                    .is_none_or(|value| value.trim().is_empty())
+                || !valid_fingerprint("ed25519PublicKeySha256")
+                || !valid_fingerprint("boxPublicKeySha256")
+            {
+                return Err("CUSTODY_GATEWAY_QUARANTINE_IDENTITY_SNAPSHOT_INVALID".to_string());
+            }
         }
 
         let mut conn = self
@@ -1785,12 +1823,19 @@ mod gateway_quarantine_replay_fence_tests {
 
     fn quarantine(state: &DurableState, incident: &str, key: &str, digest: &str) {
         let request = serde_json::json!({
-            "incidentId": incident,
-            "keyId": key,
-            "phase": "SIGN_PHASE2",
-            "sessionKey": incident,
-            "incidentDigest": digest,
-            "abort": {"kind":"BanCounterparty","index":1}
+            "request": {
+                "incidentId": incident,
+                "keyId": key,
+                "phase": "SIGN_PHASE2",
+                "sessionKey": incident,
+                "incidentDigest": digest,
+                "abort": {"kind":"BanCounterparty","index":1}
+            },
+            "peerIdentitySnapshots": {
+                "1": {"version":1,"partyIndex":1,"normalizedBaseUrl":"https://peer-one.example","ed25519PublicKeySha256":"11".repeat(32),"boxPublicKeySha256":"21".repeat(32),"expectedTlsSan":"peer-one.example"},
+                "2": {"version":1,"partyIndex":2,"normalizedBaseUrl":"https://peer-two.example","ed25519PublicKeySha256":"12".repeat(32),"boxPublicKeySha256":"22".repeat(32),"expectedTlsSan":"peer-two.example"},
+                "3": {"version":1,"partyIndex":3,"normalizedBaseUrl":"https://peer-three.example","ed25519PublicKeySha256":"13".repeat(32),"boxPublicKeySha256":"23".repeat(32),"expectedTlsSan":"peer-three.example"}
+            }
         })
         .to_string();
         state
@@ -1913,12 +1958,19 @@ mod gateway_quarantine_atomic_recovery_tests {
 
     fn request(incident: &str, key: &str, digest: &str) -> String {
         serde_json::json!({
-            "incidentId": incident,
-            "keyId": key,
-            "phase": "SIGN_PHASE2",
-            "sessionKey": incident,
-            "incidentDigest": digest,
-            "abort": {"kind":"BanCounterparty","index":1}
+            "request": {
+                "incidentId": incident,
+                "keyId": key,
+                "phase": "SIGN_PHASE2",
+                "sessionKey": incident,
+                "incidentDigest": digest,
+                "abort": {"kind":"BanCounterparty","index":1}
+            },
+            "peerIdentitySnapshots": {
+                "1": {"version":1,"partyIndex":1,"normalizedBaseUrl":"https://peer-one.example","ed25519PublicKeySha256":"11".repeat(32),"boxPublicKeySha256":"21".repeat(32),"expectedTlsSan":"peer-one.example"},
+                "2": {"version":1,"partyIndex":2,"normalizedBaseUrl":"https://peer-two.example","ed25519PublicKeySha256":"12".repeat(32),"boxPublicKeySha256":"22".repeat(32),"expectedTlsSan":"peer-two.example"},
+                "3": {"version":1,"partyIndex":3,"normalizedBaseUrl":"https://peer-three.example","ed25519PublicKeySha256":"13".repeat(32),"boxPublicKeySha256":"23".repeat(32),"expectedTlsSan":"peer-three.example"}
+            }
         })
         .to_string()
     }
@@ -1998,5 +2050,119 @@ mod gateway_quarantine_atomic_recovery_tests {
             .pending_gateway_quarantine_incidents()
             .unwrap()
             .is_empty());
+    }
+}
+
+#[cfg(test)]
+mod gateway_quarantine_identity_snapshot_tests {
+    use super::DurableState;
+
+    fn snapshot(party: u8, ed_seed: &str) -> serde_json::Value {
+        serde_json::json!({
+            "version": 1,
+            "partyIndex": party,
+            "normalizedBaseUrl": format!("https://peer-{party}.example"),
+            "ed25519PublicKeySha256": ed_seed.repeat(64 / ed_seed.len()),
+            "boxPublicKeySha256": format!("{:064x}", u64::from(party) + 32),
+            "expectedTlsSan": format!("peer-{party}.example")
+        })
+    }
+
+    fn outbox(incident: &str, key: &str, digest: &str) -> serde_json::Value {
+        serde_json::json!({
+            "request": {
+                "incidentId": incident,
+                "keyId": key,
+                "phase": "SIGN_PHASE2",
+                "sessionKey": incident,
+                "incidentDigest": digest,
+                "abort": {"kind":"BanCounterparty","index":1}
+            },
+            "peerIdentitySnapshots": {
+                "1": snapshot(1, "a"),
+                "2": snapshot(2, "b"),
+                "3": snapshot(3, "c")
+            }
+        })
+    }
+
+    fn record(
+        state: &DurableState,
+        payload: &serde_json::Value,
+        digest: &str,
+    ) -> Result<(), String> {
+        state.record_gateway_quarantine_with_fanout(
+            "incident-snapshot",
+            "key-snapshot",
+            2,
+            1,
+            "SIGN_PHASE2",
+            digest,
+            r#"{"kind":"BanCounterparty"}"#,
+            &payload.to_string(),
+            &[1, 2, 3],
+            "2026-12-29T00:00:00Z",
+        )
+    }
+
+    #[test]
+    fn legacy_bare_request_is_rejected_without_locking_key() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        let legacy = serde_json::json!({
+            "incidentId":"incident-snapshot",
+            "keyId":"key-snapshot",
+            "phase":"SIGN_PHASE2",
+            "sessionKey":"incident-snapshot",
+            "incidentDigest":"d".repeat(64),
+            "abort":{"kind":"BanCounterparty","index":1}
+        });
+        assert_eq!(
+            record(&state, &legacy, &"d".repeat(64)).unwrap_err(),
+            "CUSTODY_GATEWAY_QUARANTINE_REQUEST_BINDING_INVALID"
+        );
+        assert!(!state.is_key_quarantined("key-snapshot").unwrap());
+    }
+
+    #[test]
+    fn outbox_rejects_missing_or_malformed_identity_snapshots() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        let digest = "e".repeat(64);
+        let mut missing = outbox("incident-snapshot", "key-snapshot", &digest);
+        missing["peerIdentitySnapshots"]
+            .as_object_mut()
+            .unwrap()
+            .remove("3");
+        assert_eq!(
+            record(&state, &missing, &digest).unwrap_err(),
+            "CUSTODY_GATEWAY_QUARANTINE_IDENTITY_SNAPSHOT_ROSTER_MISMATCH"
+        );
+
+        let mut malformed = outbox("incident-snapshot", "key-snapshot", &digest);
+        malformed["peerIdentitySnapshots"]["2"]["ed25519PublicKeySha256"] =
+            serde_json::json!("not-a-fingerprint");
+        assert_eq!(
+            record(&state, &malformed, &digest).unwrap_err(),
+            "CUSTODY_GATEWAY_QUARANTINE_IDENTITY_SNAPSHOT_INVALID"
+        );
+        assert!(!state.is_key_quarantined("key-snapshot").unwrap());
+    }
+
+    #[test]
+    fn identity_snapshot_is_immutable_after_outbox_creation() {
+        let state = DurableState::open_in_memory_test_only().unwrap();
+        let digest = "f".repeat(64);
+        let original = outbox("incident-snapshot", "key-snapshot", &digest);
+        record(&state, &original, &digest).unwrap();
+        let mut drifted = original;
+        drifted["peerIdentitySnapshots"]["2"]["ed25519PublicKeySha256"] =
+            serde_json::json!("99".repeat(32));
+        assert_eq!(
+            record(&state, &drifted, &digest).unwrap_err(),
+            "CUSTODY_GATEWAY_QUARANTINE_FANOUT_ROSTER_CONFLICT"
+        );
+        let pending = state.pending_gateway_quarantine_incidents().unwrap();
+        assert_eq!(pending.len(), 1);
+        assert!(pending[0].payload_json.contains("peerIdentitySnapshots"));
+        assert!(pending[0].payload_json.contains(&"a".repeat(64)));
     }
 }

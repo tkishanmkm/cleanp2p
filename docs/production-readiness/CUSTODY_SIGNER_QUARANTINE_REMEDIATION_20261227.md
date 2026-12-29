@@ -35,3 +35,15 @@ Still required before mainnet custody:
 6. Verify backups, key rotation, incident response, monitoring, restore and failover procedures.
 
 No production secrets were read, generated, or changed. The quarantine retirement commit and explicit secret-zeroization refinement are committed and pushed to PR #119; latest commit: `5babe9738f34c7c7e3254a4bbb759723df5ef76a`. No deployment or funds movement was performed.
+
+
+## Addendum ? 2026-12-29: signed acknowledgements and pinned outbox identities
+
+The PR #119 candidate was advanced with the following additional controls:
+
+- Peer quarantine ACKs use a versioned, domain-separated, length-prefixed binary payload signed with the peer Ed25519 key. Gateway transport and API layers verify the signature, exact request/incident bindings, nonce/session binding, and timestamp freshness before persisting ACKNOWLEDGED.
+- A strict durable outbox envelope now stores the original request and the complete recipient roster snapshot. Each snapshot includes the party index, normalized endpoint, Ed25519 and box-key fingerprints, and expected TLS SAN.
+- Initial dispatch and restart/periodic reconciliation require exact equality between the persisted snapshot and current peer configuration. Legacy bare-request rows and malformed, incomplete, or drifted snapshots fail closed; the gateway does not adopt current configuration for old rows.
+- Tests cover unpinned ACK keys, cross-incident/nonce/session/timestamp binding, endpoint/key/box-key/TLS-SAN drift, malformed or missing snapshots, legacy payload rejection, and immutable outbox replay.
+
+Verification on the Windows workstation after these changes: `cargo test --locked` passed (39 unit, 11 integration, 1 durable-idempotency); `cargo clippy --locked --all-targets -- -D warnings`, `cargo fmt --check`, and `git diff --check` passed. A complete real-peer signed-ACK restart/config-drift acceptance test and cross-language canonical-byte vectors remain open. Mainnet remains NOT APPROVED; the unprovisioned HSM/KMS gate and independent-host/key-ceremony requirements are unchanged.

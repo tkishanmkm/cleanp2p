@@ -1,14 +1,14 @@
 # Custody quarantine ACK authentication contract
 
-Status: required security contract; implementation is not yet complete.
+Status: implemented in the PR #119 candidate; local verification passed on 2026-12-29. This is not a production approval.
 
 ## Threat addressed
 
-The gateway currently authenticates its request to a peer and validates the peer TLS server certificate, but the quarantine response is decoded as ordinary JSON. The response is not signed by the peer's configured Ed25519 identity key. TLS endpoint authentication and an unsigned application ACK are not a substitute for an application-level peer signature.
+The gateway authenticates its request to a peer and validates the peer TLS server certificate. The PR candidate now requires a versioned application-level Ed25519 signature over the acknowledgement payload; unsigned JSON acknowledgements are not accepted. The durable outbox also pins each recipient's public identity and endpoint before any fan-out request is sent.
 
 ## Required response envelope
 
-Replace the unsigned quarantine response with a versioned envelope. The peer must sign the exact canonical payload below with the Ed25519 private key corresponding to the gateway's configured peer public key.
+The peer returns the versioned envelope below and signs the exact canonical payload with the Ed25519 private key corresponding to the gateway's configured peer public key.
 
 Required payload fields:
 
@@ -33,7 +33,7 @@ Canonicalization must be deterministic and versioned. Implementations must not s
 
 Before persisting an ACK, the gateway must:
 
-1. Resolve the peer's configured Ed25519 public key for the exact party index in the immutable outbox identity snapshot.
+1. Recompute the current peer identity snapshot and require exact equality with the snapshot persisted for that party index; only then resolve the configured Ed25519 public key.
 2. Verify the Ed25519 signature over the canonical payload.
 3. Require all incident, key, digest, party, session and nonce fields to match the exact request attempt.
 4. Enforce a small documented timestamp window and reject timestamps outside it.
@@ -43,26 +43,31 @@ Before persisting an ACK, the gateway must:
 
 A successful TLS handshake alone must never satisfy these application-level checks.
 
-## Durable outbox identity binding
+## Durable outbox identity binding - implemented
 
-Each outbox row must persist the canonical `QuarantinePeerIdentitySnapshot` captured before the first network request. The snapshot includes party index, normalized endpoint, Ed25519 public-key fingerprint, box-key fingerprint, and expected TLS SAN.
+The gateway serializes a strict `GatewayQuarantineOutboxPayload` containing the original request and the complete `BTreeMap` of `QuarantinePeerIdentitySnapshot` values. The same immutable envelope is persisted in every peer fan-out row in the atomic lock/outbox transaction before the first network request.
 
-Before initial dispatch and every restart/periodic retry, recompute the configured snapshot and require exact equality with the persisted snapshot. A missing, malformed, unsupported-version, or mismatched snapshot is a hard failure: do not send the request, do not mark the row acknowledged, and retain the key lock.
+Each snapshot includes version, party index, normalized endpoint, SHA-256 fingerprints of the Ed25519 and box public keys, and expected TLS SAN. The gateway recomputes the complete roster snapshot before initial dispatch and on every restart/periodic retry. Exact equality is required across all dimensions; a missing, malformed, unsupported-version, or mismatched snapshot blocks dispatch and acknowledgement while retaining the key lock.
 
-Existing rows created before this field existed have no trustworthy historical recipient identity. They must remain blocked for explicit operator-reviewed reconciliation; never populate their snapshot from the current configuration automatically.
+Legacy bare-request rows do not deserialize as the new strict envelope and are rejected by the reconciler. Their identity is never silently populated from current configuration. The state layer also rejects missing, malformed, wrong-roster, and changed snapshots, and an existing outbox cannot be replayed with a different snapshot.
 
-## Required regression tests
+## Regression coverage and remaining acceptance tests
 
-- Valid ACK signature from the configured peer key is accepted.
-- Cross-language canonical-byte test vectors match the Rust implementation byte-for-byte.
-- Wrong peer key, malformed signature, missing signature, and unsupported version are rejected.
-- Incident ID, key ID, digest, party index, session key, or request nonce mismatch is rejected.
-- Expired/future timestamp and replayed request nonce are rejected.
-- Endpoint, Ed25519 key, box key, or TLS SAN drift blocks initial dispatch and restart retry.
-- Missing/invalid legacy snapshot blocks dispatch without changing PENDING status or removing the key lock.
-- A restart preserves the exact snapshot and never silently adopts changed configuration.
-- Concurrent retry/ACK persistence remains idempotent.
+Locally implemented and verified on 2026-12-29:
+
+- Valid ACK signatures are accepted only under the pinned peer key; wrong peer keys and tampered payloads are rejected.
+- Unsupported protocol, unlocked payload, stale timestamp, wrong nonce, wrong session, and cross-incident/key/digest/party bindings are rejected.
+- Snapshot normalization and deterministic serialization are tested; endpoint, Ed25519 key, box key, TLS SAN, and roster drift are rejected.
+- Missing/malformed snapshots and legacy bare-request payloads are rejected without removing the key lock.
+- Reusing an incident with a changed identity snapshot is rejected; persisted snapshot data survives the outbox read/restart path.
+- Full locked Rust tests, strict Clippy, formatting, and diff checks passed on the verified worktree.
+
+Still required:
+
+- Publish cross-language canonical-byte test vectors and verify them in every non-Rust implementation.
+- Add an end-to-end test that drives a real peer quarantine route, receives the signed ACK, restarts the gateway, and proves that changed endpoint/key/box-key/TLS-SAN configuration blocks retry without acknowledging the row.
+- Complete independent multi-host 2-of-3 operational drills and external security review.
 
 ## Release gate
 
-This document is a specification only. It does not implement or prove the protocol. The custody signer must remain production NO-GO until the implementation, cross-language test vectors, regression tests, and CI results are independently verified.
+The protocol implementation is present in the PR #119 candidate and has passed the local Windows verification recorded above. This contract remains the normative specification; local tests do not replace GitHub CI, cross-language canonical-byte vectors, a complete real-peer restart/config-drift test, independent security review, or production key-ceremony evidence. The custody signer must remain production NO-GO until those remaining gates are independently verified.

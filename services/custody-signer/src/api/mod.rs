@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::BufReader;
 use std::sync::Arc;
@@ -18,6 +19,7 @@ use hyper_util::service::TowerToHyperService;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
 use rustls::{RootCertStore, ServerConfig};
+use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
@@ -25,7 +27,9 @@ use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::config::{GatewayConfig, TlsMaterialPaths};
+use crate::config::{
+    GatewayConfig, PeerEndpointConfig, QuarantinePeerIdentitySnapshot, TlsMaterialPaths,
+};
 use crate::mpc::{DKLS23_PINNED_COMMIT, DKLS23_PINNED_VERSION};
 use crate::policy::{
     finalize_signed_task, reconstruct_chain_signing_task, verify_signed_policy_authorization,
@@ -48,6 +52,32 @@ pub struct GatewayAppState {
     pub transport: Arc<dyn PeerTransport>,
     /// Serializes complete gateway signing operations against key quarantine.
     pub operation_gate: Arc<RwLock<()>>,
+}
+
+/// Immutable request plus the complete public identity of every peer in the
+/// quarantine fan-out roster. Stored in every outbox row before network I/O.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GatewayQuarantineOutboxPayload {
+    request: PeerQuarantineRequest,
+    peer_identity_snapshots: BTreeMap<u8, QuarantinePeerIdentitySnapshot>,
+}
+
+fn quarantine_identity_snapshots_match(
+    peers: &[PeerEndpointConfig],
+    snapshots: &BTreeMap<u8, QuarantinePeerIdentitySnapshot>,
+) -> bool {
+    snapshots.len() == peers.len()
+        && peers.iter().all(|peer| {
+            snapshots
+                .get(&peer.party_index)
+                .and_then(|saved| {
+                    QuarantinePeerIdentitySnapshot::from_endpoint(peer)
+                        .ok()
+                        .map(|current| current == *saved)
+                })
+                .unwrap_or(false)
+        })
 }
 
 fn verify_gateway_hmac(
@@ -162,7 +192,23 @@ async fn propagate_dkls23_ban(
         .map_err(|e| format!("DKLS23_ABORT_SERIALIZE_FAILED:{e}"))?;
     // Atomically lock the gateway key and persist the complete immutable
     // peer fan-out plan. There is no crash window with a lock but no outbox.
-    let request_json = serde_json::to_string(&req)
+    let peer_identity_snapshots = state
+        .config
+        .peers
+        .iter()
+        .map(|peer| {
+            QuarantinePeerIdentitySnapshot::from_endpoint(peer)
+                .map(|snapshot| (peer.party_index, snapshot))
+        })
+        .collect::<Result<BTreeMap<_, _>, _>>()?;
+    if peer_identity_snapshots.len() != state.config.peers.len() {
+        return Err("DKLS23_QUARANTINE_IDENTITY_SNAPSHOT_ROSTER_INVALID".to_string());
+    }
+    let outbox_payload = GatewayQuarantineOutboxPayload {
+        request: req.clone(),
+        peer_identity_snapshots,
+    };
+    let request_json = serde_json::to_string(&outbox_payload)
         .map_err(|e| format!("DKLS23_QUARANTINE_REQUEST_SERIALIZE_FAILED:{e}"))?;
     let roster: Vec<u8> = state
         .config
@@ -182,6 +228,12 @@ async fn propagate_dkls23_ban(
         &roster,
         &chrono::Utc::now().to_rfc3339(),
     )?;
+    if !quarantine_identity_snapshots_match(
+        &state.config.peers,
+        &outbox_payload.peer_identity_snapshots,
+    ) {
+        return Err("DKLS23_QUARANTINE_IDENTITY_SNAPSHOT_DRIFT_BEFORE_DISPATCH".to_string());
+    }
 
     for peer in &state.config.peers {
         if !state
@@ -350,21 +402,23 @@ pub async fn coordinate_gateway_repair(
 }
 
 /// Retry durable quarantine fan-outs after startup and periodically thereafter.
-/// The persisted request is the source of truth; current config is only used to
-/// resolve the exact party index to its authenticated transport endpoint.
+/// The persisted request and recipient identity snapshots are the source of truth.
+/// Current configuration must match every saved identity dimension before retrying;
+/// legacy or drifted outboxes are rejected rather than redirected to new peers.
 pub async fn run_gateway_quarantine_reconciler(state: Arc<GatewayAppState>) {
     loop {
         match state.db.pending_gateway_quarantine_incidents() {
             Ok(incidents) => {
                 for incident in incidents {
-                    let req: PeerQuarantineRequest =
+                    let outbox: GatewayQuarantineOutboxPayload =
                         match serde_json::from_str(&incident.payload_json) {
-                            Ok(req) => req,
+                            Ok(outbox) => outbox,
                             Err(_) => {
-                                eprintln!("CUSTODY_QUARANTINE_RECONCILE_INVALID_STORED_REQUEST");
+                                eprintln!("CUSTODY_QUARANTINE_RECONCILE_INVALID_OR_LEGACY_OUTBOX");
                                 continue;
                             }
                         };
+                    let req = outbox.request;
                     let (reporter_party, banned_party) = match &req.abort.kind {
                         AbortKind::BanCounterparty(counterparty) => {
                             (req.abort.index.as_u8(), counterparty.as_u8())
@@ -380,6 +434,10 @@ pub async fn run_gateway_quarantine_reconciler(state: Arc<GatewayAppState>) {
                         .iter()
                         .map(|peer| peer.party_index)
                         .collect();
+                    let identity_snapshot_matches = quarantine_identity_snapshots_match(
+                        &state.config.peers,
+                        &outbox.peer_identity_snapshots,
+                    );
                     let key_locked = state.db.is_key_quarantined(&req.key_id).unwrap_or(false);
                     if req.incident_id != incident.incident_id
                         || req.key_id.trim().is_empty()
@@ -387,9 +445,12 @@ pub async fn run_gateway_quarantine_reconciler(state: Arc<GatewayAppState>) {
                         || reporter_party == banned_party
                         || !configured.contains(&reporter_party)
                         || !configured.contains(&banned_party)
+                        || !identity_snapshot_matches
                         || !key_locked
                     {
-                        eprintln!("CUSTODY_QUARANTINE_RECONCILE_STORED_REQUEST_BINDING_INVALID");
+                        eprintln!(
+                            "CUSTODY_QUARANTINE_RECONCILE_OUTBOX_OR_IDENTITY_BINDING_INVALID"
+                        );
                         continue;
                     }
                     for party_index in incident.pending_party_indices {
@@ -1101,5 +1162,73 @@ mod failover_error_tests {
         assert!(!is_retryable_missing_peer("PEER_2_DKLS23_ABORT:{}"));
         assert!(!is_retryable_missing_peer("PEER_2_NOT_CONFIGURED"));
         assert!(!is_retryable_missing_peer("PEER_X_MISSING"));
+    }
+}
+
+#[cfg(test)]
+mod quarantine_outbox_identity_binding_tests {
+    use super::quarantine_identity_snapshots_match;
+    use crate::config::{PeerEndpointConfig, QuarantinePeerIdentitySnapshot};
+    use std::collections::BTreeMap;
+
+    fn peer(index: u8, ed_byte: u8, box_byte: u8) -> PeerEndpointConfig {
+        PeerEndpointConfig {
+            party_index: index,
+            base_url: format!("https://peer-{index}.example"),
+            ed25519_pubkey_hex: hex::encode([ed_byte; 32]),
+            box_pubkey_hex: format!("02{}", hex::encode([box_byte; 32])),
+            expected_tls_san: Some(format!("peer-{index}.example")),
+        }
+    }
+
+    fn snapshots(peers: &[PeerEndpointConfig]) -> BTreeMap<u8, QuarantinePeerIdentitySnapshot> {
+        peers
+            .iter()
+            .map(|peer| {
+                (
+                    peer.party_index,
+                    QuarantinePeerIdentitySnapshot::from_endpoint(peer).unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn exact_peer_roster_identity_snapshot_is_accepted() {
+        let peers = vec![peer(1, 11, 21), peer(2, 12, 22), peer(3, 13, 23)];
+        let pinned = snapshots(&peers);
+        assert!(quarantine_identity_snapshots_match(&peers, &pinned));
+    }
+
+    #[test]
+    fn endpoint_key_box_key_tls_san_and_roster_drift_are_rejected() {
+        let peers = vec![peer(1, 11, 21), peer(2, 12, 22), peer(3, 13, 23)];
+        let pinned = snapshots(&peers);
+
+        let mut changed_url = peers.clone();
+        changed_url[1].base_url = "https://replacement.example".into();
+        assert!(!quarantine_identity_snapshots_match(&changed_url, &pinned));
+
+        let mut changed_ed25519 = peers.clone();
+        changed_ed25519[1].ed25519_pubkey_hex = hex::encode([99u8; 32]);
+        assert!(!quarantine_identity_snapshots_match(
+            &changed_ed25519,
+            &pinned
+        ));
+
+        let mut changed_box = peers.clone();
+        changed_box[1].box_pubkey_hex = format!("02{}", hex::encode([98u8; 32]));
+        assert!(!quarantine_identity_snapshots_match(&changed_box, &pinned));
+
+        let mut changed_san = peers.clone();
+        changed_san[1].expected_tls_san = Some("other.example".into());
+        assert!(!quarantine_identity_snapshots_match(&changed_san, &pinned));
+
+        let mut changed_roster = peers.clone();
+        changed_roster.pop();
+        assert!(!quarantine_identity_snapshots_match(
+            &changed_roster,
+            &pinned
+        ));
     }
 }
