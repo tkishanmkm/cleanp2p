@@ -347,6 +347,8 @@ impl ShareKekRequest {
 ///
 /// Implementations must fail closed on provider outage, authorization mismatch,
 /// stale/replayed response, wrong peer/key/purpose, or malformed key material.
+/// Each implementation must sign the response with its provisioned Ed25519 identity
+/// and echo the unpredictable request nonce exactly.
 /// The returned `ShareKek` is the unwrapped DEK and therefore exists in signer
 /// process memory; the provider's KEK must never be returned or exported.
 /// This interface alone is NOT a production KMS implementation or attestation.
@@ -354,8 +356,13 @@ pub trait ShareKekProvider: Send + Sync {
     fn load_share_kek<'a>(
         &'a self,
         request: ShareKekRequest,
+        request_nonce: [u8; 32],
     ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<ShareKekResponse, String>> + Send + 'a>,
+        Box<
+            dyn std::future::Future<Output = Result<AuthenticatedShareKekResponse, String>>
+                + Send
+                + 'a,
+        >,
     >;
 }
 
@@ -393,9 +400,21 @@ impl ShareKekResponse {
 pub async fn load_validated_share_kek(
     provider: &dyn ShareKekProvider,
     request: ShareKekRequest,
+    now_unix: u64,
+    max_age_secs: u64,
+    provider_key: &ed25519_dalek::VerifyingKey,
 ) -> Result<ShareKek, String> {
-    let response = provider.load_share_kek(request.clone()).await?;
-    response.validate_for(&request)
+    let request_nonce = generate_share_kek_request_nonce();
+    let response = provider
+        .load_share_kek(request.clone(), request_nonce)
+        .await?;
+    response.verify_for(
+        &request,
+        &request_nonce,
+        now_unix,
+        max_age_secs,
+        provider_key,
+    )
 }
 
 #[cfg(test)]
@@ -436,6 +455,14 @@ mod provider_contract_tests {
     }
 }
 
+/// Generates an unpredictable per-request challenge for provider response binding.
+/// The caller must retain it only for the lifetime of the outstanding request.
+pub fn generate_share_kek_request_nonce() -> [u8; 32] {
+    let mut nonce = [0u8; 32];
+    rand::rng().fill(&mut nonce);
+    nonce
+}
+
 /// Authenticated provider response. The signature covers the exact request scope,
 /// freshness fields, nonce, and DEK bytes; transport metadata alone is not trusted.
 pub struct AuthenticatedShareKekResponse {
@@ -446,10 +473,18 @@ pub struct AuthenticatedShareKekResponse {
 }
 
 impl AuthenticatedShareKekResponse {
-    fn signing_payload(&self) -> Vec<u8> {
-        let mut payload = b"WAYONES_SHARE_KEK_PROVIDER_RESPONSE_V1\0".to_vec();
+    fn signing_payload(&self) -> Result<Zeroizing<Vec<u8>>, String> {
+        if self.response.key_id.is_empty()
+            || self.response.key_id.len() > 128
+            || self.response.key_id.chars().any(char::is_control)
+        {
+            return Err("CUSTODY_SHARE_PROVIDER_KEY_ID_INVALID".to_string());
+        }
+        let key_id_len = u32::try_from(self.response.key_id.len())
+            .map_err(|_| "CUSTODY_SHARE_PROVIDER_KEY_ID_INVALID".to_string())?;
+        let mut payload = Zeroizing::new(b"WAYONES_SHARE_KEK_PROVIDER_RESPONSE_V1\0".to_vec());
         payload.push(self.response.peer_index);
-        payload.extend_from_slice(&(self.response.key_id.len() as u32).to_be_bytes());
+        payload.extend_from_slice(&key_id_len.to_be_bytes());
         payload.extend_from_slice(self.response.key_id.as_bytes());
         payload.extend_from_slice(&self.response.envelope_version.to_be_bytes());
         payload.push(match self.response.purpose {
@@ -458,7 +493,7 @@ impl AuthenticatedShareKekResponse {
         payload.extend_from_slice(&self.issued_at_unix.to_be_bytes());
         payload.extend_from_slice(&self.request_nonce);
         payload.extend_from_slice(&self.response.share_kek.raw);
-        payload
+        Ok(payload)
     }
 
     /// Verifies provider identity, request binding, replay nonce, freshness, and
@@ -480,7 +515,7 @@ impl AuthenticatedShareKekResponse {
             return Err("CUSTODY_SHARE_PROVIDER_RESPONSE_STALE".to_string());
         }
         let signature = ed25519_dalek::Signature::from_bytes(&self.signature);
-        let payload = self.signing_payload();
+        let payload = self.signing_payload()?;
         provider_key
             .verify_strict(&payload, &signature)
             .map_err(|_| "CUSTODY_SHARE_PROVIDER_SIGNATURE_INVALID".to_string())?;
@@ -511,8 +546,18 @@ mod authenticated_provider_response_tests {
             request_nonce: nonce,
             signature: [0u8; 64],
         };
-        signed.signature = signing_key.sign(&signed.signing_payload()).to_bytes();
+        let payload = signed.signing_payload().unwrap();
+        signed.signature = signing_key.sign(&payload).to_bytes();
         signed
+    }
+
+    #[test]
+    fn request_nonce_is_random_and_nonzero() {
+        let first = generate_share_kek_request_nonce();
+        let second = generate_share_kek_request_nonce();
+        assert_ne!(first, [0u8; 32]);
+        assert_ne!(second, [0u8; 32]);
+        assert_ne!(first, second);
     }
 
     #[test]
