@@ -70,3 +70,14 @@ References (official provider documentation):
 - AWS KMS pricing: https://aws.amazon.com/kms/pricing/
 - AWS KMS FAQ: https://aws.amazon.com/kms/faqs/
 - Supabase Vault: https://supabase.com/docs/guides/database/vault
+
+## Authenticated provider contract hardening (2026-12-29)
+
+The signer now has a stricter provider interface contract, but **no production provider implementation is connected**:
+
+- `ShareKekProvider` must return an `AuthenticatedShareKekResponse`; an unsigned metadata-only `ShareKekResponse` is no longer accepted by the common loading helper.
+- The helper creates a fresh 32-byte random request nonce and verifies the provider's pinned Ed25519 verification key, exact peer/key/version/purpose binding, nonce, and response freshness before releasing the DEK.
+- The Ed25519 signing payload is held in a zeroizing buffer because it contains the DEK bytes. Malformed provider key identifiers are rejected before payload construction.
+- Focused local tests cover valid signatures, wrong provider keys, replayed nonces, stale/future timestamps, tampered DEKs, and random nonce generation.
+
+This is protocol hardening only. No provider adapter, provider-key provisioning, envelope unwrap integration, or startup wiring exists yet. Do not mark Gate G complete. The production HSM/KMS gate remains fail-closed and mainnet signing/sweeps/withdrawals remain disabled until a real, independently administered provider is integrated and verified.
