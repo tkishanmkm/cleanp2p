@@ -12,6 +12,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+mod provider_broker;
+pub use provider_broker::{
+    issue_authenticated_share_kek, BrokerFuture, DurableProviderNonceStore,
+    NonExportableShareKekBackend, PeerCertificateRoster, ProtectedProviderResponseSigner,
+    VerifiedPeerCertificate,
+};
+
 mod provider_http;
 pub use provider_http::HttpsShareKekProvider;
 
@@ -616,7 +623,7 @@ pub struct AuthenticatedShareKekResponse {
 }
 
 impl AuthenticatedShareKekResponse {
-    fn signing_payload(&self) -> Result<Zeroizing<Vec<u8>>, String> {
+    pub(crate) fn signing_payload(&self) -> Result<Zeroizing<Vec<u8>>, String> {
         if self.response.key_id.is_empty()
             || self.response.key_id.len() > 128
             || self.response.key_id.chars().any(char::is_control)

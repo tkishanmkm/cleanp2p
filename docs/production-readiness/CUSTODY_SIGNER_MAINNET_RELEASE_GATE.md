@@ -102,3 +102,17 @@ A concrete `HttpsShareKekProvider` transport adapter now implements the existing
 - Local unit tests reject non-HTTPS endpoints, absent mTLS material, endpoint userinfo, and fragments.
 
 **Critical limitations / production gate unchanged:** this is a transport client, not a KMS/HSM. It does not implement the remote broker, prove that the broker performs a non-exportable KMS unwrap, provision provider signing identities, authenticate provider authorization policy, or wire peer startup to the provider. It has not been exercised against a live mTLS provider. Do not configure it as production-ready, do not bypass `CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED`, and do not enable mainnet signing, sweeps, or withdrawals based on this adapter alone.
+
+
+## Server-side broker policy contract (2026-12-29)
+
+Added a server-side broker orchestration boundary in `share_store::provider_broker`:
+
+- `PeerCertificateRoster` requires exactly three distinct, non-zero SHA-256 mTLS leaf-certificate fingerprints and binds each fingerprint to one fixed peer index. Authorization uses constant-time fingerprint comparison.
+- `NonExportableShareKekBackend` is the only DEK-unwrapping boundary. Its production implementation must use a non-exportable managed KMS/HSM key and bind peer index, custody key ID, envelope version, and purpose in the provider's cryptographic context.
+- `ProtectedProviderResponseSigner` is a separate protected signing-key boundary. The signing key must not be exportable to the broker application.
+- `DurableProviderNonceStore` requires an atomic persistent claim before any unwrap, preventing a repeated (peer, nonce) request from triggering a second unwrap.
+- `issue_authenticated_share_kek` enforces certificate-to-peer authorization, rejects zero nonces and unsafe nonce lifetimes, claims the nonce before unwrap, then signs the response using the same canonical payload verified by signer peers.
+- RDC unit tests cover exact peer certificate authorization, complete/distinct peer roster requirements, successful signed response verification, replay rejection, and certificate mismatch rejection.
+
+**Not deployable as a broker yet:** these are deliberately abstract interfaces; there is no concrete KMS/HSM backend, protected response signer, durable nonce-store adapter, HTTP server route, or provider deployment. The tests use software-only fixtures and prove the policy orchestration contract—not production key custody. Production signer startup and the mainnet release gate remain blocked.
