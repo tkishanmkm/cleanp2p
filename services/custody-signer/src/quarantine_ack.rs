@@ -46,16 +46,20 @@ impl PeerQuarantineAckPayload {
         {
             return Err("PEER_QUARANTINE_ACK_PAYLOAD_INVALID".to_string());
         }
-        let fields = [
+        let digest = self.incident_digest.to_ascii_lowercase();
+        let party_index = [self.party_index];
+        let locked = [u8::from(self.locked)];
+        let issued_at = self.issued_at.to_be_bytes();
+        let fields: [&[u8]; 9] = [
             self.protocol.as_bytes(),
             self.incident_id.as_bytes(),
             self.key_id.as_bytes(),
-            self.incident_digest.to_ascii_lowercase().as_bytes().to_vec().leak(),
-            &[self.party_index],
-            &[u8::from(self.locked)],
+            digest.as_bytes(),
+            &party_index,
+            &locked,
             self.request_nonce.as_bytes(),
             self.session_key.as_bytes(),
-            &self.issued_at.to_be_bytes(),
+            &issued_at,
         ];
         let mut out = Vec::with_capacity(256);
         out.extend_from_slice(DOMAIN);
