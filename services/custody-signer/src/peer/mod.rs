@@ -1746,10 +1746,12 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
             .and_then(|value| value.to_str().ok())
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .ok_or_else(|| (
-                StatusCode::UNAUTHORIZED,
-                Json(serde_json::json!({"error":"PEER_QUARANTINE_REQUEST_NONCE_MISSING"})),
-            ))?
+            .ok_or_else(|| {
+                (
+                    StatusCode::UNAUTHORIZED,
+                    Json(serde_json::json!({"error":"PEER_QUARANTINE_REQUEST_NONCE_MISSING"})),
+                )
+            })?
             .to_string();
 
         let key_id = req.key_id.trim();
