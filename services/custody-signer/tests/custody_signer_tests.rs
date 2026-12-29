@@ -2397,3 +2397,90 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
     let _ = build_gateway_router;
     let _ = VerifyingKey::from_affine(parties[0].pk);
 }
+
+#[tokio::test]
+async fn test_gateway_quarantine_restart_fails_closed_on_peer_endpoint_drift() {
+    use dkls23_core::protocols::{Abort, AbortReason, PartyIndex};
+
+    let dir = TempDir::new().unwrap();
+    let ids = build_test_identities();
+    let key_id = "key-quarantine-restart-endpoint-drift";
+    let (mut initial_gateway, _) = build_inprocess_gateway(
+        &dir,
+        &ids,
+        key_id,
+        &[test_kek(0x61), test_kek(0x62), test_kek(0x63)],
+        &[],
+        "gateway-quarantine-endpoint-drift-secret-at-least-32-bytes",
+        HashSet::new(),
+    );
+
+    initial_gateway.config.peers.truncate(2);
+    for (index, peer) in initial_gateway.config.peers.iter_mut().enumerate() {
+        peer.base_url = format!("http://127.0.0.1:{}", 19001 + index);
+    }
+
+    let reporter = PartyIndex::new(1).unwrap();
+    let counterparty = PartyIndex::new(2).unwrap();
+    let abort = Abort::ban(
+        reporter,
+        counterparty,
+        AbortReason::OtConsistencyCheckFailed { counterparty },
+    );
+    let first_attempt = propagate_dkls23_ban(&initial_gateway, key_id, "SIGN_PHASE2", abort)
+        .await
+        .expect_err("initial in-process transport has no quarantine implementation");
+    assert!(first_attempt.contains("NOT_ACKNOWLEDGED"));
+
+    let pending_before_restart = initial_gateway
+        .db
+        .pending_gateway_quarantine_incidents()
+        .unwrap();
+    assert_eq!(pending_before_restart.len(), 1);
+    let incident_id = pending_before_restart[0].incident_id.clone();
+    assert_eq!(pending_before_restart[0].pending_party_indices, vec![1, 2]);
+
+    // Simulate an endpoint replacement after restart. The listener is deliberately
+    // reachable so the request counter proves the reconciler never contacts it.
+    let drift_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let drift_endpoint = format!("http://{}", drift_listener.local_addr().unwrap());
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let drift_router = axum::Router::new()
+        .fallback(|| async { StatusCode::OK })
+        .layer(axum::middleware::from_fn_with_state(
+            request_count.clone(),
+            count_quarantine_http_request,
+        ));
+    tokio::spawn(async move {
+        axum::serve(drift_listener, drift_router).await.unwrap();
+    });
+
+    let mut restarted_config = initial_gateway.config.clone();
+    restarted_config.peers[0].base_url = drift_endpoint;
+    let restarted_db = Arc::new(DurableState::open(&restarted_config.state_db_path).unwrap());
+    let http_transport = Arc::new(
+        HttpPeerTransport::new(&restarted_config.peers, &ids.gw_ed_seed_hex, None, None).unwrap(),
+    );
+    let restarted_gateway = GatewayAppState {
+        config: restarted_config,
+        db: restarted_db,
+        transport: http_transport,
+        operation_gate: Arc::new(tokio::sync::RwLock::new(())),
+    };
+
+    reconcile_gateway_quarantine_once(&restarted_gateway).await;
+
+    assert_eq!(
+        request_count.load(Ordering::SeqCst),
+        0,
+        "identity drift must be rejected before any HTTP request reaches the replacement endpoint"
+    );
+    let pending_after_restart = restarted_gateway
+        .db
+        .pending_gateway_quarantine_incidents()
+        .unwrap();
+    assert_eq!(pending_after_restart.len(), 1);
+    assert_eq!(pending_after_restart[0].incident_id, incident_id);
+    assert_eq!(pending_after_restart[0].pending_party_indices, vec![1, 2]);
+    assert!(restarted_gateway.db.is_key_quarantined(key_id).unwrap());
+}
