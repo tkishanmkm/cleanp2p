@@ -582,8 +582,6 @@ pub struct PeerQuarantineRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PeerQuarantineAckPayload {
     pub protocol: String,
     pub incident_id: String,
