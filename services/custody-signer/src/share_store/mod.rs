@@ -13,11 +13,13 @@ use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 mod provider_broker;
+mod provider_nonce_sqlite;
 pub use provider_broker::{
     issue_authenticated_share_kek, BrokerFuture, DurableProviderNonceStore,
     NonExportableShareKekBackend, PeerCertificateRoster, ProtectedProviderResponseSigner,
     VerifiedPeerCertificate,
 };
+pub use provider_nonce_sqlite::SqliteProviderNonceStore;
 
 mod provider_http;
 pub use provider_http::HttpsShareKekProvider;

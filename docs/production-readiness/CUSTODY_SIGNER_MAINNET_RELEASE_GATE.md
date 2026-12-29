@@ -116,3 +116,15 @@ Added a server-side broker orchestration boundary in `share_store::provider_brok
 - RDC unit tests cover exact peer certificate authorization, complete/distinct peer roster requirements, successful signed response verification, replay rejection, and certificate mismatch rejection.
 
 **Not deployable as a broker yet:** these are deliberately abstract interfaces; there is no concrete KMS/HSM backend, protected response signer, durable nonce-store adapter, HTTP server route, or provider deployment. The tests use software-only fixtures and prove the policy orchestration contract—not production key custody. Production signer startup and the mainnet release gate remain blocked.
+
+
+### Durable broker nonce replay store (2026-12-29)
+
+Implemented `SqliteProviderNonceStore` as a concrete `DurableProviderNonceStore` adapter:
+
+- Uses a persistent SQLite file, WAL mode, `synchronous=FULL`, and a primary key over `(peer_index, nonce)`.
+- Claims execute under an IMMEDIATE transaction, delete expired claims, then insert-or-ignore; the unique constraint prevents replay across independent store connections/processes sharing the database.
+- Rejects invalid peer indexes, already-expired claims, clock failures, and database errors with stable fail-closed codes.
+- Local tests verify duplicate rejection across two independent SQLite connections, peer isolation, and invalid/expired claim rejection.
+
+The broker policy layer now has a concrete durable replay-store implementation, but still has no production KMS/HSM unwrap backend, protected response-signing adapter, live mTLS HTTP endpoint, or deployed broker. Do not mistake the SQLite nonce store for key protection.
