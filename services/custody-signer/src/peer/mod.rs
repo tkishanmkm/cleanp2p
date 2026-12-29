@@ -47,7 +47,7 @@ use crate::transport::{
     verify_caller_rpc_ed25519, PeerQuarantineAckPayload,
     DistributedCeremonyPublicResult, DkgPhase1Request, DkgPhase1Response, DkgPhase2Request,
     DkgPhase2Response, DkgPhase3Request, DkgPhase3Response, DkgPhase4Request,
-    PeerQuarantineRequest, PeerQuarantineResponse, PeerRound1Request, PeerRound1Response,
+    PeerQuarantineRequest, PeerRound1Request, PeerRound1Response,
     PeerRound2Request, PeerRound2Response, PeerRound3Request, PeerRound3Response,
     PeerRound4Request, PeerRound4Response, PeerTransport, RefreshPhase1Request,
     RefreshPhase2Request, RefreshPhase2Response, RefreshPhase3Request, RefreshPhase3Response,
