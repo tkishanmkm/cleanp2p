@@ -1856,4 +1856,62 @@ mod quarantine_ack_signature_tests {
         invalid.protocol = "wayones-peer-quarantine-ack-v2".to_string();
         assert!(peer_quarantine_ack_signing_bytes(&invalid).is_err());
     }
+
+    #[test]
+    fn ack_from_unpinned_peer_key_is_rejected() {
+        let peer_signer = SigningKey::from_bytes(&[11u8; 32]);
+        let different_peer = SigningKey::from_bytes(&[12u8; 32]);
+        let envelope = sign_peer_quarantine_ack(&peer_signer, payload()).unwrap();
+        assert!(!verify_peer_quarantine_ack(
+            &different_peer.verifying_key(),
+            &envelope
+        ));
+        assert!(verify_peer_quarantine_ack(
+            &peer_signer.verifying_key(),
+            &envelope
+        ));
+    }
+
+    #[test]
+    fn bound_verification_rejects_each_cross_incident_binding_mismatch() {
+        let signer = SigningKey::from_bytes(&[13u8; 32]);
+        let actual = payload();
+        let envelope = sign_peer_quarantine_ack(&signer, actual.clone()).unwrap();
+
+        let mut wrong_incident = actual.clone();
+        wrong_incident.incident_id.push_str("-other");
+        let mut wrong_key = actual.clone();
+        wrong_key.key_id.push_str("-other");
+        let mut wrong_digest = actual.clone();
+        wrong_digest.incident_digest = "cd".repeat(32);
+        let mut wrong_party = actual.clone();
+        wrong_party.party_index = 3;
+        let mut wrong_session = actual.clone();
+        wrong_session.session_key.push_str("-other");
+        let mut wrong_protocol = actual.clone();
+        wrong_protocol.protocol = "wayones-peer-quarantine-ack-v2".to_string();
+        let mut unlocked = actual.clone();
+        unlocked.locked = false;
+
+        for wrong in [
+            wrong_incident,
+            wrong_key,
+            wrong_digest,
+            wrong_party,
+            wrong_session,
+            wrong_protocol,
+            unlocked,
+        ] {
+            assert!(
+                !verify_peer_quarantine_ack_bound(
+                    &signer.verifying_key(),
+                    &envelope,
+                    &wrong,
+                    1_798_500_010,
+                    30
+                ),
+                "mismatched ACK binding must be rejected"
+            );
+        }
+    }
 }
