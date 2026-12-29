@@ -34,9 +34,9 @@ use crate::policy::{
 use crate::state::{DurableState, ReservationCheck, SignedTransactionEnvelope};
 use crate::transport::{
     coordinate_distributed_dkg, coordinate_distributed_refresh, coordinate_distributed_repair,
-    coordinate_distributed_signature, extract_verified_cert_sans, peer_quarantine_digest,
-    parse_ed25519_verifying_key, verify_peer_quarantine_ack,
-    DistributedCeremonyPublicResult, PeerQuarantineRequest, PeerTransport, VerifiedClientCert,
+    coordinate_distributed_signature, extract_verified_cert_sans, parse_ed25519_verifying_key,
+    peer_quarantine_digest, verify_peer_quarantine_ack, DistributedCeremonyPublicResult,
+    PeerQuarantineRequest, PeerTransport, VerifiedClientCert,
 };
 use dkls23_core::protocols::{Abort, AbortKind};
 
@@ -221,7 +221,10 @@ async fn propagate_dkls23_ban(
             || !ack_drift
             || ack.payload.incident_id != req.incident_id
             || ack.payload.key_id != key_id
-            || !ack.payload.incident_digest.eq_ignore_ascii_case(&req.incident_digest)
+            || !ack
+                .payload
+                .incident_digest
+                .eq_ignore_ascii_case(&req.incident_digest)
             || ack.payload.party_index != peer.party_index
             || ack.payload.session_key != req.session_key
             || ack.payload.request_nonce.trim().is_empty()
@@ -417,14 +420,16 @@ pub async fn run_gateway_quarantine_reconciler(state: Arc<GatewayAppState>) {
                                     .is_some_and(|drift| {
                                         drift <= state.config.max_timestamp_drift_secs
                                     });
-                                let ack_valid = peer_key.as_ref().is_some_and(|key| {
-                                    verify_peer_quarantine_ack(key, &ack)
-                                }) && ack_drift
+                                let ack_valid = peer_key
+                                    .as_ref()
+                                    .is_some_and(|key| verify_peer_quarantine_ack(key, &ack))
+                                    && ack_drift
                                     && ack.payload.incident_id == req.incident_id
                                     && ack.payload.key_id == req.key_id
-                                    && ack.payload.incident_digest.eq_ignore_ascii_case(
-                                        &req.incident_digest,
-                                    )
+                                    && ack
+                                        .payload
+                                        .incident_digest
+                                        .eq_ignore_ascii_case(&req.incident_digest)
                                     && ack.payload.party_index == party_index
                                     && ack.payload.session_key == req.session_key
                                     && !ack.payload.request_nonce.trim().is_empty()
