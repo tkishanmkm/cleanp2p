@@ -582,6 +582,101 @@ pub struct PeerQuarantineRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PeerQuarantineAckPayload {
+    pub protocol: String,
+    pub incident_id: String,
+    pub key_id: String,
+    pub incident_digest: String,
+    pub party_index: u8,
+    pub locked: bool,
+    pub request_nonce: String,
+    pub session_key: String,
+    pub issued_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PeerQuarantineAckEnvelope {
+    pub payload: PeerQuarantineAckPayload,
+    pub signature: String,
+}
+
+/// Versioned binary ABI: each of the nine fields is u32-BE length-prefixed.
+pub fn peer_quarantine_ack_signing_bytes(
+    payload: &PeerQuarantineAckPayload,
+) -> Result<Vec<u8>, String> {
+    const DOMAIN: &[u8] = b"WAYONES-PEER-QUARANTINE-ACK-V1";
+    if payload.protocol != "wayones-peer-quarantine-ack-v1"
+        || payload.party_index == 0
+        || !payload.locked
+        || payload.request_nonce.trim().is_empty()
+        || payload.session_key.trim().is_empty()
+        || payload.incident_id.trim().is_empty()
+        || payload.key_id.trim().is_empty()
+        || payload.incident_digest.len() != 64
+        || !payload.incident_digest.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("PEER_QUARANTINE_ACK_PAYLOAD_INVALID".to_string());
+    }
+    let digest = payload.incident_digest.to_ascii_lowercase();
+    let party = [payload.party_index];
+    let locked = [u8::from(payload.locked)];
+    let issued_at = payload.issued_at.to_be_bytes();
+    let fields: [&[u8]; 9] = [
+        payload.protocol.as_bytes(),
+        payload.incident_id.as_bytes(),
+        payload.key_id.as_bytes(),
+        digest.as_bytes(),
+        &party,
+        &locked,
+        payload.request_nonce.as_bytes(),
+        payload.session_key.as_bytes(),
+        &issued_at,
+    ];
+    let mut out = Vec::with_capacity(DOMAIN.len() + 9 * 4 + 512);
+    out.extend_from_slice(DOMAIN);
+    for field in fields {
+        if field.len() > 4096 {
+            return Err("PEER_QUARANTINE_ACK_FIELD_TOO_LARGE".to_string());
+        }
+        let len = u32::try_from(field.len())
+            .map_err(|_| "PEER_QUARANTINE_ACK_FIELD_TOO_LARGE".to_string())?;
+        out.extend_from_slice(&len.to_be_bytes());
+        out.extend_from_slice(field);
+    }
+    Ok(out)
+}
+
+pub fn sign_peer_quarantine_ack(
+    signing_key: &SigningKey,
+    payload: PeerQuarantineAckPayload,
+) -> Result<PeerQuarantineAckEnvelope, String> {
+    let bytes = peer_quarantine_ack_signing_bytes(&payload)?;
+    let signature = signing_key.sign(&bytes);
+    Ok(PeerQuarantineAckEnvelope {
+        payload,
+        signature: hex::encode(signature.to_bytes()),
+    })
+}
+
+pub fn verify_peer_quarantine_ack(
+    trusted_pubkey: &VerifyingKey,
+    envelope: &PeerQuarantineAckEnvelope,
+) -> bool {
+    let Ok(bytes) = peer_quarantine_ack_signing_bytes(&envelope.payload) else {
+        return false;
+    };
+    let Ok(raw) = hex::decode(envelope.signature.trim()) else {
+        return false;
+    };
+    let Ok(signature) = Ed25519Sig::from_slice(&raw) else {
+        return false;
+    };
+    trusted_pubkey.verify_strict(&bytes, &signature).is_ok()
+}
+
 pub struct PeerQuarantineResponse {
     pub incident_id: String,
     pub key_id: String,
