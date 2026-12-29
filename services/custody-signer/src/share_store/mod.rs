@@ -435,3 +435,166 @@ mod provider_contract_tests {
         );
     }
 }
+
+/// Authenticated provider response. The signature covers the exact request scope,
+/// freshness fields, nonce, and DEK bytes; transport metadata alone is not trusted.
+pub struct AuthenticatedShareKekResponse {
+    pub response: ShareKekResponse,
+    pub issued_at_unix: u64,
+    pub request_nonce: [u8; 32],
+    pub signature: [u8; 64],
+}
+
+impl AuthenticatedShareKekResponse {
+    fn signing_payload(&self) -> Vec<u8> {
+        let mut payload = b"WAYONES_SHARE_KEK_PROVIDER_RESPONSE_V1\0".to_vec();
+        payload.push(self.response.peer_index);
+        payload.extend_from_slice(&(self.response.key_id.len() as u32).to_be_bytes());
+        payload.extend_from_slice(self.response.key_id.as_bytes());
+        payload.extend_from_slice(&self.response.envelope_version.to_be_bytes());
+        payload.push(match self.response.purpose {
+            ShareKekPurpose::Dkls23ShareEnvelope => 1,
+        });
+        payload.extend_from_slice(&self.issued_at_unix.to_be_bytes());
+        payload.extend_from_slice(&self.request_nonce);
+        payload.extend_from_slice(&self.response.share_kek.raw);
+        payload
+    }
+
+    /// Verifies provider identity, request binding, replay nonce, freshness, and
+    /// signature before releasing the DEK to the caller.
+    pub fn verify_for(
+        self,
+        request: &ShareKekRequest,
+        expected_nonce: &[u8; 32],
+        now_unix: u64,
+        max_age_secs: u64,
+        provider_key: &ed25519_dalek::VerifyingKey,
+    ) -> Result<ShareKek, String> {
+        if self.request_nonce != *expected_nonce {
+            return Err("CUSTODY_SHARE_PROVIDER_NONCE_MISMATCH".to_string());
+        }
+        if self.issued_at_unix > now_unix
+            || now_unix.saturating_sub(self.issued_at_unix) > max_age_secs
+        {
+            return Err("CUSTODY_SHARE_PROVIDER_RESPONSE_STALE".to_string());
+        }
+        let signature = ed25519_dalek::Signature::from_bytes(&self.signature);
+        let payload = self.signing_payload();
+        provider_key
+            .verify_strict(&payload, &signature)
+            .map_err(|_| "CUSTODY_SHARE_PROVIDER_SIGNATURE_INVALID".to_string())?;
+        self.response.validate_for(request)
+    }
+}
+
+#[cfg(test)]
+mod authenticated_provider_response_tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    fn signed_response(
+        signing_key: &SigningKey,
+        nonce: [u8; 32],
+        issued_at_unix: u64,
+    ) -> AuthenticatedShareKekResponse {
+        let response = ShareKekResponse {
+            peer_index: 2,
+            key_id: "wallet-key-7".to_string(),
+            envelope_version: 1,
+            purpose: ShareKekPurpose::Dkls23ShareEnvelope,
+            share_kek: ShareKek::from_bytes([7u8; 32]).unwrap(),
+        };
+        let mut signed = AuthenticatedShareKekResponse {
+            response,
+            issued_at_unix,
+            request_nonce: nonce,
+            signature: [0u8; 64],
+        };
+        signed.signature = signing_key.sign(&signed.signing_payload()).to_bytes();
+        signed
+    }
+
+    #[test]
+    fn accepts_valid_signature_scope_nonce_and_freshness() {
+        let signing_key = SigningKey::from_bytes(&[9u8; 32]);
+        let nonce = [3u8; 32];
+        let result = signed_response(&signing_key, nonce, 1_000).verify_for(
+            &ShareKekRequest::new(2, "wallet-key-7").unwrap(),
+            &nonce,
+            1_010,
+            30,
+            &signing_key.verifying_key(),
+        );
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn rejects_wrong_provider_signing_key() {
+        let signing_key = SigningKey::from_bytes(&[9u8; 32]);
+        let other_key = SigningKey::from_bytes(&[8u8; 32]);
+        let nonce = [3u8; 32];
+        let result = signed_response(&signing_key, nonce, 1_000).verify_for(
+            &ShareKekRequest::new(2, "wallet-key-7").unwrap(),
+            &nonce,
+            1_010,
+            30,
+            &other_key.verifying_key(),
+        );
+        assert_eq!(
+            result.unwrap_err(),
+            "CUSTODY_SHARE_PROVIDER_SIGNATURE_INVALID"
+        );
+    }
+
+    #[test]
+    fn rejects_replayed_nonce_and_stale_or_future_responses() {
+        let signing_key = SigningKey::from_bytes(&[9u8; 32]);
+        let nonce = [3u8; 32];
+        let request = ShareKekRequest::new(2, "wallet-key-7").unwrap();
+        assert_eq!(
+            signed_response(&signing_key, nonce, 1_000)
+                .verify_for(
+                    &request,
+                    &[4u8; 32],
+                    1_010,
+                    30,
+                    &signing_key.verifying_key()
+                )
+                .unwrap_err(),
+            "CUSTODY_SHARE_PROVIDER_NONCE_MISMATCH"
+        );
+        assert_eq!(
+            signed_response(&signing_key, nonce, 900)
+                .verify_for(&request, &nonce, 1_000, 30, &signing_key.verifying_key())
+                .unwrap_err(),
+            "CUSTODY_SHARE_PROVIDER_RESPONSE_STALE"
+        );
+        assert_eq!(
+            signed_response(&signing_key, nonce, 1_001)
+                .verify_for(&request, &nonce, 1_000, 30, &signing_key.verifying_key())
+                .unwrap_err(),
+            "CUSTODY_SHARE_PROVIDER_RESPONSE_STALE"
+        );
+    }
+
+    #[test]
+    fn rejects_tampered_dek_even_when_metadata_matches() {
+        let signing_key = SigningKey::from_bytes(&[9u8; 32]);
+        let nonce = [3u8; 32];
+        let mut response = signed_response(&signing_key, nonce, 1_000);
+        response.response.share_kek = ShareKek::from_bytes([6u8; 32]).unwrap();
+        assert_eq!(
+            response
+                .verify_for(
+                    &ShareKekRequest::new(2, "wallet-key-7").unwrap(),
+                    &nonce,
+                    1_010,
+                    30,
+                    &signing_key.verifying_key()
+                )
+                .unwrap_err(),
+            "CUSTODY_SHARE_PROVIDER_SIGNATURE_INVALID"
+        );
+    }
+}
