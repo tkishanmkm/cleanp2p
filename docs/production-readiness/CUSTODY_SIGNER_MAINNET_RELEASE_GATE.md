@@ -43,3 +43,30 @@ Provider acceptance criteria before opening this gate:
 Reference documentation reviewed:
 - Cloudflare Workers Secrets: https://developers.cloudflare.com/workers/configuration/secrets/
 - Supabase Vault: https://supabase.com/docs/guides/database/vault
+## Managed KMS candidate assessment — Cloudflare OIDC to AWS KMS (2026-12-29)
+
+A stronger managed-provider candidate was identified after reviewing the current Cloudflare Workers documentation. This does **not** change the zero-budget release disposition:
+
+- **Cloudflare Workers Federated Credentials (OIDC)** can prove a Worker's identity and call AWS APIs using short-lived AWS credentials. Cloudflare documents that the OIDC JWT and temporary AWS credentials are exchanged, cached, and used outside Worker memory; the Worker invokes the provider through a federated binding. This avoids storing a long-lived AWS access key in the Worker. The feature is documented as Beta; its availability under the exact free-plan/account setup must be confirmed before implementation.
+- **AWS KMS** is a genuine managed key service. Customer-managed symmetric KMS keys keep their key material non-exportable from the service. AWS currently prices each customer-managed KMS key at **US$1/month** (prorated), while the free tier covers 20,000 KMS requests/month. The free request tier does not remove the monthly customer-managed key charge. AWS-managed keys have no key-storage charge, but AWS states that customers cannot manage their lifecycle or access permissions; they are not a substitute for a dedicated application KEK under our required peer-specific policy.
+- **Cloudflare Secrets Store is not KMS.** It now documents that a stored value cannot be read back through the API/dashboard and can be bound only to an authorized service, but the Workers integration explicitly retrieves the value with `await env.<BINDING>.get()`. A Worker can therefore receive the secret value in its runtime. It is useful for static application secrets, not proof of a non-exportable HSM/KMS wrapping operation.
+- **Supabase Vault is not KMS for this purpose.** It stores encrypted values at rest but exposes decrypted values through a database view, so it does not provide the required signer-facing non-exportable KEK operation.
+
+### Candidate architecture if a non-zero budget is later authorized
+
+1. Use AWS KMS symmetric customer-managed keys for envelope encryption; keep the KMS key material inside AWS KMS. Do not use asymmetric KMS operations for this wrapping path.
+2. Use one separately administered KMS key and one least-privilege AWS IAM role per signer peer (illustrative floor: **US$3/month for three keys**, before any billable overage or other AWS costs). Bind each role to a distinct Cloudflare Worker identity through OIDC trust conditions; do not put AWS access keys in Worker secrets or peer environment variables.
+3. A narrow, peer-specific KMS broker must authorize only the exact peer/key ID and authenticated encryption context. The signer may receive an envelope data-encryption key (DEK) for in-process share decryption; it must never receive or store the KMS key-encryption key (KEK). Bind encryption context to peer ID, custody key ID, envelope version, and purpose; reject missing or mismatched context.
+4. The broker endpoint must be authenticated from the peer using the existing peer mTLS identity and a pinned broker identity. It must not become a general-purpose decrypt oracle. Apply strict request schemas, size limits, replay protection, rate limits, audit logging, and per-peer authorization.
+5. Integration tests must prove cross-peer decrypt denial, wrong-context denial, key disablement/rotation behavior, replay rejection, provider outage fail-closed behavior, and that no raw KEK is present in process configuration, logs, database, or backup.
+6. Verify Cloudflare OIDC binding entitlement and limits, AWS account onboarding/payment requirements, regional support, pricing, and independent account/administrator separation before provisioning. Do not create resources or incur charges without explicit owner-side billing authorization.
+
+**Decision under current owner constraint:** this is a technically plausible near-zero-cost integration path, but it is **not zero-cost** because each customer-managed AWS KMS key has a monthly charge. The 20,000-request free tier does not make the keys free. No provider resources have been created, no credentials have been read, and no production configuration has been changed. Keep Gate G blocked and mainnet signing/sweeps/withdrawals disabled until an acceptable funded provider is actually integrated and verified.
+
+References (official provider documentation):
+- Cloudflare Federated Credentials: https://developers.cloudflare.com/workers/configuration/federated-credentials/
+- Cloudflare Secrets Store Workers integration: https://developers.cloudflare.com/secrets-store/integrations/workers/
+- Cloudflare Secrets Store access control: https://developers.cloudflare.com/secrets-store/access-control/
+- AWS KMS pricing: https://aws.amazon.com/kms/pricing/
+- AWS KMS FAQ: https://aws.amazon.com/kms/faqs/
+- Supabase Vault: https://supabase.com/docs/guides/database/vault
