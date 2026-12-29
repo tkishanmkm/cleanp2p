@@ -88,3 +88,17 @@ This is protocol hardening only. No provider adapter, provider-key provisioning,
 `PeerDaemonState` now stores a key-scoped map of unwrapped share DEKs rather than one global DEK reused across every custody key. Signing, DKG, refresh, repair, and share-unsealing paths select the DEK by the exact key ID. The new `new_with_share_keks` constructor rejects an empty, missing, or extra key scope. The legacy `new` constructor remains explicitly for local test/development and fans its test DEK across configured keys to preserve existing test harnesses.
 
 The provider contract now also exposes `load_validated_share_keks`, which loads the full configured key set sequentially, verifies each authenticated response against a fresh nonce and pinned provider key, and rejects empty/duplicate scopes without returning a partial map. Focused local tests cover successful multi-key loading and empty/duplicate rejection. This is still a runtime boundary/helper only. The peer startup path does not yet call `ShareKekProvider`, no HTTP/KMS/HSM adapter exists, and no provider identities or wrapped DEKs have been provisioned. Production `PeerDaemonConfig::validate()` still returns `CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED`; this fail-closed behavior was not changed. Local RDC verification after this refactor: the 15-test custody signer integration suite passed; `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `git diff --check` passed. The production provider gate remains blocked.
+
+
+## HTTPS/mTLS provider transport adapter (2026-12-29)
+
+A concrete `HttpsShareKekProvider` transport adapter now implements the existing `ShareKekProvider` interface:
+
+- Requires an HTTPS endpoint, a configured private CA trust root, and a client identity (mTLS); rejects HTTP, endpoint userinfo/fragments, and missing TLS material before network use.
+- Uses rustls-backed reqwest with HTTPS-only mode, no redirects, no proxy inheritance, a 3-second connect timeout, a 10-second overall timeout, and a strict 16 KiB response-body cap (including chunked responses without Content-Length).
+- Requires an application/json response and parses only the expected peer/key/version/purpose, issue timestamp, echoed nonce, provider signature, and DEK fields. Provider errors and transport failures return stable generic error codes; response bodies are never logged.
+- Holds the raw response buffer, nonce/signature decode buffers, and DEK hex string in zeroizing containers. The DEK is moved into the existing zeroizing `ShareKek` type.
+- The adapter does not trust transport success as response authentication. The common loader still verifies the provider Ed25519 signature against a separately pinned public key, plus exact scope, nonce, and freshness.
+- Local unit tests reject non-HTTPS endpoints, absent mTLS material, endpoint userinfo, and fragments.
+
+**Critical limitations / production gate unchanged:** this is a transport client, not a KMS/HSM. It does not implement the remote broker, prove that the broker performs a non-exportable KMS unwrap, provision provider signing identities, authenticate provider authorization policy, or wire peer startup to the provider. It has not been exercised against a live mTLS provider. Do not configure it as production-ready, do not bypass `CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED`, and do not enable mainnet signing, sweeps, or withdrawals based on this adapter alone.

@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+mod provider_http;
+pub use provider_http::HttpsShareKekProvider;
+
 type HmacSha256 = Hmac<Sha256>;
 
 /// Honest key-protection provenance boundary for share wrapping keys (KEKs).
