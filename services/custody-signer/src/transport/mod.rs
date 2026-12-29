@@ -1713,7 +1713,7 @@ mod strict_mtls_identity_tests {
 mod quarantine_ack_signature_tests {
     use super::{
         peer_quarantine_ack_signing_bytes, sign_peer_quarantine_ack,
-        verify_peer_quarantine_ack, PeerQuarantineAckPayload,
+        verify_peer_quarantine_ack, verify_peer_quarantine_ack_bound, PeerQuarantineAckPayload,
     };
     use ed25519_dalek::SigningKey;
 
@@ -1755,6 +1755,25 @@ mod quarantine_ack_signature_tests {
         let mut changed_time = original;
         changed_time.issued_at += 1;
         assert_ne!(bytes, peer_quarantine_ack_signing_bytes(&changed_time).unwrap());
+    }
+
+    #[test]
+    fn bound_verification_rejects_stale_or_wrong_attempt_ack() {
+        let signer = SigningKey::from_bytes(&[9u8; 32]);
+        let expected = payload();
+        let envelope = sign_peer_quarantine_ack(&signer, expected.clone()).unwrap();
+        assert!(verify_peer_quarantine_ack_bound(
+            &signer.verifying_key(), &envelope, &expected, 1_798_500_010, 30
+        ));
+        assert!(!verify_peer_quarantine_ack_bound(
+            &signer.verifying_key(), &envelope, &expected, 1_798_500_031, 30
+        ));
+
+        let mut wrong_attempt = expected;
+        wrong_attempt.request_nonce = "different-nonce".to_string();
+        assert!(!verify_peer_quarantine_ack_bound(
+            &signer.verifying_key(), &envelope, &wrong_attempt, 1_798_500_010, 30
+        ));
     }
 
     #[test]
