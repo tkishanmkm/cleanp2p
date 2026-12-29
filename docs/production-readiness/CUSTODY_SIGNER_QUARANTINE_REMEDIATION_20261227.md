@@ -47,3 +47,25 @@ The PR #119 candidate was advanced with the following additional controls:
 - Tests cover unpinned ACK keys, cross-incident/nonce/session/timestamp binding, endpoint/key/box-key/TLS-SAN drift, malformed or missing snapshots, legacy payload rejection, and immutable outbox replay.
 
 Verification on the Windows workstation after these changes: `cargo test --locked` passed (39 unit, 11 integration, 1 durable-idempotency); `cargo clippy --locked --all-targets -- -D warnings`, `cargo fmt --check`, and `git diff --check` passed. A complete real-peer signed-ACK restart/config-drift acceptance test and cross-language canonical-byte vectors remain open. Mainnet remains NOT APPROVED; the unprovisioned HSM/KMS gate and independent-host/key-ceremony requirements are unchanged.
+
+
+## Exact remote-head verification — 2026-12-29
+
+The PR branch was verified at exact code commit `3ff2d184dba741ac181794c4bb9a473d323eb2ed`.
+
+Windows workstation verification in an isolated, clean detached worktree:
+- `git diff --check`: passed.
+- `cargo fmt --check`: passed.
+- `cargo test --locked`: **57 passed, 0 failed** (41 library tests, 15 integration tests, 1 durable-idempotency test; integration suite 276.76s).
+- `cargo clippy --locked --all-targets -- -D warnings`: passed.
+- `cargo build --locked --release`: passed (180.93s).
+
+The exact-head integration suite now closes the previously open test-evidence item for gateway restart, persisted-outbox reconciliation, real HTTP peer retry, signed peer ACK verification, and endpoint-drift fail-closed behavior. Specifically, the suite passed:
+- `test_gateway_quarantine_restart_retries_http_peers_and_persists_acks_once`
+- `test_gateway_quarantine_restart_fails_closed_on_peer_endpoint_drift`
+- `test_peer_http_quarantine_returns_bound_signed_ack_and_rejects_nonce_replay`
+- `test_peer_restart_retires_interrupted_signing_and_ceremony_sessions`
+
+Hosted GitHub Actions run [52452838318](https://github.com/tkishanmkm/cleanp2p/actions/runs/52452838318) completed successfully for the same exact commit. Both jobs passed: formatting/all-target checks/Clippy/locked tests, and Linux release build/fingerprinting/artifact upload.
+
+This closes the software test-evidence gap for the signed-ACK restart/config-drift path. It does **not** prove deployment across independent physical or administrative failure domains, production HSM/KMS provisioning, production PKI/mTLS/network ACLs, a live independent-host key ceremony, or mainnet funds safety. The production fail-closed guard remains mandatory. Cross-language canonical-byte vectors and independent external cryptographic review remain open. Keep PR #119 draft and all mainnet signing, sweeps, and withdrawals disabled.
