@@ -183,6 +183,8 @@ impl DurableState {
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 acknowledged_at TEXT,
+                peer_identity_snapshot_json TEXT,
+                peer_identity_snapshot_sha256 TEXT,
                 PRIMARY KEY (incident_id, party_index)
             );
             CREATE INDEX IF NOT EXISTS idx_gateway_quarantine_fanout_pending
@@ -190,6 +192,38 @@ impl DurableState {
             ",
         )
         .map_err(|e| format!("CUSTODY_STATE_SCHEMA_INIT_FAILED:{e}"))?;
+
+        // Backward-compatible quarantine identity snapshot migration. Existing rows
+        // intentionally remain NULL and must be treated as non-dispatchable until
+        // an operator performs an explicit, authenticated recovery procedure.
+        let mut fanout_columns = std::collections::HashSet::new();
+        {
+            let mut stmt = conn
+                .prepare("PRAGMA table_info(gateway_quarantine_fanout)")
+                .map_err(|e| format!("CUSTODY_QUARANTINE_SCHEMA_INSPECT_FAILED:{e}"))?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(1))
+                .map_err(|e| format!("CUSTODY_QUARANTINE_SCHEMA_COLUMNS_FAILED:{e}"))?;
+            for row in rows {
+                fanout_columns.insert(
+                    row.map_err(|e| format!("CUSTODY_QUARANTINE_SCHEMA_COLUMN_FAILED:{e}"))?,
+                );
+            }
+        }
+        if !fanout_columns.contains("peer_identity_snapshot_json") {
+            conn.execute(
+                "ALTER TABLE gateway_quarantine_fanout ADD COLUMN peer_identity_snapshot_json TEXT",
+                [],
+            )
+            .map_err(|e| format!("CUSTODY_QUARANTINE_SCHEMA_SNAPSHOT_JSON_MIGRATION_FAILED:{e}"))?;
+        }
+        if !fanout_columns.contains("peer_identity_snapshot_sha256") {
+            conn.execute(
+                "ALTER TABLE gateway_quarantine_fanout ADD COLUMN peer_identity_snapshot_sha256 TEXT",
+                [],
+            )
+            .map_err(|e| format!("CUSTODY_QUARANTINE_SCHEMA_SNAPSHOT_DIGEST_MIGRATION_FAILED:{e}"))?;
+        }
         Ok(Self {
             conn: Mutex::new(conn),
         })
