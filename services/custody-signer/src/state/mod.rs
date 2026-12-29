@@ -2033,4 +2033,67 @@ mod gateway_quarantine_atomic_recovery_tests {
             .unwrap()
             .is_empty());
     }
+
+    #[test]
+    fn legacy_fanout_schema_migrates_idempotently_without_backfilling_identity() {
+        let path = db_path();
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE gateway_quarantine_fanout (
+                    incident_id TEXT NOT NULL,
+                    party_index INTEGER NOT NULL,
+                    key_id TEXT NOT NULL,
+                    incident_digest TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (status IN ('PENDING', 'ACKNOWLEDGED')),
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    acknowledged_at TEXT,
+                    PRIMARY KEY (incident_id, party_index)
+                );
+                INSERT INTO gateway_quarantine_fanout
+                    (incident_id, party_index, key_id, incident_digest, payload_json,
+                     status, attempts, created_at, updated_at)
+                VALUES ('legacy-incident', 2, 'legacy-key', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                        '{}', 'PENDING', 0, '2026-12-26T00:00:00Z',
+                        '2026-12-26T00:00:00Z');"
+            ).unwrap();
+        }
+        {
+            let state = DurableState::open(&path).unwrap();
+            let conn = state.conn.lock().unwrap();
+            let columns: std::collections::HashSet<String> = {
+                let mut stmt = conn.prepare("PRAGMA table_info(gateway_quarantine_fanout)").unwrap();
+                stmt.query_map([], |row| row.get::<_, String>(1)).unwrap()
+                    .map(Result::unwrap).collect()
+            };
+            assert!(columns.contains("peer_identity_snapshot_json"));
+            assert!(columns.contains("peer_identity_snapshot_sha256"));
+            let snapshot: (Option<String>, Option<String>) = conn.query_row(
+                "SELECT peer_identity_snapshot_json, peer_identity_snapshot_sha256
+                 FROM gateway_quarantine_fanout WHERE incident_id = 'legacy-incident'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            ).unwrap();
+            assert_eq!(snapshot, (None, None));
+        }
+        {
+            let state = DurableState::open(&path).unwrap();
+            let conn = state.conn.lock().unwrap();
+            let count: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM gateway_quarantine_fanout
+                 WHERE incident_id = 'legacy-incident'",
+                [],
+                |row| row.get(0),
+            ).unwrap();
+            assert_eq!(count, 1);
+        }
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite-shm"));
+    }
+
 }
