@@ -150,7 +150,7 @@ fn parse_dkls23_abort_error(error: &str) -> Option<(u8, String, Abort)> {
     Some((peer_index, phase, abort))
 }
 
-async fn propagate_dkls23_ban(
+pub async fn propagate_dkls23_ban(
     state: &GatewayAppState,
     key_id: &str,
     phase: &str,

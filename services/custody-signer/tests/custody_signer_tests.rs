@@ -12,8 +12,8 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 use wayones_custody_signer::api::{
-    build_gateway_router, process_gateway_sign, reconcile_gateway_quarantine_once, serve_router,
-    GatewayAppState,
+    build_gateway_router, process_gateway_sign, propagate_dkls23_ban,
+    reconcile_gateway_quarantine_once, serve_router, GatewayAppState,
 };
 use wayones_custody_signer::config::{
     ed25519_pubkey_hex_from_seed_hex, secp256k1_pubkey_hex_from_priv_hex, GatewayConfig,
@@ -1223,6 +1223,133 @@ async fn test_gateway_quarantine_single_reconciliation_pass_is_callable_without_
     // durable work; production still uses the same pass inside its 30s loop.
     reconcile_gateway_quarantine_once(&gateway).await;
     assert!(gateway
+        .db
+        .pending_gateway_quarantine_incidents()
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn test_gateway_quarantine_restart_retries_http_peers_and_persists_acks_once() {
+    use dkls23_core::protocols::{Abort, AbortReason, PartyIndex};
+
+    let dir = TempDir::new().unwrap();
+    let ids = build_test_identities();
+    let key_id = "key-quarantine-restart-http";
+    let (mut initial_gateway, _) = build_inprocess_gateway(
+        &dir,
+        &ids,
+        key_id,
+        &[test_kek(0x51), test_kek(0x52), test_kek(0x53)],
+        &[],
+        "gateway-quarantine-restart-secret-at-least-32-bytes",
+        HashSet::new(),
+    );
+
+    // Use two configured peers (the minimum valid reporter/counterparty roster),
+    // with real loopback HTTP listeners held open before pinning their endpoints.
+    initial_gateway.config.peers.truncate(2);
+    let mut listeners = Vec::new();
+    for peer in &mut initial_gateway.config.peers {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        peer.base_url = format!("http://{}", listener.local_addr().unwrap());
+        listeners.push(listener);
+    }
+
+    let reporter = PartyIndex::new(1).unwrap();
+    let counterparty = PartyIndex::new(2).unwrap();
+    let abort = Abort::ban(
+        reporter,
+        counterparty,
+        AbortReason::OtConsistencyCheckFailed { counterparty },
+    );
+    let first_attempt = propagate_dkls23_ban(&initial_gateway, key_id, "SIGN_PHASE2", abort)
+        .await
+        .expect_err("initial in-process transport has no quarantine implementation");
+    assert!(first_attempt.contains("NOT_ACKNOWLEDGED"));
+
+    let pending = initial_gateway
+        .db
+        .pending_gateway_quarantine_incidents()
+        .unwrap();
+    assert_eq!(pending.len(), 1);
+    let incident_id = pending[0].incident_id.clone();
+    assert_eq!(pending[0].pending_party_indices, vec![1, 2]);
+
+    let mut peer_dbs = BTreeMap::new();
+    for (index, listener) in listeners.into_iter().enumerate() {
+        let party_index = (index + 1) as u8;
+        let config = PeerDaemonConfig {
+            party_index,
+            listen_addr: listener.local_addr().unwrap().to_string(),
+            peer_ed25519_signing_key_hex: SecretHexString {
+                value: ids.peer_ed_seeds[&party_index].clone(),
+            },
+            peer_box_privkey_hex: SecretHexString {
+                value: ids.peer_box_privs[&party_index].clone(),
+            },
+            trusted_gateway_ed25519_pubkey_hex: ids.gw_ed_pub_hex.clone(),
+            expected_gateway_tls_san: None,
+            peer_directory: ids.peer_directory.clone(),
+            trusted_attestor_pubkeys: ids.trusted_attestors.clone(),
+            revoked_attestation_ids: HashSet::new(),
+            share_dir: dir.path().join(format!("restart-peer-{party_index}")),
+            allowed_key_ids: vec![key_id.to_string()],
+            state_db_path: dir.path().join(format!("restart-peer-{party_index}.db")),
+            tls: None,
+            key_protection_mode: ShareKeyProtectionMode::LocalTestFileOrEnv,
+            enforce_mtls: false,
+            production_mode: false,
+        };
+        let peer_db = Arc::new(DurableState::open(&config.state_db_path).unwrap());
+        let peer_state = Arc::new(
+            PeerDaemonState::new(&config, test_kek(0x51 + index as u8), peer_db.clone()).unwrap(),
+        );
+        let router = build_peer_router(peer_state);
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        peer_dbs.insert(party_index, peer_db);
+    }
+
+    // Re-open the gateway database to model a process restart, then reconcile
+    // the persisted outbox through the actual HTTP transport and peer handlers.
+    let restarted_db = Arc::new(DurableState::open(&initial_gateway.config.state_db_path).unwrap());
+    let http_transport = Arc::new(
+        HttpPeerTransport::new(
+            &initial_gateway.config.peers,
+            &ids.gw_ed_seed_hex,
+            None,
+            None,
+        )
+        .unwrap(),
+    );
+    let restarted_gateway = GatewayAppState {
+        config: initial_gateway.config,
+        db: restarted_db,
+        transport: http_transport,
+        operation_gate: Arc::new(tokio::sync::RwLock::new(())),
+    };
+
+    reconcile_gateway_quarantine_once(&restarted_gateway).await;
+    assert!(restarted_gateway
+        .db
+        .pending_gateway_quarantine_incidents()
+        .unwrap()
+        .is_empty());
+    assert!(restarted_gateway
+        .db
+        .pending_gateway_quarantine_peers(&incident_id)
+        .unwrap()
+        .is_empty());
+    for peer_db in peer_dbs.values() {
+        assert!(peer_db.is_key_quarantined(key_id).unwrap());
+    }
+
+    // A second pass sees no pending rows and cannot resend already acknowledged
+    // quarantine requests after restart/reconciliation.
+    reconcile_gateway_quarantine_once(&restarted_gateway).await;
+    assert!(restarted_gateway
         .db
         .pending_gateway_quarantine_incidents()
         .unwrap()
