@@ -3,6 +3,7 @@ pub mod config;
 pub mod mpc;
 pub mod peer;
 pub mod policy;
+pub mod quarantine_ack;
 pub mod share_store;
 pub mod state;
 pub mod transport;
