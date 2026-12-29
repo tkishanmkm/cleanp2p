@@ -1,6 +1,13 @@
 name: Custody signer Rust verification
 
 on:
+  workflow_dispatch:
+  push:
+    branches:
+      - wayones/dkls23-quarantine-protocol-contract-20261226
+    paths:
+      - "services/custody-signer/**"
+      - ".github/workflows/custody-signer-ci.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -11,27 +18,77 @@ permissions:
   contents: read
 
 concurrency:
-  group: custody-signer-${{ github.event.pull_request.number }}
+  group: custody-signer-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   rust:
-    name: Format and locked test suite
+    name: Format, check, clippy, and locked tests
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js for cross-language protocol vectors
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        working-directory: services/custody-signer
+        run: cargo fmt --all -- --check
+
+      - name: Verify cross-language quarantine ACK vectors
+        working-directory: services/custody-signer
+        run: node --test tests/quarantine_ack_v1_vectors.test.mjs
+
+      - name: Check all targets
+        working-directory: services/custody-signer
+        run: cargo check --locked --all-targets
+
+      - name: Run Clippy with warnings denied
+        working-directory: services/custody-signer
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Run locked Rust tests
+        working-directory: services/custody-signer
+        run: cargo test --locked --all-targets
+
+  linux-release:
+    name: Build Linux release binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Build all release binaries
+        working-directory: services/custody-signer
+        run: cargo build --locked --release --bins
+
+      - name: Stage and fingerprint release binaries
+        shell: bash
+        working-directory: services/custody-signer
+        run: |
+          set -euo pipefail
+          mkdir -p release-artifacts
+          find target/release -maxdepth 1 -type f -executable -exec cp {} release-artifacts/ \;
+          test -n "$(find release-artifacts -maxdepth 1 -type f -print -quit)"
+          sha256sum release-artifacts/* | tee release-artifacts/SHA256SUMS
+
+      - name: Upload Linux release binaries
+        uses: actions/upload-artifact@v4
         with:
-          components: rustfmt
-
-      - name: Check formatting
-        working-directory: services/custody-signer
-        run: cargo fmt --all -- --check
-
-      - name: Run locked Rust tests
-        working-directory: services/custody-signer
-        run: cargo test --locked --all-targets
+          name: wayones-custody-signer-linux-x86_64
+          path: services/custody-signer/release-artifacts/*
+          if-no-files-found: error
+          retention-days: 7

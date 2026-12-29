@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { 
   AlertOctagon, 
@@ -19,8 +19,35 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { LocalizedText } from '@/components/i18n/localized-text';
 
+// Accept only ordinary positive decimal strings returned by PostgreSQL NUMERIC.
+// A character scan avoids regex ambiguity and preserves exact decimal text.
+function isPositiveDecimalAmount(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0) return false;
+
+  let hasDigit = false;
+  let hasNonZeroDigit = false;
+  let hasDecimalPoint = false;
+  let digitsAfterDecimal = 0;
+
+  for (const character of value) {
+    if (character === '.') {
+      if (hasDecimalPoint || !hasDigit) return false;
+      hasDecimalPoint = true;
+      continue;
+    }
+
+    const code = character.charCodeAt(0);
+    if (code < 48 || code > 57) return false;
+    hasDigit = true;
+    if (code !== 48) hasNonZeroDigit = true;
+    if (hasDecimalPoint) digitsAfterDecimal += 1;
+  }
+
+  return hasDigit && hasNonZeroDigit && (!hasDecimalPoint || digitsAfterDecimal > 0);
+}
+
 export default function BannedUserDashboard() {
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const [profile, setProfile] = useState<any>(null);
   const [wallets, setWallets] = useState<any[]>([]);
   const [selectedCurrency, setSelectedCurrency] = useState('');
@@ -35,11 +62,7 @@ export default function BannedUserDashboard() {
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  useEffect(() => {
-    loadBannedUserData();
-  }, []);
-
-  async function loadBannedUserData() {
+  const loadBannedUserData = useCallback(async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) {
@@ -71,7 +94,7 @@ export default function BannedUserDashboard() {
       const positiveWallets = (wData || [])
         .filter((wallet: any) => {
           const amount = typeof wallet.balance === 'string' ? wallet.balance.trim() : '';
-          return /^\d+(?:\.\d+)?$/.test(amount) && /[1-9]/.test(amount);
+          return isPositiveDecimalAmount(amount);
         })
         .map((wallet: any) => ({
           currency: String(wallet.asset_symbol || '').toUpperCase(),
@@ -94,7 +117,11 @@ export default function BannedUserDashboard() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [supabase]);
+
+  useEffect(() => {
+    void loadBannedUserData();
+  }, [loadBannedUserData]);
 
   const selectedWallet = wallets.find(
     (w) => w.currency.toUpperCase() === selectedCurrency.toUpperCase()

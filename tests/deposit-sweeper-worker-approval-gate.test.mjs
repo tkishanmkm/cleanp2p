@@ -16,9 +16,9 @@ test('HTTP sweeper route uses a dedicated credential and requires both explicit 
   assert.match(route, /status:\s*423/);
 
   const approval = route.indexOf('resolveWorkerFeatureFlags(process.env).depositSweeper');
-  const priceRefresh = route.indexOf('await runMarketPriceUpdate()');
   const sweep = route.indexOf('await runDepositSweeper()');
-  assert.ok(approval >= 0 && priceRefresh > approval && sweep > approval);
+  assert.ok(approval >= 0 && sweep > approval, 'approval must precede the only financial operation');
+  assert.doesNotMatch(route, /runMarketPriceUpdate/, 'sweep credentials must not modify marketplace price inputs');
 });
 
 test('shared sweeper worker fails closed before recovery or deposit queue claims', () => {

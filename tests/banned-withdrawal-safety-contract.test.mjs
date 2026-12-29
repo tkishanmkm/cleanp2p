@@ -8,7 +8,8 @@ const route = readFileSync('src/app/api/user/banned-withdrawal/route.ts', 'utf8'
 test('restricted dashboard displays canonical wallet asset balances, not legacy wallet mirrors', () => {
   assert.match(page, /\.from\('wallet_assets'\)/);
   assert.match(page, /select\('asset_symbol, balance'\)/);
-  assert.match(page, /Number\.isFinite|\^\\d\+/);
+  assert.match(page, /isPositiveDecimalAmount|Number\.isFinite|\^\\d\+/);
+  assert.match(page, /character\.charCodeAt\(0\)/);
   assert.doesNotMatch(page, /\.from\('wallets'\)/);
 });
 

@@ -2301,7 +2301,18 @@
     "releaseEscrowAuthenticatorPrompt": "Digite seu código autenticador de 6 dígitos para liberar o escrow.",
     "adminWithdrawalRejectionReasonPrompt": "Digite o motivo da rejeição:",
     "freezing": "Congelando...",
-    "confirmEmergencyFreeze": "Confirmar congelamento de emergência"
+    "confirmEmergencyFreeze": "Confirmar congelamento de emergência",
+    "kycRegulatoryDeclarationsTitle": "Declarações regulatórias",
+    "kycRegulatoryDeclarationsIntro": "Confirme com veracidade as duas declarações antes de iniciar a verificação de identidade. Elas são salvas com uma versão e um registro de data e hora.",
+    "kycRegulatoryDeclarationsShortIntro": "Confirme com veracidade as duas declarações antes de iniciar a verificação de identidade.",
+    "kycRegulatoryNonUsResident": "Confirmo que não sou residente dos Estados Unidos.",
+    "kycRegulatoryNotPep": "Confirmo que não sou uma pessoa politicamente exposta (PEP).",
+    "kycRegulatoryWarning": "Não faça uma declaração que não seja verdadeira. Entre em contato com o suporte se tiver dúvidas sobre como essas declarações se aplicam a você.",
+    "kycRegulatoryRecorded": "Declarações regulatórias registradas.",
+    "sellerReminderSent": "O lembrete ao vendedor foi enviado para esta negociação.",
+    "sellerReminderSending": "Enviando lembrete...",
+    "sellerReminderButton": "Lembrar vendedor",
+    "sellerReminderAvailableIn": "Você poderá lembrar o vendedor em {minutes} minuto(s)."
   },
   "depositConfirmation": {
     "txIdInvalid": "Insira um hash de transação válido.",
@@ -3124,6 +3135,10 @@
     "g_evid_title": "Coleta de provas e recursos P2P",
     "g_evid_desc": "How to submit unedited screen recordings, official bank PDFs, UTR hashes, and penalty-free responsibility appeals.",
     "g_rules_title": "Limite de 3 ordens, pausas e taxa mínima de 80%",
-    "g_rules_desc": "Exact rules for the 3-trade account limit, offline auto-pause vs verified 3-strike non-response cooldowns, and buyer cancel limits."
+    "g_rules_desc": "Exact rules for the 3-trade account limit, offline auto-pause vs verified 3-strike non-response cooldowns, and buyer cancel limits.",
+    "g_security_title": "Segurança da conta, acesso e recuperação",
+    "g_security_desc": "Proteja sua conta, métodos de autenticação e opções de recuperação contra falsidade de identidade, phishing e acesso não autorizado.",
+    "g_release_title": "Lista de verificação de pagamento seguro e liberação do escrow",
+    "g_release_desc": "Uma lista prática para compradores e vendedores confirmarem pagamentos liquidados, verificarem os dados do pagador e resolverem divergências antes da liberação."
   }
 }

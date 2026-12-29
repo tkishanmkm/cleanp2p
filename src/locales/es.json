@@ -2301,7 +2301,18 @@
     "releaseEscrowAuthenticatorPrompt": "Introduce tu código de autenticación de 6 dígitos para liberar el depósito en garantía.",
     "adminWithdrawalRejectionReasonPrompt": "Introduce el motivo del rechazo:",
     "freezing": "Congelando...",
-    "confirmEmergencyFreeze": "Confirmar congelación de emergencia"
+    "confirmEmergencyFreeze": "Confirmar congelación de emergencia",
+    "kycRegulatoryDeclarationsTitle": "Declaraciones normativas",
+    "kycRegulatoryDeclarationsIntro": "Confirma con veracidad ambas declaraciones antes de iniciar la verificación de identidad. Se guardan con una versión y una marca de tiempo.",
+    "kycRegulatoryDeclarationsShortIntro": "Confirma con veracidad ambas declaraciones antes de iniciar la verificación de identidad.",
+    "kycRegulatoryNonUsResident": "Confirmo que no soy residente de Estados Unidos.",
+    "kycRegulatoryNotPep": "Confirmo que no soy una persona políticamente expuesta (PEP).",
+    "kycRegulatoryWarning": "No hagas una declaración que no sea cierta. Contacta con soporte si no tienes claro cómo se aplican estas afirmaciones a tu caso.",
+    "kycRegulatoryRecorded": "Declaraciones normativas registradas.",
+    "sellerReminderSent": "Se ha enviado el recordatorio al vendedor para esta operación.",
+    "sellerReminderSending": "Enviando recordatorio...",
+    "sellerReminderButton": "Recordar al vendedor",
+    "sellerReminderAvailableIn": "Podrás recordar al vendedor en {minutes} minuto(s)."
   },
   "depositConfirmation": {
     "txIdInvalid": "Introduce un «hash» de transacción válido.",
@@ -3124,6 +3135,10 @@
     "g_evid_title": "Recolección segura de pruebas y apelaciones",
     "g_evid_desc": "Prepara estados de cuenta PDF y grabaciones continuas sin cortes.",
     "g_rules_title": "Límite de 3 operaciones, pausas y mínimo del 80%",
-    "g_rules_desc": "Reglas exactas del tope de 3 órdenes activas, 3 avisos de inactividad y tasa del 80%."
+    "g_rules_desc": "Reglas exactas del tope de 3 órdenes activas, 3 avisos de inactividad y tasa del 80%.",
+    "g_security_title": "Seguridad de la cuenta, acceso y recuperación",
+    "g_security_desc": "Protege tu cuenta, métodos de autenticación y opciones de recuperación frente a la suplantación, el phishing y el acceso no autorizado.",
+    "g_release_title": "Lista de verificación de pagos seguros y liberación del depósito en garantía",
+    "g_release_desc": "Una lista práctica para que compradores y vendedores confirmen pagos liquidados, revisen los datos del pagador y resuelvan discrepancias antes de liberar los fondos."
   }
 }

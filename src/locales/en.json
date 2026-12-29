@@ -2301,7 +2301,18 @@
     "releaseEscrowAuthenticatorPrompt": "Enter your 6-digit authenticator code to release escrow.",
     "adminWithdrawalRejectionReasonPrompt": "Enter reason for rejection:",
     "freezing": "Freezing...",
-    "confirmEmergencyFreeze": "Confirm Emergency Freeze"
+    "confirmEmergencyFreeze": "Confirm Emergency Freeze",
+    "kycRegulatoryDeclarationsTitle": "Regulatory declarations",
+    "kycRegulatoryDeclarationsIntro": "Please confirm both statements truthfully before starting identity verification. These declarations are saved with a version and timestamp.",
+    "kycRegulatoryDeclarationsShortIntro": "Confirm both statements truthfully before starting identity verification.",
+    "kycRegulatoryNonUsResident": "I confirm that I am not a United States resident.",
+    "kycRegulatoryNotPep": "I confirm that I am not a politically exposed person (PEP).",
+    "kycRegulatoryWarning": "Do not make a declaration that is not accurate. Contact support if you are unsure how these statements apply to you.",
+    "kycRegulatoryRecorded": "Regulatory declarations recorded.",
+    "sellerReminderSent": "Seller reminder sent for this trade.",
+    "sellerReminderSending": "Sending reminder...",
+    "sellerReminderButton": "Remind seller",
+    "sellerReminderAvailableIn": "Remind seller will be available in {minutes} minute(s)."
   },
   "depositConfirmation": {
     "txIdInvalid": "Please enter a valid transaction hash.",

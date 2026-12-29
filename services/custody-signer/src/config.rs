@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 use ed25519_dalek::SigningKey;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::share_store::ShareKeyProtectionMode;
@@ -18,7 +20,10 @@ impl std::fmt::Debug for SecretHexString {
 }
 
 pub fn ed25519_pubkey_hex_from_seed_hex(seed_hex: &str) -> Result<String, String> {
-    let clean = seed_hex.trim().trim_start_matches("0x").trim_start_matches("0X");
+    let clean = seed_hex
+        .trim()
+        .trim_start_matches("0x")
+        .trim_start_matches("0X");
     let raw = hex::decode(clean).map_err(|_| "ED25519_SEED_INVALID_HEX".to_string())?;
     if raw.len() != 32 {
         return Err("ED25519_SEED_MUST_BE_32_BYTES".to_string());
@@ -31,7 +36,10 @@ pub fn ed25519_pubkey_hex_from_seed_hex(seed_hex: &str) -> Result<String, String
 }
 
 pub fn secp256k1_pubkey_hex_from_priv_hex(priv_hex: &str) -> Result<String, String> {
-    let clean = priv_hex.trim().trim_start_matches("0x").trim_start_matches("0X");
+    let clean = priv_hex
+        .trim()
+        .trim_start_matches("0x")
+        .trim_start_matches("0X");
     let raw = hex::decode(clean).map_err(|_| "SECP256K1_PRIV_INVALID_HEX".to_string())?;
     if raw.len() != 32 {
         return Err("SECP256K1_PRIV_MUST_BE_32_BYTES".to_string());
@@ -43,8 +51,8 @@ pub fn secp256k1_pubkey_hex_from_priv_hex(priv_hex: &str) -> Result<String, Stri
 }
 
 pub fn extract_url_host(raw_url: &str) -> Result<String, String> {
-    let parsed = reqwest::Url::parse(raw_url.trim())
-        .map_err(|_| "CUSTODY_PEER_URL_INVALID".to_string())?;
+    let parsed =
+        reqwest::Url::parse(raw_url.trim()).map_err(|_| "CUSTODY_PEER_URL_INVALID".to_string())?;
     let host = parsed
         .host_str()
         .map(str::trim)
@@ -60,6 +68,84 @@ pub struct PeerEndpointConfig {
     pub ed25519_pubkey_hex: String,
     pub box_pubkey_hex: String,
     pub expected_tls_san: Option<String>,
+}
+
+/// Public, non-secret recipient identity pinned into a durable quarantine outbox.
+/// Fingerprints are SHA-256 over decoded public-key bytes, never secret material.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QuarantinePeerIdentitySnapshot {
+    pub version: u8,
+    pub party_index: u8,
+    pub normalized_base_url: String,
+    pub ed25519_public_key_sha256: String,
+    pub box_public_key_sha256: String,
+    pub expected_tls_san: Option<String>,
+}
+
+impl QuarantinePeerIdentitySnapshot {
+    pub fn from_endpoint(peer: &PeerEndpointConfig) -> Result<Self, String> {
+        if peer.party_index == 0 {
+            return Err("CUSTODY_QUARANTINE_IDENTITY_PARTY_INDEX_INVALID".to_string());
+        }
+        let parsed = reqwest::Url::parse(peer.base_url.trim())
+            .map_err(|_| "CUSTODY_QUARANTINE_IDENTITY_URL_INVALID".to_string())?;
+        if parsed.query().is_some()
+            || parsed.fragment().is_some()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+        {
+            return Err("CUSTODY_QUARANTINE_IDENTITY_URL_COMPONENT_FORBIDDEN".to_string());
+        }
+        let mut normalized_base_url = parsed.to_string();
+        while normalized_base_url.ends_with('/') {
+            normalized_base_url.pop();
+        }
+        let ed = decode_public_key(
+            &peer.ed25519_pubkey_hex,
+            32,
+            "CUSTODY_QUARANTINE_IDENTITY_ED25519_INVALID",
+        )?;
+        let bx = decode_public_key(
+            &peer.box_pubkey_hex,
+            33,
+            "CUSTODY_QUARANTINE_IDENTITY_BOX_KEY_INVALID",
+        )?;
+        let expected_tls_san = peer
+            .expected_tls_san
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_ascii_lowercase);
+        Ok(Self {
+            version: 1,
+            party_index: peer.party_index,
+            normalized_base_url,
+            ed25519_public_key_sha256: hex::encode(Sha256::digest(ed)),
+            box_public_key_sha256: hex::encode(Sha256::digest(bx)),
+            expected_tls_san,
+        })
+    }
+
+    pub fn canonical_json(&self) -> Result<String, String> {
+        serde_json::to_string(self)
+            .map_err(|_| "CUSTODY_QUARANTINE_IDENTITY_SERIALIZE_FAILED".to_string())
+    }
+
+    pub fn digest_hex(&self) -> Result<String, String> {
+        Ok(hex::encode(Sha256::digest(
+            self.canonical_json()?.as_bytes(),
+        )))
+    }
+}
+
+fn decode_public_key(raw: &str, expected_len: usize, error: &str) -> Result<Vec<u8>, String> {
+    let clean = raw.trim().trim_start_matches("0x").trim_start_matches("0X");
+    let decoded = hex::decode(clean).map_err(|_| error.to_string())?;
+    if decoded.len() != expected_len {
+        return Err(error.to_string());
+    }
+    Ok(decoded)
 }
 
 #[derive(Clone, Debug)]
@@ -134,14 +220,23 @@ pub fn validate_peer_endpoint_set(
                 return Err("CUSTODY_DUPLICATE_PEER_SAN".to_string());
             }
             // Production peer endpoints must match their pinned TLS SAN hostname (and reject loopback IPs).
-            if host == "127.0.0.1" || host == "localhost" || host == "::1" || host != san.to_lowercase() {
+            if host == "127.0.0.1"
+                || host == "localhost"
+                || host == "::1"
+                || host != san.to_lowercase()
+            {
                 return Err("CUSTODY_PEER_ENDPOINT_SAN_MISMATCH".to_string());
             }
         } else {
             if !allow_insecure_http_loopback && !norm.starts_with("https://") {
                 return Err("CUSTODY_PEER_URL_MUST_BE_HTTPS".to_string());
             }
-            if let Some(san) = peer.expected_tls_san.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(san) = peer
+                .expected_tls_san
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 if !seen_sans.insert(san.to_lowercase()) {
                     return Err("CUSTODY_DUPLICATE_PEER_SAN".to_string());
                 }
@@ -292,7 +387,10 @@ impl PeerDaemonConfig {
         let own_box_pk = secp256k1_pubkey_hex_from_priv_hex(&self.peer_box_privkey_hex.value)
             .map_err(|_| "CUSTODY_PEER_BOX_PRIVKEY_INVALID".to_string())?;
 
-        let gw_pk = self.trusted_gateway_ed25519_pubkey_hex.trim().to_lowercase();
+        let gw_pk = self
+            .trusted_gateway_ed25519_pubkey_hex
+            .trim()
+            .to_lowercase();
         if hex::decode(&gw_pk).map(|b| b.len()).unwrap_or(0) != 32 {
             return Err("CUSTODY_TRUSTED_GATEWAY_PUBKEY_INVALID".to_string());
         }
@@ -340,10 +438,18 @@ impl PeerDaemonConfig {
         }
 
         if let Some(self_entry) = self.peer_directory.get(&self.party_index) {
-            if !self_entry.ed25519_pubkey_hex.trim().eq_ignore_ascii_case(&own_ed_pk) {
+            if !self_entry
+                .ed25519_pubkey_hex
+                .trim()
+                .eq_ignore_ascii_case(&own_ed_pk)
+            {
                 return Err("CUSTODY_PEER_DIRECTORY_ED25519_MISMATCH".to_string());
             }
-            if !self_entry.box_pubkey_hex.trim().eq_ignore_ascii_case(&own_box_pk) {
+            if !self_entry
+                .box_pubkey_hex
+                .trim()
+                .eq_ignore_ascii_case(&own_box_pk)
+            {
                 return Err("CUSTODY_PEER_DIRECTORY_BOX_PK_MISMATCH".to_string());
             }
         }
@@ -379,5 +485,84 @@ impl PeerDaemonConfig {
             );
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod quarantine_identity_snapshot_tests {
+    use super::*;
+
+    fn peer() -> PeerEndpointConfig {
+        PeerEndpointConfig {
+            party_index: 2,
+            base_url: "HTTPS://Peer-Two.Example:443/".to_string(),
+            ed25519_pubkey_hex: "11".repeat(32),
+            box_pubkey_hex: "02".to_string() + &"22".repeat(32),
+            expected_tls_san: Some(" Peer-Two.Example ".to_string()),
+        }
+    }
+
+    #[test]
+    fn snapshot_normalizes_public_identity_and_is_deterministic() {
+        let p = peer();
+        let a = QuarantinePeerIdentitySnapshot::from_endpoint(&p).unwrap();
+        let b = QuarantinePeerIdentitySnapshot::from_endpoint(&p).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.normalized_base_url, "https://peer-two.example");
+        assert_eq!(a.expected_tls_san.as_deref(), Some("peer-two.example"));
+        assert_eq!(a.canonical_json().unwrap(), b.canonical_json().unwrap());
+        assert_eq!(a.digest_hex().unwrap(), b.digest_hex().unwrap());
+        let decoded: QuarantinePeerIdentitySnapshot =
+            serde_json::from_str(&a.canonical_json().unwrap()).unwrap();
+        assert_eq!(decoded, a);
+        let roster = BTreeMap::from([(a.party_index, a.clone())]);
+        let encoded_roster = serde_json::to_string(&roster).unwrap();
+        let decoded_roster: BTreeMap<u8, QuarantinePeerIdentitySnapshot> =
+            serde_json::from_str(&encoded_roster).unwrap();
+        assert_eq!(decoded_roster, roster);
+    }
+
+    #[test]
+    fn every_recipient_identity_dimension_changes_the_digest() {
+        let original = QuarantinePeerIdentitySnapshot::from_endpoint(&peer()).unwrap();
+        let mut variants = Vec::new();
+        let mut p = peer();
+        p.base_url = "https://other.example".to_string();
+        variants.push(p);
+        let mut p = peer();
+        p.ed25519_pubkey_hex = "12".repeat(32);
+        variants.push(p);
+        let mut p = peer();
+        p.box_pubkey_hex = "03".to_string() + &"22".repeat(32);
+        variants.push(p);
+        let mut p = peer();
+        p.expected_tls_san = Some("other.example".to_string());
+        variants.push(p);
+        let mut p = peer();
+        p.party_index = 3;
+        variants.push(p);
+        for changed in variants {
+            let snapshot = QuarantinePeerIdentitySnapshot::from_endpoint(&changed).unwrap();
+            assert_ne!(
+                original.digest_hex().unwrap(),
+                snapshot.digest_hex().unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_ambiguous_or_malformed_recipient_identity() {
+        let mut p = peer();
+        p.base_url = "https://user:pass@peer-two.example".to_string();
+        assert_eq!(
+            QuarantinePeerIdentitySnapshot::from_endpoint(&p).unwrap_err(),
+            "CUSTODY_QUARANTINE_IDENTITY_URL_COMPONENT_FORBIDDEN"
+        );
+        let mut p = peer();
+        p.ed25519_pubkey_hex = "not-hex".to_string();
+        assert_eq!(
+            QuarantinePeerIdentitySnapshot::from_endpoint(&p).unwrap_err(),
+            "CUSTODY_QUARANTINE_IDENTITY_ED25519_INVALID"
+        );
     }
 }

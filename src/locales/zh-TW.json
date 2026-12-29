@@ -2301,7 +2301,18 @@
     "releaseEscrowAuthenticatorPrompt": "請輸入 6 位驗證器代碼以釋放託管資金。",
     "adminWithdrawalRejectionReasonPrompt": "請輸入拒絕原因：",
     "freezing": "凍結中……",
-    "confirmEmergencyFreeze": "確認緊急凍結"
+    "confirmEmergencyFreeze": "確認緊急凍結",
+    "kycRegulatoryDeclarationsTitle": "法規聲明",
+    "kycRegulatoryDeclarationsIntro": "開始身分驗證前，請如實確認以下兩項聲明。這些聲明會連同版本與時間戳記一併儲存。",
+    "kycRegulatoryDeclarationsShortIntro": "開始身分驗證前，請如實確認以下兩項聲明。",
+    "kycRegulatoryNonUsResident": "我確認自己不是美國居民。",
+    "kycRegulatoryNotPep": "我確認自己不是政治公眾人物（PEP）。",
+    "kycRegulatoryWarning": "請勿作出不實聲明。如果不確定這些聲明如何適用於您，請聯絡客服。",
+    "kycRegulatoryRecorded": "法規聲明已記錄。",
+    "sellerReminderSent": "已為此筆交易向賣家發送提醒。",
+    "sellerReminderSending": "正在發送提醒...",
+    "sellerReminderButton": "提醒賣家",
+    "sellerReminderAvailableIn": "還需 {minutes} 分鐘即可提醒賣家。"
   },
   "depositConfirmation": {
     "txIdInvalid": "請輸入有效的交易雜湊。",
@@ -3124,6 +3135,10 @@
     "g_evid_title": "規範舉證、爭議仲裁與申訴流程",
     "g_evid_desc": "How to submit unedited screen recordings, official bank PDFs, UTR hashes, and penalty-free responsibility appeals.",
     "g_rules_title": "三筆活躍訂單上限、三振冷卻與 80% 門檻",
-    "g_rules_desc": "Exact rules for the 3-trade account limit, offline auto-pause vs verified 3-strike non-response cooldowns, and buyer cancel limits."
+    "g_rules_desc": "Exact rules for the 3-trade account limit, offline auto-pause vs verified 3-strike non-response cooldowns, and buyer cancel limits.",
+    "g_security_title": "帳戶安全、登入安全與帳戶復原",
+    "g_security_desc": "保護您的帳戶、驗證方式與復原選項，避免遭到冒名、網路釣魚及未經授權的存取。",
+    "g_release_title": "安全付款驗證與託管款項釋放檢查清單",
+    "g_release_desc": "提供買賣雙方的實用清單：確認付款已結清、核對付款人資料，並在放款前解決不一致之處。"
   }
 }

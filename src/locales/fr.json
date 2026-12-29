@@ -2301,7 +2301,18 @@
     "releaseEscrowAuthenticatorPrompt": "Saisissez votre code d’authentification à 6 chiffres pour libérer le séquestre.",
     "adminWithdrawalRejectionReasonPrompt": "Saisissez le motif du rejet :",
     "freezing": "Gel en cours...",
-    "confirmEmergencyFreeze": "Confirmer le gel d’urgence"
+    "confirmEmergencyFreeze": "Confirmer le gel d’urgence",
+    "kycRegulatoryDeclarationsTitle": "Déclarations réglementaires",
+    "kycRegulatoryDeclarationsIntro": "Veuillez confirmer honnêtement les deux déclarations avant de commencer la vérification d’identité. Elles sont enregistrées avec une version et un horodatage.",
+    "kycRegulatoryDeclarationsShortIntro": "Veuillez confirmer honnêtement les deux déclarations avant de commencer la vérification d’identité.",
+    "kycRegulatoryNonUsResident": "Je confirme que je ne réside pas aux États-Unis.",
+    "kycRegulatoryNotPep": "Je confirme que je ne suis pas une personne politiquement exposée (PPE).",
+    "kycRegulatoryWarning": "Ne faites aucune déclaration inexacte. Contactez l’assistance si vous ne savez pas comment ces déclarations s’appliquent à votre situation.",
+    "kycRegulatoryRecorded": "Déclarations réglementaires enregistrées.",
+    "sellerReminderSent": "Le rappel au vendeur a été envoyé pour cette transaction.",
+    "sellerReminderSending": "Envoi du rappel...",
+    "sellerReminderButton": "Rappeler le vendeur",
+    "sellerReminderAvailableIn": "Vous pourrez rappeler le vendeur dans {minutes} minute(s)."
   },
   "depositConfirmation": {
     "txIdInvalid": "Veuillez saisir un hash de transaction valide.",
@@ -3124,6 +3135,10 @@
     "g_evid_title": "Collecte de preuves et procédure d'appel",
     "g_evid_desc": "Relevés bancaires officiels PDF et captures vidéo continues.",
     "g_rules_title": "Plafond 3 ordres actifs, pénalités et seuil 80 %",
-    "g_rules_desc": "Fonctionnement du plafond à 3 ordres, règle des 3 avertissements et taux 80 %."
+    "g_rules_desc": "Fonctionnement du plafond à 3 ordres, règle des 3 avertissements et taux 80 %.",
+    "g_security_title": "Sécurité du compte, connexion et récupération",
+    "g_security_desc": "Protégez votre compte, vos méthodes d’authentification et vos options de récupération contre l’usurpation, l’hameçonnage et les accès non autorisés.",
+    "g_release_title": "Liste de vérification du paiement et de la libération du séquestre",
+    "g_release_desc": "Une liste pratique pour acheteurs et vendeurs afin de confirmer les paiements réglés, vérifier les coordonnées du payeur et résoudre les écarts avant la libération."
   }
 }

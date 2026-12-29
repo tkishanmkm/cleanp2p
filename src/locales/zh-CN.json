@@ -2301,7 +2301,18 @@
     "releaseEscrowAuthenticatorPrompt": "请输入 6 位身份验证器代码以释放托管资金。",
     "adminWithdrawalRejectionReasonPrompt": "请输入拒绝原因：",
     "freezing": "正在冻结……",
-    "confirmEmergencyFreeze": "确认紧急冻结"
+    "confirmEmergencyFreeze": "确认紧急冻结",
+    "kycRegulatoryDeclarationsTitle": "监管声明",
+    "kycRegulatoryDeclarationsIntro": "开始身份验证前，请如实确认以下两项声明。这些声明会连同版本和时间戳一起保存。",
+    "kycRegulatoryDeclarationsShortIntro": "开始身份验证前，请如实确认以下两项声明。",
+    "kycRegulatoryNonUsResident": "我确认自己不是美国居民。",
+    "kycRegulatoryNotPep": "我确认自己不是政治公众人物（PEP）。",
+    "kycRegulatoryWarning": "请勿作出不实声明。如果不确定这些声明如何适用于您，请联系支持团队。",
+    "kycRegulatoryRecorded": "监管声明已记录。",
+    "sellerReminderSent": "已为此交易向卖家发送提醒。",
+    "sellerReminderSending": "正在发送提醒...",
+    "sellerReminderButton": "提醒卖家",
+    "sellerReminderAvailableIn": "还需 {minutes} 分钟即可提醒卖家。"
   },
   "depositConfirmation": {
     "txIdInvalid": "请输入有效的交易哈希。",
@@ -3124,6 +3135,10 @@
     "g_evid_title": "规范举证、争议仲裁与免责申诉",
     "g_evid_desc": "How to submit unedited screen recordings, official bank PDFs, UTR hashes, and penalty-free responsibility appeals.",
     "g_rules_title": "三笔活跃订单上限、三振冷却与 80% 门槛",
-    "g_rules_desc": "Exact rules for the 3-trade account limit, offline auto-pause vs verified 3-strike non-response cooldowns, and buyer cancel limits."
+    "g_rules_desc": "Exact rules for the 3-trade account limit, offline auto-pause vs verified 3-strike non-response cooldowns, and buyer cancel limits.",
+    "g_security_title": "账户安全、登录安全与账户恢复",
+    "g_security_desc": "保护您的账户、身份验证方式和恢复选项，防范冒充、网络钓鱼和未经授权的访问。",
+    "g_release_title": "安全付款核验与托管资金释放清单",
+    "g_release_desc": "供买卖双方使用的实用清单：确认付款已结算、核对付款人信息，并在放款前解决不一致问题。"
   }
 }

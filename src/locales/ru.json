@@ -2301,7 +2301,18 @@
     "releaseEscrowAuthenticatorPrompt": "Введите 6-значный код аутентификатора, чтобы разблокировать эскроу.",
     "adminWithdrawalRejectionReasonPrompt": "Укажите причину отклонения:",
     "freezing": "Выполняется блокировка...",
-    "confirmEmergencyFreeze": "Подтвердить экстренную блокировку"
+    "confirmEmergencyFreeze": "Подтвердить экстренную блокировку",
+    "kycRegulatoryDeclarationsTitle": "Нормативные декларации",
+    "kycRegulatoryDeclarationsIntro": "Перед началом проверки личности правдиво подтвердите оба утверждения. Эти декларации сохраняются с номером версии и отметкой времени.",
+    "kycRegulatoryDeclarationsShortIntro": "Перед началом проверки личности правдиво подтвердите оба утверждения.",
+    "kycRegulatoryNonUsResident": "Подтверждаю, что не являюсь резидентом Соединённых Штатов.",
+    "kycRegulatoryNotPep": "Подтверждаю, что не являюсь политически значимым лицом (PEP).",
+    "kycRegulatoryWarning": "Не подтверждайте недостоверные сведения. Обратитесь в поддержку, если не уверены, как эти утверждения относятся к вам.",
+    "kycRegulatoryRecorded": "Нормативные декларации сохранены.",
+    "sellerReminderSent": "Напоминание продавцу по этой сделке отправлено.",
+    "sellerReminderSending": "Отправка напоминания...",
+    "sellerReminderButton": "Напомнить продавцу",
+    "sellerReminderAvailableIn": "Напомнить продавцу можно будет через {minutes} мин."
   },
   "depositConfirmation": {
     "txIdInvalid": "Введите действительный хеш транзакции.",
@@ -3124,6 +3135,10 @@
     "g_evid_title": "Сбор доказательств и подача апелляции",
     "g_evid_desc": "How to submit unedited screen recordings, official bank PDFs, UTR hashes, and penalty-free responsibility appeals.",
     "g_rules_title": "Лимит 3 сделки, пауза за неотклик и порог 80%",
-    "g_rules_desc": "Exact rules for the 3-trade account limit, offline auto-pause vs verified 3-strike non-response cooldowns, and buyer cancel limits."
+    "g_rules_desc": "Exact rules for the 3-trade account limit, offline auto-pause vs verified 3-strike non-response cooldowns, and buyer cancel limits.",
+    "g_security_title": "Безопасность аккаунта, входа и восстановления",
+    "g_security_desc": "Защитите аккаунт, способы аутентификации и варианты восстановления от подмены личности, фишинга и несанкционированного доступа.",
+    "g_release_title": "Контрольный список проверки платежа и выпуска эскроу",
+    "g_release_desc": "Практический список для покупателя и продавца: подтверждение окончательного платежа, проверка данных плательщика и устранение расхождений до выпуска средств."
   }
 }
