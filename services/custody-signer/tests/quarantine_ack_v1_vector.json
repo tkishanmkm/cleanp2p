@@ -1,0 +1,19 @@
+{
+  "description": "Public deterministic interoperability vector. The private seed is test-only and must never be used outside tests.",
+  "payload": {
+    "protocol": "wayones-peer-quarantine-ack-v1",
+    "incidentId": "incident-123",
+    "keyId": "custody-key-1",
+    "incidentDigest": "abababababababababababababababababababababababababababababababab",
+    "partyIndex": 2,
+    "locked": true,
+    "requestNonce": "nonce-from-request",
+    "sessionKey": "incident-123",
+    "issuedAt": 1798500000
+  },
+  "testOnlyPrivateSeedHex": "0707070707070707070707070707070707070707070707070707070707070707",
+  "publicKeyHex": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "canonicalBytesHex": "5741594f4e45532d504545522d51554152414e54494e452d41434b2d56310000001e7761796f6e65732d706565722d71756172616e74696e652d61636b2d76310000000c696e636964656e742d3132330000000d637573746f64792d6b65792d31000000406162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616200000001020000000101000000126e6f6e63652d66726f6d2d726571756573740000000c696e636964656e742d31323300000008000000006b32eea0",
+  "signatureHex": "44b2857f3d98a1a5c5673eab4c91e877e80ed36290860f0745f6edf37727cebe95b72d1f6f9274e43bda36f56ad04fb2ee1048bf30eb55e04fd5af33df735e0d",
+  "byteLength": 225
+}

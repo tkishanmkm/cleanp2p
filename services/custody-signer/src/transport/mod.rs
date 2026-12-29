@@ -1914,4 +1914,30 @@ mod quarantine_ack_signature_tests {
             );
         }
     }
+
+    #[test]
+    fn published_node_interop_vector_matches_rust_encoding_and_signature() {
+        let vector: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/quarantine_ack_v1_vector.json"))
+                .unwrap();
+        let payload: PeerQuarantineAckPayload =
+            serde_json::from_value(vector["payload"].clone()).unwrap();
+        let expected_bytes = hex::decode(vector["canonicalBytesHex"].as_str().unwrap()).unwrap();
+        let actual_bytes = peer_quarantine_ack_signing_bytes(&payload).unwrap();
+        assert_eq!(actual_bytes, expected_bytes);
+        assert_eq!(
+            actual_bytes.len(),
+            vector["byteLength"].as_u64().unwrap() as usize
+        );
+
+        let seed_bytes = hex::decode(vector["testOnlyPrivateSeedHex"].as_str().unwrap()).unwrap();
+        let seed: [u8; 32] = seed_bytes.try_into().unwrap();
+        let signer = SigningKey::from_bytes(&seed);
+        assert_eq!(
+            hex::encode(signer.verifying_key().to_bytes()),
+            vector["publicKeyHex"].as_str().unwrap()
+        );
+        let envelope = sign_peer_quarantine_ack(&signer, payload).unwrap();
+        assert_eq!(envelope.signature, vector["signatureHex"].as_str().unwrap());
+    }
 }

@@ -51,7 +51,7 @@ Each snapshot includes version, party index, normalized endpoint, SHA-256 finger
 
 Legacy bare-request rows do not deserialize as the new strict envelope and are rejected by the reconciler. Their identity is never silently populated from current configuration. The state layer also rejects missing, malformed, wrong-roster, and changed snapshots, and an existing outbox cannot be replayed with a different snapshot.
 
-## Regression coverage and remaining acceptance tests
+## Regression coverage and interoperability vectors
 
 Locally implemented and verified on 2026-12-29:
 
@@ -60,14 +60,21 @@ Locally implemented and verified on 2026-12-29:
 - Snapshot normalization and deterministic serialization are tested; endpoint, Ed25519 key, box key, TLS SAN, and roster drift are rejected.
 - Missing/malformed snapshots and legacy bare-request payloads are rejected without removing the key lock.
 - Reusing an incident with a changed identity snapshot is rejected; persisted snapshot data survives the outbox read/restart path.
-- Full locked Rust tests, strict Clippy, formatting, and diff checks passed on the verified worktree.
+- The real HTTP peer restart/reconciliation test verifies persisted signed ACK recovery and exactly-once durable acknowledgement.
+- The endpoint-drift restart test proves changed peer endpoint configuration fails closed without acknowledging the row.
 
-Still required:
+A public deterministic interoperability vector is published at `services/custody-signer/tests/quarantine_ack_v1_vector.json`. It includes the exact 225-byte canonical payload, expected Ed25519 public key and signature, and an explicitly test-only private seed. Independent Node.js and Rust implementations both reproduce the same canonical bytes and signature:
+- Node test: `node --test tests/quarantine_ack_v1_vectors.test.mjs`.
+- Rust test: `cargo test --locked published_node_interop_vector_matches_rust_encoding_and_signature`.
+- The GitHub custody-signer workflow runs the Node 22 vector test as well as the Rust suite.
 
-- Publish cross-language canonical-byte test vectors and verify them in every non-Rust implementation.
-- Add an end-to-end test that drives a real peer quarantine route, receives the signed ACK, restarts the gateway, and proves that changed endpoint/key/box-key/TLS-SAN configuration blocks retry without acknowledging the row.
+The Rust and Node vector tests and Rust formatting check passed locally on the follow-up worktree. Full exact-head Rust tests, strict Clippy and hosted CI for the vector follow-up are recorded separately after completion.
+
+## Remaining release requirements
+
 - Complete independent multi-host 2-of-3 operational drills and external security review.
+- Obtain successful hosted CI for the follow-up commit containing the interoperability vector.
 
 ## Release gate
 
-The protocol implementation is present in the PR #119 candidate and has passed the local Windows verification recorded above. This contract remains the normative specification; local tests do not replace GitHub CI, cross-language canonical-byte vectors, a complete real-peer restart/config-drift test, independent security review, or production key-ceremony evidence. The custody signer must remain production NO-GO until those remaining gates are independently verified.
+The protocol implementation and its Rust/Node interoperability vector are present in the PR #119 candidate. The exact-head real-peer restart, signed-ACK and endpoint-drift acceptance tests have passed. This contract remains the normative specification; local tests do not replace hosted CI for the follow-up commit, independent security review, or production key-ceremony evidence. The custody signer must remain production NO-GO until the independent infrastructure, key-protection and operational gates are separately verified.

@@ -30,6 +30,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Node.js for cross-language protocol vectors
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -38,6 +43,10 @@ jobs:
       - name: Check formatting
         working-directory: services/custody-signer
         run: cargo fmt --all -- --check
+
+      - name: Verify cross-language quarantine ACK vectors
+        working-directory: services/custody-signer
+        run: node --test tests/quarantine_ack_v1_vectors.test.mjs
 
       - name: Check all targets
         working-directory: services/custody-signer
