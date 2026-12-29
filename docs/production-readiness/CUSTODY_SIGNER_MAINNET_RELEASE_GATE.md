@@ -135,3 +135,20 @@ The broker policy layer now has a concrete durable replay-store implementation, 
 The broker policy now requires an explicit PinnedProviderSignerIdentity containing both a stable signing-key version ID and the corresponding Ed25519 public verification key. Construction rejects malformed IDs and invalid Ed25519 public keys. Before nonce consumption or any DEK unwrap, the broker compares the configured key ID and public-key bytes (constant-time for the key bytes) against the protected signer adapter's reported identity. This prevents a replacement signer from presenting the expected key ID while using a different signing key.
 
 RDC verification on the authorized workstation: all 65 Rust library tests passed; all-target Clippy with warnings denied passed; formatting check and git diff --check passed. The broker signer remains an abstract protected-key interface: no production KMS/HSM signing implementation or live broker deployment exists, so Gate G remains blocked and mainnet signing/sweeps/withdrawals remain disabled.
+
+## Cloudflare/Supabase zero-budget peer-host assessment (2026-12-29)
+
+The current provider documentation confirms that Cloudflare Durable Objects are available on Workers Free, but this does not qualify them as three production custody peers:
+
+- Workers Free permits SQLite-backed Durable Objects only. The published free allocation is 100,000 Durable Object requests/day, 13,000 GB-s/day, 5 million SQLite rows read/day, and 100,000 rows written/day. Workers Free invocations have a 10 ms CPU limit. These quotas can stop requests/objects when exhausted; they are not an always-available signer SLA.
+- Durable Objects are hosted within the account's Cloudflare trust boundary. Three namespaces, objects, or Worker projects controlled by one account/administrator do not establish three independently administered custody domains, nor do they provide a non-exportable HSM/KMS key-unwrapping API.
+- Supabase Free is capped at 500 MB per project and pauses projects after a week of low activity; it is suitable for application persistence within limits, not a dependable always-on signer host.
+
+**Decision:** Cloudflare Workers/SQLite Durable Objects may be used for non-secret coordination, transport, and replay metadata if quotas and failure handling are tested. They must not be represented as independent MPC peers or a KMS/HSM. Do not deploy custody shares or production signing authority there as a zero-cost workaround. The current $0/no-payment-method constraint still has no verified provider solution meeting Gate G. Keep the production fail-closed guard and all mainnet sweep/withdrawal capabilities disabled.
+
+Official references reviewed 2026-12-29:
+- https://developers.cloudflare.com/durable-objects/platform/pricing/
+- https://developers.cloudflare.com/durable-objects/platform/limits/
+- https://developers.cloudflare.com/workers/platform/limits/
+- https://supabase.com/docs/guides/platform/free-project-pausing
+- https://supabase.com/pricing
