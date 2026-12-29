@@ -73,6 +73,11 @@ pub trait NonExportableShareKekBackend: Send + Sync {
 /// Production implementations must use a separately provisioned protected
 /// signing key; callers must not be able to export that key.
 pub trait ProtectedProviderResponseSigner: Send + Sync {
+    /// Stable, non-secret identifier for the protected signing key version.
+    /// Production callers must pin this identifier alongside the public key used
+    /// by peers. It must not be derived from caller-controlled request data.
+    fn key_id(&self) -> &str;
+    /// Signs through a non-exportable KMS/HSM handle; never returns private key bytes.
     fn sign_response(&self, payload: &[u8]) -> Result<[u8; 64], String>;
 }
 
@@ -92,6 +97,7 @@ pub async fn issue_authenticated_share_kek(
     certificate: &VerifiedPeerCertificate,
     backend: &dyn NonExportableShareKekBackend,
     response_signer: &dyn ProtectedProviderResponseSigner,
+    expected_signer_key_id: &str,
     nonce_store: &dyn DurableProviderNonceStore,
     request: ShareKekRequest,
     request_nonce: [u8; 32],
@@ -99,6 +105,13 @@ pub async fn issue_authenticated_share_kek(
     max_nonce_lifetime_secs: u64,
 ) -> Result<AuthenticatedShareKekResponse, String> {
     roster.authorize(request.peer_index, certificate)?;
+    if expected_signer_key_id.is_empty()
+        || expected_signer_key_id.len() > 128
+        || expected_signer_key_id.chars().any(char::is_control)
+        || response_signer.key_id() != expected_signer_key_id
+    {
+        return Err("CUSTODY_BROKER_RESPONSE_SIGNER_ID_MISMATCH".to_string());
+    }
     let validated_request = ShareKekRequest::new(request.peer_index, &request.key_id)?;
     if validated_request.key_id != request.key_id || request.envelope_version != 1 {
         return Err("CUSTODY_BROKER_REQUEST_SCOPE_INVALID".to_string());
@@ -223,6 +236,10 @@ mod issue_tests {
 
     struct TestSigner(SigningKey);
     impl ProtectedProviderResponseSigner for TestSigner {
+        fn key_id(&self) -> &str {
+            "test-provider-key-v1"
+        }
+
         fn sign_response(&self, payload: &[u8]) -> Result<[u8; 64], String> {
             Ok(self.0.sign(payload).to_bytes())
         }
@@ -268,6 +285,7 @@ mod issue_tests {
             &cert,
             &TestBackend,
             &signer,
+            "test-provider-key-v1",
             &nonce_store,
             request.clone(),
             nonce,
@@ -286,6 +304,7 @@ mod issue_tests {
             &cert,
             &TestBackend,
             &signer,
+            "test-provider-key-v1",
             &nonce_store,
             request,
             nonce,
@@ -297,6 +316,37 @@ mod issue_tests {
             replay.err().as_deref(),
             Some("CUSTODY_BROKER_REPLAY_REJECTED")
         );
+    }
+
+    #[tokio::test]
+    async fn rejects_unpinned_response_signer_before_nonce_claim_or_unwrap() {
+        let roster = PeerCertificateRoster::new(BTreeMap::from([
+            (1, [1u8; 32]),
+            (2, [2u8; 32]),
+            (3, [3u8; 32]),
+        ]))
+        .unwrap();
+        let nonce_store = TestNonceStore::default();
+        let result = issue_authenticated_share_kek(
+            &roster,
+            &VerifiedPeerCertificate {
+                sha256_fingerprint: [2u8; 32],
+            },
+            &TestBackend,
+            &TestSigner(SigningKey::from_bytes(&[5u8; 32])),
+            "unexpected-key-version",
+            &nonce_store,
+            ShareKekRequest::new(2, "wallet-key-2").unwrap(),
+            [6u8; 32],
+            1_800_000_000,
+            60,
+        )
+        .await;
+        assert_eq!(
+            result.err().as_deref(),
+            Some("CUSTODY_BROKER_RESPONSE_SIGNER_ID_MISMATCH")
+        );
+        assert!(nonce_store.0.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -315,6 +365,7 @@ mod issue_tests {
             &cert,
             &TestBackend,
             &TestSigner(SigningKey::from_bytes(&[5u8; 32])),
+            "test-provider-key-v1",
             &TestNonceStore::default(),
             ShareKekRequest::new(2, "wallet-key-2").unwrap(),
             [6u8; 32],
