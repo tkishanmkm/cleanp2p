@@ -43,11 +43,10 @@ fn encode_dkls23_abort(phase: &str, abort: Abort) -> String {
 
 use crate::transport::{
     open_p2p_payload, parse_ed25519_signing_key, parse_ed25519_verifying_key,
-    peer_quarantine_digest, seal_p2p_payload, sign_peer_quarantine_ack,
-    verify_caller_rpc_ed25519, PeerQuarantineAckPayload,
+    peer_quarantine_digest, seal_p2p_payload, sign_peer_quarantine_ack, verify_caller_rpc_ed25519,
     DistributedCeremonyPublicResult, DkgPhase1Request, DkgPhase1Response, DkgPhase2Request,
     DkgPhase2Response, DkgPhase3Request, DkgPhase3Response, DkgPhase4Request,
-    PeerQuarantineRequest, PeerRound1Request, PeerRound1Response,
+    PeerQuarantineAckPayload, PeerQuarantineRequest, PeerRound1Request, PeerRound1Response,
     PeerRound2Request, PeerRound2Response, PeerRound3Request, PeerRound3Response,
     PeerRound4Request, PeerRound4Response, PeerTransport, RefreshPhase1Request,
     RefreshPhase2Request, RefreshPhase2Response, RefreshPhase3Request, RefreshPhase3Response,
@@ -1730,7 +1729,10 @@ pub fn build_peer_router(state: Arc<PeerDaemonState>) -> Router {
         cert_ext: Option<Extension<VerifiedClientCert>>,
         headers: HeaderMap,
         body: Bytes,
-    ) -> Result<Json<crate::transport::PeerQuarantineAckEnvelope>, (StatusCode, Json<serde_json::Value>)> {
+    ) -> Result<
+        Json<crate::transport::PeerQuarantineAckEnvelope>,
+        (StatusCode, Json<serde_json::Value>),
+    > {
         let raw = parse_bounded_utf8(&body)?;
         let req: PeerQuarantineRequest = serde_json::from_str(raw).map_err(|e| {
             (
