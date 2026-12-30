@@ -1,4 +1,4 @@
-FROM rust:1.90-bookworm AS builder
+FROM rust:1.100-bookworm AS builder
 WORKDIR /workspace
 RUN apt-get update && apt-get install -y --no-install-recommends cmake clang perl pkg-config build-essential && rm -rf /var/lib/apt/lists/*
 COPY Cargo.toml Cargo.lock ./
@@ -17,3 +17,4 @@ USER wayones
 ENV CUSTODY_PEER_LISTEN=0.0.0.0:8080
 EXPOSE 8080
 CMD ["wayones-custody-signer", "peer"]
+
