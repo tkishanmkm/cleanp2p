@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - wayones/dkls23-quarantine-protocol-contract-20261226
+      - wayones/quarantine-peer-snapshot-pinning-20261229
     paths:
       - "services/custody-signer/**"
       - ".github/workflows/custody-signer-ci.yml"
