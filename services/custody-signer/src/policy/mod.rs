@@ -192,6 +192,8 @@ pub struct SignedPolicyAuthorization {
 #[serde(rename_all = "camelCase")]
 pub struct GatewaySignRequest {
     pub request_id: String,
+    #[serde(default)]
+    pub operation_row_id: Option<String>,
     pub idempotency_key: Option<String>,
     pub key_id: String,
     pub intent_digest: String,
@@ -399,7 +401,10 @@ pub fn verify_signed_policy_authorization(
         }
         let aal2_ms = parse_iso_ms(&app.aal2_session_verified_at_iso)
             .map_err(|_| "POLICY_ATTESTATION_APPROVAL_UNVERIFIED".to_string())?;
-        if aal2_ms > now_ms + 5_000 || app.approval_record_id.trim().is_empty() {
+        if aal2_ms > now_ms + 5_000
+            || aal2_ms < now_ms - 12 * 60 * 60_000
+            || app.approval_record_id.trim().is_empty()
+        {
             return Err("POLICY_ATTESTATION_APPROVAL_UNVERIFIED".to_string());
         }
         if !is_valid_hex_64(app.approval_digest.trim()) {

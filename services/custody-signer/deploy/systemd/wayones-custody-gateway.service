@@ -1,0 +1,50 @@
+[Unit]
+Description=WAYONES isolated custody signer gateway
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=wayones-signer
+Group=wayones-signer
+WorkingDirectory=/var/lib/wayones-signer
+StateDirectory=wayones-signer
+StateDirectoryMode=0700
+UMask=0077
+LimitCORE=0
+EnvironmentFile=/etc/wayones/custody-signer/gateway.env
+LoadCredential=signer-hmac-secret:/etc/wayones/credentials/gateway-hmac-secret
+LoadCredential=gateway-ed25519-key:/etc/wayones/credentials/gateway-ed25519-key
+Environment=CUSTODY_SIGNER_HMAC_SECRET_FILE=%d/signer-hmac-secret
+Environment=CUSTODY_GATEWAY_ED25519_KEY_FILE=%d/gateway-ed25519-key
+ExecStartPre=/opt/wayones/bin/wayones-custody-signer gateway --preflight
+ExecStart=/opt/wayones/bin/wayones-custody-signer gateway
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

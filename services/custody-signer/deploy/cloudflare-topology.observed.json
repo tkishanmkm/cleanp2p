@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "classification": "NON_SECRET_CLOUDFLARE_TOPOLOGY_INVENTORY_ONLY",
+  "observed_at_utc": "2026-12-30T00:00:00Z",
+  "source_note": "Read-only Cloudflare API inventory and deployment records. Connector labels are intentionally recorded separately from peer roles because Peer1 and Peer3 connector labels are reversed.",
+  "peers": [
+    {
+      "party_index": 1,
+      "peer_id": "peer-1",
+      "connector_label": "Peer3 connector",
+      "account_id": "a64f84bfd45e3ca80bacfee89c4f63ce",
+      "account_label": "support@wayones.com",
+      "worker_name": "wayones-custody-journal-compat",
+      "deployment_id": "b20eb4f0-fcc0-461f-aca0-3221098e8d3b",
+      "version_id": "61ad0c65-3b1a-4f86-a8ee-e5e4796388d7",
+      "traffic_percent": 100,
+      "endpoint": null,
+      "workers_dev_enabled": false,
+      "durable_object_binding": "CUSTODY_JOURNAL",
+      "durable_object_class": "CustodyJournal",
+      "runtime_status": "UPLOADED_NO_PUBLIC_TARGET_FAIL_CLOSED_503",
+      "signer_operational": false
+    },
+    {
+      "party_index": 2,
+      "peer_id": "peer-2",
+      "connector_label": "Peer2 connector",
+      "account_id": "a7f5c6f1ce709e13efc496693526a4fb",
+      "account_label": "thekishanmishrakm@gmail.com",
+      "worker_name": "wayones-custody-peer2",
+      "deployment_id": "05642b40-94d5-45cc-ac13-e1aaeba6f666",
+      "version_id": "8f29d2d2-f62f-42ef-8b01-6a88184cba19",
+      "traffic_percent": 100,
+      "endpoint": "https://wayones-custody-peer2.wayones-peer2workersdev.workers.dev",
+      "workers_dev_enabled": true,
+      "durable_object_binding": "CUSTODY_JOURNAL",
+      "durable_object_class": "CustodyJournal",
+      "runtime_status": "PUBLIC_RPC_FAIL_CLOSED_503",
+      "signer_operational": false
+    },
+    {
+      "party_index": 3,
+      "peer_id": "peer-3",
+      "connector_label": "Peer1 connector",
+      "account_id": "5c2da31d8d120639a0de2a12d68ca7f5",
+      "account_label": "kishanrockstarop@gmail.com",
+      "worker_name": "wayones-custody-peer3",
+      "deployment_id": "34765d5c-6178-442e-bf8d-8b79db9d4c18",
+      "version_id": "4bd2bccd-d1cd-4242-b3e4-782b3c53e7bb",
+      "traffic_percent": 100,
+      "endpoint": "https://wayones-custody-peer3.wayones-peer3.workers.dev",
+      "workers_dev_enabled": true,
+      "durable_object_binding": "CUSTODY_JOURNAL",
+      "durable_object_class": "CustodyJournal",
+      "runtime_status": "DEPLOYED_COMPATIBILITY_ADAPTER_FAIL_CLOSED_503",
+      "signer_operational": false
+    }
+  ],
+  "limitations": [
+    "This manifest is topology/deployment metadata only; it is not the HSM-backed production peer inventory.",
+    "Separate Cloudflare accounts do not prove independent operators, hardware, regions, or provider failure domains.",
+    "No HSM/PKCS#11 token, mTLS peer identity, gateway, or DKLs23 DKG evidence is represented here.",
+    "All peers remain non-operational signers; mainnet signing remains disabled."
+  ]
+}

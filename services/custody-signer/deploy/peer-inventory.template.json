@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "ceremony_id": "REPLACE_WITH_UNIQUE_CEREMONY_ID",
+  "created_at_utc": "2026-12-28T00:00:00Z",
+  "dkls23_commit": "beb6d3b066f870421e1707a22bd400b735e300d7",
+  "group_public_key_sha256": "REPLACE_WITH_64_HEX_SHA256",
+  "peers": [
+    {
+      "party_index": 1,
+      "peer_id": "peer-1",
+      "host": {
+        "provider_and_account_ref": "REPLACE_WITH_PROVIDER_AND_NONSECRET_ACCOUNT_REFERENCE",
+        "region_and_failure_domain": "REPLACE_WITH_REGION_AND_FAILURE_DOMAIN",
+        "host_identity_sha256": "REPLACE_WITH_64_HEX_SHA256",
+        "host_identity_type": "SSH_HOST_ED25519_PUBLIC_KEY"
+      },
+      "hsm": {
+        "vendor": "REPLACE_WITH_HSM_VENDOR",
+        "model": "REPLACE_WITH_HSM_MODEL",
+        "firmware_version": "REPLACE_WITH_FIRMWARE_VERSION",
+        "token_serial": "REPLACE_WITH_UNIQUE_PHYSICAL_TOKEN_SERIAL",
+        "pkcs11_module_name": "REPLACE_WITH_MODULE_NAME",
+        "pkcs11_module_version": "REPLACE_WITH_MODULE_VERSION",
+        "token_attestation_evidence_ref": "REPLACE_WITH_REVIEWABLE_EVIDENCE_REFERENCE",
+        "token_attestation_sha256": "REPLACE_WITH_64_HEX_SHA256"
+      },
+      "peer_identity": {
+        "mtls_certificate_sha256": "REPLACE_WITH_64_HEX_SHA256",
+        "mtls_san": "peer-1.custody.internal",
+        "rpc_ed25519_public_key_sha256": "REPLACE_WITH_64_HEX_SHA256",
+        "dkls_party_index": 1,
+        "verifying_share_sha256": "REPLACE_WITH_64_HEX_SHA256"
+      },
+      "custody_attestation": {
+        "operator_reference": "REPLACE_WITH_NONSECRET_UNIQUE_OPERATOR_REFERENCE",
+        "witness_reference": "REPLACE_WITH_DIFFERENT_NONSECRET_WITNESS_REFERENCE",
+        "signed_at_utc": "2026-12-28T00:00:00Z",
+        "evidence_reference": "REPLACE_WITH_REVIEWABLE_SIGNED_ATTESTATION_REFERENCE",
+        "evidence_sha256": "REPLACE_WITH_64_HEX_SHA256",
+        "signature_verification_record": "REPLACE_WITH_EXTERNAL_SIGNATURE_VERIFICATION_RECORD"
+      }
+    },
+    {
+      "party_index": 2,
+      "peer_id": "peer-2",
+      "host": {
+        "provider_and_account_ref": "REPLACE_WITH_PROVIDER_AND_NONSECRET_ACCOUNT_REFERENCE",
+        "region_and_failure_domain": "REPLACE_WITH_REGION_AND_FAILURE_DOMAIN",
+        "host_identity_sha256": "REPLACE_WITH_64_HEX_SHA256",
+        "host_identity_type": "SSH_HOST_ED25519_PUBLIC_KEY"
+      },
+      "hsm": {
+        "vendor": "REPLACE_WITH_HSM_VENDOR",
+        "model": "REPLACE_WITH_HSM_MODEL",
+        "firmware_version": "REPLACE_WITH_FIRMWARE_VERSION",
+        "token_serial": "REPLACE_WITH_UNIQUE_PHYSICAL_TOKEN_SERIAL",
+        "pkcs11_module_name": "REPLACE_WITH_MODULE_NAME",
+        "pkcs11_module_version": "REPLACE_WITH_MODULE_VERSION",
+        "token_attestation_evidence_ref": "REPLACE_WITH_REVIEWABLE_EVIDENCE_REFERENCE",
+        "token_attestation_sha256": "REPLACE_WITH_64_HEX_SHA256"
+      },
+      "peer_identity": {
+        "mtls_certificate_sha256": "REPLACE_WITH_64_HEX_SHA256",
+        "mtls_san": "peer-2.custody.internal",
+        "rpc_ed25519_public_key_sha256": "REPLACE_WITH_64_HEX_SHA256",
+        "dkls_party_index": 2,
+        "verifying_share_sha256": "REPLACE_WITH_64_HEX_SHA256"
+      },
+      "custody_attestation": {
+        "operator_reference": "REPLACE_WITH_NONSECRET_UNIQUE_OPERATOR_REFERENCE",
+        "witness_reference": "REPLACE_WITH_DIFFERENT_NONSECRET_WITNESS_REFERENCE",
+        "signed_at_utc": "2026-12-28T00:00:00Z",
+        "evidence_reference": "REPLACE_WITH_REVIEWABLE_SIGNED_ATTESTATION_REFERENCE",
+        "evidence_sha256": "REPLACE_WITH_64_HEX_SHA256",
+        "signature_verification_record": "REPLACE_WITH_EXTERNAL_SIGNATURE_VERIFICATION_RECORD"
+      }
+    },
+    {
+      "party_index": 3,
+      "peer_id": "peer-3",
+      "host": {
+        "provider_and_account_ref": "REPLACE_WITH_PROVIDER_AND_NONSECRET_ACCOUNT_REFERENCE",
+        "region_and_failure_domain": "REPLACE_WITH_REGION_AND_FAILURE_DOMAIN",
+        "host_identity_sha256": "REPLACE_WITH_64_HEX_SHA256",
+        "host_identity_type": "SSH_HOST_ED25519_PUBLIC_KEY"
+      },
+      "hsm": {
+        "vendor": "REPLACE_WITH_HSM_VENDOR",
+        "model": "REPLACE_WITH_HSM_MODEL",
+        "firmware_version": "REPLACE_WITH_FIRMWARE_VERSION",
+        "token_serial": "REPLACE_WITH_UNIQUE_PHYSICAL_TOKEN_SERIAL",
+        "pkcs11_module_name": "REPLACE_WITH_MODULE_NAME",
+        "pkcs11_module_version": "REPLACE_WITH_MODULE_VERSION",
+        "token_attestation_evidence_ref": "REPLACE_WITH_REVIEWABLE_EVIDENCE_REFERENCE",
+        "token_attestation_sha256": "REPLACE_WITH_64_HEX_SHA256"
+      },
+      "peer_identity": {
+        "mtls_certificate_sha256": "REPLACE_WITH_64_HEX_SHA256",
+        "mtls_san": "peer-3.custody.internal",
+        "rpc_ed25519_public_key_sha256": "REPLACE_WITH_64_HEX_SHA256",
+        "dkls_party_index": 3,
+        "verifying_share_sha256": "REPLACE_WITH_64_HEX_SHA256"
+      },
+      "custody_attestation": {
+        "operator_reference": "REPLACE_WITH_NONSECRET_UNIQUE_OPERATOR_REFERENCE",
+        "witness_reference": "REPLACE_WITH_DIFFERENT_NONSECRET_WITNESS_REFERENCE",
+        "signed_at_utc": "2026-12-28T00:00:00Z",
+        "evidence_reference": "REPLACE_WITH_REVIEWABLE_SIGNED_ATTESTATION_REFERENCE",
+        "evidence_sha256": "REPLACE_WITH_64_HEX_SHA256",
+        "signature_verification_record": "REPLACE_WITH_EXTERNAL_SIGNATURE_VERIFICATION_RECORD"
+      }
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+[Unit]
+Description=WAYONES isolated Policy Attestor PKCS#11 Ed25519 bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wayones-hsm
+Group=wayones-hsm
+WorkingDirectory=/opt/wayones/custody-signer
+EnvironmentFile=/etc/wayones/policy-attestor-hsm-bridge.env
+LoadCredential=policy-hsm-pin:/etc/wayones/secrets/policy-hsm-pin
+Environment=WAYONES_POLICY_HSM_PIN_FILE=%d/policy-hsm-pin
+ExecStart=/opt/wayones/custody-signer/policy-attestor-hsm-bridge
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+StateDirectory=wayones-policy-hsm-bridge
+StateDirectoryMode=0700
+# ProtectSystem=strict already makes /usr and the installed PKCS#11 module read-only.
+# Add only exact vendor HSM device access with DeviceAllow= after validating the real device node.
+# Do not enable broad device access or run this service as root.
+# The service binary itself enforces loopback-only binding and client-certificate SAN authorization.
+
+[Install]
+WantedBy=multi-user.target

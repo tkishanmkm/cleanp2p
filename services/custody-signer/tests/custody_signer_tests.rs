@@ -33,13 +33,16 @@ use wayones_custody_signer::policy::{
     VerifiedAdminApprovalClaim,
 };
 use wayones_custody_signer::share_store::{
-    party_compressed_pk_hex, seal_party_share, unseal_party_share, ShareKek, ShareKeyProtectionMode,
+    build_authenticated_public_package, party_compressed_pk_hex, replace_party_share_if_unchanged,
+    seal_party_share, sealed_share_digest, sign_public_package_attestation, unseal_party_share,
+    ShareKek, ShareKeyProtectionMode,
 };
-use wayones_custody_signer::state::DurableState;
+use wayones_custody_signer::state::{DurableState, ReservationCheck, SignedTransactionEnvelope};
 use wayones_custody_signer::transport::{
     coordinate_distributed_dkg, coordinate_distributed_refresh, coordinate_distributed_repair,
-    open_p2p_payload, seal_p2p_payload, sign_caller_rpc_ed25519, HttpPeerTransport,
-    PeerRound1Request, PeerTransport, VerifiedClientCert,
+    open_p2p_payload, parse_ed25519_signing_key, seal_p2p_payload, sign_caller_rpc_ed25519,
+    DkgPhase1Request, HttpPeerTransport, InstallPublicPackageRequest, PeerRound1Request,
+    PeerTransport, VerifiedClientCert,
 };
 
 type HmacSha256 = Hmac<Sha256>;
@@ -65,6 +68,61 @@ fn test_seed_hex(label: &str) -> String {
 
 fn test_kek(byte: u8) -> ShareKek {
     ShareKek::from_bytes([byte; 32]).expect("valid test kek")
+}
+
+fn build_test_peer_state(share_dir: &Path, allowed_key_ids: Vec<String>) -> PeerDaemonState {
+    let ids = build_test_identities();
+    let config = wayones_custody_signer::config::PeerDaemonConfig {
+        party_index: 1,
+        listen_addr: "127.0.0.1:0".to_string(),
+        peer_ed25519_signing_key_hex: SecretHexString {
+            value: ids.peer_ed_seeds[&1].clone(),
+        },
+        peer_box_privkey_hex: SecretHexString {
+            value: ids.peer_box_privs[&1].clone(),
+        },
+        trusted_gateway_ed25519_pubkey_hex: ids.gw_ed_pub_hex.clone(),
+        expected_gateway_tls_san: None,
+        peer_directory: ids.peer_directory,
+        trusted_attestor_pubkeys: BTreeMap::new(),
+        revoked_attestation_ids: HashSet::new(),
+        share_dir: share_dir.to_path_buf(),
+        allowed_key_ids,
+        state_db_path: Path::new("test-peer-state.sqlite").to_path_buf(),
+        tls: None,
+        key_protection_mode: ShareKeyProtectionMode::LocalTestFileOrEnv,
+        enforce_mtls: false,
+        production_mode: false,
+    };
+    PeerDaemonState::new(
+        &config,
+        Arc::new(test_kek(0x11)),
+        Arc::new(DurableState::open_in_memory_test_only().unwrap()),
+    )
+    .expect("test peer state")
+}
+
+#[test]
+fn test_peer_dkg_rejects_non_two_of_three_before_reserving_key_id() {
+    let dir = TempDir::new().unwrap();
+    let key_id = "peer-dkg-invalid-parameters";
+    let state = build_test_peer_state(dir.path(), vec![key_id.to_string()]);
+
+    for (threshold, share_count) in [(1, 3), (3, 3), (2, 2), (2, 4), (0, 3), (2, 0)] {
+        let error = state
+            .handle_dkg_phase1(DkgPhase1Request {
+                ceremony_id: format!("invalid-{threshold}-{share_count}"),
+                key_id: key_id.to_string(),
+                session_id_hex: "11".repeat(32),
+                threshold,
+                share_count,
+            })
+            .expect_err("peer must reject every non-2-of-3 DKG configuration");
+        assert_eq!(
+            error, "PEER_DKG_REQUIRES_TWO_OF_THREE",
+            "unexpected result for threshold={threshold}, share_count={share_count}"
+        );
+    }
 }
 
 struct TestClusterIdentities {
@@ -215,6 +273,199 @@ fn setup_sealed_3of3(
     let eth = compute_eth_address(&parties[0].pk);
     let cc = parties[0].derivation_data.chain_code;
     (pk_hex, eth, cc, keks, pkg)
+}
+
+fn install_test_authenticated_public_package(
+    peers: &[&PeerDaemonState],
+    ids: &TestClusterIdentities,
+    key_id: &str,
+    party_sample: &dkls23_secp256k1::Party,
+    pkg: &dkls23_secp256k1::PublicKeyPackage,
+) {
+    let ceremony_id = format!("test-dkg-{key_id}");
+    let session_id_hex = hex::encode(&party_sample.session_id);
+    let pk_hex = party_compressed_pk_hex(party_sample);
+    let cc_hex = hex::encode(party_sample.derivation_data.chain_code);
+    let xpub = wayones_custody_signer::mpc::export_account_extended_pubkey(
+        &party_sample.pk,
+        &party_sample.derivation_data.chain_code,
+        false,
+    )
+    .unwrap();
+    let zpub = wayones_custody_signer::mpc::export_account_extended_pubkey(
+        &party_sample.pk,
+        &party_sample.derivation_data.chain_code,
+        true,
+    )
+    .unwrap();
+    let mut auth_pkg = build_authenticated_public_package(
+        "dkg",
+        &ceremony_id,
+        &session_id_hex,
+        key_id,
+        0,
+        &pk_hex,
+        &cc_hex,
+        &xpub,
+        &zpub,
+        &dkls23_secp256k1::compute_eth_address(&party_sample.pk),
+        &dkls23_secp256k1::compute_tron_address(&party_sample.pk),
+        &dkls23_secp256k1::compute_btc_address(&party_sample.pk),
+        pkg.clone(),
+    )
+    .unwrap();
+    for idx in 1..=3u8 {
+        let sk = parse_ed25519_signing_key(&ids.peer_ed_seeds[&idx]).unwrap();
+        auth_pkg
+            .peer_attestations
+            .push(sign_public_package_attestation(&auth_pkg, idx, &sk).unwrap());
+    }
+    for peer in peers {
+        peer.handle_install_public_package(InstallPublicPackageRequest {
+            ceremony_id: format!("{ceremony_id}:install:{}", peer.party_index),
+            package: auth_pkg.clone(),
+        })
+        .expect("test authenticated public package install succeeds");
+    }
+}
+
+#[test]
+fn test_peer_key_share_preflight_accepts_valid_allowlisted_share() {
+    let dir = TempDir::new().unwrap();
+    let key_id = "wayones-preflight-valid";
+    let (_pk, _eth, _cc, _keks, pkg) = setup_sealed_3of3(&dir, key_id);
+    let state = build_test_peer_state(&dir.path().join("peer-1"), vec![key_id.to_string()]);
+    let party1 =
+        unseal_party_share(&state.share_file_path(key_id), 1, key_id, &test_kek(0x11)).unwrap();
+    let ids = build_test_identities();
+    install_test_authenticated_public_package(&[&state], &ids, key_id, &party1, &pkg);
+    assert!(state.validate_key_share_preflight(key_id).is_ok());
+}
+
+#[test]
+fn test_peer_key_share_preflight_rejects_missing_share() {
+    let dir = TempDir::new().unwrap();
+    let key_id = "wayones-preflight-missing";
+    let share_dir = dir.path().join("peer-1");
+    std::fs::create_dir_all(&share_dir).unwrap();
+    let state = build_test_peer_state(&share_dir, vec![key_id.to_string()]);
+    assert_eq!(
+        state.validate_key_share_preflight(key_id).unwrap_err(),
+        "PEER_PREFLIGHT_SHARE_INVALID"
+    );
+}
+
+#[test]
+fn test_peer_key_share_preflight_rejects_corrupt_share() {
+    let dir = TempDir::new().unwrap();
+    let key_id = "wayones-preflight-corrupt";
+    let share_dir = dir.path().join("peer-1");
+    std::fs::create_dir_all(&share_dir).unwrap();
+    std::fs::write(
+        share_dir.join(format!("{key_id}.party1.sealed.json")),
+        "{not-json",
+    )
+    .unwrap();
+    let state = build_test_peer_state(&share_dir, vec![key_id.to_string()]);
+    assert_eq!(
+        state.validate_key_share_preflight(key_id).unwrap_err(),
+        "PEER_PREFLIGHT_SHARE_INVALID"
+    );
+}
+
+#[test]
+fn test_peer_key_share_preflight_rejects_non_allowlisted_key() {
+    let dir = TempDir::new().unwrap();
+    let key_id = "wayones-preflight-unauthorized";
+    let state = build_test_peer_state(
+        &dir.path().join("peer-1"),
+        vec!["different-key".to_string()],
+    );
+    assert_eq!(
+        state.validate_key_share_preflight(key_id).unwrap_err(),
+        "PEER_PREFLIGHT_KEY_ID_UNAUTHORIZED"
+    );
+}
+
+#[test]
+fn test_peer_key_share_preflight_rejects_path_like_key_id() {
+    let dir = TempDir::new().unwrap();
+    let state = build_test_peer_state(dir.path(), vec!["../outside".to_string()]);
+    assert_eq!(
+        state
+            .validate_key_share_preflight("../outside")
+            .unwrap_err(),
+        "PEER_PREFLIGHT_KEY_ID_INVALID"
+    );
+}
+
+#[test]
+fn test_sealed_share_loader_rejects_oversized_file() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("oversized.party1.sealed.json");
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len(4 * 1024 * 1024 + 1).unwrap();
+    let error = unseal_party_share(&path, 1, "oversized", &test_kek(0x11)).unwrap_err();
+    assert_eq!(error, "CUSTODY_SHARE_FILE_TOO_LARGE");
+}
+
+#[cfg(unix)]
+#[test]
+fn test_sealed_share_loader_rejects_symlink_paths() {
+    use std::os::unix::fs::symlink;
+
+    let dir = TempDir::new().unwrap();
+    let key_id = "wayones-symlink-share";
+    let _ = setup_sealed_3of3(&dir, key_id);
+    let source = dir
+        .path()
+        .join("peer-1")
+        .join(format!("{key_id}.party1.sealed.json"));
+    let link_dir = dir.path().join("link-peer");
+    std::fs::create_dir_all(&link_dir).unwrap();
+    let link = link_dir.join(format!("{key_id}.party1.sealed.json"));
+    symlink(&source, &link).unwrap();
+
+    let err = unseal_party_share(&link, 1, key_id, &test_kek(0x11))
+        .expect_err("a symlink must never be accepted as a key-share file");
+    assert!(
+        err.contains("NOFOLLOW") || err.contains("SYMLINK") || err.contains("REPARSE"),
+        "unexpected symlink rejection error: {err}"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn test_sealed_share_loader_rejects_windows_reparse_point() {
+    use std::os::windows::fs::symlink_file;
+
+    let dir = TempDir::new().unwrap();
+    let key_id = "wayones-reparse-share";
+    let source_dir = dir.path().join("peer-1");
+    std::fs::create_dir_all(&source_dir).unwrap();
+    let source = source_dir.join(format!("{key_id}.party1.sealed.json"));
+    // The loader must reject the reparse point before parsing its target, so a
+    // real DKG ceremony is unnecessary and would make this filesystem test slow.
+    std::fs::write(&source, b"fixture; content is never read").unwrap();
+    let link_dir = dir.path().join("reparse-peer");
+    std::fs::create_dir_all(&link_dir).unwrap();
+    let link = link_dir.join(format!("{key_id}.party1.sealed.json"));
+    if let Err(error) = symlink_file(&source, &link) {
+        if error.kind() == std::io::ErrorKind::PermissionDenied
+            || error.raw_os_error() == Some(1314)
+        {
+            eprintln!("skipping reparse-point assertion: Windows symlink privilege unavailable");
+            return;
+        }
+        panic!("failed to create Windows file symlink: {error}");
+    }
+
+    let err = unseal_party_share(&link, 1, key_id, &test_kek(0x11))
+        .expect_err("a Windows reparse-point symlink must never be accepted as a key-share file");
+    assert!(
+        err.contains("REPARSE_POINT") || err.contains("OPEN_NOFOLLOW"),
+        "unexpected reparse-point rejection error: {err}"
+    );
 }
 
 fn make_signed_headers(
@@ -417,6 +668,7 @@ fn build_inprocess_gateway(
         config: gw_cfg,
         db: gw_db,
         transport,
+        signing_plan_provider: None,
     };
     (gw, peer_map)
 }
@@ -687,6 +939,81 @@ fn test_sealed_share_store_encryption_and_tamper_detection() {
     let kek = test_kek(0x55);
     let path = dir.path().join("main-k1.party1.sealed.json");
     seal_party_share("main-k1", &parties[0], &kek, &path).expect("seal succeeds");
+
+    // A second ceremony/import must never replace the first provisioned share.
+    let original_bytes = std::fs::read(&path).expect("read original sealed share");
+    let overwrite = seal_party_share("main-k1", &parties[0], &kek, &path);
+    assert!(overwrite
+        .unwrap_err()
+        .contains("CUSTODY_SHARE_COMMIT_NO_CLOBBER_FAILED"));
+    assert_eq!(
+        std::fs::read(&path).expect("read preserved sealed share"),
+        original_bytes
+    );
+
+    // Refresh may replace only the exact sealed-share version captured at phase 1.
+    let refresh_expected_digest = sealed_share_digest(&path).expect("digest current share");
+    replace_party_share_if_unchanged(
+        "main-k1",
+        &parties[0],
+        &kek,
+        &path,
+        &refresh_expected_digest,
+    )
+    .expect("refresh atomically replaces the expected share version");
+    let stale_refresh = replace_party_share_if_unchanged(
+        "main-k1",
+        &parties[0],
+        &kek,
+        &path,
+        &refresh_expected_digest,
+    )
+    .expect_err("a stale refresh must not overwrite a newer share version");
+    assert!(stale_refresh.contains("CUSTODY_SHARE_REPLACE_STALE_CURRENT_SHARE"));
+
+    // Two independent refresh contenders using the same phase-1 digest must not both commit.
+    let concurrent_expected = sealed_share_digest(&path).expect("digest before concurrent refresh");
+    let barrier = std::sync::Barrier::new(3);
+    let outcomes = std::thread::scope(|scope| {
+        let first = scope.spawn(|| {
+            barrier.wait();
+            replace_party_share_if_unchanged(
+                "main-k1",
+                &parties[0],
+                &kek,
+                &path,
+                &concurrent_expected,
+            )
+        });
+        let second = scope.spawn(|| {
+            barrier.wait();
+            replace_party_share_if_unchanged(
+                "main-k1",
+                &parties[0],
+                &kek,
+                &path,
+                &concurrent_expected,
+            )
+        });
+        barrier.wait();
+        [
+            first.join().expect("first refresh thread"),
+            second.join().expect("second refresh thread"),
+        ]
+    });
+    assert_eq!(outcomes.iter().filter(|result| result.is_ok()).count(), 1);
+    let stale_count = outcomes
+        .iter()
+        .filter(|result| {
+            result
+                .as_ref()
+                .is_err_and(|err| err.contains("CUSTODY_SHARE_REPLACE_STALE_CURRENT_SHARE"))
+        })
+        .count();
+    assert_eq!(
+        stale_count, 1,
+        "exactly one concurrent refresh must observe the stale digest"
+    );
 
     let loaded = unseal_party_share(&path, 1, "main-k1", &kek).expect("unseal succeeds");
     assert_eq!(loaded.pk, parties[0].pk);
@@ -1121,6 +1448,194 @@ fn test_peer_authentication_san_role_ed25519_and_nonce_replay() {
 }
 
 #[tokio::test]
+async fn test_peer_preflight_route_requires_gateway_signature() {
+    use tower::ServiceExt;
+
+    let dir = TempDir::new().unwrap();
+    let state = Arc::new(build_test_peer_state(
+        dir.path(),
+        vec!["route-key".to_string()],
+    ));
+    let router = build_peer_router(state);
+    let req = axum::http::Request::builder()
+        .method("POST")
+        .uri("/peer/preflight")
+        .header("content-type", "application/json")
+        .header("X-Wayones-Caller-Role", "gateway")
+        .body(axum::body::Body::from(
+            r#"{"sessionKey":"route-session-unauth","keyId":"route-key"}"#,
+        ))
+        .unwrap();
+    let response = router.oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_peer_preflight_route_hides_share_failure_details() {
+    use tower::ServiceExt;
+
+    let dir = TempDir::new().unwrap();
+    let state = Arc::new(build_test_peer_state(
+        dir.path(),
+        vec!["route-key".to_string()],
+    ));
+    let router = build_peer_router(state);
+    let session = "route-session-authorized";
+    let raw_body = r#"{"sessionKey":"route-session-authorized","keyId":"route-key"}"#;
+    let now = chrono::Utc::now().timestamp();
+    let nonce = "route-preflight-nonce-0001";
+    let gateway_key = wayones_custody_signer::transport::parse_ed25519_signing_key(&test_seed_hex(
+        "wayones-test-gateway-ed25519-v1",
+    ))
+    .unwrap();
+    let signature =
+        sign_caller_rpc_ed25519(&gateway_key, "gateway", 1, now, nonce, session, raw_body);
+    let req = axum::http::Request::builder()
+        .method("POST")
+        .uri("/peer/preflight")
+        .header("content-type", "application/json")
+        .header("X-Wayones-Caller-Role", "gateway")
+        .header("X-Wayones-Caller-Timestamp", now.to_string())
+        .header("X-Wayones-Caller-Nonce", nonce)
+        .header("X-Wayones-Peer-Session", session)
+        .header("X-Wayones-Caller-Ed25519-Sig", signature)
+        .body(axum::body::Body::from(raw_body))
+        .unwrap();
+    let response = router.oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["error"], "PREFLIGHT_KEY_SHARE_NOT_READY");
+    assert!(!body
+        .windows(b"CUSTODY_SHARE_JSON_DECODE_FAILED".len())
+        .any(|window| window == b"CUSTODY_SHARE_JSON_DECODE_FAILED"));
+}
+
+#[tokio::test]
+async fn test_peer_healthz_requires_mtls_before_hsm_probe() {
+    use tower::ServiceExt;
+
+    let dir = TempDir::new().unwrap();
+    let mut state = build_test_peer_state(dir.path(), vec!["health-key".to_string()]);
+    state.enforce_mtls = true;
+    let router = build_peer_router(Arc::new(state));
+    let req = axum::http::Request::builder()
+        .method("GET")
+        .uri("/healthz")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = router.oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let body = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["status"], "unauthorized");
+}
+
+#[tokio::test]
+async fn test_peer_healthz_requires_mtls_in_production_mode_even_without_flag() {
+    use tower::ServiceExt;
+
+    let dir = TempDir::new().unwrap();
+    let mut state = build_test_peer_state(dir.path(), vec!["health-production-key".to_string()]);
+    state.production_mode = true;
+    state.enforce_mtls = false;
+    let router = build_peer_router(Arc::new(state));
+    let req = axum::http::Request::builder()
+        .method("GET")
+        .uri("/healthz")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = router.oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let body = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["status"], "unauthorized");
+}
+
+#[tokio::test]
+async fn test_peer_healthz_returns_coarse_healthy_status_without_mtls_policy() {
+    use tower::ServiceExt;
+
+    let dir = TempDir::new().unwrap();
+    let state = build_test_peer_state(dir.path(), vec!["health-key".to_string()]);
+    let router = build_peer_router(Arc::new(state));
+    let req = axum::http::Request::builder()
+        .method("GET")
+        .uri("/healthz")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = router.oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 2048)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["status"], "ok");
+    assert_eq!(json["checks"]["shareProtection"], "ok");
+    assert_eq!(json["checks"]["auditIntegrity"], "ok");
+    assert!(!body.windows(b"CUSTODY_".len()).any(|w| w == b"CUSTODY_"));
+}
+
+#[tokio::test]
+async fn test_peer_healthz_fails_closed_when_share_protection_is_unavailable() {
+    use tower::ServiceExt;
+    use wayones_custody_signer::share_store::{SealedSharePayload, ShareProtectionProvider};
+    use zeroize::Zeroizing;
+
+    struct UnhealthyProtection;
+    impl ShareProtectionProvider for UnhealthyProtection {
+        fn seal(
+            &self,
+            _key_id: &str,
+            _aad: &[u8],
+            _plaintext: &[u8],
+        ) -> Result<SealedSharePayload, String> {
+            Err("internal token detail must not leak".to_string())
+        }
+        fn unseal(
+            &self,
+            _key_id: &str,
+            _aad: &[u8],
+            _nonce: &[u8],
+            _ciphertext: &[u8],
+        ) -> Result<Zeroizing<Vec<u8>>, String> {
+            Err("internal token detail must not leak".to_string())
+        }
+        fn health_check(&self) -> Result<(), String> {
+            Err("internal token detail must not leak".to_string())
+        }
+    }
+
+    let dir = TempDir::new().unwrap();
+    let mut state = build_test_peer_state(dir.path(), vec!["health-key".to_string()]);
+    state.share_protection = Arc::new(UnhealthyProtection);
+    let router = build_peer_router(Arc::new(state));
+    let req = axum::http::Request::builder()
+        .method("GET")
+        .uri("/healthz")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = router.oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body = axum::body::to_bytes(response.into_body(), 2048)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["status"], "degraded");
+    assert_eq!(json["checks"]["shareProtection"], "unavailable");
+    assert_eq!(json["checks"]["auditIntegrity"], "ok");
+    assert!(!body
+        .windows(b"internal token detail".len())
+        .any(|w| w == b"internal token detail"));
+}
+
+#[tokio::test]
 async fn test_peer_router_rejects_oversized_payload() {
     use tower::ServiceExt;
     use wayones_custody_signer::transport::MAX_PEER_MESSAGE_BYTES;
@@ -1171,7 +1686,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     let ids = build_test_identities();
     let key_id = "wayones-main-2026";
     let hmac_secret = "gateway-hmac-secret-at-least-32-bytes-long";
-    let (_pk_hex, src_eth, _cc, keks, _pkg) = setup_sealed_3of3(&dir, key_id);
+    let (_pk_hex, src_eth, _cc, keks, pkg) = setup_sealed_3of3(&dir, key_id);
 
     let mut revoked = HashSet::new();
     revoked.insert("att-revoked-0000000000000001".to_string());
@@ -1179,6 +1694,10 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     // Peers 1 and 3 online, Peer 2 offline -> proves automatic quorum failover {1,3}
     let (gw, peer_map) =
         build_inprocess_gateway(&dir, &ids, key_id, &keks, &[1, 3], hmac_secret, revoked);
+    let party1 =
+        unseal_party_share(&peer_map[&1].share_file_path(key_id), 1, key_id, &keks[0]).unwrap();
+    let peer_refs: Vec<&PeerDaemonState> = peer_map.values().map(|p| p.as_ref()).collect();
+    install_test_authenticated_public_package(&peer_refs, &ids, key_id, &party1, &pkg);
 
     let dest_eth = "0x1111111111111111111111111111111111111111";
     let intent = build_erc20_intent(&src_eth, dest_eth, key_id, "wd-adversarial-1", "25000000");
@@ -1194,6 +1713,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     // A. Caller sends kytDecision="APPROVED" & totpVerified=true WITHOUT signed policyAuthorization -> MUST reject!
     let missing_att_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-no-att-0".to_string(),
+        operation_row_id: None,
         idempotency_key: None,
         key_id: key_id.to_string(),
         intent_digest: digest.clone(),
@@ -1218,6 +1738,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     forged_att.signature_hex = "ab".repeat(64);
     let forged_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-forged-att".to_string(),
+        operation_row_id: None,
         idempotency_key: None,
         key_id: key_id.to_string(),
         intent_digest: digest.clone(),
@@ -1250,6 +1771,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     );
     let rev_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-rev-att".to_string(),
+        operation_row_id: None,
         idempotency_key: None,
         key_id: key_id.to_string(),
         intent_digest: digest.clone(),
@@ -1272,6 +1794,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     let self_att = sign_policy_auth_payload(&ids, self_payload);
     let self_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-self-att".to_string(),
+        operation_row_id: None,
         idempotency_key: None,
         key_id: key_id.to_string(),
         intent_digest: digest.clone(),
@@ -1294,6 +1817,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     let sup_att = sign_policy_auth_payload(&ids, sup_payload);
     let sup_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-sup-att".to_string(),
+        operation_row_id: None,
         idempotency_key: None,
         key_id: key_id.to_string(),
         intent_digest: digest.clone(),
@@ -1316,6 +1840,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     let exp_att = sign_policy_auth_payload(&ids, exp_payload);
     let exp_att_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-exp-att".to_string(),
+        operation_row_id: None,
         idempotency_key: None,
         key_id: key_id.to_string(),
         intent_digest: digest.clone(),
@@ -1332,7 +1857,39 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
         .unwrap()
         .contains("POLICY_ATTESTATION_EXPIRED"));
 
-    // G. approvals_required = 0 (unapproved custody op) -> MUST reject!
+    // G. Stale AAL2 approval (older than the database 12-hour limit) -> MUST reject!
+    let mut stale_aal2_payload = valid_att.payload.clone();
+    stale_aal2_payload.attestation_id = "att-stale-aal2-00000000000001".to_string();
+    stale_aal2_payload.approved_by[0].aal2_session_verified_at_iso =
+        (chrono::Utc::now() - chrono::Duration::hours(13)).to_rfc3339();
+    let stale_aal2_att = sign_policy_auth_payload(&ids, stale_aal2_payload);
+    let stale_aal2_body = serde_json::to_string(&GatewaySignRequest {
+        request_id: "req-stale-aal2".to_string(),
+        operation_row_id: None,
+        idempotency_key: None,
+        key_id: key_id.to_string(),
+        intent_digest: digest.clone(),
+        intent: intent.clone(),
+        policy_authorization: Some(stale_aal2_att),
+    })
+    .unwrap();
+    let hdrs_stale_aal2 = make_signed_headers(
+        hmac_secret,
+        "req-stale-aal2",
+        None,
+        &digest,
+        &stale_aal2_body,
+        0,
+    );
+    let (st, v_stale_aal2) =
+        process_gateway_sign(&gw, None, &hdrs_stale_aal2, stale_aal2_body.as_bytes()).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(v_stale_aal2["error"]
+        .as_str()
+        .unwrap()
+        .contains("POLICY_ATTESTATION_APPROVAL_UNVERIFIED"));
+
+    // H. approvals_required = 0 (unapproved custody op) -> MUST reject!
     let mut zero_app_payload = valid_att.payload.clone();
     zero_app_payload.attestation_id = "att-zero-app-000000000000001".to_string();
     zero_app_payload.approvals_required = 0;
@@ -1340,6 +1897,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     let zero_att = sign_policy_auth_payload(&ids, zero_app_payload);
     let zero_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-zero-att".to_string(),
+        operation_row_id: None,
         idempotency_key: None,
         key_id: key_id.to_string(),
         intent_digest: digest.clone(),
@@ -1362,6 +1920,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     let kyt_mis_att = sign_policy_auth_payload(&ids, kyt_mis_payload);
     let kyt_mis_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-kyt-mis".to_string(),
+        operation_row_id: None,
         idempotency_key: None,
         key_id: key_id.to_string(),
         intent_digest: digest.clone(),
@@ -1381,6 +1940,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     // Valid body prepared for remaining tests
     let req_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-ok-1".to_string(),
+        operation_row_id: None,
         idempotency_key: Some("idem-ok-1".to_string()),
         key_id: key_id.to_string(),
         intent_digest: digest.clone(),
@@ -1442,6 +2002,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     // 5. Idempotent retry with new request_id & same idempotency_key + digest -> returns identical envelope!
     let retry_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-retry-2".to_string(),
+        operation_row_id: None,
         idempotency_key: Some("idem-ok-1".to_string()),
         key_id: key_id.to_string(),
         intent_digest: digest.clone(),
@@ -1469,6 +2030,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     // Construct valid att digest mismatch OR reuse same valid_att with same operation
     let op_rep_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-oprep-4".to_string(),
+        operation_row_id: None,
         idempotency_key: Some("idem-brand-new-4".to_string()),
         key_id: key_id.to_string(),
         intent_digest: digest.clone(),
@@ -1497,6 +2059,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
         sign_policy_auth(&ids, key_id, &intent, &digest, "att-fresh-sameop-000000001");
     let op_rep_body2 = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-oprep-4b".to_string(),
+        operation_row_id: None,
         idempotency_key: Some("idem-brand-new-4b".to_string()),
         key_id: key_id.to_string(),
         intent_digest: digest.clone(),
@@ -1540,6 +2103,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     );
     let sub_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-sub-5".to_string(),
+        operation_row_id: None,
         idempotency_key: None,
         key_id: key_id.to_string(),
         intent_digest: d_sub.clone(),
@@ -1558,6 +2122,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     // 9. Unauthorized key_id -> 403
     let unauth_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-key-6".to_string(),
+        operation_row_id: None,
         idempotency_key: None,
         key_id: "rogue-key".to_string(),
         intent_digest: digest.clone(),
@@ -1566,6 +2131,21 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     })
     .unwrap();
     let unauth_hdrs = make_signed_headers(hmac_secret, "req-key-6", None, &digest, &unauth_body, 0);
+    let audit_fault = rusqlite::Connection::open(&gw.config.state_db_path).unwrap();
+    audit_fault
+        .execute_batch(
+            "CREATE TRIGGER reject_gateway_audit BEFORE INSERT ON gateway_audit_events
+         BEGIN SELECT RAISE(ABORT, 'injected audit outage'); END;",
+        )
+        .unwrap();
+    let (st, audit_error) =
+        process_gateway_sign(&gw, None, &unauth_hdrs, unauth_body.as_bytes()).await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(audit_error["error"], "CUSTODY_GATEWAY_AUDIT_WRITE_FAILED");
+    audit_fault
+        .execute_batch("DROP TRIGGER reject_gateway_audit;")
+        .unwrap();
+
     let (st, _) = process_gateway_sign(&gw, None, &unauth_hdrs, unauth_body.as_bytes()).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 
@@ -1584,6 +2164,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     );
     let ltc_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-ltc-7".to_string(),
+        operation_row_id: None,
         idempotency_key: None,
         key_id: key_id.to_string(),
         intent_digest: d_ltc.clone(),
@@ -1613,6 +2194,7 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
         counterparties: vec![3],
         task_index: 0,
         total_tasks: 1,
+        lease_authorization: None,
     });
     assert!(peer_err.is_err());
 
@@ -1621,6 +2203,60 @@ async fn test_gateway_adversarial_attacks_replay_failover_and_attestations() {
     assert!(count >= 4);
 }
 
+#[test]
+fn test_gateway_audit_hash_chain_detects_payload_tampering() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("audit-chain.db");
+    let db = DurableState::open(&db_path).unwrap();
+
+    db.append_audit_event(
+        "audit-event-1",
+        "2026-12-27T00:00:00Z",
+        "request-audit-1",
+        Some("idem-audit-1"),
+        "operation-audit-1",
+        "key-audit-1",
+        "digest-audit-1",
+        Some("session-audit-1"),
+        Some(&[1, 2]),
+        "REJECTED",
+        Some("policy-denied"),
+        None,
+    )
+    .unwrap();
+    db.append_audit_event(
+        "audit-event-2",
+        "2026-12-27T00:00:01Z",
+        "request-audit-2",
+        None,
+        "operation-audit-2",
+        "key-audit-1",
+        "digest-audit-2",
+        None,
+        None,
+        "SIGNED",
+        None,
+        Some("tx-hash-2"),
+    )
+    .unwrap();
+    assert_eq!(db.verify_audit_chain().unwrap(), 2);
+    drop(db);
+
+    let tamper_conn = rusqlite::Connection::open(&db_path).unwrap();
+    tamper_conn
+        .execute(
+            "UPDATE gateway_audit_events SET reason = 'rewritten-after-the-fact' WHERE event_id = 'audit-event-1'",
+            [],
+        )
+        .unwrap();
+    drop(tamper_conn);
+
+    let reopened = DurableState::open(&db_path).unwrap();
+    assert_eq!(
+        reopened.verify_audit_chain().unwrap_err(),
+        "CUSTODY_AUDIT_ENTRY_HASH_MISMATCH"
+    );
+}
 #[test]
 fn test_peer_restart_retires_interrupted_signing_and_ceremony_sessions() {
     let dir = TempDir::new().unwrap();
@@ -1634,18 +2270,434 @@ fn test_peer_restart_retires_interrupted_signing_and_ceremony_sessions() {
             .unwrap();
         db.record_peer_ceremony_phase("cer-inflight-1", "dkg", 1, "k1", 0, 2, &now_iso)
             .unwrap();
+        db.record_peer_ceremony_phase("cer-completed-4", "refresh", 1, "k1", 0, 4, &now_iso)
+            .unwrap();
     }
     // Simulated restart: reopening DB calls retire_interrupted_sessions_on_startup()
     let reopened = DurableState::open(&db_path).unwrap();
     let s1_err = reopened
         .record_peer_phase("sess-inflight-1", 1, "k1", "dig-1", 1, 2, &now_iso)
         .unwrap_err();
-    assert_eq!(s1_err, "CUSTODY_PEER_SESSION_INTERRUPTED_RETIRED");
+    assert_eq!(s1_err, "CUSTODY_PEER_SESSION_INTERRUPTED_RETIRED"); // A retired identifier must not be reusable by replaying the initial phase.
+    let s1_reinit_err = reopened
+        .record_peer_phase("sess-inflight-1", 1, "k1", "dig-1", 0, 1, &now_iso)
+        .unwrap_err();
+    assert_eq!(s1_reinit_err, "CUSTODY_PEER_SESSION_INTERRUPTED_RETIRED");
 
     let c1_err = reopened
         .record_peer_ceremony_phase("cer-inflight-1", "dkg", 1, "k1", 2, 3, &now_iso)
         .unwrap_err();
-    assert_eq!(c1_err, "CUSTODY_PEER_CEREMONY_INTERRUPTED_RETIRED");
+    assert_eq!(c1_err, "CUSTODY_PEER_CEREMONY_INTERRUPTED_RETIRED"); // DKG/refresh ceremony identifiers are equally non-reusable after restart.
+    let c1_reinit_err = reopened
+        .record_peer_ceremony_phase("cer-inflight-1", "dkg", 1, "k1", 0, 1, &now_iso)
+        .unwrap_err();
+    assert_eq!(c1_reinit_err, "CUSTODY_PEER_CEREMONY_INTERRUPTED_RETIRED");
+
+    let s4_err = reopened
+        .record_peer_phase("sess-completed-2", 1, "k1", "dig-2", 4, 5, &now_iso)
+        .unwrap_err();
+    assert_eq!(s4_err, "CUSTODY_PEER_SESSION_INTERRUPTED_RETIRED");
+
+    let c4_err = reopened
+        .record_peer_ceremony_phase("cer-completed-4", "refresh", 1, "k1", 4, 5, &now_iso)
+        .unwrap_err();
+    assert_eq!(c4_err, "CUSTODY_PEER_CEREMONY_INTERRUPTED_RETIRED");
+
+    reopened
+        .record_peer_phase("sess-party-bound", 1, "k1", "dig-party", 0, 1, &now_iso)
+        .unwrap();
+    let party_err = reopened
+        .record_peer_phase("sess-party-bound", 2, "k1", "dig-party", 1, 2, &now_iso)
+        .unwrap_err();
+    assert_eq!(party_err, "CUSTODY_PEER_SESSION_PARTY_MISMATCH");
+
+    reopened
+        .record_peer_ceremony_phase("cer-party-bound", "dkg", 1, "k1", 0, 1, &now_iso)
+        .unwrap();
+    let ceremony_party_err = reopened
+        .record_peer_ceremony_phase("cer-party-bound", "dkg", 2, "k1", 1, 2, &now_iso)
+        .unwrap_err();
+    assert_eq!(ceremony_party_err, "CUSTODY_PEER_CEREMONY_PARTY_MISMATCH");
+}
+
+#[test]
+fn test_peer_dkg_key_reservation_is_atomic_unique_and_survives_restart() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("peer-dkg-key-reservation.db");
+    let now_iso = chrono::Utc::now().to_rfc3339();
+
+    {
+        let db = DurableState::open(&db_path).unwrap();
+        db.reserve_peer_dkg_key("dkg-ceremony-a", 1, "wallet-root-a", &now_iso)
+            .unwrap();
+
+        let duplicate_key = db
+            .reserve_peer_dkg_key("dkg-ceremony-b", 1, "wallet-root-a", &now_iso)
+            .unwrap_err();
+        assert_eq!(duplicate_key, "CUSTODY_PEER_DKG_KEY_ALREADY_RESERVED");
+
+        let duplicate_ceremony = db
+            .reserve_peer_dkg_key("dkg-ceremony-a", 1, "wallet-root-b", &now_iso)
+            .unwrap_err();
+        assert_eq!(duplicate_ceremony, "CUSTODY_PEER_DKG_KEY_ALREADY_RESERVED");
+
+        let invalid_party = db
+            .reserve_peer_dkg_key("dkg-ceremony-c", 4, "wallet-root-c", &now_iso)
+            .unwrap_err();
+        assert_eq!(invalid_party, "CUSTODY_PEER_DKG_RESERVATION_INVALID");
+
+        // The reservation and phase-1 state are committed together.
+        db.record_peer_ceremony_phase("dkg-ceremony-a", "DKG", 1, "wallet-root-a", 1, 2, &now_iso)
+            .unwrap();
+    }
+
+    let reopened = DurableState::open(&db_path).unwrap();
+    let replay_after_restart = reopened
+        .reserve_peer_dkg_key("dkg-ceremony-replay", 1, "wallet-root-a", &now_iso)
+        .unwrap_err();
+    assert_eq!(
+        replay_after_restart,
+        "CUSTODY_PEER_DKG_KEY_ALREADY_RESERVED"
+    );
+
+    let ceremony_replay_after_restart = reopened
+        .reserve_peer_dkg_key("dkg-ceremony-a", 1, "wallet-root-b", &now_iso)
+        .unwrap_err();
+    assert_eq!(
+        ceremony_replay_after_restart,
+        "CUSTODY_PEER_DKG_KEY_ALREADY_RESERVED"
+    );
+
+    // Two independent SQLite connections racing to claim one key ID must
+    // produce exactly one winner, not two active DKG ceremonies.
+    let race_db_path = dir.path().join("peer-dkg-key-reservation-race.db");
+    let db_a = DurableState::open(&race_db_path).unwrap();
+    let db_b = DurableState::open(&race_db_path).unwrap();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let barrier_a = barrier.clone();
+    let barrier_b = barrier.clone();
+    let now_a = now_iso.clone();
+    let now_b = now_iso.clone();
+    let a = std::thread::spawn(move || {
+        barrier_a.wait();
+        db_a.reserve_peer_dkg_key("dkg-race-a", 1, "wallet-race", &now_a)
+    });
+    let b = std::thread::spawn(move || {
+        barrier_b.wait();
+        db_b.reserve_peer_dkg_key("dkg-race-b", 1, "wallet-race", &now_b)
+    });
+    let outcomes = [a.join().unwrap(), b.join().unwrap()];
+    assert_eq!(outcomes.iter().filter(|result| result.is_ok()).count(), 1);
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|result| result
+                .as_ref()
+                .err()
+                .is_some_and(|error| { error == "CUSTODY_PEER_DKG_KEY_ALREADY_RESERVED" }))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn test_peer_attestation_task_reservation_is_at_most_once_across_restart() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("peer-attestation-reservation.db");
+    let now_iso = chrono::Utc::now().to_rfc3339();
+
+    {
+        let db = DurableState::open(&db_path).unwrap();
+        db.reserve_peer_attestation_task("att-1", "digest-1", 3, 1, &now_iso)
+            .unwrap();
+        let duplicate_before_completion = db
+            .reserve_peer_attestation_task("att-1", "digest-1", 3, 1, &now_iso)
+            .unwrap_err();
+        assert_eq!(
+            duplicate_before_completion,
+            "PEER_ATTESTATION_REPLAY_DETECTED"
+        );
+    }
+
+    let reopened = DurableState::open(&db_path).unwrap();
+    let duplicate_after_restart = reopened
+        .reserve_peer_attestation_task("att-1", "digest-1", 3, 1, &now_iso)
+        .unwrap_err();
+    assert_eq!(duplicate_after_restart, "PEER_ATTESTATION_REPLAY_DETECTED");
+
+    let binding_mismatch = reopened
+        .reserve_peer_attestation_task("att-1", "different-digest", 3, 0, &now_iso)
+        .unwrap_err();
+    assert_eq!(binding_mismatch, "PEER_ATTESTATION_BINDING_MISMATCH");
+
+    reopened
+        .reserve_peer_attestation_task("att-1", "digest-1", 3, 0, &now_iso)
+        .unwrap();
+}
+
+#[test]
+fn test_gateway_signed_audit_failure_rolls_back_completion_atomically() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("gateway-audit-atomic.db");
+    let now = chrono::Utc::now().to_rfc3339();
+    let db = DurableState::open(&db_path).unwrap();
+    db.reserve_gateway_intent(
+        "request-atomic",
+        Some("idem-atomic"),
+        "operation-atomic",
+        "digest-atomic",
+        None,
+        &now,
+    )
+    .unwrap();
+
+    let fault_conn = rusqlite::Connection::open(&db_path).unwrap();
+    fault_conn.execute_batch("CREATE TRIGGER reject_signed_audit BEFORE INSERT ON gateway_audit_events BEGIN SELECT RAISE(ABORT, 'injected audit storage failure'); END;").unwrap();
+    drop(fault_conn);
+
+    let envelope = SignedTransactionEnvelope {
+        signer_provider: "test".to_string(),
+        key_id: "key-atomic".to_string(),
+        intent_digest: "digest-atomic".to_string(),
+        raw_signed_tx_hex: "00".to_string(),
+        tx_hash: "tx-atomic".to_string(),
+        signed_psbt_base64: None,
+        tron_signatures_hex: None,
+        tron_permission_id: None,
+        signing_session_id: Some("session-atomic".to_string()),
+        participating_peers: Some(vec![1, 2]),
+        attested_at_iso: now.clone(),
+    };
+    let error = db
+        .complete_gateway_intent_with_audit(
+            Some("idem-atomic"),
+            "operation-atomic",
+            "digest-atomic",
+            &envelope,
+            "event-atomic",
+            &now,
+            "request-atomic",
+            "key-atomic",
+            Some("session-atomic"),
+            Some(&[1, 2]),
+        )
+        .unwrap_err();
+    assert!(
+        error.starts_with("CUSTODY_STATE_AUDIT_INSERT_FAILED:"),
+        "unexpected error: {error}"
+    );
+
+    let check = rusqlite::Connection::open(&db_path).unwrap();
+    let idem: (String, Option<String>) = check.query_row(
+        "SELECT status, envelope_json FROM gateway_idempotency WHERE idempotency_key='idem-atomic'", [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).unwrap();
+    let operation: String = check
+        .query_row(
+            "SELECT status FROM gateway_operations WHERE op_key='operation-atomic:digest-atomic'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let audit_count: i64 = check
+        .query_row("SELECT COUNT(*) FROM gateway_audit_events", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(idem.0, "RESERVED");
+    assert!(idem.1.is_none());
+    assert_eq!(operation, "RESERVED");
+    assert_eq!(audit_count, 0);
+}
+
+#[test]
+fn test_gateway_terminal_failure_audit_failure_rolls_back_atomically() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("gateway-failure-audit-atomic.db");
+    let now = chrono::Utc::now().to_rfc3339();
+    let db = DurableState::open(&db_path).unwrap();
+    db.reserve_gateway_intent(
+        "request-failure-atomic",
+        Some("idem-failure-atomic"),
+        "operation-failure-atomic",
+        "digest-failure-atomic",
+        None,
+        &now,
+    )
+    .unwrap();
+
+    let fault_conn = rusqlite::Connection::open(&db_path).unwrap();
+    fault_conn
+        .execute_batch(
+            "CREATE TRIGGER reject_failure_audit BEFORE INSERT ON gateway_audit_events
+         BEGIN SELECT RAISE(ABORT, 'injected audit storage failure'); END;",
+        )
+        .unwrap();
+    drop(fault_conn);
+
+    let error = db
+        .fail_gateway_intent_with_audit(
+            Some("idem-failure-atomic"),
+            "operation-failure-atomic",
+            "digest-failure-atomic",
+            "FAILED",
+            "event-failure-atomic",
+            &now,
+            "request-failure-atomic",
+            "key-failure-atomic",
+            Some("session-failure-atomic"),
+            Some(&[1, 2]),
+            "injected quorum failure",
+        )
+        .unwrap_err();
+    assert!(
+        error.starts_with("CUSTODY_STATE_AUDIT_INSERT_FAILED:"),
+        "unexpected error: {error}"
+    );
+
+    let check = rusqlite::Connection::open(&db_path).unwrap();
+    let idem: String = check
+        .query_row(
+            "SELECT status FROM gateway_idempotency WHERE idempotency_key='idem-failure-atomic'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let operation: String = check.query_row(
+        "SELECT status FROM gateway_operations WHERE op_key='operation-failure-atomic:digest-failure-atomic'",
+        [], |row| row.get(0),
+    ).unwrap();
+    let audit_count: i64 = check
+        .query_row("SELECT COUNT(*) FROM gateway_audit_events", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(idem, "RESERVED");
+    assert_eq!(operation, "RESERVED");
+    assert_eq!(audit_count, 0);
+}
+
+#[test]
+fn test_gateway_completion_cannot_resurrect_retired_reservations() {
+    let dir = TempDir::new().unwrap();
+    let now_iso = chrono::Utc::now().to_rfc3339();
+    let envelope = SignedTransactionEnvelope {
+        signer_provider: "test".to_string(),
+        key_id: "key-1".to_string(),
+        intent_digest: "digest-idem".to_string(),
+        raw_signed_tx_hex: "00".to_string(),
+        tx_hash: "tx-hash".to_string(),
+        signed_psbt_base64: None,
+        tron_signatures_hex: None,
+        tron_permission_id: None,
+        signing_session_id: Some("session-1".to_string()),
+        participating_peers: Some(vec![1, 2]),
+        attested_at_iso: now_iso.clone(),
+    };
+
+    let idem_db_path = dir.path().join("gateway-idempotency-retired.db");
+    {
+        let db = DurableState::open(&idem_db_path).unwrap();
+        db.reserve_gateway_intent(
+            "request-idem",
+            Some("idem-1"),
+            "operation-idem",
+            "digest-idem",
+            None,
+            &now_iso,
+        )
+        .unwrap();
+    }
+    let reopened_idem = DurableState::open(&idem_db_path).unwrap();
+    let idem_error = reopened_idem
+        .complete_gateway_intent(Some("idem-1"), "operation-idem", "digest-idem", &envelope)
+        .unwrap_err();
+    assert_eq!(idem_error, "CUSTODY_GATEWAY_IDEMPOTENCY_NOT_RESERVED"); // Retrying a retired reservation must remain blocked; it must not create a fresh signing run.
+    let idem_retry_error = reopened_idem
+        .reserve_gateway_intent(
+            "request-idem-retry",
+            Some("idem-1"),
+            "operation-idem",
+            "digest-idem",
+            None,
+            &now_iso,
+        )
+        .unwrap_err();
+    assert_eq!(
+        idem_retry_error,
+        "CUSTODY_GATEWAY_IDEMPOTENCY_IN_FLIGHT_OR_RETIRED"
+    );
+
+    let operation_db_path = dir.path().join("gateway-operation-retired.db");
+    {
+        let db = DurableState::open(&operation_db_path).unwrap();
+        db.reserve_gateway_intent(
+            "request-operation",
+            None,
+            "operation-only",
+            "digest-operation",
+            None,
+            &now_iso,
+        )
+        .unwrap();
+    }
+    let reopened_operation = DurableState::open(&operation_db_path).unwrap();
+    let operation_error = reopened_operation
+        .complete_gateway_intent(None, "operation-only", "digest-operation", &envelope)
+        .unwrap_err();
+    assert_eq!(operation_error, "CUSTODY_GATEWAY_OPERATION_NOT_RESERVED");
+    let operation_retry_error = reopened_operation
+        .reserve_gateway_intent(
+            "request-operation-retry",
+            None,
+            "operation-only",
+            "digest-operation",
+            None,
+            &now_iso,
+        )
+        .unwrap_err();
+    assert_eq!(
+        operation_retry_error,
+        "CUSTODY_GATEWAY_OPERATION_REPLAY_DETECTED"
+    );
+
+    // A fully signed envelope is retained across restart for exact idempotent delivery.
+    let signed_db_path = dir.path().join("gateway-signed-preserved.db");
+    {
+        let db = DurableState::open(&signed_db_path).unwrap();
+        db.reserve_gateway_intent(
+            "request-signed",
+            Some("idem-signed"),
+            "operation-signed",
+            "digest-idem",
+            None,
+            &now_iso,
+        )
+        .unwrap();
+        db.complete_gateway_intent(
+            Some("idem-signed"),
+            "operation-signed",
+            "digest-idem",
+            &envelope,
+        )
+        .unwrap();
+    }
+    let reopened_signed = DurableState::open(&signed_db_path).unwrap();
+    let replay = reopened_signed
+        .reserve_gateway_intent(
+            "request-signed-retry",
+            Some("idem-signed"),
+            "operation-signed",
+            "digest-idem",
+            None,
+            &now_iso,
+        )
+        .unwrap();
+    assert!(matches!(
+        replay,
+        ReservationCheck::IdempotentReplay(ref json)
+            if json == &serde_json::to_string(&envelope).unwrap()
+    ));
 }
 
 #[tokio::test]
@@ -1675,6 +2727,7 @@ async fn test_insufficient_quorum_single_peer_online_fails_closed() {
     );
     let body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-single-1".to_string(),
+        operation_row_id: None,
         idempotency_key: Some("idem-single-1".to_string()),
         key_id: key_id.to_string(),
         intent_digest: digest.clone(),
@@ -1704,7 +2757,7 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
     let ids = build_test_identities();
     let key_id = "wayones-mtls-2026";
     let hmac_secret = "gateway-hmac-secret-at-least-32-bytes-long";
-    let (parties, _) = run_dkg_ceremony(2, 3).unwrap();
+    let (parties, pkg) = run_dkg_ceremony(2, 3).unwrap();
     let keks = [test_kek(0x41), test_kek(0x42), test_kek(0x43)];
     for (p, k) in parties.iter().zip(keks.iter()) {
         let share_dir = dir.path().join(format!("peer-{}", p.party_index.as_u8()));
@@ -1821,6 +2874,7 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
         let st = Arc::new(
             PeerDaemonState::new(&cfg, Arc::new(keks[(idx - 1) as usize].clone()), db).unwrap(),
         );
+        install_test_authenticated_public_package(&[st.as_ref()], &ids, key_id, &parties[0], &pkg);
         let router = build_peer_router(st);
         let addr = cfg.listen_addr.clone();
         tokio::spawn(async move {
@@ -1928,6 +2982,7 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
         db: Arc::new(DurableState::open(&gw_cfg.state_db_path).unwrap()),
         config: gw_cfg,
         transport,
+        signing_plan_provider: None,
     };
     let app_cert = VerifiedClientCert {
         dns_sans: vec!["wayones-app.internal".to_string()],
@@ -2027,6 +3082,7 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
     );
     let btc_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-btc-mtls-1".to_string(),
+        operation_row_id: None,
         idempotency_key: Some("idem-btc-mtls-1".to_string()),
         key_id: key_id.to_string(),
         intent_digest: d_btc.clone(),
@@ -2121,6 +3177,7 @@ async fn test_btc_p2wpkh_and_tron_trc20_signing_over_real_mtls_sockets() {
     );
     let tron_body = serde_json::to_string(&GatewaySignRequest {
         request_id: "req-tron-mtls-2".to_string(),
+        operation_row_id: None,
         idempotency_key: Some("idem-tron-mtls-2".to_string()),
         key_id: key_id.to_string(),
         intent_digest: d_tron.clone(),

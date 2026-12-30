@@ -28,9 +28,11 @@ use crate::policy::{
     finalize_signed_task, reconstruct_chain_signing_task, verify_signed_policy_authorization,
     verify_signing_intent_policy, ChainSigningTask, GatewaySignRequest,
 };
+use crate::signing_plan::{PlanRequest, SupabaseSigningPlanProvider};
 use crate::state::{DurableState, ReservationCheck, SignedTransactionEnvelope};
 use crate::transport::{
-    coordinate_distributed_signature, extract_verified_cert_sans, PeerTransport, VerifiedClientCert,
+    coordinate_distributed_signature, coordinate_distributed_signature_with_plan,
+    extract_verified_cert_sans, PeerTransport, VerifiedClientCert,
 };
 
 type HmacSha256 = Hmac<Sha256>;
@@ -39,6 +41,7 @@ pub struct GatewayAppState {
     pub config: GatewayConfig,
     pub db: Arc<DurableState>,
     pub transport: Arc<dyn PeerTransport>,
+    pub signing_plan_provider: Option<Arc<SupabaseSigningPlanProvider>>,
 }
 
 fn timestamp_within_drift(now_sec: i64, supplied_sec: i64, max_drift_secs: i64) -> bool {
@@ -168,6 +171,20 @@ pub async fn process_gateway_sign(
         );
     };
 
+    if let Some(operation_row_id) = parsed_req.operation_row_id.as_deref() {
+        if Uuid::parse_str(operation_row_id).is_err() {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_INVALID_OPERATION_ROW_ID" })),
+            );
+        }
+    } else if state.config.production_mode {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_OPERATION_ROW_ID_REQUIRED" })),
+        );
+    }
+
     if parsed_req.request_id != request_id {
         return (
             StatusCode::BAD_REQUEST,
@@ -208,20 +225,29 @@ pub async fn process_gateway_sign(
     let now_ms = chrono::Utc::now().timestamp_millis();
 
     if !state.config.allowed_key_ids.iter().any(|k| k == &key_id) {
-        let _ = state.db.append_audit_event(
-            &Uuid::new_v4().to_string(),
-            &now_iso,
-            request_id,
-            idempotency_key.as_deref(),
-            &parsed_req.intent.operation_id,
-            &key_id,
-            &parsed_req.intent_digest,
-            None,
-            None,
-            "REJECTED",
-            Some("CUSTODY_GATEWAY_KEY_ID_UNAUTHORIZED"),
-            None,
-        );
+        if state
+            .db
+            .append_audit_event(
+                &Uuid::new_v4().to_string(),
+                &now_iso,
+                request_id,
+                idempotency_key.as_deref(),
+                &parsed_req.intent.operation_id,
+                &key_id,
+                &parsed_req.intent_digest,
+                None,
+                None,
+                "REJECTED",
+                Some("CUSTODY_GATEWAY_KEY_ID_UNAUTHORIZED"),
+                None,
+            )
+            .is_err()
+        {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_AUDIT_WRITE_FAILED" })),
+            );
+        }
         return (
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_KEY_ID_UNAUTHORIZED" })),
@@ -235,20 +261,29 @@ pub async fn process_gateway_sign(
     ) {
         Ok(d) => d,
         Err(reason) => {
-            let _ = state.db.append_audit_event(
-                &Uuid::new_v4().to_string(),
-                &now_iso,
-                request_id,
-                idempotency_key.as_deref(),
-                &parsed_req.intent.operation_id,
-                &key_id,
-                &parsed_req.intent_digest,
-                None,
-                None,
-                "REJECTED",
-                Some(&reason),
-                None,
-            );
+            if state
+                .db
+                .append_audit_event(
+                    &Uuid::new_v4().to_string(),
+                    &now_iso,
+                    request_id,
+                    idempotency_key.as_deref(),
+                    &parsed_req.intent.operation_id,
+                    &key_id,
+                    &parsed_req.intent_digest,
+                    None,
+                    None,
+                    "REJECTED",
+                    Some(&reason),
+                    None,
+                )
+                .is_err()
+            {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_AUDIT_WRITE_FAILED" })),
+                );
+            }
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Json(
@@ -275,20 +310,29 @@ pub async fn process_gateway_sign(
         &state.config.revoked_attestation_ids,
         now_ms,
     ) {
-        let _ = state.db.append_audit_event(
-            &Uuid::new_v4().to_string(),
-            &now_iso,
-            request_id,
-            idempotency_key.as_deref(),
-            &parsed_req.intent.operation_id,
-            &key_id,
-            &verified_digest,
-            None,
-            None,
-            "REJECTED",
-            Some(&reason),
-            None,
-        );
+        if state
+            .db
+            .append_audit_event(
+                &Uuid::new_v4().to_string(),
+                &now_iso,
+                request_id,
+                idempotency_key.as_deref(),
+                &parsed_req.intent.operation_id,
+                &key_id,
+                &verified_digest,
+                None,
+                None,
+                "REJECTED",
+                Some(&reason),
+                None,
+            )
+            .is_err()
+        {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_AUDIT_WRITE_FAILED" })),
+            );
+        }
         return (
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(
@@ -323,11 +367,6 @@ pub async fn process_gateway_sign(
         }
     }
 
-    let signing_session_id = Uuid::new_v4().to_string();
-    let peer_pool: Vec<u8> = state.config.peers.iter().map(|p| p.party_index).collect();
-    let candidates =
-        generate_quorum_candidates(&peer_pool, usize::from(state.config.threshold_required));
-
     let sig_count = if parsed_req.intent.network_code == "BTC" {
         parsed_req
             .intent
@@ -340,6 +379,194 @@ pub async fn process_gateway_sign(
         1
     };
 
+    if sig_count == 0 || sig_count > usize::from(u8::MAX) {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_SIGNING_TASK_COUNT_INVALID" })),
+        );
+    }
+
+    // In production, the database owns the immutable signing session and quorum.
+    // Acquire one fixed 2-peer plan; never fall back to another pair after lease issuance.
+    let signing_plan = if state.config.production_mode {
+        let Some(provider) = state.signing_plan_provider.as_ref() else {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(
+                    serde_json::json!({ "error": "CUSTODY_GATEWAY_SIGNING_PLAN_PROVIDER_NOT_CONFIGURED" }),
+                ),
+            );
+        };
+        let Some(operation_row_id) = parsed_req
+            .operation_row_id
+            .as_deref()
+            .and_then(|value| Uuid::parse_str(value).ok())
+        else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_OPERATION_ROW_ID_REQUIRED" })),
+            );
+        };
+        let Ok(parsed_request_id) = Uuid::parse_str(&parsed_req.request_id) else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_REQUEST_ID_UUID_REQUIRED" })),
+            );
+        };
+        let mut peer_pool: Vec<u8> = state.config.peers.iter().map(|p| p.party_index).collect();
+        peer_pool.sort_unstable();
+        if state.config.threshold_required != 2 || peer_pool != vec![1, 2, 3] {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({
+                    "error": "CUSTODY_GATEWAY_PRODUCTION_REQUIRES_THREE_UNIQUE_PEERS_AND_THRESHOLD_TWO"
+                })),
+            );
+        }
+
+        // Probe all three configured peers before creating the immutable DB plan.
+        // Any healthy pair may be selected; after lease issuance this pair cannot change.
+        let mut healthy_peer_ids = Vec::with_capacity(3);
+        for peer_id in &peer_pool {
+            let probe_id = format!("gateway-plan-preflight-{}-{}", Uuid::new_v4(), peer_id);
+            if let Ok(responding_peer) = state
+                .transport
+                .preflight(*peer_id, probe_id, key_id.clone())
+                .await
+            {
+                if responding_peer != *peer_id {
+                    return (
+                        StatusCode::BAD_GATEWAY,
+                        Json(serde_json::json!({
+                            "error": "CUSTODY_GATEWAY_PREFLIGHT_PEER_IDENTITY_MISMATCH"
+                        })),
+                    );
+                }
+                healthy_peer_ids.push(*peer_id);
+            }
+        }
+        if healthy_peer_ids.len() < 2 {
+            let reason = "CUSTODY_GATEWAY_NO_TWO_HEALTHY_SIGNER_PEERS";
+            let _ = state.db.fail_gateway_intent_with_audit(
+                idempotency_key.as_deref(),
+                &parsed_req.intent.operation_id,
+                &verified_digest,
+                "FAILED",
+                &Uuid::new_v4().to_string(),
+                &chrono::Utc::now().to_rfc3339(),
+                request_id,
+                &key_id,
+                None,
+                None,
+                reason,
+            );
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({ "error": reason })),
+            );
+        }
+        let trusted_peer_ids = healthy_peer_ids.into_iter().take(2).collect::<Vec<_>>();
+        let request = PlanRequest {
+            operation_row_id,
+            request_id: parsed_request_id,
+            trusted_peer_ids,
+            expected_task_count: sig_count as u8,
+            expires_in_seconds: 30,
+        };
+        match provider.prepare(&request).await {
+            Ok(plan) => {
+                if let Err(reason) = plan.validate_request_binding(
+                    &parsed_req.intent.operation_id,
+                    &key_id,
+                    &policy_auth.payload.attestation_id,
+                    &verified_digest,
+                ) {
+                    let _ = state.db.fail_gateway_intent_with_audit(
+                        idempotency_key.as_deref(),
+                        &parsed_req.intent.operation_id,
+                        &verified_digest,
+                        "FAILED",
+                        &Uuid::new_v4().to_string(),
+                        &chrono::Utc::now().to_rfc3339(),
+                        request_id,
+                        &key_id,
+                        None,
+                        None,
+                        &reason,
+                    );
+                    return (
+                        StatusCode::CONFLICT,
+                        Json(
+                            serde_json::json!({ "error": format!("CUSTODY_GATEWAY_SIGNING_PLAN_BINDING_REJECTED:{reason}") }),
+                        ),
+                    );
+                }
+                Some(plan)
+            }
+            Err(reason) => {
+                let _ = state.db.fail_gateway_intent_with_audit(
+                    idempotency_key.as_deref(),
+                    &parsed_req.intent.operation_id,
+                    &verified_digest,
+                    "FAILED",
+                    &Uuid::new_v4().to_string(),
+                    &chrono::Utc::now().to_rfc3339(),
+                    request_id,
+                    &key_id,
+                    None,
+                    None,
+                    &reason,
+                );
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(
+                        serde_json::json!({ "error": format!("CUSTODY_GATEWAY_SIGNING_PLAN_UNAVAILABLE:{reason}") }),
+                    ),
+                );
+            }
+        }
+    } else {
+        None
+    };
+
+    // Move every exact peer/task lease into FINALIZING before the first MPC round.
+    // The database pause barrier and peer receipt verifier remain authoritative.
+    if let (Some(provider), Some(plan)) =
+        (state.signing_plan_provider.as_ref(), signing_plan.as_ref())
+    {
+        if let Err(reason) = provider.begin_all_finalizations(plan).await {
+            let _ = state.db.fail_gateway_intent_with_audit(
+                idempotency_key.as_deref(),
+                &parsed_req.intent.operation_id,
+                &verified_digest,
+                "FAILED",
+                &Uuid::new_v4().to_string(),
+                &chrono::Utc::now().to_rfc3339(),
+                request_id,
+                &key_id,
+                Some(&plan.signing_session_id.to_string()),
+                Some(&plan.peer_ids),
+                &reason,
+            );
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({
+                    "error": format!("CUSTODY_GATEWAY_LEASE_FINALIZATION_BEGIN_FAILED:{reason}")
+                })),
+            );
+        }
+    }
+    let signing_session_id = signing_plan
+        .as_ref()
+        .map(|plan| plan.signing_session_id.to_string())
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+    let peer_pool: Vec<u8> = state.config.peers.iter().map(|p| p.party_index).collect();
+    let candidates = if let Some(plan) = signing_plan.as_ref() {
+        vec![plan.peer_ids.clone()]
+    } else {
+        generate_quorum_candidates(&peer_pool, usize::from(state.config.threshold_required))
+    };
+
     let mut chosen_peers: Option<Vec<u8>> = None;
     let mut derived_pk_opt = None;
     let mut gathered_sigs: Vec<([u8; 32], [u8; 32], u8)> = Vec::new();
@@ -350,22 +577,38 @@ pub async fn process_gateway_sign(
         let mut temp_sigs = Vec::with_capacity(sig_count);
         let mut pk_ref = None;
         for task_idx in 0..sig_count {
-            match coordinate_distributed_signature(
-                &state.transport,
-                quorum,
-                &key_id,
-                &verified_digest,
-                &parsed_req.intent,
-                policy_auth,
-                task_idx,
-                sig_count,
-                &format!(
-                    "{signing_session_id}-q{}",
-                    quorum.iter().map(|x| x.to_string()).collect::<String>()
-                ),
-            )
-            .await
-            {
+            let signature_result = if let Some(plan) = signing_plan.as_ref() {
+                coordinate_distributed_signature_with_plan(
+                    &state.transport,
+                    quorum,
+                    &key_id,
+                    &verified_digest,
+                    &parsed_req.intent,
+                    policy_auth,
+                    task_idx,
+                    sig_count,
+                    &signing_session_id,
+                    plan,
+                )
+                .await
+            } else {
+                coordinate_distributed_signature(
+                    &state.transport,
+                    quorum,
+                    &key_id,
+                    &verified_digest,
+                    &parsed_req.intent,
+                    policy_auth,
+                    task_idx,
+                    sig_count,
+                    &format!(
+                        "{signing_session_id}-q{}",
+                        quorum.iter().map(|x| x.to_string()).collect::<String>()
+                    ),
+                )
+                .await
+            };
+            match signature_result {
                 Ok((dpk, sig)) => {
                     if let Some(prev) = pk_ref {
                         if prev != dpk {
@@ -394,26 +637,28 @@ pub async fn process_gateway_sign(
     }
 
     let (Some(peers_used), Some(derived_pk)) = (chosen_peers, derived_pk_opt) else {
-        let _ = state.db.fail_gateway_intent(
-            idempotency_key.as_deref(),
-            &parsed_req.intent.operation_id,
-            &verified_digest,
-            "FAILED",
-        );
-        let _ = state.db.append_audit_event(
-            &Uuid::new_v4().to_string(),
-            &chrono::Utc::now().to_rfc3339(),
-            request_id,
-            idempotency_key.as_deref(),
-            &parsed_req.intent.operation_id,
-            &key_id,
-            &verified_digest,
-            Some(&signing_session_id),
-            None,
-            "FAILED",
-            Some(&last_err),
-            None,
-        );
+        if state
+            .db
+            .fail_gateway_intent_with_audit(
+                idempotency_key.as_deref(),
+                &parsed_req.intent.operation_id,
+                &verified_digest,
+                "FAILED",
+                &Uuid::new_v4().to_string(),
+                &chrono::Utc::now().to_rfc3339(),
+                request_id,
+                &key_id,
+                Some(&signing_session_id),
+                None,
+                &last_err,
+            )
+            .is_err()
+        {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_AUDIT_WRITE_FAILED" })),
+            );
+        }
         return (
             StatusCode::BAD_GATEWAY,
             Json(
@@ -422,18 +667,61 @@ pub async fn process_gateway_sign(
         );
     };
 
+    // round4 has persisted and acknowledged every peer/task receipt. Complete
+    // the exact lease matrix only now; never return a signed envelope on ambiguity.
+    if let (Some(provider), Some(plan)) =
+        (state.signing_plan_provider.as_ref(), signing_plan.as_ref())
+    {
+        if let Err(reason) = provider.complete_all_finalizations(plan).await {
+            let _ = state.db.fail_gateway_intent_with_audit(
+                idempotency_key.as_deref(),
+                &parsed_req.intent.operation_id,
+                &verified_digest,
+                "FAILED",
+                &Uuid::new_v4().to_string(),
+                &chrono::Utc::now().to_rfc3339(),
+                request_id,
+                &key_id,
+                Some(&signing_session_id),
+                Some(&peers_used),
+                &reason,
+            );
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({
+                    "error": format!("CUSTODY_GATEWAY_LEASE_FINALIZATION_COMPLETE_FAILED:{reason}")
+                })),
+            );
+        }
+    }
     let task: ChainSigningTask = match reconstruct_chain_signing_task(
         &parsed_req.intent,
         &derived_pk,
     ) {
         Ok(t) => t,
         Err(reason) => {
-            let _ = state.db.fail_gateway_intent(
-                idempotency_key.as_deref(),
-                &parsed_req.intent.operation_id,
-                &verified_digest,
-                "REJECTED",
-            );
+            if state
+                .db
+                .fail_gateway_intent_with_audit(
+                    idempotency_key.as_deref(),
+                    &parsed_req.intent.operation_id,
+                    &verified_digest,
+                    "REJECTED",
+                    &Uuid::new_v4().to_string(),
+                    &chrono::Utc::now().to_rfc3339(),
+                    request_id,
+                    &key_id,
+                    Some(&signing_session_id),
+                    Some(&peers_used),
+                    &reason,
+                )
+                .is_err()
+            {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_AUDIT_WRITE_FAILED" })),
+                );
+            }
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Json(
@@ -447,26 +735,28 @@ pub async fn process_gateway_sign(
         match finalize_signed_task(task, &gathered_sigs, &derived_pk) {
             Ok(out) => out,
             Err(reason) => {
-                let _ = state.db.fail_gateway_intent(
-                    idempotency_key.as_deref(),
-                    &parsed_req.intent.operation_id,
-                    &verified_digest,
-                    "REJECTED",
-                );
-                let _ = state.db.append_audit_event(
-                    &Uuid::new_v4().to_string(),
-                    &chrono::Utc::now().to_rfc3339(),
-                    request_id,
-                    idempotency_key.as_deref(),
-                    &parsed_req.intent.operation_id,
-                    &key_id,
-                    &verified_digest,
-                    Some(&signing_session_id),
-                    Some(&peers_used),
-                    "REJECTED",
-                    Some(&reason),
-                    None,
-                );
+                if state
+                    .db
+                    .fail_gateway_intent_with_audit(
+                        idempotency_key.as_deref(),
+                        &parsed_req.intent.operation_id,
+                        &verified_digest,
+                        "REJECTED",
+                        &Uuid::new_v4().to_string(),
+                        &chrono::Utc::now().to_rfc3339(),
+                        request_id,
+                        &key_id,
+                        Some(&signing_session_id),
+                        Some(&peers_used),
+                        &reason,
+                    )
+                    .is_err()
+                {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(serde_json::json!({ "error": "CUSTODY_GATEWAY_AUDIT_WRITE_FAILED" })),
+                    );
+                }
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(
@@ -490,32 +780,23 @@ pub async fn process_gateway_sign(
         attested_at_iso: chrono::Utc::now().to_rfc3339(),
     };
 
-    if let Err(e) = state.db.complete_gateway_intent(
+    if let Err(e) = state.db.complete_gateway_intent_with_audit(
         idempotency_key.as_deref(),
         &parsed_req.intent.operation_id,
         &verified_digest,
         &envelope,
+        &Uuid::new_v4().to_string(),
+        &chrono::Utc::now().to_rfc3339(),
+        request_id,
+        &key_id,
+        Some(&signing_session_id),
+        Some(&peers_used),
     ) {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": e })),
         );
     }
-
-    let _ = state.db.append_audit_event(
-        &Uuid::new_v4().to_string(),
-        &chrono::Utc::now().to_rfc3339(),
-        request_id,
-        idempotency_key.as_deref(),
-        &parsed_req.intent.operation_id,
-        &key_id,
-        &verified_digest,
-        Some(&signing_session_id),
-        Some(&peers_used),
-        "SIGNED",
-        None,
-        Some(&tx_hash),
-    );
 
     (
         StatusCode::OK,

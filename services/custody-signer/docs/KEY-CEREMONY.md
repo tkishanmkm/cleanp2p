@@ -7,6 +7,8 @@
 
 ## 1. Non-Negotiable Pre-Conditions Before Generating Mainnet Keys
 
+Before any production DKG, complete and independently review the peer hardware inventory and evidence gate in [PEER-INVENTORY-AND-CEREMONY-EVIDENCE.md](PEER-INVENTORY-AND-CEREMONY-EVIDENCE.md). The structural validator is necessary but is not proof of physical hardware or signed evidence.
+
 1. Three **physically or administratively separate host environments** exist (`peer-1`, `peer-2`, `peer-3`) in distinct failure domains (separate accounts/clouds/availability zones or on-prem hardware HSM-backed VMs).
 2. Each peer daemon holds its own isolated credentials loaded from protected files (`*_FILE` / tmpfs — **never** CLI arguments):
    - Independent `CUSTODY_PEER_KEK_FILE` (or KMS-sealed secret; never accessible to peer-N+1, the Gateway, or WAYONES web/worker hosts).
@@ -36,6 +38,10 @@ wayones-custody-signer distributed-dkg <key_id> <out_public_package_json>
   - Coordinator receives and writes **only** `<key_id>.public_package.json` (`verifying_key`, per-peer `verifying_shares`, `chain_code`) + public account `xpub`/`zpub` and root hot-wallet addresses (`BTC`, `ETH/BSC`, `TRON`).
 - Verify zero plaintext secret (`poly_point`, `zero_share`, `mul_senders`) exists in stdout, logs, public packages, or PostgreSQL.
 - Verify no KEK or private key appears in any OS process listing (`ps` / `Get-CimInstance Win32_Process`).
+
+### One-time DKG key-ID reservation
+
+Each peer atomically reserves the requested `key_id` and `ceremony_id` in its durable SQLite state before starting DKG. A key ID can be used for only one DKG attempt on that peer. Duplicate or overlapping attempts fail closed. Reservations survive process restarts and are not automatically released when a ceremony is interrupted or expires; this prevents a second ceremony from silently replacing or diverging from a partially generated share. If any peer reports a reserved key ID, stop the ceremony, preserve its database and evidence, and use a new key ID only after the operator and independent witness have reviewed the failed attempt. Never delete reservation rows or edit SQLite state to force a retry. Refresh and lost-peer repair use their separate, explicitly authorized flows and do not create a new DKG reservation.
 
 ---
 

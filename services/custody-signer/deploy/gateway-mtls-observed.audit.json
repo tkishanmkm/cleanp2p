@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "classification": "READ_ONLY_CLOUDFLARE_GATEWAY_MTLS_AUDIT",
+  "observed_at_utc": "2026-12-30",
+  "scope": "Four connected Cloudflare accounts used by CleanP2P Wayones",
+  "accounts": [
+    {
+      "label": "Primary",
+      "account_id": "13af570fcf460cf824af334be370ad72",
+      "tunnel_count": 0,
+      "vpc_service_count": 0,
+      "mtls_certificates": [
+        {
+          "id": "2afb60b3-8444-4d7e-bd21-e0b4527d0ffa",
+          "name": "Gateway CA - Cloudflare Managed G1",
+          "type": "gateway_managed",
+          "ca": true
+        }
+      ],
+      "custom_ca_count": 0,
+      "custom_client_certificate_count": 0
+    },
+    {
+      "label": "Peer1 connector",
+      "account_id": "5c2da31d8d120639a0de2a12d68ca7f5",
+      "tunnel_count": 0,
+      "vpc_service_count": 0,
+      "mtls_certificates": [],
+      "custom_ca_count": 0,
+      "custom_client_certificate_count": 0
+    },
+    {
+      "label": "Peer2 connector",
+      "account_id": "a7f5c6f1ce709e13efc496693526a4fb",
+      "tunnel_count": 0,
+      "vpc_service_count": 0,
+      "mtls_certificates": [],
+      "custom_ca_count": 0,
+      "custom_client_certificate_count": 0
+    },
+    {
+      "label": "Peer3 connector",
+      "account_id": "a64f84bfd45e3ca80bacfee89c4f63ce",
+      "tunnel_count": 0,
+      "vpc_service_count": 0,
+      "mtls_certificates": [],
+      "custom_ca_count": 0,
+      "custom_client_certificate_count": 0
+    }
+  ],
+  "derived_status": {
+    "gateway_tunnel": "NOT_PROVISIONED",
+    "workers_vpc_service": "NOT_PROVISIONED",
+    "custom_gateway_server_ca": "NOT_PROVISIONED",
+    "dedicated_worker_mtls_client_certificate": "NOT_PROVISIONED",
+    "private_linux_gateway": "NOT_VERIFIED",
+    "mtls_handshake": "NOT_TESTED",
+    "proxy_deployment": "BLOCKED",
+    "mainnet_signing": "CLOSED"
+  },
+  "safety_note": "Read-only metadata only. No private keys, tunnel tokens, certificate PEM, credentials, or secrets are recorded. Cloudflare managed gateway CA is not a dedicated custom gateway server CA and is not a Worker client certificate."
+}

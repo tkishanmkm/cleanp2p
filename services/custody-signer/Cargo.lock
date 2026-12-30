@@ -2528,6 +2528,7 @@ checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
  "getrandom 0.4.4",
  "js-sys",
+ "serde_core",
  "wasm-bindgen",
 ]
 
@@ -2620,6 +2621,7 @@ dependencies = [
  "aes-gcm",
  "alloy-rlp",
  "axum",
+ "base64 0.22.1",
  "bech32 0.12.0",
  "bitcoin",
  "bs58",
@@ -2636,6 +2638,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "k256",
+ "libc",
  "postcard",
  "rand",
  "rcgen",
@@ -2654,6 +2657,7 @@ dependencies = [
  "tokio-rustls",
  "tower",
  "uuid",
+ "windows-sys 0.61.2",
  "x509-parser",
  "zeroize",
 ]

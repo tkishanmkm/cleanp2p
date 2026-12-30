@@ -1,0 +1,48 @@
+[Unit]
+Description=WAYONES isolated custody signer peer (%i)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=wayones-signer
+Group=wayones-signer
+SupplementaryGroups=wayones-hsm
+WorkingDirectory=/var/lib/wayones-peer-%i
+StateDirectory=wayones-peer-%i
+StateDirectoryMode=0700
+UMask=0077
+LimitCORE=0
+EnvironmentFile=/etc/wayones/custody-signer/%i.env
+LoadCredential=pkcs11-user-pin:/etc/wayones/credentials/%i-pkcs11-pin
+Environment=WAYONES_PKCS11_USER_PIN_FILE=%d/pkcs11-user-pin
+ExecStartPre=/opt/wayones/bin/wayones-custody-signer peer --preflight
+ExecStart=/opt/wayones/bin/wayones-custody-signer peer
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=no
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

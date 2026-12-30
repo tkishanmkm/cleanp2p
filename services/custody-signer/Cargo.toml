@@ -17,6 +17,7 @@ dkls23-core = { git = "https://github.com/0xCarbon/DKLs23", rev = "beb6d3b066f87
 dkls23-secp256k1 = { git = "https://github.com/0xCarbon/DKLs23", rev = "beb6d3b066f870421e1707a22bd400b735e300d7", features = ["serde"] }
 
 cryptoki = { version = "=0.12.1", optional = true }
+libc = "0.2"
 
 # Cryptographic primitives aligned with DKLs23 v0.6.2
 k256 = { version = "0.14", features = ["ecdsa", "ecdh", "group-digest", "serde"] }
@@ -33,6 +34,7 @@ subtle = "2.6.1"
 zeroize = { version = "1", features = ["derive"] }
 rand = "0.10"
 hex = "0.4"
+base64 = "0.22"
 bs58 = "0.5"
 bech32 = "0.12"
 
@@ -40,7 +42,7 @@ bech32 = "0.12"
 bitcoin = { version = "0.32", features = ["serde", "base64"] }
 alloy-rlp = "0.3"
 chrono = { version = "0.4", features = ["clock", "serde"] }
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "serde"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 postcard = { version = "1.1", features = ["alloc"] }
@@ -60,6 +62,14 @@ rustls-pemfile = "2"
 x509-parser = "0.16"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-manual-roots-no-provider"] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO"] }
+
 [dev-dependencies]
 tempfile = "3"
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+
+[[bin]]
+name = "policy-attestor-hsm-bridge"
+path = "src/bin/policy-attestor-hsm-bridge.rs"
+required-features = ["pkcs11-hsm"]

@@ -6,6 +6,22 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::share_store::ShareKeyProtectionMode;
 
+fn validate_allowed_key_ids(ids: &[String]) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    for key_id in ids {
+        if key_id.is_empty()
+            || key_id.len() > 128
+            || !key_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            || !seen.insert(key_id.as_str())
+        {
+            return Err("CUSTODY_ALLOWED_KEY_ID_INVALID_OR_DUPLICATE".to_string());
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct SecretHexString {
     pub value: String,
@@ -225,6 +241,7 @@ impl GatewayConfig {
         if self.allowed_key_ids.is_empty() {
             return Err("CUSTODY_GATEWAY_ALLOWED_KEY_IDS_EMPTY".to_string());
         }
+        validate_allowed_key_ids(&self.allowed_key_ids)?;
         if self.threshold_required < 2 {
             return Err("CUSTODY_GATEWAY_THRESHOLD_MUST_BE_AT_LEAST_2".to_string());
         }
@@ -340,6 +357,7 @@ impl PeerDaemonConfig {
         if self.allowed_key_ids.is_empty() {
             return Err("CUSTODY_PEER_ALLOWED_KEY_IDS_EMPTY".to_string());
         }
+        validate_allowed_key_ids(&self.allowed_key_ids)?;
 
         if self.production_mode {
             let expected_indices: HashSet<u8> = [1, 2, 3].into_iter().collect();
@@ -415,13 +433,22 @@ impl PeerDaemonConfig {
             {
                 return Err("CUSTODY_PRODUCTION_REQUIRES_GATEWAY_SAN".to_string());
             }
-            if self.key_protection_mode == ShareKeyProtectionMode::LocalTestFileOrEnv {
-                return Err("CUSTODY_PRODUCTION_FILE_OR_ENV_KEK_FORBIDDEN".to_string());
+            match self.key_protection_mode {
+                ShareKeyProtectionMode::LocalTestFileOrEnv => {
+                    return Err("CUSTODY_PRODUCTION_FILE_OR_ENV_KEK_FORBIDDEN".to_string());
+                }
+                ShareKeyProtectionMode::ExternalKmsOrHsmUnprovisioned => {
+                    return Err(
+                        "CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED: No production share-protection provider was selected."
+                            .to_string(),
+                    );
+                }
+                ShareKeyProtectionMode::Pkcs11Hsm => {
+                    if !cfg!(feature = "pkcs11-hsm") {
+                        return Err("CUSTODY_PRODUCTION_PKCS11_FEATURE_REQUIRED".to_string());
+                    }
+                }
             }
-            return Err(
-                "CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED: No verified hardware HSM or managed KMS KEK provider is configured for production custody share wrapping."
-                    .to_string(),
-            );
         }
         Ok(())
     }
@@ -430,6 +457,28 @@ impl PeerDaemonConfig {
 #[cfg(test)]
 mod production_topology_tests {
     use super::*;
+
+    #[test]
+    fn allowed_key_ids_are_unique_bounded_and_path_safe() {
+        assert!(
+            validate_allowed_key_ids(&["wallet-main".to_string(), "wallet_fee".to_string()])
+                .is_ok()
+        );
+        assert!(
+            validate_allowed_key_ids(&["wallet-main".to_string(), "wallet-main".to_string()])
+                .is_err()
+        );
+        for unsafe_id in [
+            "",
+            "../outside",
+            "nested/key",
+            "white space",
+            "wallet.main",
+            &"a".repeat(129),
+        ] {
+            assert!(validate_allowed_key_ids(&[unsafe_id.to_string()]).is_err());
+        }
+    }
 
     fn endpoint(index: u8, host: &str) -> PeerEndpointConfig {
         PeerEndpointConfig {
@@ -493,7 +542,7 @@ mod production_topology_tests {
         .into_iter()
         .collect();
 
-        let config = PeerDaemonConfig {
+        let mut config = PeerDaemonConfig {
             party_index: 1,
             listen_addr: "127.0.0.1:9101".to_string(),
             peer_ed25519_signing_key_hex: SecretHexString {
@@ -526,5 +575,42 @@ mod production_topology_tests {
             config.validate().unwrap_err(),
             "CUSTODY_PRODUCTION_REQUIRES_EXACT_2_OF_3_PEER_DIRECTORY",
         );
+
+        // Even a complete, identity-consistent 2-of-3 topology must not bypass
+        // the independent production HSM/KMS provisioning gate.
+        let own_ed_pk = ed25519_pubkey_hex_from_seed_hex(&"11".repeat(32)).unwrap();
+        let own_box_pk = secp256k1_pubkey_hex_from_priv_hex(&"01".repeat(32)).unwrap();
+        config.peer_directory.insert(
+            1,
+            TrustedPeerIdentity {
+                party_index: 1,
+                ed25519_pubkey_hex: own_ed_pk,
+                box_pubkey_hex: own_box_pk,
+            },
+        );
+        config.peer_directory.insert(
+            3,
+            TrustedPeerIdentity {
+                party_index: 3,
+                ed25519_pubkey_hex: "55".repeat(32),
+                box_pubkey_hex: format!("02{}", "66".repeat(32)),
+            },
+        );
+        assert_eq!(
+            config.validate().unwrap_err(),
+            "CUSTODY_PRODUCTION_HSM_KMS_UNPROVISIONED: No production share-protection provider was selected.",
+        );
+
+        // Feature-enabled production configuration may select PKCS#11. The daemon
+        // still must initialize the real token and prove the key policy before serving.
+        config.key_protection_mode = ShareKeyProtectionMode::Pkcs11Hsm;
+        if cfg!(feature = "pkcs11-hsm") {
+            assert!(config.validate().is_ok());
+        } else {
+            assert_eq!(
+                config.validate().unwrap_err(),
+                "CUSTODY_PRODUCTION_PKCS11_FEATURE_REQUIRED",
+            );
+        }
     }
 }
