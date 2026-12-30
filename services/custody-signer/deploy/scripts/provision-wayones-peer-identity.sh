@@ -137,7 +137,7 @@ staged_credentials=""
 ed_public="$(cat "$tmp_dir/ed25519.public.hex")"
 box_public="$(cat "$tmp_dir/secp256k1.public.hex")"
 ed_fingerprint="$(sha256sum "$tmp_dir/ed25519.public.bin" | awk '{print $1}')"
-box_fingerprint="$(sha256sum "$tmp_dir/x25519.public.bin" | awk '{print $1}')"
+box_fingerprint="$(sha256sum "$tmp_dir/secp256k1.public.bin" | awk '{print $1}')"
 
 printf 'PEER_IDENTITY_PROVISIONED: %s\n' "$instance"
 printf 'ED25519_PUBLIC_KEY_HEX=%s\n' "$ed_public"
