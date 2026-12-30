@@ -17,4 +17,3 @@ USER wayones
 ENV CUSTODY_PEER_LISTEN=0.0.0.0:8080
 EXPOSE 8080
 CMD ["wayones-custody-signer", "peer"]
-
