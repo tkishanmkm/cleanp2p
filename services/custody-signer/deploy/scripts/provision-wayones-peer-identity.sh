@@ -109,36 +109,39 @@ ed_key="$staged_credentials/peer-ed25519.hex"
 box_key="$staged_credentials/peer-box-private.hex"
 
 openssl genpkey -algorithm ED25519 -out "$tmp_dir/ed25519.pem" 2>/dev/null || fail "ED25519_KEYGEN_FAILED"
-openssl genpkey -algorithm X25519 -out "$tmp_dir/x25519.pem" 2>/dev/null || fail "X25519_KEYGEN_FAILED"
+openssl ecparam -name secp256k1 -genkey -noout -out "$tmp_dir/secp256k1.pem" 2>/dev/null || fail "SECP256K1_KEYGEN_FAILED"
 
 openssl pkey -in "$tmp_dir/ed25519.pem" -outform DER 2>/dev/null | tail -c 32 | od -An -vtx1 | tr -d ' \n' > "$tmp_dir/ed25519.seed.hex"
-openssl pkey -in "$tmp_dir/x25519.pem" -outform DER 2>/dev/null | tail -c 32 | od -An -vtx1 | tr -d ' \n' > "$tmp_dir/x25519.private.hex"
+openssl ec -in "$tmp_dir/secp256k1.pem" -no_public -outform DER 2>/dev/null | tail -c 32 | od -An -vtx1 | tr -d ' \n' > "$tmp_dir/secp256k1.private.hex"
 openssl pkey -in "$tmp_dir/ed25519.pem" -pubout -outform DER 2>/dev/null | tail -c 32 > "$tmp_dir/ed25519.public.bin"
-openssl pkey -in "$tmp_dir/x25519.pem" -pubout -outform DER 2>/dev/null | tail -c 32 > "$tmp_dir/x25519.public.bin"
+openssl ec -in "$tmp_dir/secp256k1.pem" -pubout -conv_form compressed -outform DER 2>/dev/null | tail -c 33 > "$tmp_dir/secp256k1.public.bin"
 od -An -vtx1 "$tmp_dir/ed25519.public.bin" | tr -d ' \n' > "$tmp_dir/ed25519.public.hex"
-od -An -vtx1 "$tmp_dir/x25519.public.bin" | tr -d ' \n' > "$tmp_dir/x25519.public.hex"
+od -An -vtx1 "$tmp_dir/secp256k1.public.bin" | tr -d ' \n' > "$tmp_dir/secp256k1.public.hex"
 
-for file in "$tmp_dir/ed25519.seed.hex" "$tmp_dir/x25519.private.hex" "$tmp_dir/ed25519.public.hex" "$tmp_dir/x25519.public.hex"; do
+for file in "$tmp_dir/ed25519.seed.hex" "$tmp_dir/secp256k1.private.hex" "$tmp_dir/ed25519.public.hex" "$tmp_dir/secp256k1.public.hex"; do
   [[ "$(wc -c < "$file")" -eq 64 ]] || fail "GENERATED_KEY_LENGTH_INVALID"
   value="$(cat "$file")"
   [[ "$value" =~ ^[0-9a-f]{64}$ ]] || fail "GENERATED_KEY_ENCODING_INVALID"
 done
+[[ "$(wc -c < "$tmp_dir/secp256k1.public.bin")" -eq 33 ]] || fail "SECP256K1_COMPRESSED_PUBLIC_KEY_LENGTH_INVALID"
+public_prefix="$(od -An -N1 -tu1 "$tmp_dir/secp256k1.public.bin" | tr -d ' ')"
+[[ "$public_prefix" == "2" || "$public_prefix" == "3" ]] || fail "SECP256K1_COMPRESSED_PUBLIC_KEY_PREFIX_INVALID"
 
 install -o wayones-signer -g wayones-signer -m 0400 "$tmp_dir/ed25519.seed.hex" "$ed_key"
-install -o wayones-signer -g wayones-signer -m 0400 "$tmp_dir/x25519.private.hex" "$box_key"
+install -o wayones-signer -g wayones-signer -m 0400 "$tmp_dir/secp256k1.private.hex" "$box_key"
 chown root:wayones-signer "$staged_credentials"
 chmod 0750 "$staged_credentials"
 mv -T "$staged_credentials" "$credentials_dir"
 staged_credentials=""
 
 ed_public="$(cat "$tmp_dir/ed25519.public.hex")"
-box_public="$(cat "$tmp_dir/x25519.public.hex")"
+box_public="$(cat "$tmp_dir/secp256k1.public.hex")"
 ed_fingerprint="$(sha256sum "$tmp_dir/ed25519.public.bin" | awk '{print $1}')"
 box_fingerprint="$(sha256sum "$tmp_dir/x25519.public.bin" | awk '{print $1}')"
 
 printf 'PEER_IDENTITY_PROVISIONED: %s\n' "$instance"
 printf 'ED25519_PUBLIC_KEY_HEX=%s\n' "$ed_public"
 printf 'ED25519_PUBLIC_KEY_SHA256=%s\n' "$ed_fingerprint"
-printf 'X25519_PUBLIC_KEY_HEX=%s\n' "$box_public"
-printf 'X25519_PUBLIC_KEY_SHA256=%s\n' "$box_fingerprint"
+printf 'SECP256K1_COMPRESSED_PUBLIC_KEY_HEX=%s\n' "$box_public"
+printf 'SECP256K1_PUBLIC_KEY_SHA256=%s\n' "$box_fingerprint"
 printf '%s\n' "Private identity keys remain on this host, mode 0400; no DKLs23 share or HSM object was created."
