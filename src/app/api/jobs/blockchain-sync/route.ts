@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { runDepositIngestion } from '@/jobs/depositIngestion';
 import { processAllPendingWithdrawals, checkSubmittedWithdrawals } from '@/jobs/withdrawalWorker';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // 60 seconds maximum execution duration
@@ -23,6 +24,18 @@ async function handleSync(req: NextRequest) {
     return NextResponse.json(
       { error: 'Unauthorized: Invalid or missing CRON_SECRET header' },
       { status: 401 }
+    );
+  }
+
+  const features = resolveWorkerFeatureFlags(process.env);
+  if (!features.depositIngestion || !features.withdrawal) {
+    return NextResponse.json(
+      {
+        success: false,
+        code: 'BLOCKCHAIN_SYNC_NOT_APPROVED',
+        error: 'Combined blockchain sync is disabled until both deposit-ingestion and withdrawal worker approvals are explicitly released.',
+      },
+      { status: 423, headers: { 'Cache-Control': 'no-store' } },
     );
   }
 
@@ -68,11 +81,11 @@ async function handleSync(req: NextRequest) {
       { status: withdrawalSync.error ? 503 : 200 }
     );
   } catch (err: any) {
-    console.error('[Blockchain Sync Cron] Unhandled error during sync cycle:', err);
+    console.error('[Blockchain Sync Cron] Unhandled error during sync cycle:', err instanceof Error ? err.name : 'UnknownError');
     return NextResponse.json(
       {
         success: false,
-        error: err.message || 'Internal error during blockchain synchronization',
+        error: 'Internal error during blockchain synchronization',
         durationMs: Date.now() - startTime,
       },
       { status: 500 }

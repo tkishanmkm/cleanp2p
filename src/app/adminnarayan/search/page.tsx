@@ -19,6 +19,7 @@ import {
   ChevronRight
 } from "lucide-react";
 import { LocalizedText } from '@/components/i18n/localized-text';
+import { sanitizePostgrestSearchTerm } from "@/lib/security/postgrest-filter";
 
 export default function AdminGlobalSearchPage() {
   const supabase = createClient();
@@ -34,7 +35,7 @@ export default function AdminGlobalSearchPage() {
   const [disputes, setDisputes] = useState<any[]>([]);
 
   const executeSearch = useCallback(async (query: string) => {
-    const q = query.trim().toLowerCase();
+    const q = sanitizePostgrestSearchTerm(query, 80).toLowerCase();
     if (!q) {
       setUsers([]);
       setTrades([]);

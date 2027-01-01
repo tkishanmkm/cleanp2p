@@ -71,7 +71,8 @@ export interface TokenConfig {
 
 // Custodial payout/reconciliation uses canonical mainnet USDT contracts only.
 // Testnet contract overrides from local development env files are intentionally ignored.
-export const USDT_CONFIGS: Record<string, TokenConfig> = {
+export const USDT_CONFIGS: Readonly<Record<string, TokenConfig>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, TokenConfig>, {
   TRC20: {
     contractAddress: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
     decimals: 6,
@@ -84,11 +85,11 @@ export const USDT_CONFIGS: Record<string, TokenConfig> = {
     contractAddress: '0x55d398326f99059fF775485246999027B3197955',
     decimals: 18,
   },
-};
+  }),
+);
 
-export function getUsdtConfig(network: string): TokenConfig {
-  const norm = network.toUpperCase().trim();
-  const aliasMap: Record<string, string> = {
+const USDT_NETWORK_ALIASES: Readonly<Record<string, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, string>, {
     ETH: 'ERC20',
     ETHEREUM: 'ERC20',
     ERC20: 'ERC20',
@@ -97,9 +98,13 @@ export function getUsdtConfig(network: string): TokenConfig {
     BEP20: 'BEP20',
     TRON: 'TRC20',
     TRC20: 'TRC20',
-  };
-  const resolvedKey = aliasMap[norm] || norm;
-  const config = USDT_CONFIGS[resolvedKey];
+  }),
+);
+
+export function getUsdtConfig(network: string): TokenConfig {
+  const norm = network.toUpperCase().trim();
+  const resolvedKey = Object.hasOwn(USDT_NETWORK_ALIASES, norm) ? USDT_NETWORK_ALIASES[norm] : norm;
+  const config = Object.hasOwn(USDT_CONFIGS, resolvedKey) ? USDT_CONFIGS[resolvedKey] : undefined;
   if (!config) {
     throw new Error(`Unsupported network for USDT: ${network}. Supported networks are ERC20, TRC20, and BEP20.`);
   }

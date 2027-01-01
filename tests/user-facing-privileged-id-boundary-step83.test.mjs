@@ -93,7 +93,7 @@ test('Didit webhook binds a signed session to exactly one registered owner and r
   assert.match(diditWebhook, /matchesHmacHex\(sigV2, expectedV2\)/);
   assert.match(diditWebhook, /registeredOwners\.size !== 1/);
   assert.match(diditWebhook, /kycBySession\.data\.length !== 1/);
-  assert.match(diditWebhook, /String\(payloadUserId\) !== userId/);
+  assert.match(diditWebhook, /typeof payloadUserId !== 'string' \|\| payloadUserId !== userId/);
   assert.match(diditWebhook, /targetUserId:\s*string/);
   assert.doesNotMatch(diditWebhook, /p_user_id:\s*parsed\.(user_id|userId)/);
 });

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { readBoundedJsonObject } from "@/lib/security/bounded-json";
 
 export const dynamic = "force-dynamic";
 const noStore = { "Cache-Control": "no-store, max-age=0" };
@@ -15,17 +16,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const contentLength = Number(req.headers.get("content-length") || 0);
-  if (Number.isFinite(contentLength) && contentLength > 4096) {
-    return NextResponse.json({ success: false, error: "Request body is too large." }, { status: 413, headers: noStore });
+  const parsedBody = await readBoundedJsonObject(req, 4096);
+  if (!parsedBody.ok) {
+    return NextResponse.json({ success: false, error: parsedBody.error }, { status: parsedBody.status, headers: noStore });
   }
-  const rawBody = await req.text();
-  if (rawBody.length > 4096) {
-    return NextResponse.json({ success: false, error: "Request body is too large." }, { status: 413, headers: noStore });
-  }
-  const body = (() => { try { return JSON.parse(rawBody); } catch { return null; } })();
-  if (!body || typeof body !== "object" || Array.isArray(body) ||
-      typeof body.disputeId !== "string" ||
+  const body = parsedBody.data;
+  if (typeof body.disputeId !== "string" ||
       typeof body.buyerPercent !== "number" || !Number.isFinite(body.buyerPercent) ||
       typeof body.reason !== "string") {
     return NextResponse.json(

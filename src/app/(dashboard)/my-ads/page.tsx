@@ -12,6 +12,7 @@ import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useWallet } from "@/context/wallet-context";
 import { useI18n } from "@/context/i18n-context";
+import { P2PSafetyBanner } from "@/components/p2p/P2PSafetyBanner";
 
 export default function MyAdsPage() {
   const { user, isUserLoading } = useAuth();
@@ -213,6 +214,8 @@ export default function MyAdsPage() {
           </Link>
         </div>
       </div>
+
+      <P2PSafetyBanner />
 
       {isLoading ? (
         <div className="p-12 text-center rounded-2xl bg-card border border-border">

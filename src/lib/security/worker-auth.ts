@@ -8,8 +8,12 @@ export function timingSafeEqualString(a: string, b: string): boolean {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   const bufA = Buffer.from(a, 'utf8');
   const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
+  // Hash both inputs to a fixed-length digest before comparison. This avoids
+  // a length-dependent early return while keeping request-controlled work bounded.
+  if (bufA.length > 4096 || bufB.length > 4096) return false;
+  const digestA = crypto.createHash('sha256').update(bufA).digest();
+  const digestB = crypto.createHash('sha256').update(bufB).digest();
+  return crypto.timingSafeEqual(digestA, digestB);
 }
 
 /**
@@ -26,7 +30,8 @@ export function isStrongInternalSecret(value: string | null | undefined): value 
   if (/^(?:placeholder-key|placeholder-secret|placeholder-anon-key|changeme|change-me|replace-me|your-secret)$/i.test(normalized)) {
     return false;
   }
-  return Buffer.byteLength(normalized, 'utf8') >= MIN_INTERNAL_SECRET_BYTES;
+  const byteLength = Buffer.byteLength(normalized, 'utf8');
+  return byteLength >= MIN_INTERNAL_SECRET_BYTES && byteLength <= 4096;
 }
 
 /**
@@ -44,13 +49,13 @@ export function extractCandidateTokens(
     const trimmed = authHeader.trim();
     if (trimmed.toLowerCase().startsWith('bearer ')) {
       const token = trimmed.substring(7).trim();
-      if (token) candidates.push(token);
+      if (token && Buffer.byteLength(token, 'utf8') <= 4096) candidates.push(token);
     }
   }
 
   for (const headerName of customHeaderNames) {
     const val = req.headers.get(headerName);
-    if (val && val.trim().length > 0) {
+    if (val && val.trim().length > 0 && Buffer.byteLength(val.trim(), 'utf8') <= 4096) {
       candidates.push(val.trim());
     }
   }
@@ -59,7 +64,7 @@ export function extractCandidateTokens(
     try {
       const url = new URL(req.url);
       const key = url.searchParams.get('key');
-      if (key && key.trim().length > 0) {
+      if (key && key.trim().length > 0 && Buffer.byteLength(key.trim(), 'utf8') <= 4096) {
         candidates.push(key.trim());
       }
     } catch {

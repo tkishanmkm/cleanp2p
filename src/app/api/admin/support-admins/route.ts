@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { readBoundedJsonObject } from "@/lib/security/bounded-json";
 
 export const dynamic = "force-dynamic";
 
@@ -38,16 +39,17 @@ export async function POST(req: NextRequest) {
     return auth.response || NextResponse.json({ success: false, error: "Full administrator access required." }, { status: 403 });
   }
 
-  const body = await req.json().catch(() => null);
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ success: false, error: "A valid JSON object is required." }, { status: 400 });
+  const parsedBody = await readBoundedJsonObject(req, 8192);
+  if (!parsedBody.ok) {
+    return NextResponse.json({ success: false, error: parsedBody.error }, { status: parsedBody.status });
   }
+  const body = parsedBody.data;
 
   const { userId, enabled, addEmergencyUses } = body;
   const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (typeof userId !== "string" || !uuidPattern.test(userId) ||
       typeof enabled !== "boolean" ||
-      !Number.isInteger(addEmergencyUses) || addEmergencyUses < 0 || addEmergencyUses > 1000) {
+      typeof addEmergencyUses !== "number" || !Number.isInteger(addEmergencyUses) || addEmergencyUses < 0 || addEmergencyUses > 1000) {
     return NextResponse.json({ success: false, error: "Invalid support-admin configuration." }, { status: 400 });
   }
 

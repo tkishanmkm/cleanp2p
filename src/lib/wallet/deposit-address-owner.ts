@@ -1,6 +1,8 @@
 export interface DepositAddressOwnerRow {
   user_id: string | null;
   address: string | null;
+  is_active?: boolean | null;
+  status?: string | null;
 }
 
 export interface NormalizedDepositAddress {
@@ -71,7 +73,13 @@ export function resolveDepositAddressOwnerFromRows(
   const owners = new Set<string>();
 
   for (const row of rows) {
-    if (typeof row.address !== 'string' || typeof row.user_id !== 'string' || !row.user_id) {
+    if (
+      row.is_active === false ||
+      String(row.status || '').trim().toLowerCase() === 'orphaned' ||
+      typeof row.address !== 'string' ||
+      typeof row.user_id !== 'string' ||
+      !row.user_id
+    ) {
       continue;
     }
 

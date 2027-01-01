@@ -7,6 +7,8 @@ import { ensureUserTOTPSecretEncrypted } from '@/lib/user-2fa-crypto';
 
 import { hashSecurityAnswer } from '@/lib/security-answer';
 import { checkUser2FARateLimit, resetUser2FAFailures, type UserTwoFactorRateLimit } from '@/lib/user-2fa-rate-limit';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { escapePostgresLikePattern, validatePublicHttpsUrl } from '@/lib/security/safe-url';
 
 const SETTINGS_PROFILE_COLUMNS = 'id, username, display_name, name, full_name, email, avatar_url, photo_url, country, preferred_currency, name_visibility, dob, date_of_birth, is_country_locked, is_address_locked, address, address_street, address_city, address_postal_code, security_question, onboarding_completed, username_changed, username_changes_remaining, username_changed_count, is_verified, id_verified, kyc_status, is_kyc_locked, kyc_retry_count, kyc_attempts, kyc_last_attempt_at, kyc_submitted_at, kyc_approved_at, kyc_retry_after, is_2fa_enabled, is_mfa_enabled, two_factor_enabled, is_online, last_seen_at, created_at, updated_at, avg_payment_time_mins, avg_payment_minutes, avg_pay_time, avg_release_time_mins, avg_release_minutes, avg_release_time, total_completed_trades, completed_trades, total_volume_usd, positive_feedback, negative_feedback, feedback_score, merchant_tier, merchant_applied_tier, merchant_status, merchant_deposit_usdt';
 const SUPPORTED_LANGUAGES = new Set(SUPPORTED_LANGUAGE_CODES);
@@ -47,7 +49,7 @@ async function readSettingsBody(req: Request): Promise<string | null> {
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -55,6 +57,14 @@ export async function GET() {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'user:settings_read',
+      userId: user.id,
+      maxRequests: 120,
+      windowSeconds: 60,
+    });
+    if (rateLimited) return rateLimited;
 
     const admin = getSupabaseAdminClient();
     const { data: profile, error } = await admin
@@ -128,6 +138,14 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'user:settings_patch',
+      userId: user.id,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
     const contentLength = Number(req.headers.get('content-length') || 0);
     if (Number.isFinite(contentLength) && contentLength > MAX_SETTINGS_BODY_BYTES) {
       return NextResponse.json({ error: 'Settings request is too large.' }, { status: 413 });
@@ -192,7 +210,7 @@ export async function PATCH(req: NextRequest) {
         const { data: existing, error: existingError } = await admin
           .from('profiles')
           .select('id')
-          .ilike('username', rawUsername)
+          .ilike('username', escapePostgresLikePattern(rawUsername))
           .neq('id', user.id)
           .limit(1)
           .maybeSingle();
@@ -259,18 +277,11 @@ export async function PATCH(req: NextRequest) {
         const rawAvatarUrl = data?.avatarUrl;
         let avatarUrl: string | null = null;
         if (rawAvatarUrl !== null && rawAvatarUrl !== undefined && rawAvatarUrl !== '') {
-          if (typeof rawAvatarUrl !== 'string' || rawAvatarUrl.length > 2048) {
-            return NextResponse.json({ error: 'Invalid avatar URL.' }, { status: 400 });
+          const validatedAvatar = validatePublicHttpsUrl(rawAvatarUrl);
+          if (!validatedAvatar.ok) {
+            return NextResponse.json({ error: validatedAvatar.error }, { status: 400 });
           }
-          try {
-            const parsedAvatar = new URL(rawAvatarUrl);
-            if (parsedAvatar.protocol !== 'https:' || parsedAvatar.username || parsedAvatar.password) {
-              return NextResponse.json({ error: 'Avatar URLs must use secure HTTPS links.' }, { status: 400 });
-            }
-            avatarUrl = parsedAvatar.toString();
-          } catch {
-            return NextResponse.json({ error: 'Invalid avatar URL.' }, { status: 400 });
-          }
+          avatarUrl = validatedAvatar.value;
         }
 
         const { data: updatedRows, error: updateErr } = await admin
@@ -402,11 +413,12 @@ export async function PATCH(req: NextRequest) {
             : String(prof.dob || prof.date_of_birth || '');
 
           if (targetName && targetDob) {
+            const escapedTargetName = escapePostgresLikePattern(targetName);
             const [duplicateDob, duplicateDateOfBirth] = await Promise.all([
               admin.from('profiles').select('id').neq('id', user.id)
-                .eq('dob', targetDob).ilike('full_name', targetName).limit(1),
+                .eq('dob', targetDob).ilike('full_name', escapedTargetName).limit(1),
               admin.from('profiles').select('id').neq('id', user.id)
-                .eq('date_of_birth', targetDob).ilike('full_name', targetName).limit(1),
+                .eq('date_of_birth', targetDob).ilike('full_name', escapedTargetName).limit(1),
             ]);
 
             if (duplicateDob.error || duplicateDateOfBirth.error) {

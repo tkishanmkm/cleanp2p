@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { readBoundedJsonObject } from "@/lib/security/bounded-json";
 
 export const dynamic = "force-dynamic";
 
@@ -21,14 +22,11 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const contentLength = Number(req.headers.get("content-length") || 0);
-  if (Number.isFinite(contentLength) && contentLength > 4096) {
-    return NextResponse.json({ success: false, error: "Request body is too large." }, { status: 413 });
+  const parsedBody = await readBoundedJsonObject(req, 4096);
+  if (!parsedBody.ok) {
+    return NextResponse.json({ success: false, error: parsedBody.error }, { status: parsedBody.status });
   }
-  const body = await req.json().catch(() => null);
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ success: false, error: "A valid JSON object is required." }, { status: 400 });
-  }
+  const body = parsedBody.data;
 
   const targetUserId = typeof body.targetUserId === "string" ? body.targetUserId.trim() : "";
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";

@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
@@ -6,6 +7,7 @@ import {
   resolveDisputeAtomically,
   type DisputeResolution,
 } from '@/lib/admin-dispute-settlement';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +28,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'admin:disputes_resolve',
+      userId: auth.adminId,
+      maxRequests: 25,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
     const adminDb = getSupabaseAdminClient();
     const { data: isSuperadmin, error: superadminError } = await adminDb.rpc(
       'is_active_superadmin_identity',
@@ -38,7 +48,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json().catch(() => null);
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ success: false, error: 'A valid JSON object is required.' }, { status: 400 });
     }

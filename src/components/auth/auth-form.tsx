@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { Logo } from '@/components/logo';
 import { Mail, Lock, User, Calendar, ArrowRight, AlertTriangle, ShieldCheck, Loader2, Shield } from 'lucide-react';
 import { generateUniqueUsername } from '@/lib/auth';
+import { assertPasswordNotCompromised } from '@/lib/security/password-breach-client';
 import { getURL } from '@/utils/get-url';
 import { ResponsiveHCaptcha, ResponsiveHCaptchaRef } from '@/components/auth/responsive-hcaptcha';
 import { useI18n } from '@/context/i18n-context';
@@ -181,6 +182,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 
     try {
       if (mode === 'signup') {
+        await assertPasswordNotCompromised(password);
         // Step 1: Pre-Registration Duplicate Identity Check (Name + DOB)
         const validateRes = await fetch('/api/auth/validate-registration', {
           method: 'POST',

@@ -424,6 +424,84 @@ export default function MyTradesPage() {
               </Button>
             ))}
           </LocalizedDiv>
+          <div className="space-y-3 md:hidden">
+            {isLoadingTrades && (
+              <div className="rounded-xl border border-border bg-card p-4 text-center text-sm text-muted-foreground" role="status">
+                {t('tradeHistoryPage.loadingTrades')}
+              </div>
+            )}
+            {!isLoadingTrades && !filteredTrades.length && (
+              <div className="rounded-xl border border-dashed border-border bg-muted/20 p-6 text-center text-sm text-muted-foreground">
+                {t('tradeHistoryPage.noTrades')}
+              </div>
+            )}
+            {!isLoadingTrades && filteredTrades.map((trade) => {
+              const isBuyer = trade.buyerId === authUser?.uid;
+              const partner = isBuyer ? trade.seller : trade.buyer;
+              return (
+                <article key={trade.id} className="min-w-0 rounded-xl border border-border bg-card p-3 shadow-sm transition-all duration-200 hover:border-primary/40 hover:shadow-md active:scale-[0.995]">
+                  <div className="flex min-w-0 items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        {t('tradeHistoryPage.columnTradeId')}
+                      </p>
+                      <p className="mt-0.5 truncate font-mono text-xs font-semibold text-foreground" title={trade.tradeId}>
+                        {trade.tradeId}
+                      </p>
+                    </div>
+                    <Badge className={cn(
+                      "shrink-0 border px-2 py-0.5 text-[10px] font-semibold",
+                      isBuyer
+                        ? "border-blue-500/30 bg-blue-500/15 text-blue-600 dark:text-blue-400"
+                        : "border-purple-500/30 bg-purple-500/15 text-purple-600 dark:text-purple-400"
+                    )}>
+                      {isBuyer ? t('tradeHistoryPage.buyer') : t('tradeHistoryPage.seller')}
+                    </Badge>
+                  </div>
+                  <div className="mt-3 grid min-w-0 grid-cols-2 gap-x-3 gap-y-3">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{t('tradeHistoryPage.columnPartner')}</p>
+                      <div className="mt-1 flex min-w-0 items-center gap-1.5">
+                        <span className="min-w-0 truncate text-xs font-medium" title={partner?.username || ''}>
+                          {partner?.username || t('tradeHistoryPage.notAvailable')}
+                        </span>
+                        {partner?.country && <FlagIcon countryCode={partner.country} />}
+                      </div>
+                    </div>
+                    <div className="min-w-0 text-right">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{t('tradeHistoryPage.columnAmount')}</p>
+                      <p className="mt-1 truncate text-xs font-semibold tabular-nums">
+                        {Number(trade.amount || 0).toFixed(6)} {trade.crypto}
+                      </p>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{t('tradeHistoryPage.columnStatus')}</p>
+                      <div className="mt-1">
+                        <Badge variant="outline" className={cn('max-w-full truncate capitalize', statusColors[trade.status])}>
+                          {getTradeStatusLabel(trade.status)}
+                        </Badge>
+                      </div>
+                    </div>
+                    <div className="min-w-0 text-right">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{t('tradeHistoryPage.columnDate')}</p>
+                      <p className="mt-1 truncate text-xs text-muted-foreground">
+                        {trade.createdAt ? formatCompactUtc(trade.createdAt) : t('tradeHistoryPage.notAvailable')}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-3 border-t border-border/70 pt-3">
+                    <Button variant="outline" size="sm" asChild className="h-9 w-full justify-center gap-2 transition-transform active:scale-[0.98]">
+                      <Link href={`/trade/${trade.id}`}>
+                        <ArrowLeftRight className="h-3.5 w-3.5" />
+                        {t('tradeHistoryPage.view')}
+                      </Link>
+                    </Button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow>
@@ -500,6 +578,7 @@ export default function MyTradesPage() {
               )}
             </TableBody>
           </Table>
+          </div>
         </CardContent>
       </Card>
     </>

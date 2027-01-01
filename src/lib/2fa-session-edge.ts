@@ -11,11 +11,11 @@ type Verification = { valid: boolean; reason?: string };
 
 function hexToBytes(hex: string): Uint8Array | null {
   if (!/^[0-9a-f]{64}$/i.test(hex)) return null;
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < bytes.length; i += 1) {
-    bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  const byteValues: number[] = [];
+  for (let i = 0; i < hex.length; i += 2) {
+    byteValues.push(Number.parseInt(hex.slice(i, i + 2), 16));
   }
-  return bytes;
+  return Uint8Array.from(byteValues);
 }
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -33,11 +33,11 @@ function decodeSecret(rawKey: string, require32Bytes: boolean): Uint8Array {
   } else if (cleanKey.length === 32) {
     bytes = new TextEncoder().encode(cleanKey);
   } else {
-    if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(cleanKey)) {
+    if (cleanKey.length !== 44) {
       throw new Error('Invalid 2FA session signing key encoding.');
     }
     const binary = atob(cleanKey);
-    if (btoa(binary) !== cleanKey) {
+    if (binary.length !== 32 || btoa(binary) !== cleanKey) {
       throw new Error('Non-canonical 2FA session signing key encoding.');
     }
     bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));

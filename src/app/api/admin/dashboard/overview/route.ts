@@ -75,6 +75,7 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('[GET /api/admin/dashboard/overview] Error:', err);
+    return NextResponse.json({ error: 'Failed to load dashboard overview.' }, { status: 500 });
   }
 }

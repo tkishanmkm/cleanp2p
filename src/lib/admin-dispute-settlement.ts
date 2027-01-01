@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -33,6 +34,13 @@ export interface ResolveDisputeAtomicallyInput {
  * isolated PostgreSQL replay and its concurrency/financial tests.
  */
 export async function resolveDisputeAtomically(input: ResolveDisputeAtomicallyInput) {
+  if (!isProductionFundsMovementReleased()) {
+    throw new AdminDisputeSettlementError(
+      'Dispute settlement is disabled until production custody and on-chain screening are independently released.',
+      503,
+      'PRODUCTION_DISPUTE_SETTLEMENT_DISABLED',
+    );
+  }
   if (process.env.PAXONES_ATOMIC_DISPUTE_SETTLEMENT_ENABLED !== 'true') {
     throw new AdminDisputeSettlementError(
       'Dispute settlement is disabled until the atomic database migration has passed isolated PostgreSQL verification.',

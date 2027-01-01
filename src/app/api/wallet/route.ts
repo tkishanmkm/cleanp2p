@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server';
 import { normalizePrimaryWalletAssetBalance } from '@/lib/wallet-balance-normalization';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
@@ -48,7 +49,7 @@ export async function GET() {
       lastUpdated,
     });
   } catch (error: unknown) {
-    console.error('GET /api/wallet error:', error);
+    console.error('GET /api/wallet failed safely.', { errorCode: safeErrorLabel(error) });
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }

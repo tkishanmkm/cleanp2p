@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { ethers } from 'ethers';
+import { isValidHexBytes } from '@/lib/security/bounded-hex';
 import {
   getEip1559FeeOverrides,
   getEvmHotWalletSigner,
@@ -86,14 +87,16 @@ export async function getLiveUsdPrice(asset: string): Promise<number> {
   const normalized = asset.toUpperCase().trim();
   if (normalized === 'USDT') return 1;
 
-  const coinGeckoId: Record<string, string> = {
-    BTC: 'bitcoin',
-    ETH: 'ethereum',
-    LTC: 'litecoin',
-    TRX: 'tron',
-    BNB: 'binancecoin',
-  };
-  const id = coinGeckoId[normalized];
+  const coinGeckoId: Readonly<Record<string, string>> = Object.freeze(
+    Object.assign(Object.create(null) as Record<string, string>, {
+      BTC: 'bitcoin',
+      ETH: 'ethereum',
+      LTC: 'litecoin',
+      TRX: 'tron',
+      BNB: 'binancecoin',
+    }),
+  );
+  const id = Object.hasOwn(coinGeckoId, normalized) ? coinGeckoId[normalized] : undefined;
   if (!id) throw new Error(`No trusted USD price source is configured for ${normalized}.`);
 
   const sources = [
@@ -158,7 +161,9 @@ async function estimateEvmWithdrawalFee(
   destination: string,
   amount: string,
 ): Promise<NativeNetworkFeeQuote> {
-  const chainConfig = SUPPORTED_EVM_CHAINS[network];
+  const chainConfig = Object.hasOwn(SUPPORTED_EVM_CHAINS, network)
+    ? SUPPORTED_EVM_CHAINS[network]
+    : undefined;
   if (!chainConfig) throw new Error(`No supported EVM chain configuration for ${network}.`);
 
   const { provider, signer, address } = await getEvmHotWalletSigner(network);
@@ -268,7 +273,7 @@ async function estimateTronWithdrawalFee(
     tronWeb.address.toHex(sender),
   );
   const rawDataHex = String(unsigned?.transaction?.raw_data_hex || '').replace(/^0x/i, '');
-  if (!unsigned?.result?.result || !/^(?:[a-f0-9]{2})+$/i.test(rawDataHex)) {
+  if (!unsigned?.result?.result || !isValidHexBytes(rawDataHex, 131_072)) {
     throw new Error('TRON node did not build a valid unsigned transfer for bandwidth estimation.');
   }
   const signedTransactionBytes = BigInt(rawDataHex.length / 2 + 65);

@@ -1,6 +1,7 @@
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isTier2User } from '@/lib/kyc';
+import { escapePostgresLikePattern } from '@/lib/security/safe-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest) {
       if (isUuid) {
         query = query.eq('id', targetUsername);
       } else {
-        query = query.ilike('username', targetUsername);
+        query = query.ilike('username', escapePostgresLikePattern(targetUsername));
       }
 
       const { data: publicProfile, error: publicError } = await query.maybeSingle();

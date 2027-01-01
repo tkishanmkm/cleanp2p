@@ -8,11 +8,14 @@ import { resolveUniqueEvmTransferEvidence } from '@/lib/blockchain/resolve-evm-t
 import crypto from 'crypto';
 import { ethers } from 'ethers';
 import { parseDepositRpcResult } from '@/lib/deposit-rpc-result';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 import {
   isSuppliedTokenContractValid,
   isValidDestinationForNetwork,
   parsePositiveBlockNumber,
 } from '@/lib/deposit-webhook-validation';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 const MAX_ALCHEMY_WEBHOOK_BYTES = 2 * 1024 * 1024;
 
@@ -60,6 +63,13 @@ function verifySignature(body: string, signature: string, secret: string): boole
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'webhook:alchemy',
+      maxRequests: 120,
+      windowSeconds: 60,
+    });
+    if (rateLimited) return rateLimited;
+
     const rawBody = await readBoundedBody(req);
     if (rawBody === null) {
       return NextResponse.json({ error: 'Webhook payload is too large.' }, { status: 413 });
@@ -73,6 +83,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
     if (!signature || !verifySignature(rawBody, signature, SYSTEM_CONFIG.secrets.webhook)) {
       return NextResponse.json({ error: 'Invalid HMAC signature' }, { status: 401 });
+    }
+
+    if (!resolveWorkerFeatureFlags(process.env).depositIngestion) {
+      return NextResponse.json(
+        { success: false, code: 'DEPOSIT_INGESTION_DISABLED', error: 'Deposit candidate registration is disabled until the ingestion worker is explicitly enabled.' },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
     }
 
     let payload: any;
@@ -178,13 +195,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
             results.push({
               txHash,
               status: 'registration_error',
-              error: parsedResult.code || parsedResult.message || 'Pending deposit registration was rejected',
+              error: 'Pending deposit registration was rejected',
             });
           } else {
+            // The provider only needs the registration outcome. Never echo the
+            // full service-role RPC result, which can contain internal database
+            // identifiers or metadata unrelated to the webhook sender.
             results.push({
               txHash,
               status: parsedResult.alreadyCredited ? 'already_processed' : 'pending',
-              data: parsedResult.raw,
             });
           }
         }
@@ -201,8 +220,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       { success: allActivitiesAccepted, processed: results.length, results },
       { status: registrationFailed ? 503 : 200 }
     );
-  } catch (err: any) {
-    console.error('Webhook processing error:', err);
+  } catch (err: unknown) {
+    console.error('[Alchemy Webhook] Processing failed safely.', {
+      errorCode: safeErrorLabel(err),
+    });
     return NextResponse.json(
       { success: false, error: 'Internal server error' },
       { status: 500 }

@@ -2,38 +2,49 @@ import { safeErrorLabel } from '@/lib/security/safe-log';
 import { hasSupabaseServiceConfig, supabaseService as supabaseAdmin } from '@/lib/supabase/service-role';
 
 
-const ASSETS = ['BTC', 'ETH', 'USDT', 'BNB', 'SOL', 'XRP', 'LTC', 'TRX'];
+const ASSETS = ['BTC', 'ETH', 'USDT', 'LTC'] as const;
 
-const COINGECKO_MAP: Record<string, string> = {
+const COINGECKO_MAP: Record<(typeof ASSETS)[number], string> = {
   BTC: 'bitcoin',
   ETH: 'ethereum',
   USDT: 'tether',
-  BNB: 'binancecoin',
-  SOL: 'solana',
-  XRP: 'ripple',
   LTC: 'litecoin',
-  TRX: 'tron',
 };
 
+const REQUIRED_AD_FIATS = [
+  'USD', 'EUR', 'JPY', 'GBP', 'AUD', 'CAD', 'CHF', 'CNY', 'HKD', 'NZD',
+  'SEK', 'KRW', 'SGD', 'NOK', 'MXN', 'INR', 'RUB', 'ZAR', 'TRY', 'BRL',
+  'AED', 'PKR', 'BDT', 'NGN', 'PHP', 'IDR', 'VND',
+] as const;
+const MAX_FX_QUOTE_AGE_SECONDS = 48 * 60 * 60;
+const MAX_CRYPTO_QUOTE_AGE_SECONDS = 15 * 60;
+const MAX_CRYPTO_SOURCE_DELTA = 0.02;
+const USDT_MIN_USD = 0.995;
+const USDT_MAX_USD = 1.005;
+
 const COMMON_HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0 Safari/537.36',
+  'User-Agent': 'WAYONES-Market-Price-Worker/1.0',
   Accept: 'application/json',
 };
 
-async function safeFetchJson(url: string, timeoutMs: number = 8000) {
+async function safeFetchJson(url: string, timeoutMs: number = 8000): Promise<any | null> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     const res = await fetch(url, {
       headers: COMMON_HEADERS,
       cache: 'no-store',
       signal: controller.signal,
     });
-    clearTimeout(timeoutId);
     if (!res.ok) return null;
-    return await res.json();
+    const declaredLength = Number(res.headers.get('content-length') || 0);
+    if (Number.isFinite(declaredLength) && declaredLength > 1_000_000) return null;
+    const body = await res.json();
+    return body && typeof body === 'object' && !Array.isArray(body) ? body : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -59,43 +70,61 @@ export async function runMarketPriceUpdate(): Promise<PriceUpdateResult> {
     // 1. Fetch Live Global Fiat Rates from Live Providers
     let usdToFiat: Record<string, number> = {};
 
-    // Primary Fiat Provider: Open Exchange Rates / ExchangeRate-API
+    // Primary Fiat Provider: ExchangeRate-API with an explicit source timestamp.
     const fiatData = await safeFetchJson('https://open.er-api.com/v6/latest/USD');
     if (fiatData?.result === 'success' && fiatData.rates && typeof fiatData.rates === 'object') {
-      for (const [code, rate] of Object.entries(fiatData.rates)) {
-        const numRate = Number(rate);
-        if (!isNaN(numRate) && isFinite(numRate) && numRate > 0) {
-          usdToFiat[code.toUpperCase()] = numRate;
-        }
-      }
-    }
-
-    // Secondary Fiat Provider: Frankfurter (European Central Bank data)
-    if (Object.keys(usdToFiat).length === 0) {
-      const frankfurterData = await safeFetchJson('https://api.frankfurter.app/latest?from=USD');
-      if (frankfurterData?.rates && typeof frankfurterData.rates === 'object') {
-        usdToFiat.USD = 1.0;
-        for (const [code, rate] of Object.entries(frankfurterData.rates)) {
+      const updatedAt = Number(fiatData.time_last_update_unix);
+      const ageSeconds = Math.floor(Date.now() / 1000) - updatedAt;
+      if (
+        Number.isFinite(updatedAt) &&
+        ageSeconds >= -300 &&
+        ageSeconds <= MAX_FX_QUOTE_AGE_SECONDS
+      ) {
+        for (const [code, rate] of Object.entries(fiatData.rates)) {
           const numRate = Number(rate);
-          if (!isNaN(numRate) && isFinite(numRate) && numRate > 0) {
+          if (Number.isFinite(numRate) && numRate > 0 && numRate < 1_000_000_000) {
             usdToFiat[code.toUpperCase()] = numRate;
           }
         }
       }
     }
 
-    // Ensure USD base is 1.0 if not already present
-    if (Object.keys(usdToFiat).length > 0 && !usdToFiat.USD) {
-      usdToFiat.USD = 1.0;
+    // Secondary provider: Frankfurter daily ECB reference rates, also age checked.
+    if (Object.keys(usdToFiat).length === 0) {
+      const frankfurterData = await safeFetchJson('https://api.frankfurter.app/latest?from=USD');
+      const fxDate = typeof frankfurterData?.date === 'string'
+        ? Date.parse(frankfurterData.date + 'T00:00:00Z')
+        : Number.NaN;
+      const ageSeconds = Number.isFinite(fxDate)
+        ? Math.floor(Date.now() / 1000) - Math.floor(fxDate / 1000)
+        : Infinity;
+      if (
+        frankfurterData?.rates &&
+        typeof frankfurterData.rates === 'object' &&
+        ageSeconds >= -300 &&
+        ageSeconds <= MAX_FX_QUOTE_AGE_SECONDS
+      ) {
+        usdToFiat.USD = 1.0;
+        for (const [code, rate] of Object.entries(frankfurterData.rates)) {
+          const numRate = Number(rate);
+          if (Number.isFinite(numRate) && numRate > 0 && numRate < 1_000_000_000) {
+            usdToFiat[code.toUpperCase()] = numRate;
+          }
+        }
+      }
     }
 
-    if (Object.keys(usdToFiat).length === 0) {
-      console.error('[Market Prices Worker] All live fiat providers failed to respond.');
-      return { success: false, error: 'LIVE_FIAT_PROVIDER_UNAVAILABLE' };
+    usdToFiat.USD = 1.0;
+    const missingFiats = REQUIRED_AD_FIATS.filter((code) => !Number.isFinite(usdToFiat[code]) || usdToFiat[code] <= 0);
+    if (missingFiats.length > 0) {
+      console.error('[Market Prices Worker] Required fiat rate matrix is stale or incomplete; prior quotes are preserved.', {
+        missingFiats,
+      });
+      return { success: false, error: 'LIVE_FIAT_RATE_MATRIX_INCOMPLETE' };
     }
 
     // 2. Multi-Tier Live Crypto Price Resolution
-    const cryptoUsdPrices: Record<string, number> = { USDT: 1.0 };
+    const cryptoUsdPrices: Record<string, number> = {};
 
     // Tier 1: Binance Global Public Ticker
     const symbolList = ASSETS.filter((a) => a !== 'USDT').map((a) => `"${a}USDT"`);
@@ -104,36 +133,91 @@ export async function runMarketPriceUpdate(): Promise<PriceUpdateResult> {
 
     if (Array.isArray(binanceData)) {
       binanceData.forEach((item: { symbol: string; price: string }) => {
-        const coin = item.symbol.replace('USDT', '');
-        const p = parseFloat(item.price);
-        if (!isNaN(p) && isFinite(p) && p > 0) {
+        const coin = item.symbol.endsWith('USDT')
+          ? item.symbol.slice(0, -4)
+          : '';
+        const p = Number(item.price);
+        if (
+          ASSETS.includes(coin as (typeof ASSETS)[number]) &&
+          coin !== 'USDT' &&
+          Number.isFinite(p) &&
+          p > 0 &&
+          p < 1_000_000_000_000
+        ) {
           cryptoUsdPrices[coin] = p;
         }
       });
     }
 
-    // Tier 2: CoinGecko Live Simple Price Fallback for any missing assets
-    const missingGeckoAssets = ASSETS.filter((a) => !cryptoUsdPrices[a]);
-    if (missingGeckoAssets.length > 0) {
-      const geckoIds = missingGeckoAssets.map((a) => COINGECKO_MAP[a]).filter(Boolean).join(',');
-      if (geckoIds) {
-        const cgData = await safeFetchJson(`https://api.coingecko.com/api/v3/simple/price?ids=${geckoIds}&vs_currencies=usd`);
-        if (cgData && typeof cgData === 'object') {
-          Object.entries(COINGECKO_MAP).forEach(([symbol, id]) => {
-            const val = cgData[id]?.usd;
-            const p = typeof val === 'number' ? val : parseFloat(val);
-            if (!isNaN(p) && isFinite(p) && p > 0) {
-              cryptoUsdPrices[symbol] = p;
-            }
-          });
+    // Tier 2: CoinGecko provides an independent quote for every platform asset.
+    // Use it as a fallback only when Binance is missing, and require agreement
+    // when both sources provide a fresh quote. USDT must remain inside a tight peg band.
+    const geckoIds = ASSETS.map((asset) => COINGECKO_MAP[asset]).join(',');
+    const cgData = await safeFetchJson(
+      `https://api.coingecko.com/api/v3/simple/price?ids=${geckoIds}&vs_currencies=usd&include_last_updated_at=true`
+    );
+    const validatedCoinGeckoAssets = new Set<(typeof ASSETS)[number]>();
+    if (cgData && typeof cgData === 'object') {
+      for (const symbol of ASSETS) {
+        const id = COINGECKO_MAP[symbol];
+        const record = cgData[id];
+        const rawPrice = record?.usd;
+        const geckoPrice = typeof rawPrice === 'number' ? rawPrice : Number(rawPrice);
+        const updatedAtSeconds = Number(record?.last_updated_at);
+        const quoteAgeSeconds = Math.floor(Date.now() / 1000) - updatedAtSeconds;
+        const fresh =
+          Number.isFinite(updatedAtSeconds) &&
+          quoteAgeSeconds >= -300 &&
+          quoteAgeSeconds <= MAX_CRYPTO_QUOTE_AGE_SECONDS &&
+          Number.isFinite(geckoPrice) &&
+          geckoPrice > 0 &&
+          geckoPrice < 1_000_000_000_000;
+
+        if (!fresh) continue;
+        validatedCoinGeckoAssets.add(symbol);
+
+        if (symbol === 'USDT') {
+          if (geckoPrice < USDT_MIN_USD || geckoPrice > USDT_MAX_USD) {
+            return { success: false, error: 'USDT_PEG_CHECK_FAILED' };
+          }
+          cryptoUsdPrices.USDT = geckoPrice;
+          continue;
+        }
+
+        const primaryPrice = cryptoUsdPrices[symbol];
+        if (Number.isFinite(primaryPrice) && primaryPrice > 0) {
+          const midpoint = (primaryPrice + geckoPrice) / 2;
+          const relativeDelta = midpoint > 0 ? Math.abs(primaryPrice - geckoPrice) / midpoint : Infinity;
+          if (relativeDelta > MAX_CRYPTO_SOURCE_DELTA) {
+            console.error('[Market Prices Worker] Binance and CoinGecko quotes disagree; prior quotes are preserved.', {
+              asset: symbol,
+            });
+            return { success: false, error: 'CRYPTO_PRICE_SOURCES_DISAGREE' };
+          }
+        } else {
+          cryptoUsdPrices[symbol] = geckoPrice;
         }
       }
     }
 
-    const liveAssets = Object.keys(cryptoUsdPrices);
-    if (liveAssets.length === 0) {
-      console.error('[Market Prices Worker] All live crypto price providers failed.');
+    const liveAssets = ASSETS.filter((asset) => {
+      const price = cryptoUsdPrices[asset];
+      return Number.isFinite(price) && price > 0 && price < 1_000_000_000_000;
+    });
+    const missingCoinGeckoAssets = ASSETS.filter((asset) => !validatedCoinGeckoAssets.has(asset));
+    const missingAssets = ASSETS.filter((asset) => !liveAssets.includes(asset));
+    if (missingCoinGeckoAssets.length > 0 || missingAssets.length > 0) {
+      console.error('[Market Prices Worker] Required platform asset quotes are unavailable; prior quotes are preserved.', {
+        missingAssets,
+        missingCoinGeckoAssets,
+      });
       return { success: false, error: 'LIVE_CRYPTO_PROVIDER_UNAVAILABLE' };
+    }
+
+    const usdtPrice = cryptoUsdPrices.USDT;
+    if (!Number.isFinite(usdtPrice) || usdtPrice < 0.995 || usdtPrice > 1.005) {
+      console.error('[Market Prices Worker] USDT reference quote is outside the accepted peg band; prior quotes are preserved.');
+      return { success: false, error: 'USDT_PEG_CHECK_FAILED' };
     }
 
     // 3. Generate Validated Market Price Matrix Across Live Fiats
@@ -145,7 +229,7 @@ export async function runMarketPriceUpdate(): Promise<PriceUpdateResult> {
       updated_at: string;
     }> = [];
 
-    const ALL_FIATS = Object.keys(usdToFiat);
+    const ALL_FIATS = REQUIRED_AD_FIATS.filter((fiat) => Number.isFinite(usdToFiat[fiat]) && usdToFiat[fiat] > 0);
 
     for (const asset of liveAssets) {
       const usdPrice = cryptoUsdPrices[asset];

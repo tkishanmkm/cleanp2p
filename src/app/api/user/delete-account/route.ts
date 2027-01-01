@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,7 @@ const TERMINAL_TRADE_STATUSES = new Set([
 
 const ACCOUNT_DELETION_GRACE_PERIOD_DAYS = 20;
 
-export async function POST() {
+export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
     const {
@@ -28,6 +29,14 @@ export async function POST() {
         { status: 401 }
       );
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'user:delete_account',
+      userId: user.id,
+      maxRequests: 5,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     const userId = user.id;
 

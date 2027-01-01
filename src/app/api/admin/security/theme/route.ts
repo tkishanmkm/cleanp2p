@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
@@ -13,7 +14,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Support administrators cannot change full-admin security preferences.' }, { status: 403 });
     }
 
-    const body = await req.json().catch(() => null);
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== 'object' || Array.isArray(body) ||
         Object.keys(body).some((key) => key !== 'theme')) {
       return NextResponse.json({ success: false, error: 'A valid theme request is required.' }, { status: 400 });

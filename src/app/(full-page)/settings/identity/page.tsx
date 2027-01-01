@@ -142,7 +142,7 @@ export default function IdentitySettingsPage() {
           <div>
             <h2 className="font-semibold text-lg flex items-center gap-2 text-slate-900 dark:text-white">
               <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" /> {<LocalizedText value={" KYC Verification\r\n            "} />}</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{<LocalizedText value={"Free KYC availability"} />}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{<LocalizedText value={"Didit identity verification"} />}</p>
           </div>
           <span
             className={`px-3 py-1 text-xs font-bold rounded-full ${
@@ -191,7 +191,7 @@ export default function IdentitySettingsPage() {
                 {<LocalizedText value={"Contact Support"} />}</Link>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              {<LocalizedText value={"\r\n              Unverified accounts remain subject to the existing Tier 1 limits. Didit is disabled, and the free self-hosted replacement is not yet validated for production approvals. Do not submit additional identity documents until WAYONES announces that the replacement service is ready.\r\n            "} />}</p>
+              {<LocalizedText value={"Unverified accounts remain subject to Tier 1 limits. Complete verification through Didit's hosted flow; account access changes only after WAYONES validates an approved live Didit result."} />}</p>
           </div>
         )}
       </div>

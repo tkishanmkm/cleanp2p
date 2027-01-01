@@ -57,8 +57,9 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ success: true, trades: trades || [] });
   } catch (err: any) {
+    console.error('[GET /api/p2p/trades] error:', { name: err?.name || 'Error' });
     return NextResponse.json(
-      { success: false, error: err.message || 'Internal server error' },
+      { success: false, error: 'Unable to load trades right now.' },
       { status: 500 }
     );
   }

@@ -8,6 +8,7 @@ import {
 } from '@/lib/hd-derivation-engine';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { isStrongInternalSecret, timingSafeEqualString } from '@/lib/security/worker-auth';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 import { hasCompletedFirstLoginSetup } from '@/lib/legal-versions';
 
 export const dynamic = 'force-dynamic';
@@ -162,6 +163,16 @@ export async function POST(req: NextRequest) {
       ? null
       : await resolveAuthenticatedUserId(req);
 
+    if (!internalAuthorized) {
+      const rateLimited = await enforceApiRateLimit(req, {
+        scope: 'auth:provision_wallets',
+        userId: authenticatedUserId,
+        maxRequests: 15,
+        windowSeconds: 300,
+      });
+      if (rateLimited) return rateLimited;
+    }
+
     if (!internalAuthorized && !authenticatedUserId) {
       return NextResponse.json(
         { error: 'Unauthorized. A valid user session or internal provisioning secret is required.' },
@@ -250,10 +261,10 @@ export async function POST(req: NextRequest) {
       userId: targetUserId,
     });
   } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
-    console.error('[POST /api/auth/provision-wallets] Error:', errorMsg);
+    const errorCode = err instanceof Error ? err.name : 'UnknownError';
+    console.error('[POST /api/auth/provision-wallets] Error:', errorCode);
     return NextResponse.json(
-      { error: errorMsg || 'Failed to provision wallets' },
+      { error: 'Unable to provision deposit addresses right now.' },
       { status: 500 }
     );
   }

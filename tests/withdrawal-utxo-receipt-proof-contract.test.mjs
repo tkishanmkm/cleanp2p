@@ -17,7 +17,7 @@ const merkleMigration = readFileSync(
 
 test('BTC/LTC confirmation revalidates and invalidates prior proof under the current worker lease', () => {
   const start = worker.indexOf("} else if (normNet === 'BTC' || normNet === 'LTC')");
-  const end = worker.indexOf('\n      }\n    }\n  } catch (err)', start);
+  const end = worker.indexOf('return { checked, confirmed };', start);
   const branch = worker.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.match(branch, /invalidate_utxo_withdrawal_receipt_proof_lease/);
@@ -62,7 +62,7 @@ test('exact payout destination and amount are decoded from the raw transaction w
 
 test('worker persists one exact output index, amount and measured fee before calling completion', () => {
   const start = worker.indexOf("} else if (normNet === 'BTC' || normNet === 'LTC')");
-  const end = worker.indexOf('\n      }\n    }\n  } catch (err)', start);
+  const end = worker.indexOf('return { checked, confirmed };', start);
   const branch = worker.slice(start, end);
   assert.match(branch, /p_output_index: payoutEvidence\.outputIndex/);
   assert.match(branch, /p_amount_units: payoutEvidence\.amountUnits/);

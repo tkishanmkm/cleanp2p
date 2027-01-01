@@ -11,10 +11,23 @@ import { Logo } from "@/components/logo";
 import Link from "next/link";
 import { LocalizedText } from '@/components/i18n/localized-text';
 
+function sanitizeAdminRedirectTarget(raw: string | null): string {
+  const trimmed = (raw || '').trim();
+  if (
+    trimmed.startsWith('/adminnarayan') &&
+    !trimmed.startsWith('//') &&
+    !trimmed.includes('\\') &&
+    !/[\r\n\0]/.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return '/adminnarayan/dashboard';
+}
+
 function Admin2FAChallengeForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectTo = searchParams.get("redirectTo") || "/adminnarayan/dashboard";
+  const redirectTo = sanitizeAdminRedirectTarget(searchParams.get("redirectTo"));
 
   const [code, setCode] = useState("");
   const [recoveryPassword, setRecoveryPassword] = useState("");

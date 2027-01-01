@@ -32,7 +32,31 @@ async function main() {
   assert.equal((await verifyUser2FASessionTokenEdge(userToken, userId, userVersion)).valid, true);
   assert.equal((await verifyUser2FASessionTokenEdge(userToken, userId, '2026-10-17T17:13:15.000Z')).valid, false);
 
-  console.log('2FA session compatibility checks passed (Node and Edge Web Crypto, ISO timestamp version tags, user binding, rotation invalidation).');
+  // Canonical Base64 encoding of exactly 32 bytes must work identically in
+  // Node session signing and Edge middleware verification.
+  const adminBase64Key = Buffer.alloc(32, 0x41).toString('base64');
+  const userBase64Key = Buffer.alloc(32, 0x52).toString('base64');
+  assert.equal(adminBase64Key.length, 44);
+  assert.equal(userBase64Key.length, 44);
+  process.env.ADMIN_2FA_ENCRYPTION_KEY = adminBase64Key;
+  process.env.USER_2FA_ENCRYPTION_KEY = userBase64Key;
+
+  const adminBase64Token = createAdmin2FASessionToken(adminId, adminVersion);
+  assert.equal(verifyAdmin2FASessionToken(adminBase64Token, adminId, adminVersion).valid, true);
+  assert.equal((await verifyAdmin2FASessionTokenEdge(adminBase64Token, adminId, adminVersion)).valid, true);
+
+  const userBase64Token = createUser2FASessionToken(userId, userVersion);
+  assert.equal(verifyUser2FASessionToken(userBase64Token, userId, userVersion).valid, true);
+  assert.equal((await verifyUser2FASessionTokenEdge(userBase64Token, userId, userVersion)).valid, true);
+
+  // Reject malformed 44-character strings that permissive decoders might
+  // otherwise partially consume, without accepting noncanonical key bytes.
+  process.env.ADMIN_2FA_ENCRYPTION_KEY = `!${adminBase64Key.slice(1)}`;
+  process.env.USER_2FA_ENCRYPTION_KEY = `!${userBase64Key.slice(1)}`;
+  assert.throws(() => createAdmin2FASessionToken(adminId), /canonical Base64/);
+  assert.throws(() => createUser2FASessionToken(userId), /canonical Base64/);
+
+  console.log('2FA session signing checks passed (Node/Edge, hex/Base64, canonical encoding, user binding, and rotation invalidation).');
 }
 
 main().catch((error) => {

@@ -10,9 +10,12 @@ test('admin alerts GET never disguises a database failure as an empty alert list
 });
 
 test('admin alert resolution validates a bounded JSON object and UUID before RPC', () => {
-  assert.match(source, /content-length[\s\S]*?4 \* 1024/);
-  assert.match(source, /new TextEncoder\(\)\.encode\(rawBody\)\.byteLength > 4 \* 1024/);
+  assert.match(source, /readBoundedRequestBody\(req, 4 \* 1024\)/);
+  assert.match(source, /if \(rawBody === null\)[\s\S]*?status: 413/);
+  assert.match(source, /JSON\.parse\(rawBody\)/);
+  assert.match(source, /typeof body !== 'object' \|\| Array\.isArray\(body\)/);
   assert.match(source, /typeof alertId !== 'string'[\s\S]*?test\(alertId\)/);
+  assert.ok(source.indexOf('test(alertId)') < source.indexOf('resolve_system_alert'));
   assert.match(source, /resolve_system_alert/);
 });
 

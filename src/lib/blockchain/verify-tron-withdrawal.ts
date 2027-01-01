@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ethers } from 'ethers';
+import { parsePlainDecimalParts } from '@/lib/security/bounded-amount';
+import { isValidHexBytes } from '@/lib/security/bounded-hex';
 
 interface TronEvent {
   event_name?: string;
@@ -28,7 +30,8 @@ export function verifyTronWithdrawalEvidence(input: {
   let expectedUnits: bigint;
   try {
     const amount = String(expectedAmount).trim();
-    if (!/^\d+(?:\.\d{1,6})?$/.test(amount)) throw new Error('invalid amount');
+    const parts = parsePlainDecimalParts(amount, { maxLength: 128, maxDecimals: 6 });
+    if (!parts || (amount.includes('.') && parts.fraction.length === 0)) throw new Error('invalid amount');
     expectedUnits = ethers.parseUnits(amount, 6);
     if (expectedUnits <= 0n) throw new Error('non-positive amount');
   } catch {
@@ -82,7 +85,7 @@ export function verifyTronSignedWithdrawalPayload(input: {
   const signed = signedTransaction as Record<string, any>;
   const signedHash = String(signed.txID || '').toLowerCase();
   const rawDataHex = String(signed.raw_data_hex || '').replace(/^0x/i, '').toLowerCase();
-  if (signedHash !== txHash.toLowerCase() || !/^[a-f0-9]+$/.test(rawDataHex) || rawDataHex.length % 2 !== 0) {
+  if (signedHash !== txHash.toLowerCase() || !isValidHexBytes(rawDataHex, 131_072)) {
     return { verified: false, reason: 'SIGNED_TRANSACTION_IDENTITY_MISMATCH' };
   }
 

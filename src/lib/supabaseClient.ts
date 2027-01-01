@@ -1,4 +1,5 @@
 import { createBrowserClient } from '@supabase/ssr';
+import { isLocalDevelopmentHttpUrl } from '@/lib/security/url-validation';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 // This module contains only the public publishable/anon key. Privileged keys
@@ -10,9 +11,7 @@ declare global {
 function getBrowserConfig(): { url: string; anonKey: string } {
   const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
   const anonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
-  const localDevelopmentUrl =
-    process.env.NODE_ENV !== 'production' &&
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(url);
+  const localDevelopmentUrl = isLocalDevelopmentHttpUrl(url, process.env.NODE_ENV);
 
   if (!url || (!url.startsWith('https://') && !localDevelopmentUrl) || url.includes('placeholder')) {
     throw new Error('A valid Supabase HTTPS URL is required before initializing the browser client.');

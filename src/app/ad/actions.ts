@@ -10,6 +10,10 @@ import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { assertPlatformControlAllowed } from '@/lib/platform-guard';
 import { checkAdOwnerAvailability } from '@/lib/ad-owner-availability';
 import { isTier2User } from '@/lib/kyc';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { normalizeSafePostgrestIdentifier } from '@/lib/security/postgrest-filter';
+import { normalizeMarketplaceTradeType } from '@/lib/security/safe-url';
+import { checkUserP2PTradeCreationGuard, mapP2PRpcErrorToHttp } from '@/lib/p2p-safety/p2p-policy';
 
 export interface ActionResponse<T> {
   data: T | null;
@@ -37,7 +41,13 @@ function isValidUUID(str: any): boolean {
 export async function getMarketplaceAds(tradeType: 'BUY' | 'SELL' | 'buy' | 'sell'): Promise<ActionResponse<any[]>> {
   try {
     const supabase = await createClient();
-    const queryTradeType = tradeType.toUpperCase();
+    const queryTradeType = normalizeMarketplaceTradeType(tradeType);
+    if (!queryTradeType) {
+      return {
+        data: null,
+        error: { message: 'Invalid trade type filter' },
+      };
+    }
 
     // Public seller details come from the narrow public_profiles projection,
     // not a relationship join to the private profiles table.
@@ -52,10 +62,8 @@ export async function getMarketplaceAds(tradeType: 'BUY' | 'SELL' | 'buy' | 'sel
       return {
         data: null,
         error: {
-          message: error.message,
+          message: 'Unable to load marketplace advertisements.',
           code: error.code,
-          details: error.details,
-          hint: error.hint,
         },
       };
     }
@@ -97,7 +105,7 @@ export async function getMarketplaceAds(tradeType: 'BUY' | 'SELL' | 'buy' | 'sel
     return {
       data: null,
       error: {
-        message: err?.message || 'An unexpected server error occurred while retrieving marketplace offers.',
+        message: 'Unable to retrieve marketplace offers.',
       },
     };
   }
@@ -105,18 +113,22 @@ export async function getMarketplaceAds(tradeType: 'BUY' | 'SELL' | 'buy' | 'sel
 
 export async function getAdDetails(adId: string): Promise<ActionResponse<any>> {
   try {
+    const safeAdId = normalizeSafePostgrestIdentifier(adId);
+    if (!safeAdId) {
+      return { data: null, error: { message: 'Invalid advertisement identifier.' } };
+    }
     const adminClient = getSupabaseAdminClient();
     const supabase = await createClient();
-    const isUUID = isValidUUID(adId);
+    const isUUID = isValidUUID(safeAdId);
     let ad: any = null;
 
     // 1. Try fetching from p2p_ads with admin client (bypasses RLS)
     try {
       let p2pQuery = adminClient.from('p2p_ads').select('*');
       if (isUUID) {
-        p2pQuery = p2pQuery.or(`id.eq.${adId},public_ad_id.eq.${adId},public_id.eq.${adId}`);
+        p2pQuery = p2pQuery.or(`id.eq.${safeAdId},public_ad_id.eq.${safeAdId},public_id.eq.${safeAdId}`);
       } else {
-        p2pQuery = p2pQuery.or(`public_ad_id.eq.${adId},public_id.eq.${adId}`);
+        p2pQuery = p2pQuery.or(`public_ad_id.eq.${safeAdId},public_id.eq.${safeAdId}`);
       }
       const { data: p2pData, error: p2pError } = await p2pQuery.maybeSingle();
       if (!p2pError && p2pData) {
@@ -131,9 +143,9 @@ export async function getAdDetails(adId: string): Promise<ActionResponse<any>> {
       try {
         let adsQuery = adminClient.from('ads').select('*');
         if (isUUID) {
-          adsQuery = adsQuery.eq('id', adId);
+          adsQuery = adsQuery.eq('id', safeAdId);
         } else {
-          adsQuery = adsQuery.or(`public_id.eq.${adId},public_ad_id.eq.${adId}`);
+          adsQuery = adsQuery.or(`public_id.eq.${safeAdId},public_ad_id.eq.${safeAdId}`);
         }
         const { data: adsData, error: adsError } = await adsQuery.maybeSingle();
         if (!adsError && adsData) {
@@ -149,9 +161,9 @@ export async function getAdDetails(adId: string): Promise<ActionResponse<any>> {
       try {
         let userP2PQuery = supabase.from('p2p_ads').select('*');
         if (isUUID) {
-          userP2PQuery = userP2PQuery.or(`id.eq.${adId},public_ad_id.eq.${adId},public_id.eq.${adId}`);
+          userP2PQuery = userP2PQuery.or(`id.eq.${safeAdId},public_ad_id.eq.${safeAdId},public_id.eq.${safeAdId}`);
         } else {
-          userP2PQuery = userP2PQuery.or(`public_ad_id.eq.${adId},public_id.eq.${adId}`);
+          userP2PQuery = userP2PQuery.or(`public_ad_id.eq.${safeAdId},public_id.eq.${safeAdId}`);
         }
         const { data: userP2PData } = await userP2PQuery.maybeSingle();
         if (userP2PData) {
@@ -300,7 +312,7 @@ export async function getAdDetails(adId: string): Promise<ActionResponse<any>> {
     return {
       data: null,
       error: {
-        message: err?.message || 'An unexpected error occurred while fetching ad details.',
+        message: 'Unable to load advertisement details.',
       },
     };
   }
@@ -374,7 +386,7 @@ export async function createAd(formData: any): Promise<ActionResponse<any>> {
     return {
       data: null,
       error: {
-        message: err?.message || 'An unexpected error occurred while creating the ad.',
+        message: 'Unable to create advertisement.',
       },
     };
   }
@@ -388,6 +400,16 @@ export async function createTradeOrderWithEscrow(input: {
   tradeRef?: string;
 }): Promise<ActionResponse<{ orderId: string }>> {
   try {
+    if (!isProductionFundsMovementReleased()) {
+      return {
+        data: null,
+        error: {
+          message: 'Trade escrow creation is disabled until production custody and on-chain screening are independently released.',
+          code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+        },
+      };
+    }
+
     const supabase = await createClient();
     const adminClient = getSupabaseAdminClient();
 
@@ -661,6 +683,24 @@ export async function createTradeOrderWithEscrow(input: {
     }
     const adIdentifier = resolvedPublicId;
 
+    const adDirection = String(ad.trade_type || ad.ad_type || ad.type || 'SELL').trim().toUpperCase();
+    const callerRole: 'buyer' | 'seller' = adDirection === 'BUY' ? 'seller' : 'buyer';
+    const p2pGuard = await checkUserP2PTradeCreationGuard(
+      adminClient,
+      user.id,
+      callerRole,
+      resolvedIdempotencyKey,
+    );
+    if (!p2pGuard.allowed) {
+      return {
+        data: null,
+        error: {
+          message: p2pGuard.message,
+          code: p2pGuard.code,
+        },
+      };
+    }
+
     // Match the API trade path: an authenticated buyer must pass the online
     // advertiser guard before the escrow RPC can open the trade.
     const availabilityResponse = await checkAdOwnerAvailability(
@@ -692,12 +732,13 @@ export async function createTradeOrderWithEscrow(input: {
     });
 
     if (rpcError) {
-      console.error('[createTradeOrderWithEscrow] RPC initiate_trade_with_escrow error:', rpcError);
+      console.error('[createTradeOrderWithEscrow] RPC initiate_trade_with_escrow error:', { code: rpcError.code || 'UNKNOWN' });
+      const mapped = mapP2PRpcErrorToHttp(rpcError);
       return {
         data: null,
         error: {
-          message: rpcError.message || 'Failed to initiate trade and lock escrow.',
-          code: rpcError.code === 'P0001' ? 'INSUFFICIENT_FUNDS' : 'ESCROW_ERROR',
+          message: mapped.message,
+          code: mapped.code,
         },
       };
     }
@@ -802,7 +843,7 @@ export async function createTradeOrderWithEscrow(input: {
     return { data: { orderId: tradeId }, error: null };
   } catch (err: any) {
     console.error('[CreateTradeOrder Exception]:', err);
-    return { data: null, error: { message: err?.message || 'Server error occurred during trade creation.', code: '500' } };
+    return { data: null, error: { message: 'Unable to create trade order right now.', code: '500' } };
   }
 }
 

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
 import { uploadToB2, deleteFromB2, compressTradeMedia, isB2Configured } from '@/lib/b2';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,6 +54,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'upload:trade_media',
+      userId: user.id,
+      maxRequests: 20,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
     // Stream-cap the full multipart body as well as the individual file size.
     // Content-Length can be absent or forged, so it is only an early-reject hint.
     const requestBytes = await readBoundedRequestBody(req);
@@ -85,8 +95,8 @@ export async function POST(req: NextRequest) {
     }
     const visibility = requestedVisibility === 'moderator_only' ? 'moderator_only' : 'all';
 
-    if (!file) {
-      return NextResponse.json({ error: 'No file provided' }, { status: 400 });
+    if (!(file instanceof File) || file.size <= 0) {
+      return NextResponse.json({ error: 'A non-empty file is required.' }, { status: 400 });
     }
 
     if (!tradeId || tradeId.length > 128) {
@@ -178,22 +188,34 @@ export async function POST(req: NextRequest) {
     const rawBuffer = Buffer.from(arrayBuffer);
 
     // Compress Trade Media (Images & Documents)
-    const {
-      buffer: finalBuffer,
-      contentType: finalContentType,
-      fileName: finalFileName,
-      isCompressed,
-    } = await compressTradeMedia(rawBuffer, fileType || 'application/octet-stream', file.name);
+    let finalBuffer: Buffer;
+    let finalContentType: string;
+    let finalFileName: string;
+    let isCompressed: boolean;
+    let finalContentEncoding: string | undefined;
+    try {
+      const processed = await compressTradeMedia(rawBuffer, file.type || 'application/octet-stream', file.name);
+      finalBuffer = processed.buffer;
+      finalContentType = processed.contentType;
+      finalFileName = processed.fileName;
+      isCompressed = processed.isCompressed;
+      finalContentEncoding = processed.contentEncoding;
+    } catch {
+      return NextResponse.json(
+        { error: 'The uploaded file signature or image data is invalid or unsupported.' },
+        { status: 415 },
+      );
+    }
 
     // Sanitize file name
     const sanitizedName = finalFileName.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const key = `trades/${actualTradeId}/${Date.now()}_${sanitizedName}`;
+    const key = `trades/${actualTradeId}/${randomUUID()}_${sanitizedName}`;
 
     // Trade attachments are stored in Backblaze B2; fail closed when credentials are absent.
     if (!isB2Configured()) {
       return NextResponse.json({ error: 'Trade media storage is temporarily unavailable. Please try again later.' }, { status: 503 });
     }
-    await uploadToB2(key, finalBuffer, finalContentType);
+    await uploadToB2(key, finalBuffer, finalContentType, finalContentEncoding);
 
     // Register every uploaded object using server-only credentials. The live
     // trade_files INSERT policy intentionally does not allow clients to create
@@ -286,7 +308,7 @@ export async function POST(req: NextRequest) {
   } catch (err: any) {
     console.error('B2 trade media upload error:', err);
     return NextResponse.json(
-      { error: err.message || 'Failed to upload media to Backblaze B2' },
+      { error: 'Failed to upload media. Please retry.' },
       { status: 500 }
     );
   }

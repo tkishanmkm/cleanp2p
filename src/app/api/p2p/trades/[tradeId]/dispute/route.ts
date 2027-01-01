@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export async function POST(
   req: NextRequest,
@@ -11,13 +13,11 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid trade ID.' }, { status: 400 });
     }
 
-    let body: unknown;
-    try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
+    const parsedBody = await readBoundedJsonObject(req, 8192);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
     }
-    const reason = (body as { reason?: unknown } | null)?.reason;
+    const reason = parsedBody.data.reason;
     if (typeof reason !== 'string' || reason.trim().length === 0 || reason.trim().length > 4000) {
       return NextResponse.json({ error: 'A dispute reason between 1 and 4000 characters is required.' }, { status: 400 });
     }
@@ -38,6 +38,13 @@ export async function POST(
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'p2p:trades_dispute_alias',
+      userId: user.id,
+      maxRequests: 20,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     // The live RPC signature is raise_trade_dispute(p_trade_id, p_user_id, p_reason).
     // With a cookie-bound client, the RPC must bind this ID to auth.uid().

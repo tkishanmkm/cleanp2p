@@ -133,24 +133,25 @@ export async function GET(req: NextRequest) {
     }
 
     const currencyList = Array.from(supportedCurrencies).sort();
-    const systemBalances: Record<string, {
+    type SystemBalance = {
       currency: string;
       available: number;
       escrow: number;
       pendingWithdrawal: number;
       total: number;
       userCount: number;
-    }> = {};
+    };
+    const systemBalances = new Map<string, SystemBalance>();
 
     for (const currency of currencyList) {
-      systemBalances[currency] = {
+      systemBalances.set(currency, {
         currency,
         available: 0,
         escrow: 0,
         pendingWithdrawal: 0,
         total: 0,
         userCount: 0,
-      };
+      });
     }
 
     // balance is already spendable after financial RPCs reserve funds.
@@ -159,9 +160,6 @@ export async function GET(req: NextRequest) {
       const currency = String(wallet.asset_symbol || "").trim().toUpperCase();
       if (!currency) {
         return NextResponse.json({ success: false, error: "A wallet asset has no currency code; reconciliation is required." }, { status: 503 });
-      }
-      if (!systemBalances[currency]) {
-        systemBalances[currency] = { currency, available: 0, escrow: 0, pendingWithdrawal: 0, total: 0, userCount: 0 };
       }
 
       const numericValues = [
@@ -176,64 +174,65 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ success: false, error: "Invalid canonical wallet liability row; manual reconciliation required." }, { status: 503 });
       }
 
+      let aggregate = systemBalances.get(currency);
+      if (!aggregate) {
+        aggregate = { currency, available: 0, escrow: 0, pendingWithdrawal: 0, total: 0, userCount: 0 };
+        systemBalances.set(currency, aggregate);
+      }
+
       const normalized = normalizePrimaryWalletAssetBalance(wallet);
-      systemBalances[currency].available += normalized.available;
-      systemBalances[currency].escrow += normalized.inEscrow;
-      systemBalances[currency].pendingWithdrawal += normalized.inWithdrawal;
-      if (normalized.total > 0) systemBalances[currency].userCount += 1;
+      aggregate.available += normalized.available;
+      aggregate.escrow += normalized.inEscrow;
+      aggregate.pendingWithdrawal += normalized.inWithdrawal;
+      if (normalized.total > 0) aggregate.userCount += 1;
     }
 
-    for (const currency of Object.keys(systemBalances)) {
-      const item = systemBalances[currency];
+    for (const item of systemBalances.values()) {
       item.total = item.available + item.escrow + item.pendingWithdrawal;
     }
 
     // These history totals are informational only. Customer spendable balance
     // continues to come exclusively from wallet_assets, not deposit/withdrawal sums.
-    const depositTotals: Record<string, number> = {};
+    const depositTotals = new Map<string, number>();
     for (const deposit of deposits) {
       const currency = String(deposit.asset || deposit.token_symbol || "USDT").trim().toUpperCase();
       const amount = Number(deposit.amount);
       if (!Number.isFinite(amount) || amount < 0) {
         return NextResponse.json({ success: false, error: "Invalid confirmed deposit amount in wallet report." }, { status: 503 });
       }
-      depositTotals[currency] = (depositTotals[currency] || 0) + amount;
+      depositTotals.set(currency, (depositTotals.get(currency) ?? 0) + amount);
     }
 
-    const withdrawalTotals: Record<string, number> = {};
-    const totalDeposits = {
-      totalCount: 0,
-      byCurrency: {} as Record<string, { count: number; volume: number }>,
-    };
+    const withdrawalTotals = new Map<string, number>();
+    const totalDepositsByCurrency = new Map<string, { count: number; volume: number }>();
+    let totalDepositCount = 0;
     for (const deposit of deposits) {
       const currency = String(deposit.asset || deposit.token_symbol || "USDT").trim().toUpperCase();
       const amount = Number(deposit.amount);
       if (!Number.isFinite(amount) || amount < 0) {
         return NextResponse.json({ success: false, error: "Invalid confirmed deposit amount in wallet report." }, { status: 503 });
       }
-      const entry = totalDeposits.byCurrency[currency] || { count: 0, volume: 0 };
+      const entry = totalDepositsByCurrency.get(currency) ?? { count: 0, volume: 0 };
       entry.count += 1;
       entry.volume += amount;
-      totalDeposits.byCurrency[currency] = entry;
-      totalDeposits.totalCount += 1;
+      totalDepositsByCurrency.set(currency, entry);
+      totalDepositCount += 1;
     }
 
-    const totalWithdrawals = {
-      totalCount: 0,
-      byCurrency: {} as Record<string, { count: number; volume: number }>,
-    };
+    const totalWithdrawalsByCurrency = new Map<string, { count: number; volume: number }>();
+    let totalWithdrawalCount = 0;
     for (const withdrawal of withdrawals) {
       const currency = String(withdrawal.asset_symbol || "USDT").trim().toUpperCase();
       const amount = Number(withdrawal.amount);
       if (!Number.isFinite(amount) || amount < 0) {
         return NextResponse.json({ success: false, error: "Invalid on-chain withdrawal amount in wallet report." }, { status: 503 });
       }
-      withdrawalTotals[currency] = (withdrawalTotals[currency] || 0) + amount;
-      const entry = totalWithdrawals.byCurrency[currency] || { count: 0, volume: 0 };
+      withdrawalTotals.set(currency, (withdrawalTotals.get(currency) ?? 0) + amount);
+      const entry = totalWithdrawalsByCurrency.get(currency) ?? { count: 0, volume: 0 };
       entry.count += 1;
       entry.volume += amount;
-      totalWithdrawals.byCurrency[currency] = entry;
-      totalWithdrawals.totalCount += 1;
+      totalWithdrawalsByCurrency.set(currency, entry);
+      totalWithdrawalCount += 1;
     }
 
     const platformCustody = adminMainWallets.map((wallet: any) => ({
@@ -256,15 +255,21 @@ export async function GET(req: NextRequest) {
           activeTradesCount: activeTrades.length,
           pendingWithdrawalsCount: pendingWithdrawals.length,
         },
-        systemBalances: Object.values(systemBalances),
-        depositTotals,
-        withdrawalTotals,
-        totalDeposits,
-        totalWithdrawals,
+        systemBalances: Array.from(systemBalances.values()),
+        depositTotals: Object.fromEntries(depositTotals),
+        withdrawalTotals: Object.fromEntries(withdrawalTotals),
+        totalDeposits: {
+          totalCount: totalDepositCount,
+          byCurrency: Object.fromEntries(totalDepositsByCurrency),
+        },
+        totalWithdrawals: {
+          totalCount: totalWithdrawalCount,
+          byCurrency: Object.fromEntries(totalWithdrawalsByCurrency),
+        },
         platformCustody,
         custodyAvailable: platformCustody.length > 0,
         financialHistoryTruncated: false,
-        currencies: Object.keys(systemBalances).sort(),
+        currencies: Array.from(systemBalances.keys()).sort(),
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );

@@ -26,9 +26,9 @@ export function UserProfileCard({ userId }: { userId: string }) {
   }
 
   return (
-    <div className="space-y-4 border border-border p-6 rounded-xl bg-card text-card-foreground">
-      <div>
-        <h3 className="text-lg font-bold">@{profile?.username || "trader"}</h3>
+    <div className="min-w-0 space-y-4 border border-border p-4 sm:p-6 rounded-xl bg-card text-card-foreground">
+      <div className="min-w-0">
+        <h3 className="max-w-full truncate whitespace-nowrap text-lg font-bold leading-tight" title={`@${profile?.username || "trader"}`}>@{profile?.username || "trader"}</h3>
         <p className="text-sm text-muted-foreground">{<LocalizedText value="Member Since" after=" " />}{profile?.created_at ? new Date(profile.created_at).toLocaleDateString(appLocaleForFormatting) : "N/A"}</p>
       </div>
 

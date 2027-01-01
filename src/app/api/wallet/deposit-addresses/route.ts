@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { getOrDeriveUserDepositAddresses } from '@/lib/hd-derivation-engine';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -106,12 +107,11 @@ export async function GET(req: NextRequest) {
       { status: 401 }
     );
   } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
-    console.error('[GET /api/wallet/deposit-addresses] Error:', errorMsg);
+    console.error('[GET /api/wallet/deposit-addresses] Failed safely.', { errorCode: safeErrorLabel(err) });
     return NextResponse.json(
       {
         success: false,
-        error: errorMsg,
+        error: 'Failed to retrieve deposit addresses.',
       },
       { status: 500 }
     );

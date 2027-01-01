@@ -90,12 +90,15 @@ test('Support KYC retry grants reject inactive or blocked target accounts', () =
   assert.match(activeTargetMigration, /lower\(coalesce\(v_target\.account_status, 'active'\)\) NOT IN \('active', 'verified'\)/);
 });
 
-test('Support KYC retry grant retires old Didit sessions and ignores their delayed webhooks', () => {
-  assert.match(sessionRetirementMigration, /didit_session_id = NULL/);
-  assert.match(sessionRetirementMigration, /kyc_vendor_session_id = NULL/);
-  assert.match(webhook, /activeSessionOwners\.size === 0/);
-  assert.match(webhook, /stale_session: true/);
-  assert.match(webhook, /activeSessionOwners\.has\(userId\)/);
+test('Didit V3 webhooks remain active and support retry grants require Didit config', () => {
+  assert.ok(webhook.includes('x-signature-v2'));
+  assert.ok(webhook.includes('claim_didit_webhook_event'));
+  assert.ok(webhook.includes('assessDiditApproval'));
+  assert.ok(webhook.includes('DIDIT_APPLICATION_ID'));
+  assert.ok(route.includes('getDiditConfigurationReadiness()'));
+  assert.ok(route.includes('if (!providerReadiness.ready)'));
+  assert.ok(route.includes('DIDIT_CONFIGURATION_NOT_READY'));
+  assert.ok(route.indexOf('getDiditConfigurationReadiness()') < route.indexOf('grant_support_admin_kyc_retries'));
 });
 
 test('Support Admin dashboard exposes the three-attempt grant control with a reason and unique request ID', () => {

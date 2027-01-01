@@ -7,6 +7,7 @@ import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import { readAdmin2FABody, isActiveAdminProfile } from '@/lib/admin-2fa-request';
 import { checkAdmin2FARateLimit, resetAdmin2FAFailures } from '@/lib/admin-2fa-rate-limit';
 import { ensureAdminTOTPSecretEncrypted } from '@/lib/admin-2fa-crypto';
+import { enforceSupabaseMfaAal2 } from '@/lib/security/supabase-mfa';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,14 @@ export async function POST(req: NextRequest) {
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const supabaseMfaGate = await enforceSupabaseMfaAal2(supabase as any, {
+      allowWhenNoVerifiedFactors: process.env.REQUIRE_SUPABASE_MFA_AAL2 !== 'true',
+      actionLabel: 'disable administrator two-factor authentication',
+    });
+    if (!supabaseMfaGate.ok) {
+      return supabaseMfaGate.response;
     }
 
     const parsedBody = await readAdmin2FABody(req);

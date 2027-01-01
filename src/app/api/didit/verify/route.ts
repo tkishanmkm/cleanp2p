@@ -1,14 +1,12 @@
-import { NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
+import { POST as initiateKyc } from '@/app/api/kyc/initiate/route';
 
 export const dynamic = 'force-dynamic';
 
-export async function POST() {
-  return NextResponse.json(
-    {
-      error: 'KYC_PROVIDER_DISABLED',
-      code: 'KYC_PROVIDER_DISABLED',
-      message: 'Third-party KYC sessions are retired for WAYONES. The free self-hosted replacement is not yet certified, so no verification can be initiated and existing account restrictions remain in force.',
-    },
-    { status: 503, headers: { 'Cache-Control': 'no-store' } },
-  );
+/**
+ * Backward-compatible alias. All Didit sessions must be created through the
+ * canonical endpoint so session registration and retry accounting stay atomic.
+ */
+export async function POST(req: NextRequest) {
+  return initiateKyc(req);
 }

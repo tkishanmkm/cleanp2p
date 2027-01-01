@@ -83,3 +83,15 @@ test("UTXO provider defaults are public and HTTPS-host allowlisted", () => {
   assert.match(helper, /https:\/\/api\.blockcypher\.com\/v1\/ltc\/main/);
   assert.match(helper, /parsed\.protocol !== 'https:'/);
 });
+
+test("UTXO provider bodies and durable broadcasts are byte-bounded before parsing or broadcasting", () => {
+  for (const expression of [
+    'readBoundedResponseText(response, maxBytes)',
+    'readBoundedResponseText(tipResponse, 32)',
+    'readBoundedResponseText(response, MAX_UTXO_TRANSACTION_HEX_LENGTH)',
+    'readBoundedResponseText(response, 128)',
+    'isValidHexBytes(params.rawTransactionHex, MAX_UTXO_TRANSACTION_HEX_LENGTH)',
+    'isValidHexBytes(rawTransactionHex, MAX_UTXO_TRANSACTION_HEX_LENGTH)',
+  ]) assert.ok(helper.includes(expression), expression);
+  assert.equal(helper.includes('response.text()'), false);
+});

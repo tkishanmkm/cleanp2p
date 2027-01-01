@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
+import { enforceApiRateLimit } from "@/lib/security/api-rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,14 @@ export async function GET(
     if (authError || !user) {
       return NextResponse.json({ success: false, error: "Authentication required." }, { status: 401 });
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: "p2p:trade_messages_read",
+      userId: user.id,
+      maxRequests: 120,
+      windowSeconds: 60,
+    });
+    if (rateLimited) return rateLimited;
 
     const adminAuth = await verifyServerAdmin(req, { allowSupportReadOnly: true });
     const isAdminViewer = adminAuth.authorized;

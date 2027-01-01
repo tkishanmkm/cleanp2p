@@ -30,6 +30,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { TransferHistoryList } from '@/components/wallets/transfer-history-table';
 import { getTxExplorerUrl, getAddressExplorerUrl } from '@/lib/explorer';
 import { LocalizedText } from '@/components/i18n/localized-text';
+import { getOwnRecordValue } from '@/lib/security/own-record-value';
 
 type WalletRecordKind = 'deposit' | 'withdrawal';
 
@@ -94,7 +95,8 @@ function walletStatusLabel(
   kind: WalletRecordKind = 'deposit'
 ): string {
   const normalized = String(status || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-  const translationKey = (kind === 'deposit' ? depositStatusTranslationKeys : withdrawalStatusTranslationKeys)[normalized];
+  const translationKeys = kind === 'deposit' ? depositStatusTranslationKeys : withdrawalStatusTranslationKeys;
+  const translationKey = getOwnRecordValue(translationKeys, normalized);
   if (!translationKey) return status || t('walletPage.notAvailable');
   return translationKey.startsWith('common.')
     ? t(translationKey)
@@ -687,7 +689,7 @@ export default function WalletPage() {
   const walletSummary = useMemo(() => {
     return SUPPORTED_CRYPTOS.map((crypto) => {
       const coin = crypto.name;
-      const walletData = reactiveBalances?.[coin] || { available: 0, inEscrow: 0, inWithdrawal: 0, fiatValue: 0 };
+      const walletData = getOwnRecordValue(reactiveBalances ?? {}, coin) || { available: 0, inEscrow: 0, inWithdrawal: 0, fiatValue: 0 };
 
       return {
         coin,
@@ -749,12 +751,12 @@ export default function WalletPage() {
   };
 
   // Convert balances into the format expected by WithdrawDialog
-  const userWalletsFormatted: Record<string, { balance: number; address: string }> = {};
-  if (reactiveBalances) {
-    for (const [key, val] of Object.entries(reactiveBalances)) {
-      userWalletsFormatted[key] = { balance: val?.available || 0, address: '' };
-    }
-  }
+  const supportedWalletNames = new Set(SUPPORTED_CRYPTOS.map((crypto) => crypto.name));
+  const userWalletsFormatted: Record<string, { balance: number; address: string }> = Object.fromEntries(
+    Object.entries(reactiveBalances ?? {})
+      .filter(([key]) => supportedWalletNames.has(key as CryptoCurrency))
+      .map(([key, value]) => [key, { balance: value?.available || 0, address: '' }]),
+  );
 
   return (
     <>

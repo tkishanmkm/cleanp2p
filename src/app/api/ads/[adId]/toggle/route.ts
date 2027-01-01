@@ -3,6 +3,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { findAdById, resolveBothTargetRows } from '@/lib/ad-lookup';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { checkUserP2PAdPublishGuard } from '@/lib/p2p-safety/p2p-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,6 +52,14 @@ export async function PATCH(
       );
     }
 
+    const rateLimited = await enforceApiRateLimit(request, {
+      scope: 'p2p:ad_toggle',
+      userId: user.id,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
     // 2. Resolve Target Advertisement
     const resolved = await findAdById(adId);
     const existingAd = resolved?.ad || null;
@@ -76,10 +87,11 @@ export async function PATCH(
       );
     }
 
-    const body = await request.json().catch(() => null);
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: 'Invalid advertisement status payload.' }, { status: 400 });
+    const parsedBody = await readBoundedJsonObject(request, 4096);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
     }
+    const body = parsedBody.data;
     const newStatus = body.status ? String(body.status).toUpperCase().trim() : (body.active === true ? 'ACTIVE' : 'INACTIVE');
     const isActive = newStatus === 'ACTIVE';
     if (!['ACTIVE', 'INACTIVE', 'PAUSED', 'HIDDEN', 'DRAFT'].includes(newStatus)) {
@@ -133,6 +145,36 @@ export async function PATCH(
           ['banned', 'restricted', 'suspended', 'deleted', 'inactive', 'on_hold', 'hold'].includes(profileStatus) ||
           ['BANNED', 'RESTRICTED', 'SUSPENDED', 'ON_HOLD', 'HOLD', 'BLOCKED', 'DELETION_PENDING', 'DELETED', 'INACTIVE', 'FROZEN', 'CLOSED'].includes(accountStatus)) {
         return NextResponse.json({ error: 'Restricted accounts cannot activate advertisements.', code: 'ACCOUNT_AD_ACCESS_BLOCKED' }, { status: 403 });
+      }
+
+      const existingPauseReason = String(existingAd.pause_reason || '').trim().toLowerCase();
+      if (!isAdmin && ['admin_paused', 'risk_restricted'].includes(existingPauseReason)) {
+        return NextResponse.json(
+          { error: 'This advertisement was restricted by an administrator and cannot be manually reactivated.', code: 'AD_ADMIN_PAUSED' },
+          { status: 403 },
+        );
+      }
+
+      const reactivateGuard = await checkUserP2PAdPublishGuard(admin, user.id, {
+        direction: existingDirection || 'BUY',
+        asset: String(existingAd.asset_symbol || existingAd.crypto_currency || existingAd.coin || 'USDT'),
+        fiat: String(existingAd.fiat_symbol || existingAd.fiat_currency || 'USD'),
+        price: Number(existingAd.price ?? existingAd.fixed_rate ?? 0),
+        minLimit: Number(existingAd.min_limit ?? existingAd.min_amount ?? 0),
+        maxLimit: Number(existingAd.max_limit ?? existingAd.max_amount ?? 0),
+        excludeAdId: String(existingAd.public_ad_id || existingAd.id || adId),
+      });
+      if (!reactivateGuard.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: reactivateGuard.code,
+            error: reactivateGuard.message,
+            capacity: reactivateGuard.capacity,
+            restriction: reactivateGuard.restriction,
+          },
+          { status: reactivateGuard.statusCode || 409 },
+        );
       }
     }
 
