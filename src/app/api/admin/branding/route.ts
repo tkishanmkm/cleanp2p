@@ -45,6 +45,11 @@ function parseBranding(value: unknown): Record<string, string> {
 // Branding is public display configuration; app_settings is service-role-only.
 export async function GET() {
   try {
+    const hasSupabaseUrl = Boolean((process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL)?.trim());
+    const hasServiceRoleKey = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim());
+    if (!hasSupabaseUrl || !hasServiceRoleKey) {
+      return NextResponse.json({ success: true, branding: parseBranding(null) });
+    }
     const supabaseAdmin = getSupabaseAdminClient();
     const { data, error } = await supabaseAdmin
       .from('app_settings')
