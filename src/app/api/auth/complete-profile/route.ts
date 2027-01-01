@@ -3,6 +3,8 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { extractClientTelemetry, logSecurityEvent } from '@/lib/telemetry';
 import { hashSecurityAnswer } from '@/lib/security-answer';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { escapePostgresLikePattern } from '@/lib/security/safe-url';
 import {
   hasCompletedFirstLoginSetup,
   WAYONES_PRIVACY_POLICY_VERSION,
@@ -51,6 +53,14 @@ export async function POST(req: Request) {
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'auth:complete_profile',
+      userId: user.id,
+      maxRequests: 20,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     const contentLength = Number(req.headers.get('content-length') || 0);
     if (Number.isFinite(contentLength) && contentLength > MAX_PROFILE_BODY_BYTES) {
@@ -140,11 +150,12 @@ export async function POST(req: Request) {
     const telemetry = extractClientTelemetry(req);
     const adminSupabase = createAdminClient();
 
+    const escapedCleanName = escapePostgresLikePattern(cleanName);
     const [duplicateByDob, duplicateByDateOfBirth] = await Promise.all([
       adminSupabase.from('profiles').select('id').neq('id', currentUserId)
-        .eq('dob', cleanDob).ilike('full_name', cleanName).limit(1),
+        .eq('dob', cleanDob).ilike('full_name', escapedCleanName).limit(1),
       adminSupabase.from('profiles').select('id').neq('id', currentUserId)
-        .eq('date_of_birth', cleanDob).ilike('full_name', cleanName).limit(1),
+        .eq('date_of_birth', cleanDob).ilike('full_name', escapedCleanName).limit(1),
     ]);
 
     if (duplicateByDob.error || duplicateByDateOfBirth.error) {

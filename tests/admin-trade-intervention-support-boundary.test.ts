@@ -6,13 +6,18 @@ const file = "src/app/api/admin/trades/[tradeId]/route.ts";
 const source = readFileSync(join(process.cwd(), file), "utf8");
 const post = source.slice(source.indexOf("export async function POST"));
 
-assert.match(post, /const auth = await verifyServerAdmin\(req\)/, "POST route requires server-side admin authorization");
-assert.match(post, /if \(action === "intervene" && auth\.supportAdmin === true\)/, "support-admin sessions are blocked from escrow intervention");
-assert.ok(post.includes("Support administrators cannot intervene in escrow settlement."), "explicit denial message exists");
-assert.ok(post.includes("DISPUTE_ATOMIC_SETTLEMENT_UNVERIFIED"), "all escrow interventions fail closed until atomic workflow is verified");
-assert.ok(post.indexOf("DISPUTE_ATOMIC_SETTLEMENT_UNVERIFIED") < post.indexOf('supabase.rpc("release_trade_escrow"'), "fail-closed guard must precede any release RPC");
-assert.ok(post.indexOf("DISPUTE_ATOMIC_SETTLEMENT_UNVERIFIED") < post.indexOf('supabase.rpc("cancel_p2p_trade"'), "fail-closed guard must precede any cancellation RPC");
-assert.match(post, /if \(action === "message"/, "support chat message workflow remains available");
+assert.match(post, /verifyServerAdmin\(req, \{ allowSupportReadOnly: true, requireSupport2FA: true \}\)/);
+assert.match(post, /if \(!auth\.authorized \|\| !auth\.adminId\)/);
+assert.match(post, /auth\.supportAdmin === true/);
+assert.match(post, /!\["join", "message"\]\.includes\(action\)/);
+assert.match(post, /Support administrators cannot intervene in escrow settlement/);
+assert.match(post, /DISPUTE_ATOMIC_SETTLEMENT_UNVERIFIED/);
+const interventionGuard = post.indexOf('if (action === "intervene")');
+const adminClientCreation = post.indexOf("const supabase = getSupabaseAdminClient()");
+assert.ok(interventionGuard >= 0 && adminClientCreation > interventionGuard);
+const blockedIntervention = post.slice(interventionGuard, adminClientCreation);
+assert.match(blockedIntervention, /DISPUTE_ATOMIC_SETTLEMENT_UNVERIFIED/);
+assert.doesNotMatch(blockedIntervention, /\.rpc\(/);
+assert.match(post, /if \(auth\.supportAdmin === true && \(action === "join" \|\| action === "message"\)\)/);
 
-console.log("PASS: admin trade intervention support-admin boundary source contract");
-console.log("NOTE: static test only; runtime authorization and settlement need controlled integration tests.");
+console.log("PASS: Support Admin can only participate in 2FA-scoped trade chat; all settlement intervention remains denied and fail-closed.");

@@ -12,6 +12,19 @@ test('middleware trims Supabase config and fails closed when config is absent', 
   assert.ok(middleware.includes('status: 503'));
 });
 
+test('middleware lets public metadata and self-authenticating machine endpoints reach their handlers without browser Supabase config', () => {
+  assert.ok(middleware.includes("pathname === '/robots.txt'"));
+  assert.ok(middleware.includes("pathname === '/sitemap.xml'"));
+  assert.ok(middleware.includes("pathname === '/api/health'"));
+  assert.ok(middleware.includes("pathname === '/api/ready'"));
+  assert.ok(middleware.includes("const isSelfAuthenticatingEndpoint ="));
+  assert.ok(middleware.includes("pathname.startsWith('/api/webhooks/')"));
+  assert.ok(middleware.includes("pathname.startsWith('/api/cron/')"));
+  assert.ok(middleware.includes("pathname.startsWith('/api/didit/webhook')"));
+  assert.ok(middleware.includes("pathname.startsWith('/api/kyc/webhook')"));
+  assert.ok(middleware.includes('if (isStaticAsset || isPublicEntry || isSelfAuthenticatingEndpoint)'));
+});
+
 test('middleware bypasses only handlers that authenticate their own machine secret', () => {
   assert.ok(middleware.includes("pathname.startsWith('/api/webhooks/')"));
   assert.ok(middleware.includes("pathname.startsWith('/api/cron/')"));

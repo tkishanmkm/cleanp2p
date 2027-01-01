@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
-import { decryptPrivateB2Data, isEncryptedPrivateB2Data, getB2Client, getB2Config } from '@/lib/b2';
+import { decryptPrivateB2Data, isEncryptedPrivateB2Data, getB2Client, getB2Config, detectSafeRasterImageMime } from '@/lib/b2';
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
+import { verifyServerAdmin } from '@/lib/server-admin-auth';
 import zlib from 'zlib';
 
 export const dynamic = 'force-dynamic';
@@ -116,10 +117,15 @@ export async function GET(req: NextRequest) {
       const adminVerification = Array.isArray(adminRows) ? adminRows[0] : null;
       isVerifiedAdmin = adminVerification?.is_valid === true && adminVerification?.suspended_val !== true;
     }
-    const isModerator = !moderatorBlocked && (
-      profile.role === 'moderator' || isVerifiedAdmin
-    );
     const isParticipant = Boolean(trade && (trade.buyer_id === user.id || trade.seller_id === user.id));
+    let hasSupportAdminAccess = false;
+    if (!moderatorBlocked && !isParticipant && !isVerifiedAdmin && profile?.role !== 'admin') {
+      const supportAuth = await verifyServerAdmin(req, { allowSupportReadOnly: true });
+      hasSupportAdminAccess = supportAuth.authorized && supportAuth.supportAdmin === true;
+    }
+    const isModerator = !moderatorBlocked && (
+      isVerifiedAdmin || hasSupportAdminAccess
+    );
     if (!trade || (!isParticipant && !isModerator)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
@@ -129,9 +135,10 @@ export async function GET(req: NextRequest) {
     const mediaUrl = `/api/trade/media?key=${encodeURIComponent(key)}`;
     const { data: fileRecord, error: fileRecordError } = await adminSupabase
       .from('trade_files')
-      .select('id, uploaded_by, file_type')
+      .select('id, uploaded_by, file_type, is_external_link')
       .eq('trade_id', trade.id)
       .eq('object_key', key)
+      .or('is_external_link.is.null,is_external_link.eq.false')
       .maybeSingle();
 
     if (fileRecordError) {
@@ -175,12 +182,8 @@ export async function GET(req: NextRequest) {
     }
 
     const storedContentType = (response.ContentType || '').split(';')[0].trim().toLowerCase();
-    const safeInlineTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
-    // Never trust object metadata to enable inline HTML, SVG, or other active content.
-    const contentType = safeInlineTypes.has(storedContentType) ? storedContentType : 'application/octet-stream';
     const rawFilename = key.split('/').pop() || 'trade-media';
     const filename = rawFilename.replace(/[\r\n"\\]/g, '_').slice(0, 180) || 'trade-media';
-    const canInline = safeInlineTypes.has(storedContentType) && !download;
 
     // Bound proxy memory use even if stored object metadata is incorrect.
     const maxMediaBytes = 32 * 1024 * 1024;
@@ -225,12 +228,21 @@ export async function GET(req: NextRequest) {
         if (gunzipErr?.code === 'ERR_BUFFER_TOO_LARGE') {
           return NextResponse.json({ error: 'Decompressed trade media exceeds the 32 MB delivery limit.' }, { status: 413 });
         }
-        console.warn('Gunzip error during proxy stream; returning original attachment bytes.');
+        console.warn('Trade attachment decompression failed; refusing to return unverified compressed bytes.');
+        return NextResponse.json({ error: 'Trade attachment could not be decoded safely.' }, { status: 415 });
       }
     }
     if (buffer.length > maxMediaBytes) {
       return NextResponse.json({ error: 'Trade media exceeds the 32 MB delivery limit.' }, { status: 413 });
     }
+
+    const safeInlineTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+    const verifiedRasterMime = detectSafeRasterImageMime(buffer);
+    const canInlineImage =
+      safeInlineTypes.has(storedContentType) &&
+      verifiedRasterMime === storedContentType;
+    const contentType = canInlineImage ? verifiedRasterMime! : 'application/octet-stream';
+    const canInline = canInlineImage && !download;
 
     const headers: Record<string, string> = {
       'Content-Type': contentType,

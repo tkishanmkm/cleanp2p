@@ -1,4 +1,5 @@
 import { getOrDeriveUserDepositAddresses } from '@/lib/hd-derivation-engine';
+import { getOwnRecordValue } from '@/lib/security/own-record-value';
 
 export const STANDARD_DERIVATION_PATHS: Record<string, string> = {
   BTC: "m/84'/0'/0'/0",
@@ -40,12 +41,12 @@ export async function getOrProvisionHDDepositAddress(
   const asset = String(cryptoCode || '').trim().toUpperCase();
   const network = String(networkCode || '').trim().toUpperCase();
 
-  const allowedNetworks = SUPPORTED_ASSET_NETWORKS[asset];
+  const allowedNetworks = getOwnRecordValue(SUPPORTED_ASSET_NETWORKS, asset);
   if (!allowedNetworks || !allowedNetworks.has(network)) {
     throw new Error(`Unsupported deposit asset/network pair: ${asset}/${network}`);
   }
 
-  const pathPrefix = STANDARD_DERIVATION_PATHS[network] || STANDARD_DERIVATION_PATHS[asset];
+  const pathPrefix = getOwnRecordValue(STANDARD_DERIVATION_PATHS, network) ?? getOwnRecordValue(STANDARD_DERIVATION_PATHS, asset);
   if (!pathPrefix) {
     throw new Error('Unsupported deposit asset/network; no fallback address is permitted');
   }
@@ -67,7 +68,7 @@ export async function getOrProvisionHDDepositAddress(
     path = STANDARD_DERIVATION_PATHS.TRC20 + '/' + walletIndex;
   } else if (asset === 'ETH' || EVM_NETWORKS.has(network) || (asset === 'USDT' && EVM_NETWORKS.has(network)) || (asset === 'USDC' && EVM_NETWORKS.has(network)) || (asset === 'BNB' && EVM_NETWORKS.has(network))) {
     address = provisionResult.addresses.ETH;
-    path = (STANDARD_DERIVATION_PATHS[network] || STANDARD_DERIVATION_PATHS.ETH) + '/' + walletIndex;
+    path = (getOwnRecordValue(STANDARD_DERIVATION_PATHS, network) ?? getOwnRecordValue(STANDARD_DERIVATION_PATHS, 'ETH')) + '/' + walletIndex;
   } else {
     throw new Error('Unsupported deposit asset/network; no fallback address is permitted');
   }

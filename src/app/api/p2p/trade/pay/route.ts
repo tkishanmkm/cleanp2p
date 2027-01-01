@@ -1,5 +1,7 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/utils/supabase/server';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,7 +10,11 @@ const PUBLIC_TRADE_ID_RE = /^[A-Za-z0-9_-]{6,64}$/;
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json().catch(() => null);
+    const boundedJsonBody = await readBoundedJsonObject(request, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ success: false, error: 'A valid JSON object is required.' }, { status: 400 });
     }
@@ -36,6 +42,13 @@ export async function POST(request: NextRequest) {
     if (authError || !user) {
       return NextResponse.json({ success: false, error: 'Authentication required.' }, { status: 401 });
     }
+    const rateLimited = await enforceApiRateLimit(request, {
+      scope: 'p2p:trade_actions',
+      userId: user.id,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     let query = supabase.from('trades').select('id,buyer_id,seller_id,status,escrow_status');
     query = UUID_RE.test(tradeId) ? query.eq('id', tradeId) : query.eq('trade_id', tradeId);

@@ -2,6 +2,13 @@ import { NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/utils/supabase/server';
 import { insertPaxonesSystemMessage } from '@/lib/trade-system-messages';
 import { verifyUserTotpForSensitiveAction } from '@/lib/2fa';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { verifyServerAdmin } from '@/lib/server-admin-auth';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { enforceSupabaseMfaAal2 } from '@/lib/security/supabase-mfa';
+import { safeErrorLabel } from '@/lib/security/safe-log';
+import { sendTradeSellerReminderEmail } from '@/lib/email/tradeSellerReminderEmail';
+import { recordP2PCancellationAttribution } from '@/lib/p2p-safety/p2p-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,6 +80,14 @@ export async function POST(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'p2p:trade_actions',
+      userId: user.id,
+      maxRequests: 40,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
     const rawBody = await readBoundedRequestBody(req);
     if (rawBody === null) {
       return NextResponse.json({ error: 'Request body exceeds the 8 KB limit.' }, { status: 413 });
@@ -116,6 +131,83 @@ export async function POST(
     if (trade?.seller_id) {
       const { data: sp } = await adminClient.from('public_profiles').select('username').eq('id', trade.seller_id).maybeSingle();
       if (sp?.username) sellerName = sp.username;
+    }
+
+    if (action === 'REMIND_SELLER') {
+      if (!trade) {
+        return NextResponse.json({ error: 'Trade not found.' }, { status: 404 });
+      }
+      if (trade.buyer_id !== user.id) {
+        return NextResponse.json({ error: 'Only the buyer can remind the seller.' }, { status: 403 });
+      }
+      if (!trade.seller_id || trade.seller_id === user.id) {
+        return NextResponse.json({ error: 'A valid seller is required for this reminder.' }, { status: 409 });
+      }
+
+      // The database validates the actual paid timestamp, ten-minute delay,
+      // trade terminal/dispute state, buyer identity and one-per-trade bell
+      // notification under a row lock. The browser clock is never trusted.
+      const { data: reminderData, error: reminderError } = await adminClient.rpc(
+        'request_trade_seller_reminder',
+        { p_trade_id: actualTradeId, p_caller_id: user.id },
+      );
+
+      if (reminderError || !reminderData || reminderData.success !== true) {
+        const code = reminderError?.code || null;
+        const message = typeof reminderError?.message === 'string' ? reminderError.message : '';
+        const status = code === '42501' ? 403 : code === 'P0002' ? 404 : 409;
+        const publicMessage = message.includes('ten minutes')
+          ? 'You can remind the seller ten minutes after marking the trade as paid.'
+          : message.includes('Only the trade buyer')
+            ? 'Only the buyer can remind the seller.'
+            : 'This trade is not eligible for a seller reminder.';
+        console.warn('[trades/actions] Seller reminder rejected.', { code });
+        return NextResponse.json({ error: publicMessage }, { status });
+      }
+
+      let emailSent = reminderData.email_status === 'SENT';
+      if (reminderData.should_send_email === true) {
+        const emailResult = await sendTradeSellerReminderEmail({
+          tradeId: actualTradeId,
+          publicId: trade.public_id || trade.trade_id || actualTradeId,
+          sellerId: trade.seller_id,
+          buyerUsername: buyerName,
+          asset: trade.asset_code || trade.asset || trade.crypto || trade.coin || 'USDT',
+          cryptoAmount: trade.crypto_amount ?? trade.amount ?? trade.amount_crypto ?? '',
+          fiatAmount: trade.fiat_amount ?? trade.total_fiat ?? '',
+          fiatCurrency: trade.fiat_currency || 'USD',
+        });
+
+        const nextEmailStatus = emailResult.success ? 'SENT' : 'FAILED';
+        const { error: emailStateError } = await adminClient
+          .from('trade_seller_reminders')
+          .update({
+            email_status: nextEmailStatus,
+            email_sent_at: emailResult.success ? new Date().toISOString() : null,
+            email_error_code: emailResult.success ? null : (emailResult.errorCode || 'EMAIL_DISPATCH_FAILED'),
+            updated_at: new Date().toISOString(),
+          })
+          .eq('trade_id', actualTradeId)
+          .eq('email_status', 'SENDING');
+
+        if (emailStateError) {
+          console.error('[trades/actions] Reminder email state could not be persisted.', {
+            errorCode: safeErrorLabel(emailStateError),
+          });
+        }
+        emailSent = emailResult.success;
+      }
+
+      return NextResponse.json({
+        success: true,
+        notificationCreated: reminderData.created === true,
+        alreadyReminded: reminderData.created !== true,
+        emailSent,
+        emailStatus: emailSent ? 'SENT' : (reminderData.should_send_email === true ? 'FAILED' : (reminderData.email_status || 'PENDING')),
+        message: reminderData.created === true
+          ? (emailSent ? 'Seller reminded successfully.' : 'The seller was notified in Wayones. Email delivery is pending configuration or retry.')
+          : 'The seller has already been reminded for this trade.',
+      });
     }
 
     if (action === 'MARK_PAID') {
@@ -173,7 +265,11 @@ export async function POST(
           // B. If not found in p2p_ads, check legacy public.ads
           if (!adRecord) {
             let legacyAdQuery = adminClient.from('ads').select('payment_methods');
-            legacyAdQuery = legacyAdQuery.or(`id.eq.${rawAdRef},public_ad_id.eq.${rawAdRef}`);
+            if (isAdUuid) {
+              legacyAdQuery = legacyAdQuery.or(`id.eq.${rawAdRef},public_ad_id.eq.${rawAdRef}`);
+            } else {
+              legacyAdQuery = legacyAdQuery.eq('public_ad_id', rawAdRef);
+            }
             const { data: legacyData } = await legacyAdQuery.maybeSingle();
             if (legacyData) adRecord = legacyData;
           }
@@ -243,9 +339,12 @@ export async function POST(
       });
 
       if (rpcError || !rpcData || rpcData.success !== true) {
-        const errorMsg = rpcError?.message || rpcData?.message || 'Failed to mark trade as paid.';
-        console.error('mark_p2p_trade_paid RPC failed:', errorMsg);
-        return NextResponse.json({ error: errorMsg }, { status: 400 });
+        console.error('mark_p2p_trade_paid RPC failed safely.', {
+          errorCode: rpcError
+            ? safeErrorLabel(rpcError)
+            : safeErrorLabel({ code: typeof rpcData?.code === 'string' ? rpcData.code : 'UNKNOWN' }),
+        });
+        return NextResponse.json({ error: 'Failed to mark trade as paid.' }, { status: 400 });
       }
 
       // Also sync p2p_trades if applicable
@@ -265,7 +364,7 @@ export async function POST(
           sellerUsername: sellerName
         });
       } catch (sysErr) {
-        console.warn('System message insert warning:', sysErr);
+        console.warn('System message insert failed safely.', { errorCode: safeErrorLabel(sysErr) });
       }
 
       // Notification for seller
@@ -282,7 +381,7 @@ export async function POST(
             created_at: now
           }, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true }).select().maybeSingle();
         } catch (notifErr) {
-          console.warn('Notification insert warning:', notifErr);
+          console.warn('Notification insert failed safely.', { errorCode: safeErrorLabel(notifErr) });
         }
       }
 
@@ -290,9 +389,11 @@ export async function POST(
     }
 
     if (action === 'RELEASE_ESCROW') {
-      // Do not let user-editable metadata turn the participant release route into an
-      // administrator dispute-settlement path. Admins must use verified admin APIs.
-      if (user.app_metadata?.role === 'admin') {
+      // Keep both user-editable and trusted administrator claims out of the
+      // participant release path. Administrative settlement uses verified admin APIs.
+      const userMetadataClaimsAdmin = user.user_metadata?.role === 'admin';
+      const appMetadataClaimsAdmin = user.app_metadata?.role === 'admin';
+      if (userMetadataClaimsAdmin || appMetadataClaimsAdmin) {
         return NextResponse.json({ error: 'Use the authorized admin workflow for administrative trade actions.' }, { status: 403 });
       }
       if (!trade) {
@@ -303,16 +404,50 @@ export async function POST(
         return NextResponse.json({ error: 'Only the seller can release escrow.' }, { status: 403 });
       }
 
-      // Verify seller can only release when buyer marked paid OR when trade is in dispute
+      // A disputed trade can only be settled through the dedicated verified-admin
+      // dispute workflow. Never route a participant dispute release to the service RPC.
       const rawStatus = String(trade?.status || '').toLowerCase();
       const rawEscrowStatus = String(trade?.escrow_status || '').toUpperCase();
       const isPaid = Boolean(trade?.paid_at || trade?.marked_paid_at || rawEscrowStatus === 'PAID' || ['paid', 'buyer_marked_paid', 'payment_sent'].includes(rawStatus));
-      const isDisputed = Boolean(rawStatus === 'disputed' || rawEscrowStatus === 'DISPUTED');
+      const { data: tradeDisputes, error: disputeLookupError } = await adminClient
+        .from('disputes')
+        .select('id, status')
+        .eq('trade_id', actualTradeId)
+        .limit(20);
 
-      if (!isPaid && !isDisputed) {
+      if (disputeLookupError) {
+        console.error('[trades/actions] Unable to verify dispute state before release.', { code: disputeLookupError.code || null });
+        return NextResponse.json({ error: 'Unable to verify dispute state. Please retry.' }, { status: 503 });
+      }
+
+      const isDisputed = Boolean(
+        trade?.is_disputed === true ||
+        rawStatus === 'disputed' ||
+        rawEscrowStatus === 'DISPUTED' ||
+        (tradeDisputes || []).some((dispute) => String(dispute.status || '').toLowerCase() === 'open')
+      );
+
+      if (isDisputed) {
         return NextResponse.json({
-          error: 'Escrow can only be released after the buyer marks the trade as paid, or if the trade is in dispute.'
+          error: 'Disputed trades must be resolved through the authorized administrator workflow.',
+          code: 'TRADE_DISPUTE_REQUIRES_ADMIN_RESOLUTION',
+        }, { status: 403 });
+      }
+
+      if (!isPaid) {
+        return NextResponse.json({
+          error: 'Escrow can only be released after the buyer marks the trade as paid.'
         }, { status: 400 });
+      }
+
+      // 2FA & Supabase AAL2 check for sensitive trade release operation
+      const supabaseMfaGate = await enforceSupabaseMfaAal2(supabase as any, {
+        allowWhenNoVerifiedFactors: process.env.REQUIRE_SUPABASE_MFA_AAL2 !== 'true',
+        actionLabel: 'release trade escrow',
+        bearerToken,
+      });
+      if (!supabaseMfaGate.ok) {
+        return supabaseMfaGate.response;
       }
 
       // 2FA check for sensitive trade release operation
@@ -353,6 +488,17 @@ export async function POST(
       }
 
       // Canonical RPC call
+      if (!isProductionFundsMovementReleased()) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+            error: 'P2P escrow reservation and settlement are disabled until production custody and on-chain screening are independently released.',
+          },
+          { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+        );
+      }
+
       const { data: rpcData, error: rpcError } = await adminClient.rpc('release_trade_escrow', {
         p_trade_id: actualTradeId,
         p_caller_id: user.id,
@@ -377,7 +523,7 @@ export async function POST(
           coinSymbol
         });
       } catch (msgErr) {
-        console.warn('System message insert warning:', msgErr);
+        console.warn('System message insert failed safely.', { errorCode: safeErrorLabel(msgErr) });
       }
 
       if (trade?.buyer_id) {
@@ -393,11 +539,11 @@ export async function POST(
             created_at: now
           }, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true }).select().maybeSingle();
         } catch (notifErr) {
-          console.warn('Notification insert warning:', notifErr);
+          console.warn('Notification insert failed safely.', { errorCode: safeErrorLabel(notifErr) });
         }
       }
 
-      return NextResponse.json({ success: true, message: rpcData?.message || 'Escrow released successfully.' });
+      return NextResponse.json({ success: true, message: 'Escrow released successfully.' });
     }
 
     if (action === 'CANCEL_TRADE') {
@@ -415,6 +561,17 @@ export async function POST(
       const now = new Date().toISOString();
 
       // Canonical RPC call
+      if (!isProductionFundsMovementReleased()) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+            error: 'P2P escrow reservation and settlement are disabled until production custody and on-chain screening are independently released.',
+          },
+          { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+        );
+      }
+
       const { data: rpcData, error: rpcError } = await adminClient.rpc('cancel_p2p_trade', {
         p_trade_id: actualTradeId,
         p_caller_id: user.id,
@@ -431,8 +588,16 @@ export async function POST(
           type: 'TRADE_CANCELLED'
         });
       } catch (msgErr) {
-        console.warn('System message insert warning:', msgErr);
+        console.warn('System message insert failed safely.', { errorCode: safeErrorLabel(msgErr) });
       }
+
+      await recordP2PCancellationAttribution(adminClient, {
+        tradeId: actualTradeId,
+        buyerId: trade.buyer_id,
+        sellerId: trade.seller_id,
+        callerId: user.id,
+        reason: typeof body?.reason === 'string' ? body.reason : null,
+      });
 
       const counterpartyId = user.id === trade?.buyer_id ? trade?.seller_id : trade?.buyer_id;
       if (counterpartyId) {
@@ -448,11 +613,11 @@ export async function POST(
             created_at: now
           }, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true }).select().maybeSingle();
         } catch (notifErr) {
-          console.warn('Notification insert warning:', notifErr);
+          console.warn('Notification insert failed safely.', { errorCode: safeErrorLabel(notifErr) });
         }
       }
 
-      return NextResponse.json({ success: true, message: rpcData?.message || 'Trade cancelled successfully.' });
+      return NextResponse.json({ success: true, message: 'Trade cancelled successfully.' });
     }
 
     if (action === 'EXPIRE_TRADE') {
@@ -465,7 +630,11 @@ export async function POST(
       // Check caller authorization: buyer, seller, or admin
       const isParticipant = user.id === trade.buyer_id || user.id === trade.seller_id;
       // Never authorize administrator actions from user-editable metadata.
-      const isAdmin = user.app_metadata?.role === 'admin';
+      let isAdmin = false;
+      if (!isParticipant) {
+        const adminAuth = await verifyServerAdmin(req as any);
+        isAdmin = adminAuth.authorized && adminAuth.supportAdmin !== true && adminAuth.supportReadOnly !== true;
+      }
 
       if (!isParticipant && !isAdmin) {
         return NextResponse.json({ error: 'Unauthorized: Only trade participants or administrators can trigger trade expiration.' }, { status: 403 });
@@ -527,9 +696,12 @@ export async function POST(
       });
 
       if (rpcError || !rpcData || rpcData.success !== true) {
-        const errorMsg = rpcError?.message || rpcData?.message || 'Failed to expire trade.';
-        console.error('expire_p2p_trade RPC failed:', errorMsg);
-        return NextResponse.json({ error: errorMsg }, { status: 400 });
+        console.error('expire_p2p_trade RPC failed safely.', {
+          errorCode: rpcError
+            ? safeErrorLabel(rpcError)
+            : safeErrorLabel({ code: typeof rpcData?.code === 'string' ? rpcData.code : 'UNKNOWN' }),
+        });
+        return NextResponse.json({ error: 'Failed to expire trade.' }, { status: 409 });
       }
 
       try {
@@ -538,7 +710,7 @@ export async function POST(
           type: 'TRADE_EXPIRED',
         });
       } catch (msgErr) {
-        console.warn('System message insert warning:', msgErr);
+        console.warn('System message insert failed safely.', { errorCode: safeErrorLabel(msgErr) });
       }
 
       const participantIds = [trade.buyer_id, trade.seller_id].filter(Boolean);
@@ -557,12 +729,12 @@ export async function POST(
         } catch (_) {}
       }
 
-      return NextResponse.json({ success: true, message: rpcData?.message || 'Trade expired successfully.' });
+      return NextResponse.json({ success: true, message: 'Trade expired successfully.' });
     }
 
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
-  } catch (err: any) {
-    console.error('Error in trade action handler:', err);
+  } catch (err: unknown) {
+    console.error('Trade action handler failed safely.', { errorCode: safeErrorLabel(err) });
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }

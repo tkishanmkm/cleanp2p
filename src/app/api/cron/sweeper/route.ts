@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { runDepositSweeper } from '@/jobs/sweeperWorker';
-import { runMarketPriceUpdate, type PriceUpdateResult } from '@/jobs/priceUpdaterWorker';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
 import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 
@@ -8,14 +7,7 @@ export const dynamic = 'force-dynamic';
 
 function isAuthorized(req: NextRequest): boolean {
   const result = verifyWorkerAuth(req, {
-    allowedSecrets: [
-      // Dedicated credential for this endpoint; generic fallbacks are retained
-      // only for backwards compatibility with pre-existing deployments.
-      process.env.DEPOSIT_SWEEPER_CRON_SECRET,
-      process.env.CRON_SECRET_KEY,
-      process.env.CRON_SECRET,
-      process.env.WORKER_SECRET,
-    ],
+    allowedSecrets: [process.env.DEPOSIT_SWEEPER_CRON_SECRET],
     customHeaderNames: ['x-service-key', 'x-worker-secret'],
   });
 
@@ -39,18 +31,12 @@ export async function GET(req: NextRequest) {
       }, { status: 423 });
     }
 
-    console.log('[Cron Worker] Refreshing market prices before deposit sweeps...');
-    let priceUpdate: PriceUpdateResult | null = null;
-    try {
-      priceUpdate = await runMarketPriceUpdate();
-    } catch {
-      // Sweeping independently fetches a fresh live price and fails closed if unavailable.
-      console.error('[Cron Worker] Market-price refresh failed; sweep threshold checks will use live fallback.');
-    }
-
+    // Market-price refresh has its own credential and route. A deposit-sweep
+    // credential must not be able to modify price inputs used by the marketplace.
+    // The sweeper independently obtains a fresh price before any threshold/broadcast.
     console.log('[Cron Worker] Executing deposit sweeper job...');
     const result = await runDepositSweeper();
-    return NextResponse.json({ success: true, timestamp: new Date().toISOString(), priceUpdate, result });
+    return NextResponse.json({ success: true, timestamp: new Date().toISOString(), result });
   } catch {
     console.error('[Cron Sweeper Error] job failed');
     return NextResponse.json({ error: 'Cron sweeper job failed.' }, { status: 500 });

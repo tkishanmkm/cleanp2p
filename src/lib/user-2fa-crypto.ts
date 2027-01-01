@@ -2,16 +2,10 @@ import 'server-only';
 
 import crypto from 'crypto';
 
-/**
- * Retrieves and validates the dedicated 256-bit (32-byte) server encryption key for User 2FA.
- * Strictly FAILS CLOSED if USER_2FA_ENCRYPTION_KEY is missing or invalid.
- * NEVER uses Supabase service-role key, anon key, JWT secret, or passwords as fallback.
- */
-function getUserEncryptionKey(): Buffer {
-  const rawKey = process.env.USER_2FA_ENCRYPTION_KEY;
+function parse256BitUserKey(rawKey: string | undefined, envName: string): Buffer {
   if (!rawKey || typeof rawKey !== 'string' || rawKey.trim() === '') {
     throw new Error(
-      'Server configuration error: Dedicated USER_2FA_ENCRYPTION_KEY environment variable is not configured.'
+      `Server configuration error: Dedicated ${envName} environment variable is not configured.`
     );
   }
 
@@ -19,28 +13,59 @@ function getUserEncryptionKey(): Buffer {
   let keyBuffer: Buffer;
 
   if (/^[0-9a-fA-F]{64}$/.test(cleanKey)) {
-    // 64-character Hexadecimal string (32 bytes)
     keyBuffer = Buffer.from(cleanKey, 'hex');
   } else if (cleanKey.length === 32) {
-    // 32-character raw string (32 bytes)
     keyBuffer = Buffer.from(cleanKey, 'utf8');
-  } else if (/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(cleanKey)) {
-    // Strict canonical Base64; Buffer.from accepts malformed input permissively.
+  } else if (cleanKey.length === 44) {
     keyBuffer = Buffer.from(cleanKey, 'base64');
-    if (keyBuffer.toString('base64') !== cleanKey) {
-      throw new Error('USER_2FA_ENCRYPTION_KEY must be canonical Base64.');
+    if (keyBuffer.length !== 32 || keyBuffer.toString('base64') !== cleanKey) {
+      throw new Error(`${envName} must be canonical Base64.`);
     }
   } else {
-    throw new Error('USER_2FA_ENCRYPTION_KEY must be 64 hex characters, 32 UTF-8 bytes, or canonical Base64.');
+    throw new Error(`${envName} must be 64 hex characters, 32 UTF-8 bytes, or canonical Base64.`);
   }
 
   if (keyBuffer.length !== 32) {
     throw new Error(
-      'Server configuration error: USER_2FA_ENCRYPTION_KEY must be a valid 256-bit (32-byte) secret key (e.g. 64-character hex or 32-byte Base64).'
+      `Server configuration error: ${envName} must be a valid 256-bit (32-byte) secret key (e.g. 64-character hex or 32-byte Base64).`
     );
   }
 
   return keyBuffer;
+}
+
+/**
+ * Retrieves and validates the dedicated 256-bit (32-byte) server encryption key for User 2FA.
+ * Strictly FAILS CLOSED if USER_2FA_ENCRYPTION_KEY is missing or invalid.
+ * NEVER uses Supabase service-role key, anon key, JWT secret, or passwords as fallback.
+ */
+function getUserEncryptionKey(): Buffer {
+  return parse256BitUserKey(process.env.USER_2FA_ENCRYPTION_KEY, 'USER_2FA_ENCRYPTION_KEY');
+}
+
+function getUserDecryptionKeys(): Buffer[] {
+  const keys: Buffer[] = [getUserEncryptionKey()];
+  const previousRaw = process.env.USER_2FA_ENCRYPTION_KEY_PREVIOUS?.trim();
+  if (previousRaw) {
+    for (const part of previousRaw.split(',').map((s) => s.trim()).filter(Boolean)) {
+      keys.push(parse256BitUserKey(part, 'USER_2FA_ENCRYPTION_KEY_PREVIOUS'));
+    }
+  }
+  return keys;
+}
+
+function isBoundedCiphertextHex(value: string): boolean {
+  // TOTP inputs are limited to 128 Base32 characters plus up to six padding
+  // characters, so AES-GCM ciphertext is at most 134 bytes / 268 hex chars.
+  if (value.length === 0 || value.length > 268 || value.length % 2 !== 0) return false;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    const isDigit = code >= 48 && code <= 57;
+    const isLowerHex = code >= 97 && code <= 102;
+    const isUpperHex = code >= 65 && code <= 70;
+    if (!isDigit && !isLowerHex && !isUpperHex) return false;
+  }
+  return true;
 }
 
 /**
@@ -55,7 +80,7 @@ export function isEncryptedUserTOTPSecret(secret: string | null | undefined): bo
     && parts[1] === 'enc'
     && /^[0-9a-f]{24}$/i.test(parts[2])
     && /^[0-9a-f]{32}$/i.test(parts[3])
-    && /^(?:[0-9a-f]{2})+$/i.test(parts[4]);
+    && isBoundedCiphertextHex(parts[4]);
 }
 
 /**
@@ -105,22 +130,29 @@ export function decryptUserTOTPSecret(encryptedOrPlainSecret: string | null | un
   try {
     const parts = cleanStr.split(':');
     if (parts.length !== 5 || parts[0] !== 'v1' || parts[1] !== 'enc') {
-      return cleanStr;
+      return '';
     }
 
     const iv = Buffer.from(parts[2], 'hex');
     const authTag = Buffer.from(parts[3], 'hex');
     const ciphertext = parts[4];
 
-    const key = getUserEncryptionKey();
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-    decipher.setAuthTag(authTag);
+    for (const key of getUserDecryptionKeys()) {
+      try {
+        const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+        decipher.setAuthTag(authTag);
 
-    let decrypted = decipher.update(ciphertext, 'hex', 'utf8');
-    decrypted += decipher.final('utf8');
+        let decrypted = decipher.update(ciphertext, 'hex', 'utf8');
+        decrypted += decipher.final('utf8');
 
-    if (!/^[A-Z2-7]{16,128}={0,6}$/i.test(decrypted)) return '';
-    return decrypted.toUpperCase();
+        if (/^[A-Z2-7]{16,128}={0,6}$/i.test(decrypted)) {
+          return decrypted.toUpperCase();
+        }
+      } catch {
+        // Try previous rotated key if configured; never log decrypted material.
+      }
+    }
+    return '';
   } catch {
     // Never log decrypted material or low-level crypto errors.
     return '';

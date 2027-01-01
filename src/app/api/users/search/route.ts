@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +12,14 @@ export async function GET(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'users:search',
+      userId: user.id,
+      maxRequests: 60,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     const { searchParams } = new URL(req.url);
     const query = (searchParams.get('q') || '').trim().replace(/^@/, '').slice(0, 64);

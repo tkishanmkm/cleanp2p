@@ -8,6 +8,10 @@ export interface VerifiedUtxoOutput {
   confirmations: number;
   blockHeight: number | null;
   blockHash: string;
+  fromAddresses: string[];
+  toAddresses: string[];
+  participantAddresses: string[];
+  participantCoverageComplete: true;
 }
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
@@ -64,8 +68,30 @@ export async function verifyUtxoDepositOutput(
       !/^[a-fA-F0-9]{64}$/.test(tx.status.block_hash)) return null;
 
   const output = tx.vout.at(outputIndex);
+  const inputs = Array.isArray(tx.vin) ? tx.vin : [];
+  if (inputs.length === 0 || inputs.length > 100 || inputs.some((input: any) =>
+    typeof input?.prevout?.scriptpubkey_address !== 'string' || !input.prevout.scriptpubkey_address.trim()
+  )) return null;
+  const fromAddresses: string[] = Array.from(new Set<string>(inputs.map((input: any) =>
+    String(input.prevout.scriptpubkey_address).trim()
+  )));
+  if (fromAddresses.length === 0 || fromAddresses.length > 100) return null;
   if (!output || output.scriptpubkey_address !== address ||
       !Number.isSafeInteger(output.value) || output.value <= 0) return null;
+
+  // KYT must cover every spend input and every value-bearing output, not only
+  // the deposit output selected for credit. Unattributed outputs fail closed.
+  const valueOutputs = tx.vout.filter((candidate: any) =>
+    Number.isSafeInteger(candidate?.value) && candidate.value > 0
+  );
+  if (valueOutputs.length === 0 || valueOutputs.length > 100 || valueOutputs.some((candidate: any) =>
+    typeof candidate.scriptpubkey_address !== 'string' || !candidate.scriptpubkey_address.trim()
+  )) return null;
+  const toAddresses: string[] = Array.from(new Set<string>(valueOutputs.map((candidate: any) =>
+    String(candidate.scriptpubkey_address).trim()
+  )));
+  const participantAddresses = Array.from(new Set([...fromAddresses, ...toAddresses]));
+  if (toAddresses.length === 0 || participantAddresses.length > 100) return null;
 
   // A confirmed transaction may still refer to an orphaned block after a
   // reorganization. Compare its reported block hash with the active-chain hash
@@ -101,5 +127,9 @@ export async function verifyUtxoDepositOutput(
     confirmations,
     blockHeight: tx.status.block_height,
     blockHash: tx.status.block_hash,
+    fromAddresses,
+    toAddresses,
+    participantAddresses,
+    participantCoverageComplete: true,
   };
 }

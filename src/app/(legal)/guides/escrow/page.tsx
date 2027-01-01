@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowLeft, Lock, ShieldCheck, Clock, CheckCircle2, AlertTriangle, Layers } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LocalizedText } from '@/components/i18n/localized-text';
+import { CoreGuideSafetyFooter } from '@/components/guides/CoreGuideSafetyFooter';
 
 export const metadata = {
   title: 'Understanding Escrow | Guides',
@@ -105,6 +106,8 @@ export default function EscrowGuidePage() {
               {<LocalizedText value={"\r\n              Read Next: Dispute Resolution →\r\n            "} />}</Button>
           </Link>
         </div>
+
+        <CoreGuideSafetyFooter />
       </div>
     </div>
   );

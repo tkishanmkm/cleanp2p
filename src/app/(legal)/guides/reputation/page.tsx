@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowLeft, Star, Award, TrendingUp, ThumbsUp, ShieldCheck, Zap, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LocalizedText } from '@/components/i18n/localized-text';
+import { CoreGuideSafetyFooter } from '@/components/guides/CoreGuideSafetyFooter';
 
 export const metadata = {
   title: 'Building Your Reputation | Guides',
@@ -119,6 +120,8 @@ export default function ReputationGuidePage() {
               {<LocalizedText value={"\r\n              Create Your First Ad →\r\n            "} />}</Button>
           </Link>
         </div>
+
+        <CoreGuideSafetyFooter />
       </div>
     </div>
   );

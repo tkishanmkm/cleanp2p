@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
 import { hashSecurityAnswer, verifySecurityAnswer } from '@/lib/security-answer';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { escapePostgresLikePattern } from '@/lib/security/safe-url';
 import { getURL } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -58,6 +60,13 @@ function getTrustedRecoveryOrigin(): string {
 
 export async function POST(req: Request) {
   try {
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'auth:forgot_password',
+      maxRequests: 10,
+      windowSeconds: 900,
+    });
+    if (rateLimited) return rateLimited;
+
     const contentLength = Number(req.headers.get('content-length') || 0);
     if (Number.isFinite(contentLength) && contentLength > MAX_RECOVERY_BODY_BYTES) {
       return NextResponse.json({ error: 'Request body is too large.' }, { status: 413 });
@@ -106,8 +115,8 @@ export async function POST(req: Request) {
       .limit(2);
 
     const { data: matchingProfiles, error: profileError } = isEmail
-      ? await profileQuery.ilike('email', cleanIdentifier)
-      : await profileQuery.ilike('username', cleanIdentifier);
+      ? await profileQuery.ilike('email', escapePostgresLikePattern(cleanIdentifier))
+      : await profileQuery.ilike('username', escapePostgresLikePattern(cleanIdentifier));
 
     if (profileError) {
       console.error('[PASSWORD RECOVERY] Profile lookup failed', { code: profileError.code || null });

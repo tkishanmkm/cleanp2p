@@ -1,17 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { runDepositIngestion } from '@/jobs/depositIngestion';
 import { verifyWorkerAuth } from '@/lib/security/worker-auth';
+import { resolveWorkerFeatureFlags } from '@/jobs/worker-config';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
 function isAuthorized(req: NextRequest): boolean {
   const result = verifyWorkerAuth(req, {
-    allowedSecrets: [
-      process.env.CRON_SECRET_KEY,
-      process.env.CRON_SECRET,
-      process.env.DEPOSIT_WORKER_SECRET,
-    ],
+    allowedSecrets: [process.env.DEPOSIT_WORKER_SECRET],
     customHeaderNames: ['x-service-key', 'x-worker-secret'],
   });
 
@@ -24,6 +21,17 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized request' },
         { status: 401, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
+    }
+
+    if (!resolveWorkerFeatureFlags(process.env).depositIngestion) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'DEPOSIT_INGESTION_DISABLED',
+          error: 'Deposit candidate ingestion is disabled until explicitly enabled.',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
       );
     }
 

@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { QRCodeSVG } from 'qrcode.react';
+import { SupabaseMfaManager } from '@/components/auth/supabase-mfa-manager';
 import {
   Shield,
   ShieldCheck,
@@ -523,6 +524,9 @@ export function AdminSecurityClient() {
                     {<LocalizedText value={"Disable 2FA"} />}</Button>
                 </>
               )}
+            </div>
+            <div className="pt-2">
+              <SupabaseMfaManager compact />
             </div>
           </CardContent>
         </Card>

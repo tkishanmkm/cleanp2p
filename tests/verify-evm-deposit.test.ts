@@ -39,6 +39,8 @@ const base = {
 test('verifies exact ERC20 transfer recipient, contract, amount and log index', () => {
   assert.deepEqual(verifyEvmDepositEvidence(base), {
     confirmations: 12, blockNumber: 100, blockHash, fromAddress: sender,
+    fromAddresses: [sender], toAddresses: [destination],
+    participantAddresses: [sender, destination], participantCoverageComplete: true,
   });
 });
 
@@ -110,7 +112,7 @@ test('native ETH deposits require exact recipient and wei amount', () => {
   const eth = {
     network: 'ETH' as const, chainId: 1n, txHash, destinationAddress: destination,
     expectedAmount: '0.25', outputIndex: 0,
-    transaction: { hash: txHash, from: sender, to: destination, value: ethers.parseEther('0.25'), blockNumber: 100, blockHash },
+    transaction: { hash: txHash, from: sender, to: destination, value: ethers.parseEther('0.25'), data: '0x', blockNumber: 100, blockHash },
     receipt: { hash: txHash, status: 1, blockNumber: 100, blockHash, logs: [] },
     currentBlock: 100,
     canonicalBlockHash: blockHash,

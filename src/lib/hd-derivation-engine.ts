@@ -18,6 +18,7 @@ import { networks } from 'bitcoinjs-lib';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseServiceClient } from '@/lib/supabase/service-role';
 import { resolvePublicXpubDerivationMode } from '@/lib/crypto/public-xpub-mode';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 // ============================================================================
 // Network Definitions (Mainnet)
@@ -223,7 +224,10 @@ function getConfiguredDepositAccountXpubs(): DepositAccountXpubs {
 export function isDepositAddressProvisioningEnabled(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): boolean {
-  return env.WAYONES_ENABLE_DEPOSIT_ADDRESS_PROVISIONING?.trim().toLowerCase() === 'true';
+  return (
+    isProductionFundsMovementReleased(env) &&
+    env.WAYONES_ENABLE_DEPOSIT_ADDRESS_PROVISIONING?.trim().toLowerCase() === 'true'
+  );
 }
 
 function fingerprintAccountNode(account: HDKey): string {

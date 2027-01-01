@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
-import { uploadToB2, deleteFromB2, isB2Configured } from '@/lib/b2';
+import { uploadToB2, deleteFromB2, isB2Configured, validateTradeAttachmentBytes, detectSafeRasterImageMime } from '@/lib/b2';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { randomUUID } from 'node:crypto';
 
 async function getSharpInstance() {
   try {
@@ -65,6 +67,14 @@ export async function POST(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'upload:trade_media',
+      userId: user.id,
+      maxRequests: 20,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
     const userId = user.id;
 
     // Verify participant in trades or p2p_trades
@@ -118,14 +128,42 @@ export async function POST(
       trade = data;
     }
 
-    const { data: profile } = await adminSupabase
+    const { data: profile, error: profileError } = await adminSupabase
       .from('profiles')
-      .select('role')
+      .select('role, status, account_status, is_banned, is_suspended, is_restricted, is_on_hold, is_emergency_frozen, is_minor_restricted')
       .eq('id', userId)
       .maybeSingle();
-    const isAdmin = profile?.role === 'admin' || profile?.role === 'moderator';
+    if (profileError || !profile) {
+      return NextResponse.json({ error: 'Unable to verify trade upload permissions.' }, { status: 503 });
+    }
 
-    if (!trade || (!isAdmin && trade.buyer_id !== userId && trade.seller_id !== userId)) {
+    const accountStatus = String(profile.account_status || '').toLowerCase();
+    const elevatedAccountBlocked =
+      profile.is_banned === true ||
+      profile.is_suspended === true ||
+      profile.is_restricted === true ||
+      profile.is_on_hold === true ||
+      profile.is_emergency_frozen === true ||
+      profile.is_minor_restricted === true ||
+      String(profile.status || '').toLowerCase() !== 'active' ||
+      ['banned', 'suspended', 'restricted', 'frozen', 'blocked', 'inactive', 'deleted', 'closed', 'on_hold', 'hold', 'deletion_pending'].includes(accountStatus);
+
+    let isElevatedAdmin = false;
+    if (!elevatedAccountBlocked && profile.role === 'moderator') {
+      isElevatedAdmin = true;
+    } else if (!elevatedAccountBlocked && profile.role === 'admin') {
+      const { data: verification, error: verificationError } = await adminSupabase.rpc(
+        'verify_admin_login',
+        { user_uuid: userId },
+      );
+      if (verificationError) {
+        return NextResponse.json({ error: 'Unable to verify administrator attachment access.' }, { status: 503 });
+      }
+      const verified = Array.isArray(verification) ? verification[0] : null;
+      isElevatedAdmin = verified?.is_valid === true && verified?.suspended_val !== true;
+    }
+
+    if (!trade || (!isElevatedAdmin && trade.buyer_id !== userId && trade.seller_id !== userId)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
@@ -213,7 +251,7 @@ export async function POST(
           uploaded_by: userId,
           file_type: 'document',
           file_name: 'External Cloud Link',
-          object_key: `external-${Date.now()}`,
+          object_key: `external-${randomUUID()}`,
           file_size: 0,
           mime_type: 'text/html',
           is_external_link: true,
@@ -262,8 +300,11 @@ export async function POST(
     if (!file) {
       return NextResponse.json({ error: 'A file or supported cloud-storage link is required.' }, { status: 400 });
     }
+    if (file.size <= 0) {
+      return NextResponse.json({ error: 'Empty files are not accepted.' }, { status: 400 });
+    }
 
-    // Classify file type
+    // Classify file type; binary signature validation below is authoritative.
     let fileType: 'image' | 'document' | 'video';
     if (file.type.startsWith('image/')) fileType = 'image';
     else if (file.type.startsWith('video/')) fileType = 'video';
@@ -309,48 +350,74 @@ export async function POST(
       }
     }
 
-    const safeFileName = file.name.replace(/[\\r\\n\\0]/g, '_').slice(0, 180) || 'trade-attachment';
+    const safeFileName = file.name.replace(/[\r\n\0]/g, '_').slice(0, 180) || 'trade-attachment';
     const candidateExtension = safeFileName.split('.').pop()?.toLowerCase() || 'bin';
     let fileExt = /^[a-z0-9]{1,10}$/.test(candidateExtension) ? candidateExtension : 'bin';
     let mimeType = String(file.type || 'application/octet-stream').slice(0, 128);
 
     const arrayBuffer = await file.arrayBuffer();
     let uploadBuffer = Buffer.from(arrayBuffer);
+    const validatedAttachment = validateTradeAttachmentBytes(uploadBuffer, mimeType, safeFileName);
+    if (!validatedAttachment) {
+      return NextResponse.json(
+        { error: 'Unsupported attachment. Use a valid JPEG, PNG, WebP, GIF, MP4, WebM, PDF, DOC, or DOCX file.' },
+        { status: 415 },
+      );
+    }
+    fileType = validatedAttachment.mediaType;
+    mimeType = validatedAttachment.contentType;
+    fileExt = validatedAttachment.extension;
 
-    // Watermark processing for images
-    if (fileType === 'image') {
+    // Raster evidence is decoded and re-encoded before storage. Animated GIFs
+    // are preserved by signature and served only through the authenticated proxy.
+    if (fileType === 'image' && mimeType !== 'image/gif') {
+      const detectedMime = detectSafeRasterImageMime(uploadBuffer);
+      if (!detectedMime || detectedMime !== mimeType) {
+        return NextResponse.json({ error: 'Image signature validation failed.' }, { status: 415 });
+      }
+      const sharp = await getSharpInstance();
+      if (!sharp) {
+        return NextResponse.json({ error: 'Secure image processing is temporarily unavailable.' }, { status: 503 });
+      }
+
+      const timestamp = new Date().toISOString();
+      const watermarkSvg = `
+        <svg width="800" height="160" xmlns="http://www.w3.org/2000/svg">
+          <style>
+            .title { fill: rgba(239, 68, 68, 0.9); font-size: 24px; font-weight: bold; font-family: sans-serif; }
+            .sub { fill: rgba(255, 255, 255, 0.9); font-size: 16px; font-family: sans-serif; }
+          </style>
+          <rect width="100%" height="100%" fill="rgba(0,0,0,0.5)" rx="6" />
+          <text x="20" y="45" class="title">Wayones TRADE PROOF</text>
+          <text x="20" y="85" class="sub">Trade ID: ${actualTradeId}</text>
+          <text x="20" y="120" class="sub">Time: ${timestamp}</text>
+        </svg>
+      `;
+
       try {
-        const timestamp = new Date().toISOString();
-        const watermarkSvg = `
-          <svg width="800" height="160" xmlns="http://www.w3.org/2000/svg">
-            <style>
-              .title { fill: rgba(239, 68, 68, 0.9); font-size: 24px; font-weight: bold; font-family: sans-serif; }
-              .sub { fill: rgba(255, 255, 255, 0.9); font-size: 16px; font-family: sans-serif; }
-            </style>
-            <rect width="100%" height="100%" fill="rgba(0,0,0,0.5)" rx="6" />
-            <text x="20" y="45" class="title">Wayones TRADE PROOF</text>
-            <text x="20" y="85" class="sub">Trade ID: ${tradeId}</text>
-            <text x="20" y="120" class="sub">Time: ${timestamp}</text>
-          </svg>
-        `;
-
-        const sharp = await getSharpInstance();
-        if (sharp) {
-          uploadBuffer = await sharp(uploadBuffer)
+        const image = sharp(uploadBuffer, { limitInputPixels: 40_000_000, failOn: 'error' });
+        const metadata = await image.metadata();
+        const expectedFormat = mimeType === 'image/jpeg' ? 'jpeg' : mimeType.slice('image/'.length);
+        if (metadata.format !== expectedFormat || !metadata.width || !metadata.height) {
+          return NextResponse.json({ error: 'Image decoder rejected the uploaded evidence.' }, { status: 415 });
+        }
+        if ((metadata.pages || 1) > 1) {
+          // Preserve animation; the binary signature is already verified.
+        } else {
+          uploadBuffer = await image
             .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
             .composite([{ input: Buffer.from(watermarkSvg), gravity: 'southeast' }])
             .jpeg({ quality: 88 })
             .toBuffer();
-
           fileExt = 'jpg';
           mimeType = 'image/jpeg';
         }
-      } catch (watermarkErr) {
-        console.warn('Watermark processing bypassed:', watermarkErr);
+      } catch {
+        return NextResponse.json({ error: 'Image could not be decoded safely.' }, { status: 415 });
       }
     }
 
-    const objectKey = `trades/${actualTradeId}/${fileType}s/proof_${Date.now()}.${fileExt}`;
+    const objectKey = `trades/${actualTradeId}/${fileType}s/proof_${randomUUID()}.${fileExt}`;
 
     // Trade evidence must be served through the authenticated proxy, never a public bucket URL.
     if (!isB2Configured()) {
@@ -397,7 +464,7 @@ export async function POST(
       media_type: fileType,
       file_name: safeFileName,
       file_size: uploadBuffer.length,
-      is_moderator: false,
+      is_moderator: isElevatedAdmin,
       visibility: 'participants',
     });
     if (chatError) {
@@ -429,6 +496,6 @@ export async function POST(
     });
   } catch (err: any) {
     console.error('Error handling trade file upload:', err);
-    return NextResponse.json({ error: err.message || 'Failed to upload trade file' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to upload trade file.' }, { status: 500 });
   }
 }

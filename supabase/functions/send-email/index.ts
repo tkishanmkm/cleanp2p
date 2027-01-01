@@ -72,17 +72,27 @@ interface EmailPayload {
   subject: string;
   html: string;
   text?: string;
+  replyTo?: string;
+}
+
+function hasHeaderControlChars(value: string): boolean {
+  return /[\r\n\u0000]/.test(value);
 }
 
 function isValidEmail(email: string): boolean {
   if (!email || typeof email !== "string") return false;
+  if (hasHeaderControlChars(email)) return false;
   const trimmed = email.trim();
   if (trimmed.length > 320) return false;
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   return emailRegex.test(trimmed);
 }
 
-Deno.serve(async (req: Request) => {
+export async function handleSendEmailRequest(
+  req: Request,
+  envGet: (name: string) => string | undefined = (name) => Deno.env.get(name),
+  createTransport: typeof nodemailer.createTransport = nodemailer.createTransport,
+): Promise<Response> {
   // This function is server-to-server only. Do not grant browser CORS access.
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: jsonHeaders });
@@ -115,7 +125,7 @@ Deno.serve(async (req: Request) => {
       providedSecret = authHeader.substring(7).trim();
     }
 
-    const expectedSecret = Deno.env.get("EMAIL_FUNCTION_AUTH_SECRET")?.trim();
+    const expectedSecret = envGet("EMAIL_FUNCTION_AUTH_SECRET")?.trim();
 
     const isAuthorized = await secretsMatch(providedSecret, expectedSecret || "");
 
@@ -127,11 +137,11 @@ Deno.serve(async (req: Request) => {
     }
 
     // 2. Strict Environment Secrets Validation (Zero defaults allowed)
-    const smtpHost = Deno.env.get("SMTP_HOST")?.trim();
-    const smtpPortRaw = Deno.env.get("SMTP_PORT")?.trim();
-    const smtpUser = Deno.env.get("SMTP_USER")?.trim();
-    const smtpPassword = Deno.env.get("SMTP_PASSWORD")?.trim();
-    const smtpFrom = Deno.env.get("SMTP_FROM")?.trim();
+    const smtpHost = envGet("SMTP_HOST")?.trim();
+    const smtpPortRaw = envGet("SMTP_PORT")?.trim();
+    const smtpUser = envGet("SMTP_USER")?.trim();
+    const smtpPassword = envGet("SMTP_PASSWORD")?.trim();
+    const smtpFrom = envGet("SMTP_FROM")?.trim();
 
     if (!smtpHost || !smtpPortRaw || !smtpUser || !smtpPassword || !smtpFrom) {
       console.error("[send-email] Server Configuration Error: One or more required SMTP environment secrets are missing.");
@@ -152,6 +162,27 @@ Deno.serve(async (req: Request) => {
           success: false,
           error: "Server configuration error: Invalid SMTP port configuration.",
         }),
+        { status: 500, headers: jsonHeaders }
+      );
+    }
+
+    // Supabase Edge Functions block outbound SMTP ports 25 and 587.
+    // Hostinger's implicit-TLS port 465 is the supported production route here.
+    if (smtpPort !== 465) {
+      console.error("[send-email] Server Configuration Error: SMTP_PORT must be 465 on Supabase Edge Functions.");
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: "Server configuration error: SMTP_PORT must be 465.",
+        }),
+        { status: 500, headers: jsonHeaders }
+      );
+    }
+
+    if (smtpFrom.toLowerCase() !== "noreply@wayones.com") {
+      console.error("[send-email] SMTP_FROM must be the verified Wayones noreply sender.");
+      return new Response(
+        JSON.stringify({ success: false, error: "The configured sender address is not approved." }),
         { status: 500, headers: jsonHeaders }
       );
     }
@@ -198,7 +229,7 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const { to, subject, html, text } = body;
+    const { to, subject, html, text, replyTo } = body;
 
     if (typeof to !== "string" || !isValidEmail(to)) {
       return new Response(
@@ -210,11 +241,27 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    if (!subject || typeof subject !== "string" || !subject.trim() || subject.trim().length > 200) {
+    if (
+      !subject ||
+      typeof subject !== "string" ||
+      hasHeaderControlChars(subject) ||
+      !subject.trim() ||
+      subject.trim().length > 200
+    ) {
       return new Response(
         JSON.stringify({
           success: false,
-          error: "Invalid or missing 'subject'. Subject must be a non-empty string under 200 characters.",
+          error: "Invalid or missing 'subject'. Subject must be a single-line non-empty string under 200 characters.",
+        }),
+        { status: 400, headers: jsonHeaders }
+      );
+    }
+
+    if (replyTo !== undefined && (typeof replyTo !== "string" || !isValidEmail(replyTo))) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: "Invalid 'replyTo' email address.",
         }),
         { status: 400, headers: jsonHeaders }
       );
@@ -237,13 +284,11 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // 4. Configure Secure Hostinger SMTP Transporter
-    const isSecure = smtpPort === 465;
-
-    const transporter = nodemailer.createTransport({
+    // 4. Configure Secure Hostinger SMTP Transporter (implicit-TLS port 465)
+    const transporter = createTransport({
       host: smtpHost,
       port: smtpPort,
-      secure: isSecure,
+      secure: true,
       auth: {
         user: smtpUser,
         pass: smtpPassword,
@@ -251,8 +296,6 @@ Deno.serve(async (req: Request) => {
       tls: {
         rejectUnauthorized: true,
       },
-      // Require STARTTLS on non-implicit-TLS SMTP ports to prevent downgrade.
-      requireTLS: !isSecure,
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 20_000,
@@ -264,6 +307,7 @@ Deno.serve(async (req: Request) => {
       to: to.trim(),
       subject: subject.trim(),
       html: html,
+      ...(replyTo && typeof replyTo === "string" ? { replyTo: replyTo.trim() } : {}),
       ...(text && typeof text === "string" ? { text: text.trim() } : {}),
     });
 
@@ -277,9 +321,10 @@ Deno.serve(async (req: Request) => {
       }),
       { status: 200, headers: jsonHeaders }
     );
-  } catch (err: any) {
+  } catch (err: unknown) {
     // 6. Safe Error Handling — do not log provider diagnostics or recipient data.
-    const errorCode = typeof err?.code === "string" ? err.code.slice(0, 40) : "unknown";
+    const maybeErr = err as { code?: unknown } | null;
+    const errorCode = typeof maybeErr?.code === "string" ? maybeErr.code.slice(0, 40) : "unknown";
     console.error("[send-email] SMTP dispatch failed (code):", errorCode);
 
     return new Response(
@@ -290,4 +335,8 @@ Deno.serve(async (req: Request) => {
       { status: 500, headers: jsonHeaders }
     );
   }
-});
+}
+
+if (import.meta.main) {
+  Deno.serve((req: Request) => handleSendEmailRequest(req));
+}

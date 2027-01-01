@@ -16,7 +16,13 @@ const base = {
 };
 
 test('verifies exact TRC20 contract, destination, amount, event index and block', () => {
-  assert.deepEqual(verifyTronTransferEvent(base), { fromAddress: 'TFromAddress' });
+  assert.deepEqual(verifyTronTransferEvent(base), {
+    fromAddress: 'TFromAddress',
+    fromAddresses: ['TFromAddress'],
+    toAddresses: [destinationAddress],
+    participantAddresses: ['TFromAddress', destinationAddress],
+    participantCoverageComplete: true,
+  });
 });
 
 test('rejects mismatched or ambiguous TRC20 events', () => {
@@ -47,5 +53,11 @@ test('requires canonical integer event indexes, block heights and decimal raw un
   assert.equal(verifyTronTransferEvent({ ...base, expectedAmount: '0' }), null);
   assert.deepEqual(verifyTronTransferEvent({
     ...base, events: { data: [{ ...event, event_index: '2', block_number: '500' }] },
-  }), { fromAddress: 'TFromAddress' });
+  }), {
+    fromAddress: 'TFromAddress',
+    fromAddresses: ['TFromAddress'],
+    toAddresses: [destinationAddress],
+    participantAddresses: ['TFromAddress', destinationAddress],
+    participantCoverageComplete: true,
+  });
 });

@@ -28,7 +28,7 @@ export function PriceProvider({ children }: { children: ReactNode }) {
     isFetchingRef.current = true;
 
     try {
-      const newPrices: Partial<Record<CryptoCurrency, number>> = {};
+      const newPrices: Partial<Record<CryptoCurrency, number>> = { USDT: 1.0 };
       let newFiatRates: Record<string, number> | null = null;
 
       // 1. Primary fetch: Internal P2P market prices endpoint with timeout
@@ -73,14 +73,14 @@ export function PriceProvider({ children }: { children: ReactNode }) {
         // Internal endpoint unreachable
       }
 
-      // 2. Indicative display fallback only: ignore stale database rows above.
+      // 2. Indicative display fallback only: fill missing platform assets.
       // Ad creation and trade execution must continue using authoritative server/DB prices.
-      if (Object.keys(newPrices).length === 0) {
+      if (['BTC', 'ETH', 'LTC'].some((asset) => !newPrices[asset as CryptoCurrency])) {
         try {
           const controller = new AbortController();
           const timeoutId = setTimeout(() => controller.abort(), 4000);
           const binanceRes = await fetch(
-            'https://api.binance.com/api/v3/ticker/price?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22LTCUSDT%22,%22BNBUSDT%22,%22TRXUSDT%22%5D',
+            'https://api.binance.com/api/v3/ticker/price?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22LTCUSDT%22%5D',
             { cache: 'no-store', signal: controller.signal }
           );
           clearTimeout(timeoutId);
@@ -89,10 +89,17 @@ export function PriceProvider({ children }: { children: ReactNode }) {
             const list = await binanceRes.json();
             if (Array.isArray(list)) {
               list.forEach((item: { symbol: string; price: string }) => {
-                const sym = item.symbol.replace('USDT', '') as CryptoCurrency;
-                const p = parseFloat(item.price);
-                if (!isNaN(p) && p > 0) {
-                  newPrices[sym] = p;
+                const sym = item.symbol.endsWith('USDT')
+                  ? item.symbol.slice(0, -4)
+                  : '';
+                const p = Number(item.price);
+                if (
+                  ['BTC', 'ETH', 'LTC'].includes(sym) &&
+                  Number.isFinite(p) &&
+                  p > 0 &&
+                  p < 1_000_000_000_000
+                ) {
+                  newPrices[sym as CryptoCurrency] = p;
                 }
               });
               newPrices.USDT = 1.0;
@@ -103,14 +110,9 @@ export function PriceProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // 3. Update crypto prices if any were fetched
-      if (Object.keys(newPrices).length > 0) {
-        setPrices((prev) => ({
-          ...prev,
-          ...newPrices,
-          USDT: newPrices.USDT || 1.0,
-        }));
-      }
+      // Replace the snapshot rather than retaining stale values from a prior refresh.
+      // Missing quotes stay unavailable instead of being presented as current market prices.
+      setPrices(newPrices);
 
       // 4. Live fiat exchange rates fetch from live exchange rate provider
       try {

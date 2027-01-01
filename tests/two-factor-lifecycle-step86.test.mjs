@@ -121,10 +121,18 @@ test('persistent user/admin rate limits fail closed and reserve attempts atomica
 test('user/admin TOTP encryption keys are separate 256-bit keys with AES-GCM and HKDF purpose separation', () => {
   assert.match(userCrypto, /USER_2FA_ENCRYPTION_KEY/);
   assert.match(userCrypto, /keyBuffer\.length !== 32/);
+  assert.match(userCrypto, /cleanKey\.length === 44/);
+  assert.match(userCrypto, /keyBuffer\.toString\('base64'\) !== cleanKey/);
+  assert.match(userCrypto, /isBoundedCiphertextHex/);
+  assert.doesNotMatch(userCrypto, /\(\?:\[A-Za-z0-9\+\/\]\{4\}\)\*/);
   assert.match(userCrypto, /createCipheriv\('aes-256-gcm'/);
   assert.match(userCrypto, /createDecipheriv\('aes-256-gcm'/);
   assert.match(adminCrypto, /ADMIN_2FA_ENCRYPTION_KEY/);
   assert.match(adminCrypto, /keyBuffer\.length !== 32/);
+  assert.match(adminCrypto, /cleanKey\.length === 44/);
+  assert.match(adminCrypto, /keyBuffer\.toString\('base64'\) !== cleanKey/);
+  assert.match(adminCrypto, /isBoundedCiphertextHex/);
+  assert.doesNotMatch(adminCrypto, /\(\?:\[A-Za-z0-9\+\/\]\{4\}\)\*/);
   assert.match(adminCrypto, /createCipheriv\('aes-256-gcm'/);
   assert.match(adminCrypto, /createDecipheriv\('aes-256-gcm'/);
   assert.match(userCrypto, /PAXONES_USER_2FA_RECOVERY_HMAC_V1/);
@@ -143,4 +151,7 @@ test('Node and Edge session validators share key names, expiry bounds, signature
   assert.match(edgeSession, /PAXONES_ADMIN_2FA_SESSION_HMAC_V1/);
   assert.match(edgeSession, /PAXONES_USER_2FA_SESSION_HMAC_V1/);
   assert.match(edgeSession, /currentSecurityVersion/);
+  assert.match(edgeSession, /cleanKey\.length !== 44/);
+  assert.match(edgeSession, /binary\.length !== 32 \\|\\| btoa\(binary\) !== cleanKey/);
+  assert.doesNotMatch(edgeSession, /\(\?:\[A-Za-z0-9\+\/\]\{4\}\)\*/);
 });

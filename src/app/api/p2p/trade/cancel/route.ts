@@ -1,5 +1,9 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { createClient, getSupabaseAdminClient } from '@/utils/supabase/server';
 import { NextResponse } from 'next/server';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { recordP2PCancellationAttribution } from '@/lib/p2p-safety/p2p-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +23,13 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+    const rateLimited = await enforceApiRateLimit(request, {
+      scope: 'p2p:trade_actions',
+      userId: user.id,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
     // Administrator settlement belongs to the dedicated admin workflow. This route
     // must never let admin metadata widen participant cancellation privileges.
     if (user.app_metadata?.role === 'admin' || user.user_metadata?.role === 'admin') {
@@ -26,7 +37,11 @@ export async function POST(request: Request) {
     }
 
     // 2. Parse and validate payload before invoking the canonical RPC.
-    const body = await request.json().catch(() => null);
+    const boundedJsonBody = await readBoundedJsonObject(request, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json(
         { success: false, error: 'Invalid JSON request body.' },
@@ -74,6 +89,17 @@ export async function POST(request: Request) {
 
     // Use the service-role RPC only after this route has verified the caller is a participant.
     // The RPC remains authoritative for atomic accounting and state transitions.
+    if (!isProductionFundsMovementReleased()) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+          error: 'P2P escrow reservation and settlement are disabled until production custody and on-chain screening are independently released.',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
+    }
+
     const adminClient = getSupabaseAdminClient();
     const { data, error } = await adminClient.rpc('cancel_p2p_trade', {
       p_trade_id: trade.id,
@@ -88,6 +114,14 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+
+    await recordP2PCancellationAttribution(adminClient, {
+      tradeId: trade.id,
+      buyerId: trade.buyer_id,
+      sellerId: trade.seller_id,
+      callerId: user.id,
+      reason,
+    });
 
     return NextResponse.json({ success: true, result: data });
   } catch {

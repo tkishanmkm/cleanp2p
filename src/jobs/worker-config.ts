@@ -1,3 +1,5 @@
+import { isProductionCapabilityReleased, isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+
 export interface WorkerFeatureFlags {
   depositIngestion: boolean;
   depositConfirmations: boolean;
@@ -17,6 +19,7 @@ function explicitlyEnabled(env: WorkerEnvironment, key: string): boolean {
   return env[key]?.trim().toLowerCase() === 'true';
 }
 
+
 /**
  * Every daemon capability defaults OFF. Financial side effects need both an
  * operational enable flag and a separately named approval flag; a generic
@@ -27,18 +30,22 @@ export function resolveWorkerFeatureFlags(env: WorkerEnvironment): WorkerFeature
     depositIngestion: explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_DEPOSIT_INGESTION'),
     depositConfirmations:
       explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_DEPOSIT_CONFIRMATIONS') &&
-      explicitlyEnabled(env, 'WAYONES_WORKER_DEPOSIT_CREDIT_APPROVED'),
+      explicitlyEnabled(env, 'WAYONES_WORKER_DEPOSIT_CREDIT_APPROVED') &&
+      isProductionCapabilityReleased('onchainScreening', env),
     withdrawal:
       explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_WITHDRAWAL') &&
       explicitlyEnabled(env, 'WAYONES_WORKER_WITHDRAWAL_BROADCAST_APPROVED') &&
-      explicitlyEnabled(env, 'WAYONES_WORKER_WITHDRAWAL_SETTLEMENT_APPROVED'),
+      explicitlyEnabled(env, 'WAYONES_WORKER_WITHDRAWAL_SETTLEMENT_APPROVED') &&
+      isProductionFundsMovementReleased(env),
     hotWalletMonitor: explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_HOT_WALLET_MONITOR'),
     p2pExpiry:
       explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_P2P_EXPIRY') &&
-      explicitlyEnabled(env, 'WAYONES_WORKER_P2P_SETTLEMENT_APPROVED'),
+      explicitlyEnabled(env, 'WAYONES_WORKER_P2P_SETTLEMENT_APPROVED') &&
+      isProductionFundsMovementReleased(env),
     depositSweeper:
       explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_DEPOSIT_SWEEPER') &&
-      explicitlyEnabled(env, 'WAYONES_WORKER_SWEEP_BROADCAST_APPROVED'),
+      explicitlyEnabled(env, 'WAYONES_WORKER_SWEEP_BROADCAST_APPROVED') &&
+      isProductionFundsMovementReleased(env),
     marketPrices: explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_MARKET_PRICES'),
     ledgerReconciliation: explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_LEDGER_RECONCILIATION'),
     depositIntegrityMonitor: explicitlyEnabled(env, 'WAYONES_WORKER_ENABLE_DEPOSIT_INTEGRITY'),

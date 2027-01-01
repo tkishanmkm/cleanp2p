@@ -1,48 +1,47 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { hasCompletedFirstLoginSetup } from '@/lib/legal-versions';
+import { getURL } from '@/lib/utils';
+import { safeErrorLabel } from '@/lib/security/safe-log';
+import { safeInternalRedirectTarget } from '@/lib/security/safe-internal-redirect';
 
 export const dynamic = 'force-dynamic';
 
 function getSafeNextPath(value: string | null): string {
-  const candidate = value?.trim() || '/dashboard';
-  if (
-    !candidate.startsWith('/') ||
-    candidate.startsWith('//') ||
-    candidate.includes('\\') ||
-    /[\u0000-\u001f\u007f]/.test(candidate)
-  ) {
-    return '/dashboard';
-  }
-
-  try {
-    const resolved = new URL(candidate, 'https://wayones.invalid');
-    if (resolved.origin !== 'https://wayones.invalid') return '/dashboard';
-    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
-  } catch {
-    return '/dashboard';
-  }
+  return safeInternalRedirectTarget(value, '/dashboard');
 }
 
 export async function GET(request: NextRequest) {
   try {
     const requestUrl = new URL(request.url);
+    const configuredUrl = new URL(getURL());
+    const isLocalDevelopment =
+      process.env.NODE_ENV === 'development' &&
+      (configuredUrl.hostname === 'localhost' || configuredUrl.hostname === '127.0.0.1');
+    if (
+      (configuredUrl.protocol !== 'https:' && !isLocalDevelopment) ||
+      configuredUrl.username ||
+      configuredUrl.password
+    ) {
+      return new Response('Authentication configuration is unavailable.', {
+        status: 503,
+        headers: { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    }
     const code = requestUrl.searchParams.get('code');
     const next = getSafeNextPath(requestUrl.searchParams.get('next'));
-    const origin = requestUrl.origin;
+    const origin = configuredUrl.origin;
 
-    const errorCode = requestUrl.searchParams.get('error');
-    const errorDescription = requestUrl.searchParams.get('error_description');
-
-    if (errorCode || errorDescription) {
+    const providerError = requestUrl.searchParams.get('error');
+    if (providerError) {
+      // Never reflect provider-controlled error descriptions into a page URL.
       if (next.startsWith('/reset-password')) {
         const resetRedirect = new URL(`${origin}/reset-password`);
-        resetRedirect.searchParams.set('error', errorDescription || errorCode || 'Verification failed');
+        resetRedirect.searchParams.set('error', 'verification_failed');
         return NextResponse.redirect(resetRedirect.toString());
       }
       const errorRedirect = new URL(`${origin}/auth/auth-code-error`);
-      if (errorCode) errorRedirect.searchParams.set('error', errorCode);
-      if (errorDescription) errorRedirect.searchParams.set('error_description', errorDescription);
+      errorRedirect.searchParams.set('error', 'oauth_callback_failed');
       return NextResponse.redirect(errorRedirect.toString());
     }
 
@@ -64,7 +63,9 @@ export async function GET(request: NextRequest) {
             .maybeSingle();
 
           if (profileError || !profile) {
-            console.error('[Auth Callback] Canonical signup profile could not be verified:', profileError?.code || 'profile_missing');
+            console.error('[Auth Callback] Canonical signup profile could not be verified.', {
+              errorCode: profileError ? safeErrorLabel(profileError) : 'PROFILE_MISSING',
+            });
             return NextResponse.redirect(origin + '/auth/auth-code-error');
           }
 
@@ -80,7 +81,7 @@ export async function GET(request: NextRequest) {
               .eq('id', user.id);
           }
         } catch (profileErr) {
-          console.error('[Auth Callback] Error verifying signup profile:', profileErr);
+          console.error('[Auth Callback] Signup profile verification failed safely.', { errorCode: safeErrorLabel(profileErr) });
           return NextResponse.redirect(origin + '/auth/auth-code-error');
         }
 
@@ -107,15 +108,17 @@ export async function GET(request: NextRequest) {
 
           if (!provisionResponse.ok) {
             const provisionResult = await provisionResponse.json().catch(() => null);
-            console.error('[Auth Callback] Wallet provisioning was rejected:', {
+            const provisionCode = typeof provisionResult?.code === 'string' &&
+              /^[A-Z0-9_]{1,64}$/.test(provisionResult.code)
+              ? provisionResult.code
+              : 'PROVISIONING_REJECTED';
+            console.error('[Auth Callback] Wallet provisioning was rejected.', {
               status: provisionResponse.status,
-              code: provisionResult?.code || null,
-              error: provisionResult?.error || 'No error details returned',
-              userId: data.user.id,
+              errorCode: provisionCode,
             });
           }
           } catch (err) {
-            console.error('[Auth Callback] Wallet provisioning failed:', err instanceof Error ? err.message : 'unknown error');
+            console.error('[Auth Callback] Wallet provisioning failed safely.', { errorCode: safeErrorLabel(err) });
           }
         }
 
@@ -139,20 +142,22 @@ export async function GET(request: NextRequest) {
             return NextResponse.redirect(challengeUrl.toString());
           }
         } catch (err2fa) {
-          console.error('[Auth Callback] Error checking 2FA state:', err2fa);
+          console.error('[Auth Callback] 2FA state check failed safely.', { errorCode: safeErrorLabel(err2fa) });
         }
 
         const destination = origin + postAuthNext;
         return NextResponse.redirect(destination);
       }
 
-      console.error('[Auth Callback] exchangeCodeForSession error:', error?.message);
+      console.error('[Auth Callback] Session exchange failed safely.', { errorCode: safeErrorLabel(error) });
     }
 
     return NextResponse.redirect(`${origin}/auth/auth-code-error`);
   } catch (err) {
-    console.error('[Auth Callback] Unexpected error during code exchange:', err);
-    const fallbackOrigin = new URL(request.url).origin;
-    return NextResponse.redirect(`${fallbackOrigin}/auth/auth-code-error`);
+    console.error('[Auth Callback] Unexpected error during code exchange.', { errorCode: safeErrorLabel(err) });
+    return new Response('Authentication callback failed. Return to the application and try again.', {
+      status: 503,
+      headers: { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' },
+    });
   }
 }

@@ -4,6 +4,8 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import zlib from 'zlib';
 import { decryptPrivateB2Data, encryptPrivateB2Data } from './private-b2-encryption';
+import { detectSafeRasterImageMime, validateTradeAttachmentBytes } from './trade-attachment-validation';
+export { detectSafeRasterImageMime, validateTradeAttachmentBytes } from './trade-attachment-validation';
 export { decryptPrivateB2Data, encryptPrivateB2Data, isEncryptedPrivateB2Data } from './private-b2-encryption';
 
 /**
@@ -105,22 +107,36 @@ export const B2_BUCKET = process.env.B2_BUCKET_NAME || '';
  * Compresses and resizes Display Pictures (DP / Avatars)
  * Converts to ultra-efficient WebP, 75% quality, max 256x256 resolution (approx 10-25 KB).
  */
+
+
+/**
+ * Avatar processing accepts only verified raster formats and always requires
+ * a real decoder. Invalid/truncated images or unavailable image processing
+ * fail closed; the server never relabels arbitrary bytes as JPEG.
+ */
 export async function compressAvatar(buffer: Buffer): Promise<{
   buffer: Buffer;
   contentType: string;
   extension: string;
 }> {
-  try {
-    const sharp = await getSharpInstance();
-    if (!sharp) {
-      return {
-        buffer,
-        contentType: 'image/jpeg',
-        extension: 'jpg',
-      };
-    }
+  const detectedMime = detectSafeRasterImageMime(buffer);
+  if (!detectedMime || detectedMime === 'image/gif') {
+    throw new Error('Avatar must be a valid JPEG, PNG, or WebP image.');
+  }
 
-    const compressed = await sharp(buffer)
+  const sharp = await getSharpInstance();
+  if (!sharp) {
+    throw new Error('Secure avatar image processing is unavailable.');
+  }
+
+  try {
+    const image = sharp(buffer, { limitInputPixels: 40_000_000, failOn: 'error' });
+    const metadata = await image.metadata();
+    const expectedFormat = detectedMime === 'image/jpeg' ? 'jpeg' : detectedMime.slice('image/'.length);
+    if (metadata.format !== expectedFormat || !metadata.width || !metadata.height) {
+      throw new Error('Avatar image signature and decoded format do not match.');
+    }
+    const compressed = await image
       .resize(256, 256, {
         fit: 'cover',
         withoutEnlargement: true,
@@ -128,18 +144,16 @@ export async function compressAvatar(buffer: Buffer): Promise<{
       .webp({ quality: 75, effort: 6 })
       .toBuffer();
 
+    if (compressed.length === 0 || compressed.length > 2 * 1024 * 1024) {
+      throw new Error('Processed avatar exceeds the permitted size.');
+    }
     return {
       buffer: compressed,
       contentType: 'image/webp',
       extension: 'webp',
     };
-  } catch (err) {
-    console.warn('Sharp avatar compression failed, falling back to original buffer:', err);
-    return {
-      buffer,
-      contentType: 'image/jpeg',
-      extension: 'jpg',
-    };
+  } catch {
+    throw new Error('Avatar is not a valid supported raster image.');
   }
 }
 
@@ -155,29 +169,40 @@ export async function compressTradeMedia(
   contentType: string;
   fileName: string;
   isCompressed: boolean;
+  contentEncoding?: string;
 }> {
-  // If image: compress via sharp
-  if (mimeType.startsWith('image/')) {
+  const validated = validateTradeAttachmentBytes(buffer, mimeType, fileName);
+  if (!validated) {
+    throw new Error('Trade attachment type, extension, or binary signature is invalid or unsupported.');
+  }
+  mimeType = validated.contentType;
+
+  // MIME headers are caller-controlled; image uploads must match their
+  // actual binary signature before the proxy can ever serve them inline.
+  if (validated.mediaType === 'image') {
+    const detectedMime = detectSafeRasterImageMime(buffer);
+    if (!detectedMime || detectedMime !== mimeType) {
+      throw new Error('Image content does not match a supported raster image signature.');
+    }
+
+    const sharp = await getSharpInstance();
+    if (!sharp) {
+      return { buffer, contentType: detectedMime, fileName, isCompressed: false };
+    }
+
     try {
-      const sharp = await getSharpInstance();
-      if (!sharp) {
-        return { buffer, contentType: mimeType, fileName, isCompressed: false };
+      const image = sharp(buffer, { limitInputPixels: 40_000_000, failOn: 'error' });
+      const metadata = await image.metadata();
+      const expectedFormat = detectedMime === 'image/jpeg' ? 'jpeg' : detectedMime.slice('image/'.length);
+      if (metadata.format !== expectedFormat || !metadata.width || !metadata.height) {
+        throw new Error('Image signature and decoded format do not match.');
       }
-
-      const metadata = await sharp(buffer).metadata();
       const isAnimated = (metadata.pages || 1) > 1;
-
-      // If animated gif or webp with multiple frames, optimize without breaking animation
       if (isAnimated) {
-        return {
-          buffer,
-          contentType: mimeType,
-          fileName,
-          isCompressed: false,
-        };
+        return { buffer, contentType: detectedMime, fileName, isCompressed: false };
       }
 
-      const compressed = await sharp(buffer)
+      const compressed = await image
         .resize({
           width: 1920,
           height: 1920,
@@ -194,9 +219,8 @@ export async function compressTradeMedia(
         fileName: `${baseName}.webp`,
         isCompressed: true,
       };
-    } catch (sharpErr) {
-      console.warn('Trade image compression failed, using original:', sharpErr);
-      return { buffer, contentType: mimeType, fileName, isCompressed: false };
+    } catch {
+      throw new Error('Image could not be decoded safely.');
     }
   }
 
@@ -217,6 +241,7 @@ export async function compressTradeMedia(
         contentType: mimeType,
         fileName,
         isCompressed: true,
+        contentEncoding: 'gzip',
       };
     } catch (gzipErr) {
       console.warn('Document compression fallback:', gzipErr);
@@ -261,20 +286,41 @@ export function encryptKycData(compressed: Buffer): Buffer {
   return Buffer.concat([Buffer.from('PAXONES_KYC_V1', 'ascii'), iv, authTag, ciphertext]);
 }
 
-/** Decrypt stored KYC payloads created by encryptKycData. */
+function getKycDataEncryptionKeys(): Buffer[] {
+  const keys = [getKycDataEncryptionKey()];
+  const prevRaw = process.env.KYC_DATA_ENCRYPTION_KEY_PREVIOUS?.trim() || '';
+  if (prevRaw) {
+    for (const entry of prevRaw.split(',').map((s) => s.trim()).filter(Boolean)) {
+      if (!/^[a-fA-F0-9]{64}$/.test(entry)) {
+        throw new Error('KYC_DATA_ENCRYPTION_KEY_PREVIOUS entries must be 64 hexadecimal characters.');
+      }
+      keys.push(Buffer.from(entry, 'hex'));
+    }
+  }
+  return keys;
+}
+
+/** Decrypt stored KYC payloads created by encryptKycData (supports rotated previous keys). */
 export function decryptKycData(encrypted: Buffer): Buffer {
   const prefix = Buffer.from('PAXONES_KYC_V1', 'ascii');
   const headerLength = prefix.length + 12 + 16;
   if (encrypted.length < headerLength || !encrypted.subarray(0, prefix.length).equals(prefix)) {
     throw new Error('Unsupported or invalid encrypted KYC document format.');
   }
-  const key = getKycDataEncryptionKey();
   const iv = encrypted.subarray(prefix.length, prefix.length + 12);
   const authTag = encrypted.subarray(prefix.length + 12, headerLength);
   const ciphertext = encrypted.subarray(headerLength);
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAuthTag(authTag);
-  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  let lastErr: unknown = null;
+  for (const key of getKycDataEncryptionKeys()) {
+    try {
+      const decipher = createDecipheriv('aes-256-gcm', key, iv);
+      decipher.setAuthTag(authTag);
+      return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Encrypted KYC authentication failed.');
 }
 
 export const isKycDataEncryptionConfigured = (): boolean => {

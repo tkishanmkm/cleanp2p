@@ -1,4 +1,5 @@
 import 'server-only';
+import { isLocalDevelopmentHttpUrl } from '@/lib/security/url-validation';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
@@ -6,9 +7,7 @@ import { getSupabaseServiceClient } from '@/lib/supabase/service-role';
 
 function requireSupabaseUrl(): string {
   const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '').trim();
-  const localDevelopmentUrl =
-    process.env.NODE_ENV !== 'production' &&
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(url);
+  const localDevelopmentUrl = isLocalDevelopmentHttpUrl(url, process.env.NODE_ENV);
 
   if (!url || (!url.startsWith('https://') && !localDevelopmentUrl) || url.includes('placeholder')) {
     throw new Error('A valid Supabase HTTPS URL is required.');

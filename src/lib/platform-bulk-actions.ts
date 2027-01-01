@@ -1,4 +1,5 @@
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
+import { safeErrorLabel } from "@/lib/security/safe-log";
 
 type AtomicBulkAdAction = 'PAUSE' | 'RESUME' | 'DELETE';
 
@@ -56,7 +57,7 @@ async function runAtomicBulkAdAction(
         skippedCount: 0,
         partialFailure: false,
         failedStage: 'atomic_database_transaction',
-        error: error.message || 'The atomic advertisement operation could not be confirmed. Reconcile the current ad states before retrying.',
+        error: 'The atomic advertisement operation could not be confirmed. Reconcile current ad states before retrying.',
       };
     }
 
@@ -97,15 +98,14 @@ async function runAtomicBulkAdAction(
       partialFailure: false,
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    console.error('[runAtomicBulkAdAction] Error:', message);
+    console.error('[runAtomicBulkAdAction] Atomic operation failed.', { errorCode: safeErrorLabel(err) });
     return {
       success: false,
       affectedCount: 0,
       skippedCount: 0,
       partialFailure: false,
       failedStage: 'atomic_database_transaction',
-      error: message,
+      error: 'The atomic advertisement operation could not be completed. Reconcile current ad states before retrying.',
     };
   }
 }
@@ -166,15 +166,15 @@ export async function banAllUsers(
     });
 
     if (rpcErr) {
-      console.error("[banAllUsers] RPC Error:", rpcErr);
-      return { success: false, affectedCount: 0, error: rpcErr.message };
+      console.error("[banAllUsers] RPC failed.", { errorCode: safeErrorLabel(rpcErr) });
+      return { success: false, affectedCount: 0, error: "Bulk ban operation could not be confirmed. Reconcile account states before retrying." };
     }
 
     if (!rpcData || !rpcData.success) {
       return {
         success: false,
         affectedCount: 0,
-        error: rpcData?.error || "Failed to execute bulk ban operation in database.",
+        error: "Bulk ban operation was not confirmed. Reconcile account states before retrying.",
       };
     }
 
@@ -185,9 +185,9 @@ export async function banAllUsers(
       conflictCount: rpcData.conflict_count || 0,
       runId: rpcData.operation_run_id || rpcData.run_id,
     };
-  } catch (err: any) {
-    console.error("[banAllUsers] Error:", err);
-    return { success: false, affectedCount: 0, error: err.message };
+  } catch (err: unknown) {
+    console.error("[banAllUsers] Operation failed.", { errorCode: safeErrorLabel(err) });
+    return { success: false, affectedCount: 0, error: "Bulk ban operation could not be completed. Reconcile account states before retrying." };
   }
 }
 
@@ -206,15 +206,15 @@ export async function unbanAllUsers(adminId: string, adminEmail: string): Promis
     });
 
     if (rpcErr) {
-      console.error("[unbanAllUsers] RPC Error:", rpcErr);
-      return { success: false, affectedCount: 0, error: rpcErr.message };
+      console.error("[unbanAllUsers] RPC failed.", { errorCode: safeErrorLabel(rpcErr) });
+      return { success: false, affectedCount: 0, error: "Bulk unban operation could not be confirmed. Reconcile account states before retrying." };
     }
 
     if (!rpcData || !rpcData.success) {
       return {
         success: false,
         affectedCount: 0,
-        error: rpcData?.error || "Failed to execute bulk unban operation in database.",
+        error: "Bulk unban operation was not confirmed. Reconcile account states before retrying.",
       };
     }
 
@@ -223,9 +223,9 @@ export async function unbanAllUsers(adminId: string, adminEmail: string): Promis
       affectedCount: rpcData.restored_count || 0,
       conflictCount: rpcData.conflict_count || 0,
     };
-  } catch (err: any) {
-    console.error("[unbanAllUsers] Error:", err);
-    return { success: false, affectedCount: 0, error: err.message };
+  } catch (err: unknown) {
+    console.error("[unbanAllUsers] Operation failed.", { errorCode: safeErrorLabel(err) });
+    return { success: false, affectedCount: 0, error: "Bulk unban operation could not be completed. Reconcile account states before retrying." };
   }
 }
 
@@ -251,15 +251,15 @@ export async function restrictAllUsers(
     });
 
     if (rpcErr) {
-      console.error("[restrictAllUsers] RPC Error:", rpcErr);
-      return { success: false, affectedCount: 0, error: rpcErr.message };
+      console.error("[restrictAllUsers] RPC failed.", { errorCode: safeErrorLabel(rpcErr) });
+      return { success: false, affectedCount: 0, error: "Bulk restriction operation could not be confirmed. Reconcile account states before retrying." };
     }
 
     if (!rpcData || !rpcData.success) {
       return {
         success: false,
         affectedCount: 0,
-        error: rpcData?.error || "Failed to execute bulk restrict operation in database.",
+        error: "Bulk restriction operation was not confirmed. Reconcile account states before retrying.",
       };
     }
 
@@ -270,9 +270,9 @@ export async function restrictAllUsers(
       conflictCount: rpcData.conflict_count || 0,
       runId: rpcData.operation_run_id || rpcData.run_id,
     };
-  } catch (err: any) {
-    console.error("[restrictAllUsers] Error:", err);
-    return { success: false, affectedCount: 0, error: err.message };
+  } catch (err: unknown) {
+    console.error("[restrictAllUsers] Operation failed.", { errorCode: safeErrorLabel(err) });
+    return { success: false, affectedCount: 0, error: "Bulk restriction operation could not be completed. Reconcile account states before retrying." };
   }
 }
 
@@ -291,15 +291,15 @@ export async function unrestrictAllUsers(adminId: string, adminEmail: string): P
     });
 
     if (rpcErr) {
-      console.error("[unrestrictAllUsers] RPC Error:", rpcErr);
-      return { success: false, affectedCount: 0, error: rpcErr.message };
+      console.error("[unrestrictAllUsers] RPC failed.", { errorCode: safeErrorLabel(rpcErr) });
+      return { success: false, affectedCount: 0, error: "Bulk unrestriction operation could not be confirmed. Reconcile account states before retrying." };
     }
 
     if (!rpcData || !rpcData.success) {
       return {
         success: false,
         affectedCount: 0,
-        error: rpcData?.error || "Failed to execute bulk unrestrict operation in database.",
+        error: "Bulk unrestriction operation was not confirmed. Reconcile account states before retrying.",
       };
     }
 
@@ -308,9 +308,9 @@ export async function unrestrictAllUsers(adminId: string, adminEmail: string): P
       affectedCount: rpcData.restored_count || 0,
       conflictCount: rpcData.conflict_count || 0,
     };
-  } catch (err: any) {
-    console.error("[unrestrictAllUsers] Error:", err);
-    return { success: false, affectedCount: 0, error: err.message };
+  } catch (err: unknown) {
+    console.error("[unrestrictAllUsers] Operation failed.", { errorCode: safeErrorLabel(err) });
+    return { success: false, affectedCount: 0, error: "Bulk unrestriction operation could not be completed. Reconcile account states before retrying." };
   }
 }
 
@@ -349,8 +349,7 @@ export async function adminUnblockUserBlock(
 
     return { success: true, deletedCount: data.deleted_count };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    console.error("[adminUnblockUserBlock] Atomic operation failed:", message);
+    console.error("[adminUnblockUserBlock] Atomic operation failed.", { errorCode: safeErrorLabel(err) });
     return { success: false, error: "The unblock action could not be committed." };
   }
 }

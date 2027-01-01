@@ -1,3 +1,4 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
@@ -6,6 +7,7 @@ import {
   getOrDeriveUserDepositAddresses,
   isDepositAddressProvisioningEnabled,
 } from '@/lib/hd-derivation-engine';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 /**
  * Authenticate session via @supabase/ssr cookies or Authorization Bearer header
@@ -96,6 +98,14 @@ async function handleDepositAddressRequest(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'wallet:provision_address',
+      userId: user.id,
+      maxRequests: 30,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
+
     // Provisioning creates ACTIVE wallet/address records; keep it independently
     // disabled until custody setup and production activation are explicitly approved.
     if (!isDepositAddressProvisioningEnabled()) {
@@ -114,9 +124,13 @@ async function handleDepositAddressRequest(req: NextRequest) {
       assetParam = url.searchParams.get('asset') || url.searchParams.get('crypto') || url.searchParams.get('asset_code') || '';
       networkParam = url.searchParams.get('network') || url.searchParams.get('chain') || url.searchParams.get('network_code') || '';
     } else {
-      const body = await req.json().catch(() => ({}));
-      assetParam = body.asset || body.crypto || body.asset_code || '';
-      networkParam = body.network || body.chain || body.network_code || '';
+      const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
+      assetParam = [body.asset, body.crypto, body.asset_code].find((value): value is string => typeof value === 'string') || '';
+      networkParam = [body.network, body.chain, body.network_code].find((value): value is string => typeof value === 'string') || '';
     }
 
     const asset = (assetParam || 'USDT').toUpperCase().trim();
@@ -156,7 +170,7 @@ async function handleDepositAddressRequest(req: NextRequest) {
   } catch (err: any) {
     console.error("Deposit address error:", err);
     return NextResponse.json(
-      { error: err?.message || 'An unexpected error occurred while generating deposit address.' },
+      { error: 'An unexpected error occurred while generating deposit address.' },
       { status: 500 }
     );
   }

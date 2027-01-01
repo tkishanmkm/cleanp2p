@@ -1,5 +1,6 @@
 import { safeErrorLabel } from '@/lib/security/safe-log';
 import { getSupabaseAdminClient } from '../lib/supabase/admin';
+import { resolveWorkerFeatureFlags } from './worker-config';
 
 /**
  * Canonical P2P Trade Expiry Worker
@@ -12,6 +13,13 @@ export async function processExpiredP2PTrades(): Promise<{
   data?: any;
   error?: string;
 }> {
+  // Trade expiry can return escrow balances, so it is a funds-moving operation.
+  // Enforce the same source-controlled production signer/screening release gate
+  // and the separate operational approval before obtaining a privileged client.
+  if (!resolveWorkerFeatureFlags(process.env).p2pExpiry) {
+    return { success: false, error: 'P2P_EXPIRY_NOT_APPROVED' };
+  }
+
   const supabase = getSupabaseAdminClient();
 
   try {

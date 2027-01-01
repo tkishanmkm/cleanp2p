@@ -22,6 +22,7 @@ const {
 
 const engineSource = readFileSync('src/lib/hd-derivation-engine.ts', 'utf8');
 const routeSource = readFileSync('src/app/api/wallets/deposit-address/route.ts', 'utf8');
+const legacyProvisionRouteSource = readFileSync('src/app/api/wallets/provision-address/route.ts', 'utf8');
 const authProvisionRouteSource = readFileSync('src/app/api/auth/provision-wallets/route.ts', 'utf8');
 const internalProvisionRouteSource = readFileSync('src/app/api/internal/provision/route.ts', 'utf8');
 
@@ -69,4 +70,15 @@ test('signup and internal/queue provisioning routes also fail closed before DB o
   const queueRead = internalProvisionRouteSource.indexOf(".from('wallet_provisioning')", internalGate);
   const directProvision = internalProvisionRouteSource.indexOf('getOrProvisionHDDepositAddress(userId, crypto, network)', internalGate);
   assert.ok(internalGate >= 0 && queueRead > internalGate && directProvision > internalGate);
+});
+
+test('legacy provisioning alias returns a no-store locked response before HD derivation', () => {
+  const importGate = legacyProvisionRouteSource.indexOf('isDepositAddressProvisioningEnabled');
+  const gate = legacyProvisionRouteSource.indexOf('if (!isDepositAddressProvisioningEnabled())');
+  const lockedResponse = legacyProvisionRouteSource.indexOf('status: 423', gate);
+  const provisioning = legacyProvisionRouteSource.indexOf('getOrDeriveUserDepositAddresses(user.id)', gate);
+  assert.ok(importGate >= 0 && gate > importGate && lockedResponse > gate && provisioning > lockedResponse);
+  assert.match(legacyProvisionRouteSource, /err\.message === 'DEPOSIT_ADDRESS_PROVISIONING_DISABLED'[\s\S]*status: 423/);
+  assert.match(legacyProvisionRouteSource, /export async function GET\(req: NextRequest\)[\s\S]*handleProvisioning/);
+  assert.match(legacyProvisionRouteSource, /export async function POST\(req: NextRequest\)[\s\S]*handleProvisioning/);
 });

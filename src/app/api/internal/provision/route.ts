@@ -2,6 +2,7 @@ import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { isStrongInternalSecret, timingSafeEqualString } from '@/lib/security/worker-auth';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 import { getOrProvisionHDDepositAddress, SUPPORTED_ASSET_NETWORKS } from '@/lib/hd-wallet';
 import { isDepositAddressProvisioningEnabled } from '@/lib/hd-derivation-engine';
 
@@ -55,6 +56,16 @@ export async function POST(req: NextRequest) {
         { error: 'Unauthorized: Missing or invalid authorization session token or service key.' },
         { status: 401 }
       );
+    }
+
+    if (authenticatedUserId) {
+      const rateLimited = await enforceApiRateLimit(req, {
+        scope: 'wallet:provision_address',
+        userId: authenticatedUserId,
+        maxRequests: 20,
+        windowSeconds: 300,
+      });
+      if (rateLimited) return rateLimited;
     }
 
     if (!isDepositAddressProvisioningEnabled()) {
@@ -192,9 +203,9 @@ export async function POST(req: NextRequest) {
           network,
         });
       } catch (provisionErr: unknown) {
-        const message = provisionErr instanceof Error ? provisionErr.message : String(provisionErr);
+        console.error('[Wallet Provisioning] Direct provisioning failed:', safeErrorLabel(provisionErr));
         return NextResponse.json(
-          { error: `HD Wallet Provisioning Error: ${message}` },
+          { error: 'HD wallet provisioning failed.' },
           { status: 500 }
         );
       }
@@ -239,11 +250,12 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      console.error('[Wallet Provisioning] Queue read failed:', safeErrorLabel(fetchError));
       return NextResponse.json(
         {
           success: false,
           code: 'WALLET_PROVISIONING_QUEUE_READ_FAILED',
-          error: `Database error fetching provisioning jobs: ${fetchError.message}`,
+          error: 'Database error fetching provisioning jobs.',
         },
         { status: 500 }
       );
@@ -335,9 +347,9 @@ export async function POST(req: NextRequest) {
       processedCount,
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown server error.';
+    console.error('[Wallet Provisioning] Unhandled error:', safeErrorLabel(err));
     return NextResponse.json(
-      { error: `Internal Server Error: ${message}` },
+      { error: 'Internal server error.' },
       { status: 500 }
     );
   }

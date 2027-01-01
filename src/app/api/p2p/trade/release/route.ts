@@ -1,6 +1,10 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { createClient, getSupabaseAdminClient } from '@/utils/supabase/server';
 import { NextResponse } from 'next/server';
 import { verifyUserTotpForSensitiveAction } from '@/lib/2fa';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { enforceSupabaseMfaAal2 } from '@/lib/security/supabase-mfa';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +24,13 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+    const rateLimited = await enforceApiRateLimit(request, {
+      scope: 'p2p:trade_actions',
+      userId: user.id,
+      maxRequests: 25,
+      windowSeconds: 300,
+    });
+    if (rateLimited) return rateLimited;
 
     // Keep administrative identity claims out of the participant release endpoint;
     // dispute settlement must go through the dedicated verified-admin workflow.
@@ -28,7 +39,11 @@ export async function POST(request: Request) {
     }
 
     // 2. Parse Payload
-    const body = await request.json().catch(() => null);
+    const boundedJsonBody = await readBoundedJsonObject(request, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ success: false, error: 'A valid JSON object is required.' }, { status: 400 });
     }
@@ -46,11 +61,22 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!isProductionFundsMovementReleased()) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'PRODUCTION_P2P_SETTLEMENT_DISABLED',
+          error: 'P2P escrow reservation and settlement are disabled until production custody and on-chain screening are independently released.',
+        },
+        { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } },
+      );
+    }
+
     const adminClient = getSupabaseAdminClient();
 
     // This user-facing route is seller-only; administrative dispute settlement uses
     // the dedicated admin workflow. Resolve public identifiers to the canonical UUID.
-    let tradeQuery = adminClient.from('trades').select('id, buyer_id, seller_id');
+    let tradeQuery = adminClient.from('trades').select('id, buyer_id, seller_id, status, escrow_status, is_disputed, paid_at, marked_paid_at');
     tradeQuery = uuidPattern.test(tradeId)
       ? tradeQuery.eq('id', tradeId)
       : tradeQuery.eq('trade_id', tradeId);
@@ -66,7 +92,41 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'Only the trade seller can release escrow through this route.' }, { status: 403 });
     }
 
-    // 2FA check for sensitive trade release operation
+    const { data: tradeDisputes, error: disputeLookupError } = await adminClient
+      .from('disputes')
+      .select('id, status')
+      .eq('trade_id', trade.id)
+      .limit(20);
+    if (disputeLookupError) {
+      console.error('[p2p/trade/release] Unable to verify dispute state.', { code: disputeLookupError.code || null });
+      return NextResponse.json({ success: false, error: 'Unable to verify dispute state. Please retry.' }, { status: 503 });
+    }
+
+    const tradeStatus = String(trade.status || '').toLowerCase();
+    const escrowStatus = String(trade.escrow_status || '').toUpperCase();
+    const hasOpenDispute = (tradeDisputes || []).some((dispute) => String(dispute.status || '').toLowerCase() === 'open');
+    const isDisputed = trade.is_disputed === true || tradeStatus === 'disputed' || escrowStatus === 'DISPUTED' || hasOpenDispute;
+    if (isDisputed) {
+      return NextResponse.json({
+        success: false,
+        error: 'Disputed trades must be resolved through the authorized administrator workflow.',
+        code: 'TRADE_DISPUTE_REQUIRES_ADMIN_RESOLUTION',
+      }, { status: 403 });
+    }
+    const isPaid = Boolean(trade.paid_at || trade.marked_paid_at || escrowStatus === 'PAID' || ['paid', 'buyer_marked_paid', 'payment_sent'].includes(tradeStatus));
+    if (!isPaid) {
+      return NextResponse.json({ success: false, error: 'Escrow can only be released after the buyer marks the trade as paid.' }, { status: 400 });
+    }
+
+    // 2FA & Supabase AAL2 check for sensitive trade release operation
+    const supabaseMfaGate = await enforceSupabaseMfaAal2(supabase as any, {
+      allowWhenNoVerifiedFactors: process.env.REQUIRE_SUPABASE_MFA_AAL2 !== 'true',
+      actionLabel: 'release trade escrow',
+    });
+    if (!supabaseMfaGate.ok) {
+      return supabaseMfaGate.response;
+    }
+
     const { data: sellerProfile, error: profileError } = await adminClient
       .from('profiles')
       .select('is_2fa_enabled, is_mfa_enabled, two_factor_enabled, totp_secret, two_factor_secret')

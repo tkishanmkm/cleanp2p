@@ -1,15 +1,42 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { FIAT_CURRENCIES } from '@/lib/currencies';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
 // Server-side market price freshness TTL: 10 minutes (600,000 ms)
 const PRICE_FRESHNESS_TTL_MS = 10 * 60 * 1000;
+const SUPPORTED_MARKET_ASSETS = ['BTC', 'ETH', 'LTC', 'USDT'] as const;
+const SUPPORTED_MARKET_ASSET_SET = new Set<string>(SUPPORTED_MARKET_ASSETS);
+const SUPPORTED_FIAT_SET = new Set(FIAT_CURRENCIES.map((currency) => currency.code.toUpperCase()));
 
 export async function GET(request: Request) {
+  const rateLimited = await enforceApiRateLimit(request, {
+    scope: 'public:market_prices',
+    maxRequests: 120,
+    windowSeconds: 60,
+    failClosedInProduction: false,
+  });
+  if (rateLimited) return rateLimited;
+
   const { searchParams } = new URL(request.url);
-  const asset = searchParams.get('asset')?.trim().toUpperCase();
+  const rawAsset = searchParams.get('asset');
+  const asset = rawAsset?.trim().toUpperCase();
   const fiat = searchParams.get('fiat')?.trim().toUpperCase() || 'USD';
+
+  if (asset && !SUPPORTED_MARKET_ASSET_SET.has(asset)) {
+    return NextResponse.json(
+      { success: false, error: 'UNSUPPORTED_MARKET_ASSET', prices: [] },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+  if (!SUPPORTED_FIAT_SET.has(fiat)) {
+    return NextResponse.json(
+      { success: false, error: 'UNSUPPORTED_FIAT_CURRENCY', prices: [] },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
 
   try {
     // Market reference prices are public read-only data. Use the publishable
@@ -20,8 +47,8 @@ export async function GET(request: Request) {
       .from('crypto_market_prices')
       .select('asset_symbol, fiat_symbol, price_in_fiat, updated_at');
 
-    if (asset) query = query.eq('asset_symbol', asset);
-    if (fiat) query = query.eq('fiat_symbol', fiat);
+    query = query.in('asset_symbol', asset ? [asset] : [...SUPPORTED_MARKET_ASSETS]);
+    query = query.eq('fiat_symbol', fiat);
 
     const { data: prices, error } = await query;
 

@@ -3,6 +3,7 @@ import { supabase, checkSupabaseConfig } from './supabase/client';
 import type { User, Session } from '@supabase/supabase-js';
 
 import { sanitizeUsername } from './utils';
+import { assertPasswordNotCompromised } from '@/lib/security/password-breach-client';
 
 // Browser-visible profile fields only. Credential material, recovery-code hashes,
 // security answers, encrypted TOTP seeds and private KYC metadata are never read
@@ -282,6 +283,7 @@ export async function handleSignUp(formData: {
   const formattedMonth = monthMap[formData.month] || String(formData.month || '1').padStart(2, '0');
   const formattedDob = `${formData.year}-${formattedMonth}-${formattedDay}`;
 
+  await assertPasswordNotCompromised(formData.password);
   const generatedUsername = generateUniqueUsername();
 
   const { data, error } = await supabase.auth.signUp({
@@ -357,6 +359,8 @@ export async function signUpWithEmail(
         error: new Error('Supabase is not configured yet. Please configure NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in Settings.'),
       };
     }
+
+    await assertPasswordNotCompromised(password);
 
     // Automatically generate a unique 5-25 char username if not provided
     const resolvedUsername = metadata?.username ? sanitizeUsername(metadata.username) : generateUniqueUsername();
@@ -439,6 +443,8 @@ export async function handleUserSignup(email: string, pass: string, desiredUsern
   if (cleanUsername.length < 3) {
     throw new Error('Username must be at least 3 characters long and alphanumeric.');
   }
+
+  await assertPasswordNotCompromised(pass);
 
   const { data, error } = await supabase.auth.signUp({
     email: email.trim().toLowerCase(),

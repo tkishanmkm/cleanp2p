@@ -1,5 +1,7 @@
 import { createClient, getSupabaseAdminClient } from '@/lib/supabase/server';
 import { assertPlatformControlAllowed } from '@/lib/platform-guard';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
+import { safeErrorLabel } from '@/lib/security/safe-log';
 
 export interface CreateTradeWithEscrowParams {
   adId: string;
@@ -27,6 +29,10 @@ export async function createTradeWithEscrow({
   tradeRef,
   idempotencyKey,
 }: CreateTradeWithEscrowParams) {
+  if (!isProductionFundsMovementReleased()) {
+    throw new Error('PRODUCTION_P2P_SETTLEMENT_DISABLED: escrow reservation is not released.');
+  }
+
   // Bind the service-role database operation to the real signed-in user.
   // Never accept a caller ID from helper arguments or a request payload.
   const sessionClient = await createClient();
@@ -58,12 +64,12 @@ export async function createTradeWithEscrow({
   });
 
   if (error) {
-    console.error('[EscrowService] initiate_trade_with_escrow RPC error:', error);
-    throw new Error(error.message || 'Failed to initiate trade with escrow.');
+    console.error('[EscrowService] initiate_trade_with_escrow RPC failed.', { errorCode: safeErrorLabel(error) });
+    throw new Error('Failed to initiate trade with escrow.');
   }
 
   if (!data || data.success === false) {
-    throw new Error(data?.message || 'Failed to initiate trade with escrow.');
+    throw new Error('Failed to initiate trade with escrow.');
   }
 
   return data;

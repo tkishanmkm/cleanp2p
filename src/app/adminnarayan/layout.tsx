@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { verifyServerAdmin } from "@/lib/server-admin-auth";
@@ -5,6 +6,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { AdminShell } from "./admin-shell";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = {
+  robots: { index: false, follow: false, noarchive: true },
+};
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const auth = await verifyServerAdmin();

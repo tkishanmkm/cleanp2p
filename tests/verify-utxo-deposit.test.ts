@@ -32,7 +32,11 @@ function mockFetch(options: {
         block_height: options.height ?? 100,
         block_hash: options.blockHash ?? defaultBlockHash,
       },
-      vout: [{ scriptpubkey_address: options.address ?? address, value: options.value ?? 250_000_000 }],
+      vin: [{ prevout: { scriptpubkey_address: 'bc1qsource' } }],
+      vout: [
+        { scriptpubkey_address: options.address ?? address, value: options.value ?? 250_000_000 },
+        { scriptpubkey_address: 'bc1qchange', value: 50_000_000 },
+      ],
     });
   };
   return { fetcher, calls };
@@ -41,7 +45,14 @@ function mockFetch(options: {
 test('verifies chain-derived address, output amount, block and confirmations', async () => {
   const { fetcher, calls } = mockFetch();
   const result = await verifyUtxoDepositOutput('BTC', txid, address, 0, fetcher);
-  assert.deepEqual(result, { txid, address, outputIndex: 0, amount: '2.5', confirmations: 21, blockHeight: 100, blockHash: 'c'.repeat(64) });
+  assert.deepEqual(result, {
+    txid, address, outputIndex: 0, amount: '2.5', confirmations: 21,
+    blockHeight: 100, blockHash: 'c'.repeat(64),
+    fromAddresses: ['bc1qsource'],
+    toAddresses: [address, 'bc1qchange'],
+    participantAddresses: ['bc1qsource', address, 'bc1qchange'],
+    participantCoverageComplete: true,
+  });
   assert.match(calls[0], /^https:\/\/mempool\.space\/api\/tx\//);
 });
 

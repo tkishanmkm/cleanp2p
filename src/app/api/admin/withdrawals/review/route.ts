@@ -1,7 +1,10 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
 import { safeErrorLabel } from '@/lib/security/safe-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { verifyServerAdmin } from '@/lib/server-admin-auth';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
+import { isProductionFundsMovementReleased } from '@/lib/security/production-funds-readiness';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +14,13 @@ export async function POST(req: NextRequest) {
     if (!auth.authorized || !auth.adminId) {
       return auth.response || NextResponse.json({ error: 'A verified administrator identity is required.' }, { status: 403 });
     }
+    const rateLimited = await enforceApiRateLimit(req, {
+      scope: 'admin:withdrawals_review',
+      userId: auth.adminId,
+      maxRequests: 40,
+      windowSeconds: 60,
+    });
+    if (rateLimited) return rateLimited;
     if (auth.supportAdmin === true) {
       return NextResponse.json(
         { success: false, error: 'Support administrators cannot review or refund withdrawals.' },
@@ -21,7 +31,11 @@ export async function POST(req: NextRequest) {
     const adminId = auth.adminId;
     const supabaseAdmin = getSupabaseAdminClient();
 
-    const body = await req.json().catch(() => null);
+    const boundedJsonBody = await readBoundedJsonObject(req, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ error: 'A valid JSON object is required.' }, { status: 400 });
     }
@@ -38,6 +52,13 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'APPROVE') {
+      if (!isProductionFundsMovementReleased()) {
+        return NextResponse.json({
+          success: false,
+          code: 'PRODUCTION_WITHDRAWAL_APPROVAL_DISABLED',
+          error: 'Withdrawal approvals are disabled until production custody and on-chain screening are independently released. Rejection and refund review remain available.',
+        }, { status: 423, headers: { 'Cache-Control': 'no-store, max-age=0' } });
+      }
       // Call authoritative approve_withdrawal RPC (verifies admin status and transitions state atomically)
       const { data: rpcData, error: rpcError } = await supabaseAdmin.rpc('approve_withdrawal', {
         p_withdrawal_id: withdrawalId,

@@ -1,5 +1,9 @@
+import { readBoundedJsonObject } from '@/lib/security/bounded-json';
+import { enforceApiRateLimit } from '@/lib/security/api-rate-limit';
 import { createClient } from '@/utils/supabase/server';
 import { NextResponse, type NextRequest } from 'next/server';
+
+const RESERVED_USERNAMES = new Set(['admin', 'support', 'help', 'system', 'official', 'security', 'p2p', 'wayones', 'moderator']);
 
 export async function PATCH(request: NextRequest) {
   const supabase = await createClient();
@@ -9,7 +13,19 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const body = await request.json().catch(() => ({}));
+  const rateLimited = await enforceApiRateLimit(request, {
+    scope: 'user:username_update',
+    userId: user.id,
+    maxRequests: 10,
+    windowSeconds: 300,
+  });
+  if (rateLimited) return rateLimited;
+
+  const boundedJsonBody = await readBoundedJsonObject(request, 16 * 1024);
+    if (!boundedJsonBody.ok) {
+      return NextResponse.json({ error: boundedJsonBody.error }, { status: boundedJsonBody.status });
+    }
+    const body = boundedJsonBody.data;
   const rawUsername = body.newUsername;
 
   if (!rawUsername || typeof rawUsername !== 'string') {
@@ -26,6 +42,9 @@ export async function PATCH(request: NextRequest) {
   }
 
   const cleanUsername = normalized;
+  if (RESERVED_USERNAMES.has(cleanUsername)) {
+    return NextResponse.json({ error: 'This username is reserved by the system.' }, { status: 400 });
+  }
 
   // Fetch current user profile to verify one-time change condition
   const { data: profile, error: profileError } = await supabase
@@ -79,7 +98,7 @@ export async function PATCH(request: NextRequest) {
         { status: 400 }
       );
     }
-    return NextResponse.json({ error: updateError.message || 'Failed to update username' }, { status: 400 });
+    return NextResponse.json({ error: 'Failed to update username' }, { status: 400 });
   }
 
   // Update user metadata to strictly mirror username

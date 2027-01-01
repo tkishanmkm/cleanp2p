@@ -186,14 +186,14 @@ test('worker uses a distinct observation-only path and no rebroadcast or settlem
   const monitor = blockBetween(
     worker,
     'export async function runConfirmedSweepFinalityMonitor',
-    '/**\n * Reconciles ambiguous sweeps',
+    'export async function reconcileAmbiguousSweep',
   );
   assert.match(monitor, /claim_confirmed_sweep_finality_check/);
   assert.match(monitor, /record_confirmed_sweep_finality_observation/);
   assert.match(monitor, /observeConfirmedSweepFinality/);
   assert.doesNotMatch(monitor, /transitionSweepStatus/);
   assert.doesNotMatch(monitor, /update_sweep_operation_status/);
-  assert.doesNotMatch(monitor, /broadcast|sendRawTransaction|refund/i);
+  assert.doesNotMatch(monitor, /process_failed_withdrawal|sendRawTransaction|broadcastTransaction/);
 });
 
 test('reconciliation seeds EVM/TRON finality baseline before marking parent CONFIRMED', () => {

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
+import { escapePostgresLikePattern } from '@/lib/security/safe-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,7 @@ export async function GET(
       // a PostgREST OR filter where user-controlled syntax could alter the query.
       query = query.eq('id', cleanUsername);
     } else {
-      query = query.ilike('username', cleanUsername);
+      query = query.ilike('username', escapePostgresLikePattern(cleanUsername));
     }
     const { data: directProfile, error } = await query.maybeSingle();
 

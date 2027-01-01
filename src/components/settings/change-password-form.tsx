@@ -26,6 +26,7 @@ import { Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase/client';
 import { useAuth } from '@/components/providers/auth-provider';
 import { LocalizedText } from '@/components/i18n/localized-text';
+import { assertPasswordNotCompromised } from '@/lib/security/password-breach-client';
 
 const passwordSchema = z
   .object({
@@ -58,6 +59,8 @@ export function ChangePasswordForm() {
     }
 
     try {
+      await assertPasswordNotCompromised(values.newPassword);
+
       // Re-authenticate by signing in with current password to verify
       const { error: signInError } = await supabase.auth.signInWithPassword({
         email: user.email,

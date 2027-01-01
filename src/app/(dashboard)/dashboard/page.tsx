@@ -281,6 +281,58 @@ export default function DashboardPage() {
 
       <div className="mx-auto grid w-full max-w-[1800px] min-w-0 grid-cols-1 items-start gap-4 md:gap-6 xl:grid-cols-12 xl:gap-8 2xl:gap-10">
         <div className="min-w-0 w-full space-y-6 md:space-y-8 xl:col-span-9">
+          <Card className="overflow-hidden">
+            <CardHeader className="pb-3">
+              <CardTitle>{t('dashboardPage.marketPrices')}</CardTitle>
+              <CardDescription>
+                {t('dashboardPage.marketPricesDescription').replace('{currency}', preferredCurrency)}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                {(['USDT', 'BTC', 'ETH', 'LTC'] as CryptoCurrency[]).map((asset) => {
+                  const usdPrice = prices[asset];
+                  const selectedRate = preferredCurrency === 'USD'
+                    ? 1
+                    : fiatRates[preferredCurrency];
+                  const convertedPrice =
+                    typeof usdPrice === 'number' &&
+                    Number.isFinite(usdPrice) &&
+                    usdPrice > 0 &&
+                    typeof selectedRate === 'number' &&
+                    Number.isFinite(selectedRate) &&
+                    selectedRate > 0
+                      ? usdPrice * selectedRate
+                      : null;
+
+                  return (
+                    <div
+                      key={asset}
+                      className="min-w-0 rounded-xl border border-border/70 bg-muted/20 px-3 py-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <CryptoLogo crypto={asset} className="h-6 w-6 shrink-0" />
+                        <span className="truncate text-sm font-semibold">{asset}</span>
+                      </div>
+                      <p className="mt-2 break-words font-mono text-base font-bold tabular-nums [overflow-wrap:anywhere]">
+                        {convertedPrice === null
+                          ? t('dashboardPage.priceUnavailable')
+                          : convertedPrice.toLocaleString(language, {
+                              style: 'currency',
+                              currency: preferredCurrency,
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                      </p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        {t('dashboardPage.marketPriceReference').replace('{currency}', preferredCurrency)}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
           <Card>
             <CardHeader className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
               <div className="grid min-w-0 gap-2">

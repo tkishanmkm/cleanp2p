@@ -2,6 +2,7 @@ import 'server-only';
 import * as bip39 from '@scure/bip39';
 import { HDKey } from '@scure/bip32';
 import { ethers } from 'ethers';
+import { assertLegacyExportableSigningDisabled } from '@/lib/security/production-funds-readiness';
 import * as bitcoin from 'bitcoinjs-lib';
 import TronWeb from 'tronweb';
 import crypto from 'crypto';
@@ -98,6 +99,7 @@ export function deriveEvmAddress(mnemonic: string, index: number): string {
 }
 
 export async function deriveUserKeys(mnemonic: string, index: number) {
+  assertLegacyExportableSigningDisabled();
   validateWalletDerivationIndex(index);
   const normalizedMnemonic = normalizeAndValidateDepositMnemonic(mnemonic);
   const seed = await bip39.mnemonicToSeed(normalizedMnemonic, '');

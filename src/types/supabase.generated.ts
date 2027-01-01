@@ -1890,6 +1890,48 @@ export type Database = {
         }
         Relationships: []
       }
+      kyc_session_initiation_reservations: {
+        Row: {
+          actor_id: string
+          completed_at: string | null
+          created_at: string
+          failure_code: string | null
+          id: string
+          lease_expires_at: string | null
+          lease_token: string | null
+          provider_session_id: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          actor_id: string
+          completed_at?: string | null
+          created_at?: string
+          failure_code?: string | null
+          id?: string
+          lease_expires_at?: string | null
+          lease_token?: string | null
+          provider_session_id?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          actor_id?: string
+          completed_at?: string | null
+          created_at?: string
+          failure_code?: string | null
+          id?: string
+          lease_expires_at?: string | null
+          lease_token?: string | null
+          provider_session_id?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       kyc_webhook_events: {
         Row: {
           event_key: string
@@ -2112,6 +2154,36 @@ export type Database = {
           priority_fee_gwei?: number | null
           sat_per_vbyte?: number | null
           updated_at?: string | null
+        }
+        Relationships: []
+      }
+      kyc_regulatory_declarations: {
+        Row: {
+          created_at: string
+          declared_at: string
+          declaration_version: string
+          id: string
+          non_us_resident: boolean
+          not_politically_exposed_person: boolean
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          declared_at?: string
+          declaration_version: string
+          id?: string
+          non_us_resident: boolean
+          not_politically_exposed_person: boolean
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          declared_at?: string
+          declaration_version?: string
+          id?: string
+          non_us_resident?: boolean
+          not_politically_exposed_person?: boolean
+          user_id?: string
         }
         Relationships: []
       }
@@ -4791,6 +4863,59 @@ export type Database = {
             foreignKeyName: "trade_reports_trade_id_fkey"
             columns: ["trade_id"]
             isOneToOne: false
+            referencedRelation: "trades"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      trade_seller_reminders: {
+        Row: {
+          buyer_id: string
+          created_at: string
+          email_attempted_at: string | null
+          email_attempts: number
+          email_error_code: string | null
+          email_sent_at: string | null
+          email_status: string
+          paid_at: string
+          requested_at: string
+          seller_id: string
+          trade_id: string
+          updated_at: string
+        }
+        Insert: {
+          buyer_id: string
+          created_at?: string
+          email_attempted_at?: string | null
+          email_attempts?: number
+          email_error_code?: string | null
+          email_sent_at?: string | null
+          email_status?: string
+          paid_at: string
+          requested_at?: string
+          seller_id: string
+          trade_id: string
+          updated_at?: string
+        }
+        Update: {
+          buyer_id?: string
+          created_at?: string
+          email_attempted_at?: string | null
+          email_attempts?: number
+          email_error_code?: string | null
+          email_sent_at?: string | null
+          email_status?: string
+          paid_at?: string
+          requested_at?: string
+          seller_id?: string
+          trade_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "trade_seller_reminders_trade_id_fkey"
+            columns: ["trade_id"]
+            isOneToOne: true
             referencedRelation: "trades"
             referencedColumns: ["id"]
           },
@@ -7905,6 +8030,28 @@ export type Database = {
         Args: { p_actor_id: string; p_session_id: string; p_user_id: string }
         Returns: Json
       }
+      reserve_didit_kyc_session_initiation: {
+        Args: { p_actor_id: string; p_user_id: string }
+        Returns: Json
+      }
+      finalize_didit_kyc_session_initiation: {
+        Args: {
+          p_actor_id: string
+          p_lease_token: string
+          p_reservation_id: string
+          p_session_id: string
+          p_user_id: string
+        }
+        Returns: Json
+      }
+      finish_didit_kyc_session_initiation: {
+        Args: {
+          p_failure_code: string
+          p_lease_token: string
+          p_reservation_id: string
+        }
+        Returns: boolean
+      }
       initiate_p2p_trade: {
         Args: {
           p_ad_id: string
@@ -8058,6 +8205,10 @@ export type Database = {
       mark_gas_funded: {
         Args: { p_gas_tx_hash: string; p_sweep_id: string }
         Returns: undefined
+      }
+      request_trade_seller_reminder: {
+        Args: { p_caller_id: string; p_trade_id: string }
+        Returns: Json
       }
       mark_p2p_trade_paid: {
         Args: {
@@ -8224,6 +8375,27 @@ export type Database = {
           p_provider?: string
           p_token_contract?: string
           p_tx_hash: string
+        }
+        Returns: Json
+      }
+      bind_pending_deposit_block_identity: {
+        Args: {
+          p_block_hash: string
+          p_block_number: number
+          p_deposit_id: string
+          p_lease_token: string
+          p_network_code: string
+          p_output_index: number
+          p_tx_hash: string
+        }
+        Returns: Json
+      }
+      bind_tron_gas_funding_wallet_identity: {
+        Args: {
+          p_deposit_address: string
+          p_funding_wallet_address: string
+          p_sweep_id: string
+          p_worker_id: string
         }
         Returns: Json
       }

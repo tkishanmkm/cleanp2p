@@ -189,7 +189,6 @@ export async function POST(
     const normalizedEventType = String(type).trim().toUpperCase();
     const participantEventTypes = new Set([
       'TRADE_INITIATED',
-      'ISSUE_REPORTED',
       'MESSAGE_BLOCKED',
       'SECURITY_REMINDER',
     ]);
