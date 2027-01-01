@@ -9,12 +9,14 @@ export const metadata = {
 
 export default function LoginPage() {
   return (
-    <div className="relative min-h-screen bg-slate-50 dark:bg-[#07090e] text-slate-900 dark:text-slate-100 flex items-center justify-center p-4 transition-colors">
-      <div className="absolute top-4 right-4 z-10">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#07090e] text-slate-900 dark:text-slate-100 flex flex-col p-4 transition-colors">
+      <div className="flex w-full items-center justify-end gap-2 pb-2">
         <LanguageSwitcher compact />
         <ModeToggle />
       </div>
-      <AuthForm mode="login" />
+      <div className="flex flex-1 items-center justify-center">
+        <AuthForm mode="login" />
+      </div>
     </div>
   );
 }

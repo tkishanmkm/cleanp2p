@@ -26,11 +26,15 @@ export async function middleware(request: NextRequest) {
       pathname.startsWith('/_next/') ||
       pathname.startsWith('/static/') ||
       /\.(?:ico|png|jpg|jpeg|gif|webp|svg|css|js|woff2?)$/i.test(pathname);
+    const isPublicBrandingRead =
+      pathname === '/api/admin/branding' &&
+      (request.method === 'GET' || request.method === 'HEAD');
     const isPublicEntry =
       pathname === '/' ||
       pathname.startsWith('/login') ||
       pathname.startsWith('/signup') ||
-      pathname.startsWith('/auth') || pathname === '/faq' || pathname === '/terms' || pathname === '/policy' || pathname === '/privacy';
+      pathname.startsWith('/auth') || pathname === '/faq' || pathname === '/terms' || pathname === '/policy' || pathname === '/privacy' ||
+      isPublicBrandingRead;
 
     if (isStaticAsset || isPublicEntry) {
       return supabaseResponse;
@@ -75,7 +79,11 @@ export async function middleware(request: NextRequest) {
 
     // Enforce account lifecycle status on protected pages and APIs, not only in the UI.
     // Public profile pages remain reachable so visitors can see a deleted/banned/restricted tombstone.
+    const isPublicBrandingRead =
+      url.pathname === '/api/admin/branding' &&
+      (request.method === 'GET' || request.method === 'HEAD');
     const isPublicAccountRoute =
+      isPublicBrandingRead ||
       url.pathname === '/login' ||
       url.pathname.startsWith('/login/') ||
       url.pathname === '/signup' ||
@@ -415,7 +423,7 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(url);
     }
 
-    const isAdminRoute = (url.pathname.startsWith('/adminnarayan') && !url.pathname.startsWith('/adminnarayan/login')) || url.pathname.startsWith('/api/admin');
+    const isAdminRoute = (url.pathname.startsWith('/adminnarayan') && !url.pathname.startsWith('/adminnarayan/login')) || (url.pathname.startsWith('/api/admin') && !isPublicBrandingRead);
 
     if (isAdminRoute) {
       // 1. Unauthenticated users -> redirect to admin login or return 401 for API
@@ -506,7 +514,8 @@ export async function middleware(request: NextRequest) {
         url.pathname.startsWith('/api/didit/webhook') ||
         url.pathname.startsWith('/api/kyc/webhook') ||
         url.pathname === '/dashboard/banned' ||
-        url.pathname === '/unauthorized';
+        url.pathname === '/unauthorized' ||
+        isPublicBrandingRead;
 
       if (!isUser2FAExemptRoute) {
         const { data: userProf } = await supabase
@@ -565,7 +574,8 @@ export async function middleware(request: NextRequest) {
       pathname === '/adminnarayan/login' ||
       pathname.startsWith('/adminnarayan/login/') ||
       pathname === '/robots.txt' ||
-      pathname === '/sitemap.xml';
+      pathname === '/sitemap.xml' ||
+      (pathname === '/api/admin/branding' && (request.method === 'GET' || request.method === 'HEAD'));
     // These handlers have independent HMAC/secret authentication and must
     // still validate that credential themselves before processing a request.
     const isSelfAuthenticatingEndpoint =
